@@ -26,6 +26,8 @@ import sys
 import tempfile
 # Python標準の単体テストフレームワークをインポートします
 import unittest
+# テスト用モック・パッチ機能をインポートします
+from unittest.mock import patch
 # ファイルパス操作モジュールをインポートします
 from pathlib import Path
 # 型ヒント用モジュールをインポートします
@@ -42,12 +44,22 @@ from autonomous_daemon import (  # noqa: E402
     JST,
     # 時計監視による定時レポート自動生成関数です
     check_and_emit_scheduled_reports,
+    # PBIファイルパス探索関数です
+    discover_generated_pbi_path,
     # デーモン1サイクル実行関数です
     execute_master_daemon_cycle,
     # ステートレスワーカー単一工程実行関数です
     execute_stateless_worker_stage,
     # GitHub REST APIからのOpen Issue自動取得関数です
     fetch_open_issues_from_github,
+    # 汎用CLIエージェント実行ファイル解決関数です
+    resolve_agent_cli_executable,
+    # Antigravity CLI実行ファイル解決関数です
+    resolve_agy_executable,
+    # プロバイダ別ワーカーコマンド解決関数です
+    resolve_worker_command_templates,
+    # 設定DoDコマンド順次実行関数です
+    run_configured_dod_commands,
     # 常駐オーケストレーターデーモンメインループ関数です
     run_master_orchestrator_daemon,
 )
@@ -379,13 +391,14 @@ class TestMasterOrchestratorDaemonUnit(unittest.TestCase):
                 "branch_type": "feat",
                 "compliant_branch_name": "feat/antigravity-2.0/issue-30/stateless-worker-check",
             }
-            # stage_a ワーカーを実行します
+            # stage_a ワーカーを実行します（オフライン単体検証のため allow_builtin_fallback=True を明示）
             w_res = execute_stateless_worker_stage(
                 stage_name="stage_a",
                 issue_info=sample_issue,
                 repo_root=tmp_root,
                 agent_role="ROLE-PM",
                 pbi_id="PBI-030",
+                allow_builtin_fallback=True,
             )
             # 終了コードが0であることを確認します
             self.assertEqual(w_res["returncode"], 0)
@@ -412,6 +425,7 @@ class TestMasterOrchestratorDaemonUnit(unittest.TestCase):
                 now_jst=datetime(2026, 11, 5, 6, 0, tzinfo=JST),
                 drafter_role="ROLE-PM",
                 reviewer_role="ROLE-PM",
+                allow_builtin_fallback=True,
             )
             # ステータスが GATE_REJECTED_SKIPPED であることを確認します
             self.assertEqual(self_cycle["status"], "GATE_REJECTED_SKIPPED")
@@ -637,7 +651,7 @@ class TestMasterOrchestratorDaemonSystem(unittest.TestCase):
                 # 該当時刻を返却します
                 return times.get(iteration, datetime(2026, 11, 5, 18, 0, tzinfo=JST))
 
-            # 常駐オーケストレーターデーモン（FN-AUT-007）を --issues-json 省略（github_fetcher経由の自動取得・並行上限1件）で3サイクル連続実行します
+            # 常駐オーケストレーターデーモン（FN-AUT-007）を --issues-json 省略（github_fetcher経由の自動取得・並行上限1件・シミュレーション明示）で3サイクル連続実行します
             summary = run_master_orchestrator_daemon(
                 repo_root=tmp_root,
                 issues=None,
@@ -650,6 +664,7 @@ class TestMasterOrchestratorDaemonSystem(unittest.TestCase):
                 drafter_role="ROLE-PM",
                 reviewer_role="ROLE-ARCH",
                 developer_role="ROLE-DEV",
+                allow_builtin_fallback=True,
             )
 
             # 3サイクル実行されたことを確認します
@@ -702,7 +717,7 @@ class TestMasterOrchestratorDaemonSystem(unittest.TestCase):
             )
             # 状態ファイルパスを設定します
             cli_state = cli_root / "state.json"
-            # サブプロセスで run-daemon --once --no-github-fetch を実行します
+            # サブプロセスで run-daemon --once --no-github-fetch --simulate-workers を実行します
             proc = subprocess.run(
                 [
                     sys.executable,
@@ -715,6 +730,7 @@ class TestMasterOrchestratorDaemonSystem(unittest.TestCase):
                     "--no-github-fetch",
                     "--max-concurrent-issues",
                     "1",
+                    "--simulate-workers",
                     "--once",
                 ],
                 capture_output=True,
@@ -768,6 +784,506 @@ class TestMasterOrchestratorDaemonSystem(unittest.TestCase):
             header = f.read(5)
         # PDFヘッダを確認します
         self.assertEqual(header, b"%PDF-")
+
+
+# @test TEST-UT-009
+# 汎用CLIエージェントプロバイダ解決・ワーカーコマンド配線・フェイルファスト統制（Issue #26 / PBI-023）の単体テストクラスです
+class TestCliAgentProviderAndFailFastUnit(unittest.TestCase):
+    # テスト用の一時リポジトリ構造をセットアップする補助メソッドです
+    def _setup_temp_repo(self, tmp_root: Path) -> None:
+        # テンプレートディレクトリを作成します
+        (tmp_root / "docs" / "templates").mkdir(parents=True, exist_ok=True)
+        # バックログディレクトリを作成します
+        (tmp_root / "docs" / "backlog" / "todo").mkdir(parents=True, exist_ok=True)
+        # スクリプトディレクトリを作成します
+        (tmp_root / "scripts").mkdir(parents=True, exist_ok=True)
+        # 日報テンプレートをコピーします
+        (tmp_root / "docs" / "templates" / "tpl_96_daily_report.md").write_text(
+            (REPO_ROOT / "docs" / "templates" / "tpl_96_daily_report.md").read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
+        # 週報テンプレートをコピーします
+        (tmp_root / "docs" / "templates" / "tpl_97_weekly_report.md").write_text(
+            (REPO_ROOT / "docs" / "templates" / "tpl_97_weekly_report.md").read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
+        # 設定ファイルをコピーします
+        (tmp_root / "scripts" / "autonomous_config.json").write_text(
+            (REPO_ROOT / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
+
+    # AC-1 & AC-3: 複数CLIエージェントプロバイダ（antigravity, claude-code, github-copilot, local-llm）の解決とテンプレート取得の検証メソッドです
+    def test_multi_provider_resolution_and_command_templates(self) -> None:
+        # 一時ディレクトリを作成して検証します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートパスを取得します
+            tmp_root = Path(tmp_dir)
+            # テンプレートと設定を配置します
+            self._setup_temp_repo(tmp_root)
+
+            # 1. 各プロバイダのバイナリが PATH 上で見つかる場合（which_fn モック）の解決結果を検証します
+            for prov, expected_bin in [
+                ("antigravity", "/mock/bin/agy"),
+                ("claude-code", "/mock/bin/claude"),
+                ("github-copilot", "/mock/bin/copilot"),
+                ("local-llm", "/mock/bin/ollama"),
+            ]:
+                # which_fn にモック関数を渡して解決を実行します
+                info = resolve_agent_cli_executable(
+                    repo_root=tmp_root,
+                    agent_provider=prov,
+                    which_fn=lambda cmd, eb=expected_bin: eb,
+                )
+                # 利用可能フラグがTrueであることを確認します
+                self.assertTrue(info["available"])
+                # プロバイダ名が一致することを確認します
+                self.assertEqual(info["provider"], prov)
+                # 解決された実行ファイルパスが一致することを確認します
+                self.assertEqual(info["executable_path"], expected_bin)
+                # ワーカーコマンドテンプレートが stage_a と stage_b の両方を含むことを確認します
+                tpls = resolve_worker_command_templates(repo_root=tmp_root, agent_provider=prov)
+                # stage_a テンプレートが存在することを確認します
+                self.assertIn("stage_a", tpls)
+                # stage_b テンプレートが存在することを確認します
+                self.assertIn("stage_b", tpls)
+                # {cli_bin} プレースホルダが含まれることを確認します
+                self.assertIn("{cli_bin}", tpls["stage_a"])
+
+            # 2. Antigravityエイリアス関数（resolve_agy_executable）の動作を確認します
+            agy_info = resolve_agy_executable(
+                repo_root=tmp_root,
+                which_fn=lambda _cmd: "/mock/bin/agy.exe",
+            )
+            # available が True であることを確認します
+            self.assertTrue(agy_info["available"])
+            # パスが一致することを確認します
+            self.assertEqual(agy_info["executable_path"], "/mock/bin/agy.exe")
+
+    # AC-2: 本番モード（allow_builtin_fallback=False）でCLI未導入時・コマンド未設定時に空振り成功せずフェイルファストする検証メソッドです
+    def test_fail_fast_when_cli_missing_or_unconfigured_in_production_mode(self) -> None:
+        # 一時ディレクトリを作成して検証します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートパスを取得します
+            tmp_root = Path(tmp_dir)
+            # テンプレートと設定を配置します
+            self._setup_temp_repo(tmp_root)
+
+            # テスト対象Issue情報を定義します
+            sample_issue = {
+                "issue_number": 60,
+                "title": "fix: test fail fast on missing cli",
+                "branch_type": "fix",
+                "compliant_branch_name": "fix/antigravity-2.0/issue-60/test-fail-fast",
+            }
+
+            # 1. CLIバイナリが存在しない環境（which_fn が常に None を返す）で本番モード実行したとき
+            missing_res = execute_stateless_worker_stage(
+                stage_name="stage_a",
+                issue_info=sample_issue,
+                repo_root=tmp_root,
+                agent_role="ROLE-PM",
+                pbi_id="PBI-060",
+                agent_provider="antigravity",
+                allow_builtin_fallback=False,
+                which_fn=lambda _cmd: None,
+            )
+            # 空の成功（returncode=0）にならず、returncode=127 で失敗することを確認します
+            self.assertEqual(missing_res["returncode"], 127)
+            # cli_missing フラグが True であることを確認します
+            self.assertTrue(missing_res.get("cli_missing"))
+            # エラーメッセージに [ERR-ENV-004] と導入案内が含まれることを確認します
+            self.assertIn("ERR-ENV-004", missing_res["stderr"])
+            self.assertIn("CLI-AGENT-MISSING", missing_res["stderr"])
+            # 勝手にモックPBIファイルが生成されていないことを確認します
+            self.assertEqual(list((tmp_root / "docs" / "backlog" / "todo").glob("PBI-060*.md")), [])
+
+            # 2. ワーカーコマンド自体が空（未設定）の場合も returncode=127 でフェイルファストすることを確認します
+            unconf_res = execute_stateless_worker_stage(
+                stage_name="stage_a",
+                issue_info=sample_issue,
+                repo_root=tmp_root,
+                agent_role="ROLE-PM",
+                pbi_id="PBI-060",
+                worker_cmd_template="",
+                allow_builtin_fallback=False,
+            )
+            # 終了コードが127であることを確認します
+            self.assertEqual(unconf_res["returncode"], 127)
+            # ERR-ENV-004 が含まれることを確認します
+            self.assertIn("ERR-ENV-004", unconf_res["stderr"])
+
+            # 3. デーモン1サイクル実行時、CLI未導入の場合は空のPRドラフトを作らず CLI_AGENT_MISSING_SKIPPED として escalated_issues に隔離されることを確認します
+            cycle_res = execute_master_daemon_cycle(
+                repo_root=tmp_root,
+                issues=[
+                    {
+                        "number": 60,
+                        "title": "fix: test fail fast on missing cli",
+                        "state": "open",
+                        "labels": ["bug"],
+                        "blocked_by": [],
+                    }
+                ],
+                state={},
+                now_jst=datetime(2026, 11, 5, 7, 30, tzinfo=JST),
+                allow_builtin_fallback=False,
+                which_fn=lambda _cmd: None,
+                verbose=False,
+            )
+            # ステータスが CLI_AGENT_MISSING_SKIPPED であることを確認します
+            self.assertEqual(cycle_res["status"], "CLI_AGENT_MISSING_SKIPPED")
+            # Issue #60 が completed_issues ではなく escalated_issues に登録されていることを確認します
+            self.assertEqual(cycle_res["state"]["completed_issues"], [])
+            self.assertIn(60, cycle_res["state"]["escalated_issues"])
+            # 空のPRドラフトが1件も生成されていないことを確認します
+            self.assertEqual(cycle_res["state"]["generated_prs"], [])
+            # 4. Unicode文字（byte 0xefを含む日本語等）を出力するサブプロセスがWindows等でUnicodeDecodeErrorを起こさず正常にUTF-8デコードされることを確認します
+            utf8_res = execute_stateless_worker_stage(
+                stage_name="stage_a",
+                issue_info={"issue_number": 88, "title": "テスト課題（マルチバイト文字列）"},
+                repo_root=tmp_root,
+                agent_role="ROLE-PM",
+                pbi_id="PBI-088",
+                worker_cmd_template=f'"{sys.executable}" -c "import sys; sys.stdout.write(\'日本語UTF-8出力テスト: OK\\n\'); sys.stderr.write(\'日本語警告: \\u26a0\\n\')"',
+                allow_builtin_fallback=False,
+            )
+            # 終了コード0であることを確認します
+            self.assertEqual(utf8_res["returncode"], 0)
+            # 標準出力が文字化け・クラッシュせず取得できていることを確認します
+            self.assertIn("日本語UTF-8出力テスト: OK", utf8_res["stdout"])
+            # 標準エラー出力が正常に取得できていることを確認します
+            self.assertIn("日本語警告", utf8_res["stderr"])
+
+    # AC-1 & AC-3: 同番号PBI重複時のIssue番号識別および完了済みステージの冪等レジュームの検証メソッドです
+    def test_pbi_issue_matching_and_idempotent_stage_resume(self) -> None:
+        # 一時ディレクトリを作成して検証します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートパスを取得します
+            tmp_root = Path(tmp_dir)
+            # テンプレートと設定を配置します
+            self._setup_temp_repo(tmp_root)
+            # 完了済みPBI格納ディレクトリを作成します
+            done_dir = tmp_root / "docs" / "backlog" / "done"
+            # ディレクトリを作成します
+            done_dir.mkdir(parents=True, exist_ok=True)
+
+            # 1. 同一PBI番号（PBI-023）が複数Issue向けに存在する場合の識別を確認します
+            pbi_issue_26 = done_dir / "PBI-023_fix_autonomous_daemon_worker_wiring.md"
+            # Issue #26向けのPBIファイルを書き出します
+            pbi_issue_26.write_text(
+                "# [PBI-023] Fix wiring (Issue #26)\n",
+                encoding="utf-8",
+            )
+            # Issue #23向けの規約準拠・完了済みPBIファイルを作成します
+            pbi_issue_23 = done_dir / "PBI-023_narrative_slide_storyline_skill.md"
+            # Issue #23向けの完了済みPBI本文を書き出します
+            pbi_issue_23.write_text(
+                """---
+pbi_id: "PBI-023"
+title: "Narrative storyline skill"
+type: "feat"
+status: "done"
+priority: "high"
+related_req_ids: ["REQ-FNC-001"]
+related_mod_ids: ["MOD-SRV-001"]
+related_test_ids: ["TEST-UT-009"]
+---
+
+# [PBI-023] Narrative storyline skill
+
+## 1. ユーザーストーリー / 背景 (Why & Who)
+- **として (As a):** メンテナー
+- **〜したい (I want to):** Issue #23 を完了させたい
+- **なぜなら (So that):** ナラティブ品質を向上するため
+
+## 2. スコープと仕様概要 (What)
+### 2.1 やること (In Scope)
+- スキル改善
+
+### 2.2 やらないこと (Out of Scope)
+- なし
+
+## 3. 受け入れ基準 (Acceptance Criteria)
+- [x] **AC-1:** Given 前提条件において, When 処理を実行したとき, Then 終了コード0で完了すること。
+
+## 4. 影響範囲・技術的メモ (Impact & Notes)
+- なし
+
+## 5. 実行ログ・トレーサビリティ記録 (AI記入欄)
+- なし
+""",
+                encoding="utf-8",
+            )
+
+            # issue_number=23 を指定すると Issue #23 のPBIが選ばれることを確認します
+            matched_23 = discover_generated_pbi_path(tmp_root, "PBI-023", issue_number=23)
+            # パスが Issue #23 用と一致することを確認します
+            self.assertEqual(matched_23, pbi_issue_23)
+            # issue_number=26 を指定すると Issue #26 のPBIが選ばれることを確認します
+            matched_26 = discover_generated_pbi_path(tmp_root, "PBI-023", issue_number=26)
+            # パスが Issue #26 用と一致することを確認します
+            self.assertEqual(matched_26, pbi_issue_26)
+
+            # 2. 既に done/ 配下に全AC完了済みのPBIがある場合、subprocess.run を呼ばず Stage A/B が冪等レジュームされることを確認します
+            failing_cmd = f'"{sys.executable}" -c "import sys; sys.exit(9)"'
+            # subprocess.run をモック化して再実行されないことを検証します
+            with patch("autonomous_daemon.subprocess.run") as mock_run:
+                # Stage A を本番モードで実行します
+                res_a = execute_stateless_worker_stage(
+                    stage_name="stage_a",
+                    issue_info={"issue_number": 23, "title": "Narrative storyline skill"},
+                    repo_root=tmp_root,
+                    agent_role="ROLE-PM",
+                    pbi_id="PBI-023",
+                    worker_cmd_template=failing_cmd,
+                    allow_builtin_fallback=False,
+                )
+                # Stage B を本番モードで実行します
+                res_b = execute_stateless_worker_stage(
+                    stage_name="stage_b",
+                    issue_info={"issue_number": 23, "title": "Narrative storyline skill"},
+                    repo_root=tmp_root,
+                    agent_role="ROLE-DEV",
+                    pbi_path=pbi_issue_23,
+                    pbi_id="PBI-023",
+                    worker_cmd_template=failing_cmd,
+                    allow_builtin_fallback=False,
+                )
+                # サブプロセスが1回も起動されていないことを確認します
+                mock_run.assert_not_called()
+            # Stage A が終了コード0でレジューム完了していることを確認します
+            self.assertEqual(res_a["returncode"], 0)
+            # Stage A の対象PBIが正しく解決されていることを確認します
+            self.assertEqual(Path(res_a["pbi_path"]), pbi_issue_23)
+            # Stage B が終了コード0でレジューム完了していることを確認します
+            self.assertEqual(res_b["returncode"], 0)
+
+    # AC-1 & AC-3: DoD検証コマンドのDockerルーティング、Pythonパス置換、およびUTF-8 BOM状態ファイル読み込みの検証メソッドです
+    def test_dod_docker_routing_and_bom_state_loading(self) -> None:
+        # 一時ディレクトリを作成して検証します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートパスを取得します
+            tmp_root = Path(tmp_dir)
+            # テンプレートと設定を配置します
+            self._setup_temp_repo(tmp_root)
+
+            # 1. docker-compose.yml が存在するホスト環境では npm / python3 DoDコマンドが docker compose run --rm app 経由に変換されることを確認します
+            compose_file = tmp_root / "docker-compose.yml"
+            # ダミーの compose ファイルを配置します
+            compose_file.write_text("services:\n  app:\n    image: node:22\n", encoding="utf-8")
+            # 実行されたコマンド文字列を収集するリストです
+            captured_cmds = []
+
+            # subprocess.run の代わりにコマンド文字列を記録して成功を返すダミー関数です
+            def _fake_subproc_run(cmd: str, **_kwargs: Any) -> subprocess.CompletedProcess:
+                # 渡されたコマンド文字列を記録します
+                captured_cmds.append(cmd)
+                # 正常終了レスポンスを返します
+                return subprocess.CompletedProcess(args=cmd, returncode=0, stdout=b"ok", stderr=b"")
+
+            # コンテナ外・docker利用可能状態をモック化して実行します
+            with (
+                patch("autonomous_daemon.is_running_in_container", return_value=False),
+                patch("autonomous_daemon.shutil.which", return_value="/usr/bin/docker"),
+                patch("autonomous_daemon.subprocess.run", side_effect=_fake_subproc_run),
+            ):
+                # DoDコマンドを実行します
+                ok_docker, _ = run_configured_dod_commands(
+                    repo_root=tmp_root,
+                    issue_info={"issue_number": 26},
+                    dod_commands=[
+                        "npm run build",
+                        "python3 -m unittest discover -s tests",
+                    ],
+                )
+            # DoD検証が成功することを確認します
+            self.assertTrue(ok_docker)
+            # 2件のコマンドがすべて docker compose run --rm app 経由へ変換されていることを確認します
+            self.assertEqual(
+                captured_cmds,
+                [
+                    "docker compose run --rm app npm run build",
+                    "docker compose run --rm app python3 -m unittest discover -s tests",
+                ],
+            )
+
+            # 2. docker-compose.yml が無いホスト環境では python3 が現在の実行インタプリタへ置換されることを確認します
+            compose_file.unlink()
+            # 収集リストをクリアします
+            captured_cmds.clear()
+            # コンテナ外状態をモック化して実行します
+            with (
+                patch("autonomous_daemon.is_running_in_container", return_value=False),
+                patch("autonomous_daemon.subprocess.run", side_effect=_fake_subproc_run),
+            ):
+                # python3 コマンドを実行します
+                ok_local, _ = run_configured_dod_commands(
+                    repo_root=tmp_root,
+                    issue_info={"issue_number": 26},
+                    dod_commands=["python3 -c 'print(1)'"],
+                )
+            # DoD検証が成功することを確認します
+            self.assertTrue(ok_local)
+            # 先頭が現在の sys.executable に置換されていることを確認します
+            self.assertTrue(captured_cmds[0].startswith(f'"{sys.executable}" '))
+
+            # 3. UTF-8 BOM（\ufeff）付きで保存された daemon_state.json でもクラッシュせず読み込めることを確認します
+            state_path = tmp_root / "docs" / "reports" / "daemon_state.json"
+            # 親ディレクトリを作成します
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            # BOM付きUTF-8（utf-8-sig）で状態ファイルを書き込みます
+            state_path.write_text(
+                json.dumps({"completed_issues": [26], "escalated_issues": []}, ensure_ascii=False, indent=2),
+                encoding="utf-8-sig",
+            )
+            # デーモンを1サイクル実行してBOM付きJSONの読み込みが成功することを確認します
+            bom_summary = run_master_orchestrator_daemon(
+                repo_root=tmp_root,
+                issues=[],
+                state_json_path=state_path,
+                max_iterations=1,
+                fetch_github_issues=False,
+                allow_builtin_fallback=True,
+                verbose=False,
+            )
+            # 読み込まれた completed_issues が保持されていることを確認します
+            self.assertEqual(bom_summary["completed_issues"], [26])
+
+
+# @test TEST-ST-015
+# カスタムCLIワーカーコマンドの実プロセス配線・PBI自動探索・DoD検証コマンド順次実行の総合テストクラスです
+class TestEndToEndWorkerWiringAndDodSystem(unittest.TestCase):
+    # AC-1 & AC-3: 外部CLIワーカーサブプロセスによるPBI生成・Stage B実行・DoD検証コマンド実行の一気通貫テストです
+    def test_real_subprocess_worker_commands_and_dod_commands_wiring(self) -> None:
+        # 一時ディレクトリを作成して検証します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートパスを取得します
+            tmp_root = Path(tmp_dir)
+            # テンプレートディレクトリを作成します
+            (tmp_root / "docs" / "templates").mkdir(parents=True, exist_ok=True)
+            # バックログディレクトリを作成します
+            (tmp_root / "docs" / "backlog" / "todo").mkdir(parents=True, exist_ok=True)
+            # スクリプトディレクトリを作成します
+            (tmp_root / "scripts").mkdir(parents=True, exist_ok=True)
+            # 日報テンプレートをコピーします
+            (tmp_root / "docs" / "templates" / "tpl_96_daily_report.md").write_text(
+                (REPO_ROOT / "docs" / "templates" / "tpl_96_daily_report.md").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            # 週報テンプレートをコピーします
+            (tmp_root / "docs" / "templates" / "tpl_97_weekly_report.md").write_text(
+                (REPO_ROOT / "docs" / "templates" / "tpl_97_weekly_report.md").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+
+            # 実際の外部CLIエージェントの動作を模倣するPythonワーカークリプトを作成します
+            mock_cli_script = tmp_root / "scripts" / "mock_cli_agent.py"
+            # Stage A では規約準拠のPBIファイルを生成し、Stage B ではマーカーファイルを書き出すスクリプトを保存します
+            mock_cli_script.write_text(
+                """#!/usr/bin/env python3
+import sys
+from pathlib import Path
+
+stage = sys.argv[1]
+issue_num = int(sys.argv[2])
+pbi_id = sys.argv[3]
+repo = Path.cwd()
+
+if stage == "stage_a":
+    pbi_file = repo / "docs" / "backlog" / "todo" / f"{pbi_id}_wired_task.md"
+    pbi_file.parent.mkdir(parents=True, exist_ok=True)
+    pbi_file.write_text(f'''---
+pbi_id: "{pbi_id}"
+title: "Wired CLI Task #{issue_num}"
+type: "bugfix"
+status: "todo"
+priority: "high"
+related_req_ids: ["REQ-FNC-013"]
+related_mod_ids: ["MOD-AUT-001"]
+related_test_ids: ["TEST-UT-009"]
+---
+
+# [{pbi_id}] Wired CLI Task #{issue_num}
+
+## 1. ユーザーストーリー / 背景 (Why & Who)
+- **として (As a):** メンテナー
+- **〜したい (I want to):** Issue #{issue_num} を解決したい
+- **なぜなら (So that):** 品質を担保するため
+
+## 2. スコープと仕様概要 (What)
+### 2.1 やること (In Scope)
+- ワーカー配線の検証
+
+### 2.2 やらないこと (Out of Scope)
+- なし
+
+## 3. 受け入れ基準 (Acceptance Criteria)
+- [ ] **AC-1:** Given 前提条件において, When 処理を実行したとき, Then 終了コード0で完了すること。
+
+## 4. 影響範囲・技術的メモ (Impact & Notes)
+- なし
+
+## 5. 実行ログ・トレーサビリティ記録 (AI記入欄)
+- なし
+''', encoding="utf-8")
+elif stage == "stage_b":
+    marker = repo / "stage_b_executed.txt"
+    marker.write_text(f"Stage B completed for {pbi_id}\\n", encoding="utf-8")
+""",
+                encoding="utf-8",
+            )
+
+            # 設定ファイルにサブプロセスワーカーコマンドとDoD検証コマンドを設定します
+            cfg = json.loads((REPO_ROOT / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"))
+            # テスト用の python 実行パスを取得します
+            py_exe = Path(sys.executable).as_posix()
+            # stage_a と stage_b のコマンドテンプレートを設定します
+            cfg["daemon"]["worker_commands"] = {
+                "stage_a": f'"{py_exe}" scripts/mock_cli_agent.py stage_a {{issue_number}} {{pbi_id}}',
+                "stage_b": f'"{py_exe}" scripts/mock_cli_agent.py stage_b {{issue_number}} {{pbi_id}}',
+            }
+            # Stage B で生成された stage_b_executed.txt の存在を検証する DoD コマンドを設定します
+            cfg["daemon"]["dod_commands"] = [
+                f'"{py_exe}" -c "import pathlib, sys; sys.exit(0 if pathlib.Path(\'stage_b_executed.txt\').is_file() else 1)"'
+            ]
+            # 設定ファイルを一時リポジトリへ保存します
+            (tmp_root / "scripts" / "autonomous_config.json").write_text(
+                json.dumps(cfg, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+
+            # 本番モード（allow_builtin_fallback=False, worker_runner=None）でデーモンを1サイクル実行します
+            summary = run_master_orchestrator_daemon(
+                repo_root=tmp_root,
+                issues=[
+                    {
+                        "number": 77,
+                        "title": "fix: verify real worker and dod command wiring",
+                        "state": "open",
+                        "labels": ["bug"],
+                        "blocked_by": [],
+                    }
+                ],
+                max_iterations=1,
+                allow_builtin_fallback=False,
+                verbose=False,
+            )
+            # Issue #77 が完了していることを確認します
+            self.assertEqual(summary["completed_issues"], [77])
+            # Stage B のサブプロセスが実際に実行されてマーカーファイルが生成されたことを確認します
+            self.assertTrue((tmp_root / "stage_b_executed.txt").is_file())
+            # PRドラフトが生成されたことを確認します
+            self.assertEqual(len(summary["generated_prs"]), 1)
+
+            # DoDコマンドが失敗した場合に DOD_FAILED_SKIPPED になることも確認します
+            ok_dod, _ = run_configured_dod_commands(
+                repo_root=tmp_root,
+                issue_info={"issue_number": 77},
+                dod_commands=[f'"{py_exe}" -c "import sys; sys.exit(1)"'],
+            )
+            # DoD判定がFalseとなることを確認します
+            self.assertFalse(ok_dod)
 
 
 # テストスクリプト直接実行時のエントリポイントです

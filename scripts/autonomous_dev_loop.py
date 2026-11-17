@@ -527,6 +527,19 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_daemon.add_argument("--no-github-fetch", action="store_true", help="GitHub REST APIからのIssue自動取得を無効化します")
     # 1度に並行して取り組む最大Issue数引数を追加します（デフォルト: 1）
     p_daemon.add_argument("--max-concurrent-issues", type=int, default=1, help="1度に並行して取り組む最大Issue数（デフォルト: 1）")
+    # 使用するCLIエージェントプロバイダ名引数を追加します
+    p_daemon.add_argument(
+        "--agent-provider",
+        type=str,
+        default=None,
+        help="使用するCLIエージェントプロバイダ名（antigravity | claude-code | github-copilot | local-llm | custom）",
+    )
+    # オフライン検証・テスト用のシミュレーションワーカー許可フラグを追加します
+    p_daemon.add_argument(
+        "--simulate-workers",
+        action="store_true",
+        help="外部CLIエージェントを呼ばず内蔵シミュレーションワーカーを実行します（オフライン検証・テスト用）",
+    )
     # 状態保存先JSONファイルパス引数を追加します
     p_daemon.add_argument("--state-json", type=Path, default=None, help="デーモン状態保存先JSONファイルパス")
     # 最大反復回数引数を追加します
@@ -614,6 +627,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             max_concurrent_issues=args.max_concurrent_issues,
             github_repo=args.github_repo,
             fetch_github_issues=not args.no_github_fetch,
+            agent_provider=args.agent_provider,
+            allow_builtin_fallback=args.simulate_workers,
             verbose=not args.quiet,
         )
         # 実行結果をJSON出力します

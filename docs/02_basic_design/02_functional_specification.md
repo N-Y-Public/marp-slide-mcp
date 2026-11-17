@@ -2,9 +2,9 @@
 id: DOC-BD-002
 title: 機能仕様書
 doc_type: basic_design
-version: 1.4.0
+version: 1.5.0
 status: Approved
-date: 2026-11-09
+date: 2026-11-10
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -34,6 +34,7 @@ tags:
 | 1.2.0 | 2026-11-08 | PBI-020 | 中見出しスライド生成および章別目次機能（FNC-012）の追加 |
 | 1.3.0 | 2026-11-08 | PBI-021 | 中見出しスライドの表示位置・機密表示配置・リンクHTML化・4:3比率適用の品質是正 |
 | 1.4.0 | 2026-11-09 | PBI-022 | 常駐Pythonオーケストレーターによる24H365D自律開発デーモン機能（FNC-013）の追加 |
+| 1.5.0 | 2026-11-10 | PBI-023 | FNC-013への汎用CLIエージェントプロバイダ配線および空振り成功防止（フェイルファスト統制）の反映 |
 
 # 2 機能仕様
 
@@ -178,7 +179,7 @@ MCPツール（`generate_slide_deck`, `get_slide_deck`, `insert_slide`, `update_
 | 概要 | 常駐デーモンループによる定時レポート自動生成、メンテナー指示定期スキャン、工程別ステートレスAIワーカー起動、独立ゲート審査強制、DoD自動検証、PR生成、および次Issueへの連続自律遷移 |
 
 ### 2.13.1 振る舞い
-常駐Pythonデーモン（`scripts/autonomous_daemon.py` および `scripts/autonomous_dev_loop.py run-daemon`）がメインループを継続実行する。各サイクルにおいてJST現在時刻を監視し、日報スケジュール（`07:30`, `11:50`, `18:00`）および週報スケジュール（水曜 `16:00`）の到来時に未発行であればAIを介さず直接レポートを生成して発行済みスロットを記録する。次に `docs/reports/daily/` 配下の日報ファイルからメンテナー指示タグをスキャンして状態管理データへ反映する。`--issues-json` が未指定（デフォルト）の場合は GitHub REST API から対象リポジトリ（`N-Y-Public/marp-slide-mcp`）の Open Issue 一覧を自動取得し、1度に並行して取り組むIssue数の上限（デフォルト `max_concurrent_issues = 1`）に従って未着手Issueから最優先タスクを1件選定する。選定されたIssueに対して、Stage A（PBI起票）、Stage A→B独立ゲート審査（`ROLE-PM` とは異なる `ROLE-ARCH` による審査）、Stage B（設計・実装・テスト）をそれぞれ独立したステートレスAIワーカープロセスとして起動・破棄する。Stage B完了後にDoD検証（ビルド・自動テスト・`verify_rtm.py`）および事前アカウント検証ゲートを実行し、合格時は `.github/pull_request_template.md` 準拠のPRドラフトを生成して当該Issueを完了記録し、停止せず次の未対応Issueへ自動遷移する。インターフェース詳細は [[03_external_interface_specification#2.13 EXT-CLI-005 autonomous_daemon|EXT-CLI-005]] を参照する。
+常駐Pythonデーモン（`scripts/autonomous_daemon.py` および `scripts/autonomous_dev_loop.py run-daemon`）がメインループを継続実行する。各サイクルにおいてJST現在時刻を監視し、日報スケジュール（`07:30`, `11:50`, `18:00`）および週報スケジュール（水曜 `16:00`）の到来時に未発行であればAIを介さず直接レポートを生成して発行済みスロットを記録する。次に `docs/reports/daily/` 配下の日報ファイルからメンテナー指示タグをスキャンして状態管理データへ反映する。`--issues-json` が未指定（デフォルト）の場合は GitHub REST API から対象リポジトリ（`N-Y-Public/marp-slide-mcp`）の Open Issue 一覧を自動取得し、1度に並行して取り組むIssue数の上限（デフォルト `max_concurrent_issues = 1`）に従って未着手Issueから最優先タスクを1件選定する。選定されたIssueに対して、`scripts/autonomous_config.json` の `agent_providers`（`antigravity`, `claude-code`, `github-copilot`, `local-llm`, `custom`）または `worker_commands` からCLIエージェント実行パスおよびコマンドテンプレートを解決し、Stage A（PBI起票）、Stage A→B独立ゲート審査（`ROLE-PM` とは異なる `ROLE-ARCH` による審査）、Stage B（設計・実装・テスト）をそれぞれ独立したステートレスAIワーカープロセスとして起動・破棄する。本番モードにおいてCLIバイナリが未導入（終了コード `127`）またはワーカーが非ゼロ終了した場合、空の成功（`returncode: 0`）へ暗黙フォールバックせず導入案内メッセージとともに対象Issueを `escalated_issues` に隔離する。Stage B完了後に設定済みの `dod_commands`（ビルド・自動テスト・`verify_rtm.py`）および事前アカウント検証ゲートを実行し、合格時は `.github/pull_request_template.md` 準拠のPRドラフトを生成して当該Issueを完了記録し、停止せず次の未対応Issueへ自動遷移する。インターフェース詳細は [[03_external_interface_specification#2.13 EXT-CLI-005 autonomous_daemon|EXT-CLI-005]] を参照する。
 
 # 3 業務フローおよび状態遷移
 

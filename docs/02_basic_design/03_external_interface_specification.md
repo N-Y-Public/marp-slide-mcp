@@ -2,9 +2,9 @@
 id: DOC-BD-003
 title: 外部I/F仕様書
 doc_type: basic_design
-version: 1.2.0
+version: 1.3.0
 status: Approved
-date: 2026-11-09
+date: 2026-11-10
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -34,6 +34,7 @@ tags:
 | 1.0.0 | 2026-11-04 | PBI-016 | 規約 DOC-GOV-003 準拠への再編および意味／形式仕様の分離 |
 | 1.1.0 | 2026-11-07 | PBI-019 | 24H365D自律開発統制CLI（EXT-CLI-003）および日報・週報生成CLI（EXT-CLI-004）の追加 |
 | 1.2.0 | 2026-11-09 | PBI-022 | 常駐PythonオーケストレーターデーモンCLI（EXT-CLI-005）の追加 |
+| 1.3.0 | 2026-11-10 | PBI-023 | EXT-CLI-005へのCLIエージェントプロバイダ指定（`--agent-provider`）およびシミュレーション指定（`--simulate-workers`）の追加 |
 
 # 2 外部インターフェース
 
@@ -285,7 +286,7 @@ tags:
 ### 2.13.1 入力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `EXT-CLI-005-IN01` | デーモン起動パラメータ | 反復回数上限、ポーリング秒数、GitHub自動取得対象リポジトリ、並行Issue上限（既定値 `1`）、任意のローカルIssue JSONパス、および状態保存パス | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+| `EXT-CLI-005-IN01` | デーモン起動パラメータ | 反復回数上限、ポーリング秒数、GitHub自動取得対象リポジトリ、並行Issue上限（既定値 `1`）、CLIエージェントプロバイダ名（`--agent-provider`）、オフラインシミュレーションフラグ（`--simulate-workers`）、任意のローカルIssue JSONパス、および状態保存パス | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
 
 ### 2.13.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |

@@ -35,6 +35,10 @@ case "$COMMAND" in
     marp)
         docker compose run --rm app npx @marp-team/marp-cli "$@"
         ;;
+    daemon)
+        echo "🤖 Starting 24H365D Autonomous Orchestrator Daemon (Host CLI Agent + Docker DoD Bridge)..."
+        python3 scripts/autonomous_daemon.py "$@"
+        ;;
     unlock-worktrees)
         echo "🔓 Releasing branch locks on all secondary worktrees (detaching HEAD)..."
         git worktree list --porcelain | grep '^worktree ' | cut -d' ' -f2- | tail -n +2 | while read -r wt; do
@@ -51,6 +55,7 @@ case "$COMMAND" in
         echo "  ./dev.sh run <cmd>        - Run command in container"
         echo "  ./dev.sh npm <args>       - Run npm inside container"
         echo "  ./dev.sh marp <args>      - Run marp inside container"
+        echo "  ./dev.sh daemon [args]    - Run 24H365D autonomous orchestrator daemon with host CLI agent"
         echo "  ./dev.sh unlock-worktrees - Release branch locks across worktrees for IDE checkout"
         ;;
 esac

@@ -2,9 +2,9 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.5.0
+version: 1.6.0
 status: Approved
-date: 2026-11-09
+date: 2026-11-10
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -37,6 +37,7 @@ tags:
 | 1.3.0 | 2026-11-08 | PBI-020 | 中見出しスライド解決処理（FN-SRV-009）の追加 |
 | 1.4.0 | 2026-11-08 | PBI-021 | 中見出しスライドのHTMLセマンティックタグ直接出力および生Markdown露出根絶論理の追加 |
 | 1.5.0 | 2026-11-09 | PBI-022 | 常駐Pythonオーケストレーターデーモン（PRG-AUT-003, FN-AUT-005, FN-AUT-006, FN-AUT-007）の追加 |
+| 1.6.0 | 2026-11-10 | PBI-023 | FN-AUT-006およびFN-AUT-007への汎用CLIエージェントプロバイダ解決・フェイルファスト統制・DoD検証自動配線の反映 |
 
 # 2 プログラム
 
@@ -718,13 +719,17 @@ tags:
 | `FN-AUT-006-OUT01` | ワーカー実行結果 | 独立ワーカーセッションの終了コード、生成PBIパス、および標準出力ログ | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
 
 #### 2.9.2.3 処理論理
-1. 対象工程（`stage_a` 起票、`review_gate` 独立審査、`stage_b` 実装）に対応するプロンプトおよびコマンドテンプレートを構築する。
-2. 新規サブプロセス（`agy` CLI / SDK または設定済みワーカーコマンド）を独立セッションとして起動し、完了まで待機する。
-3. 工程完了後にサブプロセスを終了させてコンテキストを完全に破棄し、実行結果（終了コード・出力パス）を返却する。
+1. カスタムワーカーランナー（`worker_runner`）が注入されていない場合、選択されたCLIエージェントプロバイダ（`antigravity`, `claude-code`, `github-copilot`, `local-llm`, `custom`）または `worker_commands` から対象工程（`stage_a` 起票、`review_gate` 独立審査、`stage_b` 実装）のコマンドテンプレートを解決する。
+2. コマンドテンプレート内の `{cli_bin}` プレースホルダまたは先頭コマンドに対して `resolve_agent_cli_executable` を実行し、環境変数オーバーライド、システム `PATH`、またはOS別の標準インストール先から実行ファイルパスを検証・解決する。
+3. 本番実行モード（`allow_builtin_fallback=False` が既定値）において、コマンドテンプレートが未設定または対象CLIバイナリがホスト上に存在しない場合は、空の成功（`returncode: 0`）や内蔵スタブPBI生成へフォールバックせず、終了コード `127` とCLI導入案内メッセージを返却する。
+4. CLIバイナリが存在する場合は `{cli_bin}`, `{issue_number}`, `{pbi_id}`, `{pbi_path}`, `{agent_role}` を展開して新規サブプロセスを独立セッションとして起動し、完了まで待機する。Windows等のマルチバイト環境での文字コード不一致障害（`UnicodeDecodeError` / CP932）を物理的に排除するため、サブプロセス呼び出し時は `encoding='utf-8', errors='replace'` を強制指定し、標準出力・標準エラーのNull安全（`(proc.stdout or "").strip()`）を保証する。`stage_a` 完了後に `pbi_path` が未確定の場合は `docs/backlog/todo/` または `docs/backlog/in_progress/` から該当 `PBI-xxx*.md` を探索して解決する。
+5. オフライン検証・テスト用に `allow_builtin_fallback=True`（`--simulate-workers`）が明示指定された場合のみ、決定論的シミュレーションワーカーを実行する。
+6. 工程完了後にサブプロセスを終了させてコンテキストを完全に破棄し、実行結果（終了コード・出力パス・標準出力・標準エラー）を返却する。
 
 #### 2.9.2.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
+| CLIバイナリ未導入またはワーカーコマンド未設定（本番モード） | `ERR-ENV-004` | 終了コード `127` と導入案内メッセージを返し、呼び出し元で空PR生成を阻止して保留隔離する |
 | ワーカープロセス異常終了またはタイムアウト | `ERR-SYS-999` | 失敗ステータスとエラーログを返却し呼び出し元でリトライまたは保留遷移を行う |
 
 ### 2.9.3 FN-AUT-007 runMasterOrchestratorDaemon
@@ -737,7 +742,7 @@ tags:
 #### 2.9.3.1 入力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `FN-AUT-007-IN01` | デーモン実行オプション | リポジトリルート、Issueリスト、状態ファイルパス、最大反復回数、およびスリープ間隔 | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+| `FN-AUT-007-IN01` | デーモン実行オプション | リポジトリルート、Issueリスト、状態ファイルパス、最大反復回数、スリープ間隔、CLIエージェントプロバイダ名、およびシミュレーション許可フラグ | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
 
 #### 2.9.3.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
@@ -745,13 +750,13 @@ tags:
 | `FN-AUT-007-OUT01` | デーモン稼働結果辞書 | 総サイクル数、完了Issue番号リスト、保留Issue番号リスト、発行レポート配列、および生成PRドラフト配列 | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
 
 #### 2.9.3.3 処理論理
-1. `SIGINT` および `SIGTERM` シグナルハンドラを登録し、常駐ループ（`while not stop_requested`）を開始する。
+1. `SIGINT` および `SIGTERM` シグナルハンドラを登録し、選択されたCLIエージェントプロバイダ（既定値 `antigravity`）のバイナリ有無をプリフライト検査した上で常駐ループ（`while not stop_requested`）を開始する。
 2. `checkAndEmitScheduledReports`（`FN-AUT-005`）を実行し、定時レポート（日報3回・水曜週報）の到達スロットがあれば即時生成する。
 3. `docs/reports/daily/` 配下の日報ファイルを走査し、`apply_maintainer_feedback`（`FN-AUT-003`）によりメンテナーの非同期指示タグを状態データへ反映する。
 4. `--issues-json` が未指定の場合は GitHub REST API（`/repos/{owner}/{repo}/issues?state=open`）を自動照会して Open Issue 一覧を取得し（Pull Request を除外し本文から依存関係を抽出）、同時並行Issue上限（デフォルト `max_concurrent_issues = 1`）を確認した上で、完了済み（`completed_issues`）およびエスカレーション保留中（`escalated_issues`）を除いた未対応Issueから `select_next_priority_issue`（`FN-AUT-001`）で最優先Issueを1件選定する。
-5. 最優先Issueに対して `executeStatelessWorkerStage`（`FN-AUT-006`）で Stage A ワーカーを起動し、続けて起票者（`ROLE-PM`）とは異なる独立審査者（`ROLE-ARCH`）で `evaluate_stage_a_to_b_gate`（`FN-AUT-002`）を実行する。
+5. 最優先Issueに対して、設定ファイルから解決した `stage_a` ワーカーコマンドテンプレートを渡して `executeStatelessWorkerStage`（`FN-AUT-006`）を起動する。ワーカーが非ゼロ終了した場合（CLI未導入 `127` 含む）はゲート審査へ進まず、リトライまたは `STAGE_A_FAILED_SKIPPED` として `escalated_issues` に隔離する。Stage A が正常終了した場合は起票者（`ROLE-PM`）とは異なる独立審査者（`ROLE-ARCH`）で `evaluate_stage_a_to_b_gate`（`FN-AUT-002`）を実行する。
 6. 審査結果が `REJECT` の場合は最大リトライ回数（2回）まで Stage A を再実行し、超過時または `ESCALATE` 時は当該Issueを `escalated_issues` に記録して次サイクルで別Issueへ自動遷移する。
-7. 審査結果が `PASS` の場合は Stage B ワーカーを新規セッションで起動し、完了後に DoD 検証（ビルド・テスト・`verify_rtm.py`）および `verify_github_identity_gate` を実行する。
+7. 審査結果が `PASS` の場合は、設定ファイルから解決した `stage_b` ワーカーコマンドテンプレートを渡して Stage B ワーカーを新規セッションで起動し、完了後に設定ファイルの `dod_commands`（ビルド・テスト・`verify_rtm.py`）および `verify_github_identity_gate` を実行する。
 8. DoD 合格時は `.github/pull_request_template.md` 準拠のPRドラフトを生成して当該Issueを `completed_issues` に記録し、停止せず次の未対応Issueのサイクルへ遷移する。
 
 #### 2.9.3.4 異常系

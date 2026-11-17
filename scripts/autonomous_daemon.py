@@ -7,7 +7,7 @@
   1. FN-AUT-005 checkAndEmitScheduledReports:
      - 時計監視（JST基準）により日報3回（07:30/11:50/18:00）および水曜週報（16:00）をAIを介さず直接生成し、二重出力を防止
   2. FN-AUT-006 executeStatelessWorkerStage:
-     - 1工程（stage_a / review_gate / stage_b）ごとに新規ステートレスAIワーカープロセスを起動し、完了後にセッションを完全破棄
+     - 汎用CLIエージェント・プロバイダ（Antigravity `agy`、Claude Code `claude`、GitHub Copilot `gh`、ローカル生成AI `ollama` 等）を解決し、1工程ごとに新規ステートレスAIワーカープロセスを起動・破棄（CLI未導入・失敗時は空振り成功を返さずフェイルファスト遮断）
   3. FN-AUT-007 runMasterOrchestratorDaemon:
      - 常駐監視ループ、日報フィードバックスキャン、Issue優先度選定、独立ゲート審査強制、最大リトライ超過スキップ、DoD検証、PR生成、および次Issueへの連続自律遷移を実行
 """
@@ -23,8 +23,12 @@ from datetime import datetime, timedelta, timezone
 import json
 # OS環境変数操作モジュールをインポートします
 import os
+# システムロケール情報取得モジュールをインポートします
+import locale
 # 正規表現モジュールをインポートします
 import re
+# 実行バイナリ検索用モジュールをインポートします
+import shutil
 # OSシグナル捕捉モジュールをインポートします
 import signal
 # 外部プロセス起動モジュールをインポートします
@@ -81,6 +85,20 @@ def _emit_daemon_log(
     print(f"[{ts_str}] {message}", file=sys.stderr, flush=True)
 
 
+# 現在のプロセスがDockerコンテナ内部で実行されているかを判定する補助関数です
+def is_running_in_container() -> bool:
+    # ルート直下の /.dockerenv ファイルが存在する場合はコンテナ内と判定します
+    if Path("/.dockerenv").exists():
+        # Trueを返却します
+        return True
+    # 環境変数でコンテナ実行が明示されている場合もTrueを返します
+    if os.environ.get("DOCKER_CONTAINER") == "1":
+        # Trueを返却します
+        return True
+    # それ以外はホストOS上での実行と判定します
+    return False
+
+
 # デーモン状態辞書を初期値付きで正規化する補助関数です
 def normalize_daemon_state(raw_state: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     # 入力辞書または空辞書を複製します
@@ -109,6 +127,69 @@ def normalize_daemon_state(raw_state: Optional[Dict[str, Any]] = None) -> Dict[s
     return base
 
 
+# 組み込みのCLIエージェントプロバイダ定義辞書を返す補助関数です
+def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
+    # 標準サポートする複数CLIエージェントのプロファイル定義を返却します
+    return {
+        # Google Antigravity CLI (agy) のプロファイルです
+        "antigravity": {
+            "display_name": "Google Antigravity CLI (agy)",
+            "env_var": "AGY_CLI_PATH",
+            "binary_candidates": ["agy", "agy.exe", "agy.cmd"],
+            "install_guide": "Google Antigravity 2.0 IDE を導入するか、`agy install` を実行するか、環境変数 AGY_CLI_PATH に agy 実行ファイルのパスを指定してください。",
+            "worker_commands": {
+                "stage_a": "\"{cli_bin}\" --dangerously-skip-permissions --print \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票のみ) を規約準拠で実行せよ\"",
+                "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
+                "stage_b": "\"{cli_bin}\" --dangerously-skip-permissions --print \"PBI {pbi_id} ({pbi_path}) に対して Stage B (設計書差分更新・規約準拠実装・テスト作成実行・RTM更新) を完遂せよ\"",
+            },
+        },
+        # Anthropic Claude Code CLI (claude) のプロファイルです
+        "claude-code": {
+            "display_name": "Anthropic Claude Code CLI (claude)",
+            "env_var": "CLAUDE_CLI_PATH",
+            "binary_candidates": ["claude", "claude.exe", "claude.cmd"],
+            "install_guide": "Claude Code CLI (`npm install -g @anthropic-ai/claude-code`) を導入するか、環境変数 CLAUDE_CLI_PATH に claude 実行ファイルのパスを指定してください。",
+            "worker_commands": {
+                "stage_a": "\"{cli_bin}\" --dangerously-skip-permissions -p \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票のみ) を規約準拠で実行せよ\"",
+                "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
+                "stage_b": "\"{cli_bin}\" --dangerously-skip-permissions -p \"PBI {pbi_id} ({pbi_path}) に対して Stage B (設計書差分更新・規約準拠実装・テスト作成実行・RTM更新) を完遂せよ\"",
+            },
+        },
+        # GitHub Copilot CLI (gh / copilot) のプロファイルです
+        "github-copilot": {
+            "display_name": "GitHub Copilot CLI (gh copilot / copilot)",
+            "env_var": "COPILOT_CLI_PATH",
+            "binary_candidates": ["copilot", "github-copilot-cli", "gh", "gh.exe"],
+            "install_guide": "GitHub CLI および Copilot 拡張 (`gh extension install github/gh-copilot`) を導入するか、環境変数 COPILOT_CLI_PATH に実行ファイルのパスを指定してください。",
+            "worker_commands": {
+                "stage_a": "\"{cli_bin}\" copilot suggest -t shell \"Issue #{issue_number} ({issue_title}) に対して Stage A ({pbi_id}) を起票せよ\"",
+                "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
+                "stage_b": "\"{cli_bin}\" copilot suggest -t shell \"PBI {pbi_id} ({pbi_path}) に対して Stage B (設計・実装・テスト・RTM更新) を完遂せよ\"",
+            },
+        },
+        # ローカル生成AI (ollama / llama-cli / aider) のプロファイルです
+        "local-llm": {
+            "display_name": "Local Generative AI CLI (ollama / llama-cli)",
+            "env_var": "LOCAL_LLM_CLI_PATH",
+            "binary_candidates": ["ollama", "ollama.exe", "llama-cli", "aider"],
+            "install_guide": "ローカル生成AIランタイム (`ollama` または `aider`) を導入するか、環境変数 LOCAL_LLM_CLI_PATH に実行ファイルのパスを指定してください。",
+            "worker_commands": {
+                "stage_a": "\"{cli_bin}\" run codellama \"Issue #{issue_number} ({issue_title}) に対して Stage A ({pbi_id}) を起票せよ\"",
+                "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
+                "stage_b": "\"{cli_bin}\" run codellama \"PBI {pbi_id} ({pbi_path}) に対して Stage B (設計・実装・テスト・RTM更新) を完遂せよ\"",
+            },
+        },
+        # ユーザー定義カスタムCLIエージェントのプロファイルです
+        "custom": {
+            "display_name": "Custom User-Defined CLI Agent",
+            "env_var": "CUSTOM_AGENT_CLI_PATH",
+            "binary_candidates": [],
+            "install_guide": "環境変数 CUSTOM_AGENT_CLI_PATH または autonomous_config.json の worker_commands に任意のCLIコマンドを設定してください。",
+            "worker_commands": {},
+        },
+    }
+
+
 # 自律開発設定ファイル（autonomous_config.json）を読み込む補助関数です
 def load_autonomous_config(repo_root: Path) -> Dict[str, Any]:
     # 設定ファイルのパスを構築します
@@ -118,6 +199,8 @@ def load_autonomous_config(repo_root: Path) -> Dict[str, Any]:
         # UTF-8で読み込んで辞書を返却します
         return json.loads(cfg_path.read_text(encoding="utf-8"))
     # ファイル不在時のデフォルト設定辞書を返却します
+    default_providers = get_default_agent_providers()
+    # デフォルトの辞書構造を組み立てて返します
     return {
         # 日報設定の既定値です
         "daily_report": {
@@ -155,8 +238,464 @@ def load_autonomous_config(repo_root: Path) -> Dict[str, Any]:
             "poll_interval_seconds": 30,
             "state_file_path": "docs/reports/daemon_state.json",
             "pr_drafts_dir": "docs/reports/pr_drafts",
+            "active_agent_provider": "antigravity",
+            "agent_providers": default_providers,
+            "worker_commands": dict(default_providers["antigravity"]["worker_commands"]),
+            "dod_commands": [
+                "npm run build",
+                "python3 -m unittest discover -s tests -p \"test_*.py\"",
+                "python3 .agents/skills/ipa-traceability-validator/scripts/verify_rtm.py",
+            ],
         },
     }
+
+
+# OS別の標準インストールディレクトリから指定プロバイダのCLI実行ファイルを探索する内部補助関数です
+def _get_os_standard_cli_paths(provider_name: str) -> List[Path]:
+    # 探索パス候補リストを初期化します
+    paths: List[Path] = []
+    # Windows の LOCALAPPDATA / APPDATA 環境変数を取得します
+    local_app = os.environ.get("LOCALAPPDATA", "")
+    # APPDATA 環境変数を取得します
+    roaming_app = os.environ.get("APPDATA", "")
+    # ユーザーホームディレクトリを取得します
+    home_dir = Path.home()
+
+    # Antigravity (agy) の標準インストール先候補を追加します
+    if provider_name == "antigravity":
+        # LOCALAPPDATA が設定されている場合
+        if local_app:
+            # Windows 標準の agy インストールパス群を追加します
+            paths.append(Path(local_app) / "agy" / "bin" / "agy.exe")
+            # cmd ラッパーの候補を追加します
+            paths.append(Path(local_app) / "agy" / "bin" / "agy.cmd")
+            # Programs 配下の候補を追加します
+            paths.append(Path(local_app) / "Programs" / "Antigravity" / "bin" / "agy.cmd")
+            # Programs 配下の exe 候補を追加します
+            paths.append(Path(local_app) / "Programs" / "Antigravity" / "bin" / "agy.exe")
+        # Unix / Mac 系のホーム配下候補を追加します
+        paths.append(home_dir / ".antigravity" / "bin" / "agy")
+        # .local/bin 配下の候補を追加します
+        paths.append(home_dir / ".local" / "bin" / "agy")
+    # Claude Code (claude) の標準インストール先候補を追加します
+    elif provider_name == "claude-code":
+        # APPDATA (npm global) が設定されている場合
+        if roaming_app:
+            # npm グローバルの cmd 候補を追加します
+            paths.append(Path(roaming_app) / "npm" / "claude.cmd")
+        # LOCALAPPDATA が設定されている場合
+        if local_app:
+            # Programs 配下の候補を追加します
+            paths.append(Path(local_app) / "Programs" / "claude" / "claude.exe")
+        # Unix 系の .local/bin 候補を追加します
+        paths.append(home_dir / ".local" / "bin" / "claude")
+    # ローカルLLM (ollama) の標準インストール先候補を追加します
+    elif provider_name == "local-llm":
+        # LOCALAPPDATA が設定されている場合
+        if local_app:
+            # Ollama 標準インストール先を追加します
+            paths.append(Path(local_app) / "Programs" / "Ollama" / "ollama.exe")
+
+    # 構築した候補リストを返却します
+    return paths
+
+
+# 指定されたCLIエージェントプロバイダの実行バイナリパスを解決・検証する関数です
+def resolve_agent_cli_executable(
+    repo_root: Path,
+    agent_provider: Optional[str] = None,
+    which_fn: Optional[Callable[[str], Optional[str]]] = None,
+) -> Dict[str, Any]:
+    # 設定ファイルを読み込みます
+    cfg = load_autonomous_config(repo_root)
+    # daemon セクションを取得します
+    daemon_cfg = cfg.get("daemon", {})
+    # 組み込みプロバイダ定義と設定ファイルのプロバイダ定義をマージします
+    providers: Dict[str, Dict[str, Any]] = get_default_agent_providers()
+    # 設定ファイル側の agent_providers があれば上書きマージします
+    for k, v in daemon_cfg.get("agent_providers", {}).items():
+        # 辞書である場合のみマージします
+        if isinstance(v, dict):
+            # 既存キーがあれば更新し、なければ新規追加します
+            merged = dict(providers.get(k, {}))
+            # 設定値で上書きします
+            merged.update(v)
+            # マージ結果を格納します
+            providers[k] = merged
+
+    # 有効なプロバイダ名を引数 > 環境変数 > 設定ファイル > デフォルト("antigravity") の優先順で決定します
+    resolved_provider = (
+        agent_provider
+        or os.environ.get("AUTONOMOUS_AGENT_PROVIDER")
+        or str(daemon_cfg.get("active_agent_provider", "antigravity"))
+    ).strip()
+
+    # プロバイダ定義を取得します（未定義名の場合は custom 扱いにフォールバックします）
+    p_info = providers.get(resolved_provider, providers.get("custom", {}))
+    # 表示名を取得します
+    display_name = str(p_info.get("display_name", resolved_provider))
+    # 環境変数名を取得します
+    env_var_name = str(p_info.get("env_var", "CUSTOM_AGENT_CLI_PATH"))
+    # 導入案内メッセージを取得します
+    install_guide = str(
+        p_info.get(
+            "install_guide",
+            f"CLIエージェント '{resolved_provider}' をホスト環境に導入するか、環境変数 {env_var_name} に実行ファイルパスを設定してください。",
+        )
+    )
+    # バイナリ名候補リストを取得します
+    candidates: List[str] = [str(c) for c in p_info.get("binary_candidates", [])]
+    # 使用する which 関数を決定します
+    finder = which_fn or shutil.which
+
+    # 1. 共通オーバーライド環境変数 AGENT_CLI_PATH またはプロバイダ固有環境変数を確認します
+    for env_key in (env_var_name, "AGENT_CLI_PATH"):
+        # 環境変数名が有効な場合
+        if not env_key:
+            # スキップします
+            continue
+        # 環境変数の値を取得します
+        env_val = (os.environ.get(env_key) or "").strip().strip("'\"")
+        # 値が設定されている場合
+        if env_val:
+            # ファイルパスとして実在するか、または which で解決できるか確認します
+            env_path = Path(env_val)
+            # ファイルが実在する場合
+            if env_path.is_file():
+                # 解決成功として返却します
+                return {
+                    "provider": resolved_provider,
+                    "display_name": display_name,
+                    "available": True,
+                    "executable_path": str(env_path),
+                    "source": f"env:{env_key}",
+                    "install_guide": install_guide,
+                    "message": f"[CLI-AGENT-READY] {display_name} の実行ファイルを確認しました (env:{env_key})",
+                }
+            # PATH上のコマンド名として指定された場合
+            found_via_env = finder(env_val)
+            # 見つかった場合
+            if found_via_env:
+                # 解決成功として返却します
+                return {
+                    "provider": resolved_provider,
+                    "display_name": display_name,
+                    "available": True,
+                    "executable_path": str(found_via_env),
+                    "source": f"env_which:{env_key}",
+                    "install_guide": install_guide,
+                    "message": f"[CLI-AGENT-READY] {display_name} の実行ファイルを確認しました (env:{env_key})",
+                }
+
+    # 2. システム PATH から binary_candidates を順に探索します
+    for cand in candidates:
+        # which で探索します
+        found = finder(cand)
+        # 見つかった場合
+        if found:
+            # 解決成功として返却します
+            return {
+                "provider": resolved_provider,
+                "display_name": display_name,
+                "available": True,
+                "executable_path": str(found),
+                "source": "PATH",
+                "install_guide": install_guide,
+                "message": f"[CLI-AGENT-READY] {display_name} の実行ファイルを PATH 上で確認しました ({cand})",
+            }
+
+    # 3. which_fn が外部モック注入されていない通常実行時は、OS標準インストール先ディレクトリも探索します
+    if which_fn is None:
+        # OS標準パス候補を走査します
+        for std_path in _get_os_standard_cli_paths(resolved_provider):
+            # 実在するファイルが見つかった場合
+            if std_path.is_file():
+                # 解決成功として返却します
+                return {
+                    "provider": resolved_provider,
+                    "display_name": display_name,
+                    "available": True,
+                    "executable_path": str(std_path),
+                    "source": "os_standard_path",
+                    "install_guide": install_guide,
+                    "message": f"[CLI-AGENT-READY] {display_name} の実行ファイルを標準導入パスで確認しました ({std_path.name})",
+                }
+
+    # コンテナ内部で実行されており、ホスト側のCLIに直接アクセスできない場合の補足案内を作成します
+    container_hint = (
+        " (現在Dockerコンテナ内部で実行されています。ホスト環境に導入済みのCLIエージェントを呼び出す場合は、ホスト側のシェルから `python scripts/autonomous_daemon.py` または `.\\dev.ps1 daemon` を実行してください。)"
+        if is_running_in_container()
+        else ""
+    )
+
+    # どこにも見つからなかった場合は available=False と明確な伝達メッセージを返却します
+    return {
+        "provider": resolved_provider,
+        "display_name": display_name,
+        "available": False,
+        "executable_path": "",
+        "source": "none",
+        "install_guide": install_guide,
+        "message": (
+            f"[CLI-AGENT-MISSING] 実行環境上に {display_name} が見つかりません。"
+            f" {install_guide}{container_hint}"
+        ),
+    }
+
+
+# 後方互換およびAntigravity特化呼び出し用のエイリアス補助関数です
+def resolve_agy_executable(
+    repo_root: Path,
+    which_fn: Optional[Callable[[str], Optional[str]]] = None,
+) -> Dict[str, Any]:
+    # antigravity プロバイダを指定して解決関数を呼び出します
+    return resolve_agent_cli_executable(repo_root=repo_root, agent_provider="antigravity", which_fn=which_fn)
+
+
+# 設定ファイルと選択されたプロバイダから各ステージのワーカーコマンドテンプレート辞書を解決する関数です
+def resolve_worker_command_templates(
+    repo_root: Path,
+    agent_provider: Optional[str] = None,
+) -> Dict[str, str]:
+    # 設定ファイルを読み込みます
+    cfg = load_autonomous_config(repo_root)
+    # daemon セクションを取得します
+    daemon_cfg = cfg.get("daemon", {})
+    # 組み込みプロバイダ定義を取得します
+    providers = get_default_agent_providers()
+    # 設定ファイル側の agent_providers をマージします
+    for k, v in daemon_cfg.get("agent_providers", {}).items():
+        # 辞書の場合のみマージします
+        if isinstance(v, dict):
+            # 既存定義を複製します
+            merged = dict(providers.get(k, {}))
+            # 上書きします
+            merged.update(v)
+            # 保存します
+            providers[k] = merged
+
+    # 有効なプロバイダ名を決定します
+    active_provider = (
+        agent_provider
+        or os.environ.get("AUTONOMOUS_AGENT_PROVIDER")
+        or str(daemon_cfg.get("active_agent_provider", "antigravity"))
+    ).strip()
+    # 設定ファイルの default active_agent_provider を取得します
+    cfg_default_provider = str(daemon_cfg.get("active_agent_provider", "antigravity")).strip()
+
+    # 選択されたプロバイダの worker_commands を取得します
+    provider_cmds: Dict[str, str] = {}
+    # プロバイダ定義が存在する場合
+    if active_provider in providers:
+        # プロバイダ固有の worker_commands を複製します
+        raw_p_cmds = providers[active_provider].get("worker_commands", {})
+        # 辞書であれば文字列化してコピーします
+        if isinstance(raw_p_cmds, dict):
+            # 空でないコマンド文字列のみ格納します
+            provider_cmds = {str(k): str(v) for k, v in raw_p_cmds.items() if v}
+
+    # トップレベルの daemon.worker_commands を取得します
+    top_cmds_raw = daemon_cfg.get("worker_commands", {})
+    # 辞書として正規化します
+    top_cmds: Dict[str, str] = (
+        {str(k): str(v) for k, v in top_cmds_raw.items() if v}
+        if isinstance(top_cmds_raw, dict)
+        else {}
+    )
+
+    # 明示的にデフォルト以外のプロバイダが指定された場合はプロバイダ固有定義を優先し、未定義キーのみトップレベルで補完します
+    if active_provider != cfg_default_provider and provider_cmds:
+        # トップレベルをベースにしてプロバイダ固有定義で上書きします
+        combined = dict(top_cmds)
+        # プロバイダ定義を反映します
+        combined.update(provider_cmds)
+        # 解決結果を返却します
+        return combined
+
+    # デフォルトプロバイダ使用時は、プロバイダ定義をベースにトップレベル設定（ユーザーのカスタム上書き）を優先します
+    combined = dict(provider_cmds)
+    # トップレベル設定で上書きします
+    combined.update(top_cmds)
+    # 解決結果を返却します
+    return combined
+
+
+# PBIファイルが指定されたIssue番号に対応しているか判定する内部補助関数です
+def _pbi_matches_issue(pbi_file: Path, issue_number: Optional[int]) -> bool:
+    # Issue番号が未指定の場合は常にTrueを返します
+    if issue_number is None:
+        # 無条件一致とします
+        return True
+    # ファイルが存在しない場合はFalseを返します
+    if not pbi_file.is_file():
+        # 不一致とします
+        return False
+    # ファイル内容をUTF-8で読み込みます
+    text = pbi_file.read_text(encoding="utf-8", errors="replace")
+    # 当該Issue番号が明記されている場合はTrueを返します
+    if f"Issue #{issue_number}" in text or f"#{issue_number})" in text or f"issue-{issue_number}" in text:
+        # 一致と判定します
+        return True
+    # 別のIssue番号（Issue #xx）が明記されている場合は衝突防止のためFalseを返します
+    other_issues = {int(m) for m in re.findall(r"Issue\s*#(\d+)", text, flags=re.IGNORECASE)}
+    # 別Issueのみが記載されている場合
+    if other_issues and issue_number not in other_issues:
+        # 別IssueのPBIであるため不一致とします
+        return False
+    # 特定のIssue番号記載がない汎用PBIの場合はTrueを返します
+    return True
+
+
+# Stage A/B ワーカー実行後にリポジトリ内（todo / in_progress / done）に生成されたPBIファイルを探索する補助関数です
+def discover_generated_pbi_path(
+    repo_root: Path,
+    pbi_id: str,
+    explicit_path: Optional[Path] = None,
+    issue_number: Optional[int] = None,
+) -> Optional[Path]:
+    # 明示パスが指定されており実在する場合はそれをそのまま返します
+    if explicit_path is not None and explicit_path.is_file():
+        # 明示パスを返却します
+        return explicit_path
+    # 明示パスのファイル名が done/ 配下に移動されている場合も優先確認します
+    if explicit_path is not None:
+        # done配下の同名パスを構築します
+        moved_done = repo_root / "docs" / "backlog" / "done" / explicit_path.name
+        # 実在する場合は移動後のパスを返します
+        if moved_done.is_file():
+            # 移動後のdoneパスを返却します
+            return moved_done
+    # 探索対象ディレクトリ（todo, in_progress, done）を順に走査します
+    for sub_dir in ("todo", "in_progress", "done"):
+        # ディレクトリパスを構築します
+        target_dir = repo_root / "docs" / "backlog" / sub_dir
+        # ディレクトリが存在しない場合は次へ進みます
+        if not target_dir.is_dir():
+            # スキップします
+            continue
+        # PBI ID（例: PBI-026*.md）に一致するファイルを探索します
+        matches = sorted(target_dir.glob(f"{pbi_id}*.md"))
+        # Issue番号との整合性でフィルタリングします
+        valid_matches = [cand for cand in matches if _pbi_matches_issue(cand, issue_number)]
+        # 一致するファイルが存在する場合は先頭ファイルを返します
+        if valid_matches:
+            # 発見したPBIパスを返却します
+            return valid_matches[0]
+    # 見つからなかった場合はNoneを返却します
+    return None
+
+
+# サブプロセスの標準出力・標準エラー出力バイト列をUTF-8およびシステムロケール（CP932等）に対応して安全に文字列化する補助関数です
+def _decode_subprocess_output(raw_bytes: Optional[bytes]) -> str:
+    # バイト列がNoneまたは空の場合は空文字列を返します
+    if not raw_bytes:
+        # 空文字列を返却します
+        return ""
+    # 1. モダンCLI（agy, git, node, Go）が標準出力する UTF-8 でデコードを試みます
+    try:
+        # UTF-8でデコードして返します
+        return raw_bytes.decode("utf-8")
+    except UnicodeDecodeError:
+        # デコード失敗時は次へ進みます
+        pass
+    # 2. Windows等のレガシーロケール（CP932 / Shift_JIS）でのデコードを試みます
+    system_encoding = locale.getpreferredencoding(False) or "cp932"
+    # システム既定エンコーディングで試行します
+    try:
+        # システムロケールでデコードして返します
+        return raw_bytes.decode(system_encoding)
+    except UnicodeDecodeError:
+        # デコード失敗時はフォールバックへ進みます
+        pass
+    # 3. 不明なバイト列が含まれる場合でも例外クラッシュを防ぐため置換文字でデコードします
+    return raw_bytes.decode("utf-8", errors="replace")
+
+
+# 設定ファイル（autonomous_config.json）の dod_commands を順次実行してDoD合否を判定する関数です
+def run_configured_dod_commands(
+    repo_root: Path,
+    issue_info: Dict[str, Any],
+    dod_commands: Optional[List[str]] = None,
+) -> Tuple[bool, str]:
+    # コマンド配列が未指定の場合は設定ファイルから読み込みます
+    if dod_commands is None:
+        # 設定ファイルを読み込みます
+        cfg = load_autonomous_config(repo_root)
+        # dod_commands リストを取得します
+        raw_cmds = cfg.get("daemon", {}).get("dod_commands", [])
+        # 文字列リストへ正規化します
+        commands = [str(c) for c in raw_cmds if str(c).strip()]
+    else:
+        # 引数のリストを使用します
+        commands = [str(c) for c in dod_commands if str(c).strip()]
+
+    # コマンドが1件も定義されていない場合は成功として返します
+    if not commands:
+        # 検証スキップメッセージを返却します
+        return True, "No DoD commands configured"
+
+    # ホストOS上で稼働しており、かつコマンドが npm / python3 等のコンテナ内標準コマンドの場合、必要に応じて自動判定します
+    in_container = is_running_in_container()
+    # サブプロセス用の環境変数を複製します
+    sub_env = dict(os.environ)
+    # Pythonスクリプト呼び出し時のUTF-8入出力を強制します
+    sub_env.setdefault("PYTHONIOENCODING", "utf-8")
+    sub_env.setdefault("PYTHONUTF8", "1")
+
+    # ホストOS上に docker-compose.yml が存在するか確認します
+    has_compose_file = (repo_root / "docker-compose.yml").is_file() or (repo_root / "compose.yml").is_file()
+    # 各DoDコマンドを順番に実行します
+    for idx, raw_cmd in enumerate(commands, start=1):
+        # 実行するコマンド文字列を初期化します
+        exec_cmd = raw_cmd.format(issue_number=issue_info.get("issue_number", 0))
+        # ホストOS上で実行されており、docker-compose.yml と docker が利用可能な環境でコンテナ内標準コマンド（npm / npx / node / python3）を呼ぶ場合
+        if (
+            not in_container
+            and has_compose_file
+            and not exec_cmd.strip().startswith("docker ")
+            and exec_cmd.strip().startswith(("npm ", "npx ", "node ", "python3 "))
+            and shutil.which("docker")
+        ):
+            # AGENTS.md 第1節のDocker実行原則に従い docker compose run --rm app 経由へルーティングします
+            exec_cmd = f"docker compose run --rm app {exec_cmd}"
+        # Docker非使用環境（一時テストディレクトリ等）でホストから python3 が指定された場合
+        elif not in_container and exec_cmd.strip().startswith("python3 "):
+            # WindowsのMicrosoft Storeスタブ（python3.exe）を回避するため現在実行中のPythonインタプリタへ置換します
+            exec_cmd = re.sub(r"^python3\b", lambda _m: f'"{sys.executable}"', exec_cmd.strip(), count=1)
+
+        # サブプロセスでDoD検証コマンドを実行します（内部スレッドでのUnicodeDecodeErrorを100%防ぐためバイト列で取得します）
+        try:
+            # subprocess.run で検証コマンドを実行します
+            proc = subprocess.run(
+                exec_cmd,
+                shell=True,
+                cwd=str(repo_root),
+                capture_output=True,
+                text=False,
+                env=sub_env,
+            )
+            # 終了コードを取得します
+            rc = proc.returncode
+            # 標準出力文字列をNull安全にデコードして取得します
+            out_tail = _decode_subprocess_output(proc.stdout).strip()
+            # 標準エラー出力文字列をNull安全にデコードして取得します
+            err_tail = _decode_subprocess_output(proc.stderr).strip()
+        except Exception as exc:
+            # 起動例外発生時は失敗扱いとします
+            rc = 1
+            # 標準出力を空にします
+            out_tail = ""
+            # 例外内容をエラー文字列に設定します
+            err_tail = str(exc)
+        # 終了コードが0以外の場合は直ちにDoD失敗として詳細を返します
+        if rc != 0:
+            # エラー出力または標準出力の末尾を取得します
+            detail_tail = (err_tail or out_tail or "exit code non-zero")[:300]
+            # 失敗結果を返却します
+            return False, f"DoD command [{idx}/{len(commands)}] failed (rc={rc}): {raw_cmd} | {detail_tail}"
+
+    # 全コマンドが終了コード0で通過した場合は合格を返します
+    return True, f"All {len(commands)} DoD commands passed"
 
 
 # 環境変数または .env ファイルからGitHub認証トークンを解決する内部補助関数です
@@ -407,7 +946,7 @@ def scan_and_apply_daily_feedbacks(repo_root: Path, state: Dict[str, Any]) -> Di
     return normalize_daemon_state(updated_state)
 
 
-# ドライランまたはデフォルトのStage A起票処理（PBIファイル自動生成）を行う内部補助関数です
+# シミュレーション・テスト明示指定時（allow_builtin_fallback=True）のみ使用するStage A起票補助関数です
 def _default_stage_a_drafter(repo_root: Path, issue_info: Dict[str, Any], pbi_id: str) -> Path:
     # Issue番号を取得します
     issue_num = int(issue_info["issue_number"])
@@ -480,11 +1019,14 @@ def execute_stateless_worker_stage(
     pbi_id: str = "PBI-900",
     worker_runner: Optional[Callable[[str, Dict[str, Any], Path, str, Optional[Path]], Dict[str, Any]]] = None,
     worker_cmd_template: Optional[str] = None,
+    agent_provider: Optional[str] = None,
+    allow_builtin_fallback: bool = False,
+    which_fn: Optional[Callable[[str], Optional[str]]] = None,
 ) -> Dict[str, Any]:
     # 独立したワーカーセッション識別子を生成します
     session_id = f"stateless-{stage_name}-issue-{issue_info['issue_number']}-{agent_role}"
 
-    # カスタムワーカーランナー関数が注入されている場合はそれを独立呼び出しします
+    # 1. カスタムワーカーランナー関数が注入されている場合はそれを独立呼び出しします
     if worker_runner is not None:
         # ランナーを実行します
         custom_res = worker_runner(stage_name, issue_info, repo_root, agent_role, pbi_path)
@@ -496,56 +1038,269 @@ def execute_stateless_worker_stage(
         out.setdefault("agent_role", agent_role)
         # セッションIDを設定します
         out.setdefault("session_id", session_id)
+        # 終了コードが省略されている場合は0を設定します
+        out.setdefault("returncode", 0)
         # コンテキスト破棄済みフラグを設定します
         out["session_destroyed"] = True
         # 結果を返却します
         return out
 
-    # 外部コマンドテンプレートが指定されている場合は新規サブプロセスを起動して完了後に破棄します
-    if worker_cmd_template:
-        # コマンド文字列のプレースホルダを展開します
-        cmd_str = worker_cmd_template.format(
-            issue_number=issue_info["issue_number"],
-            pbi_path=str(pbi_path or ""),
-            pbi_id=pbi_id,
-            agent_role=agent_role,
+    # 2. シミュレーションフラグ（allow_builtin_fallback=True）が明示されている場合はシミュレーション処理を実行します
+    if allow_builtin_fallback:
+        # シミュレーション用のPBIパスを初期化します
+        sim_pbi = pbi_path
+        # stage_a でPBIが未作成の場合は標準ドラフターで自動生成します
+        if stage_name == "stage_a" and (sim_pbi is None or not sim_pbi.is_file()):
+            # 標準ドラフターでPBIを作成します
+            sim_pbi = _default_stage_a_drafter(repo_root, issue_info, pbi_id)
+        # シミュレーション完了結果を返却します
+        return {
+            "stage": stage_name,
+            "agent_role": agent_role,
+            "session_id": session_id,
+            "returncode": 0,
+            "pbi_path": str(sim_pbi) if sim_pbi else "",
+            "stdout": f"Simulated {stage_name} in isolated stateless session {session_id}",
+            "stderr": "",
+            "session_destroyed": True,
+        }
+
+    # 3. 外部コマンドテンプレートの解決（引数指定がない場合は設定ファイルとプロバイダ定義から自動解決します）
+    effective_template = worker_cmd_template
+    # 引数でテンプレートが渡されていない場合
+    if effective_template is None:
+        # 設定ファイルおよび選択されたプロバイダからコマンドテンプレート辞書を取得します
+        configured_templates = resolve_worker_command_templates(
+            repo_root=repo_root,
+            agent_provider=agent_provider,
         )
-        # サブプロセスを新規起動し完了まで待機します（完了と同時にOSプロセス・コンテキストは破棄されます）
+        # 対象ステージ（stage_a / stage_b 等）のテンプレートを取得します
+        effective_template = configured_templates.get(stage_name)
+
+    # テンプレートが未設定または空文字列の場合は、空振り成功を返さずフェイルファスト（エラーコード127）で遮断します
+    if not effective_template or not str(effective_template).strip():
+        # エラーメッセージを構築します
+        err_msg = (
+            f"[ERR-ENV-004] ステージ '{stage_name}' のワーカーコマンド（worker_commands.{stage_name}）が設定されていません。"
+            f" scripts/autonomous_config.json の worker_commands を設定するか、テスト時は --simulate-workers を指定してください。"
+        )
+        # 失敗結果を返却します
+        return {
+            "stage": stage_name,
+            "agent_role": agent_role,
+            "session_id": session_id,
+            "returncode": 127,
+            "pbi_path": str(pbi_path) if pbi_path else "",
+            "stdout": "",
+            "stderr": err_msg,
+            "session_destroyed": True,
+        }
+
+    # 4. テンプレートが {cli_bin} を含むか、先頭トークンが既知CLIエージェント名の場合は実行バイナリの存在を検証します
+    cli_bin_value = ""
+    # テンプレート先頭トークンを抽出します
+    first_token = str(effective_template).strip().split()[0].strip("'\"")
+    # {cli_bin} プレースホルダが含まれるか、または先頭が agy / claude / copilot / ollama の場合
+    if "{cli_bin}" in effective_template or first_token in ("agy", "agy.exe", "claude", "copilot", "ollama"):
+        # 先頭トークンから対応プロバイダ名を推定します（明示指定があればそれを優先します）
+        inferred_provider = agent_provider
+        # プロバイダ未指定時に先頭トークンから推定します
+        if not inferred_provider:
+            # トークン別マッピング辞書です
+            token_map = {
+                "agy": "antigravity",
+                "agy.exe": "antigravity",
+                "claude": "claude-code",
+                "copilot": "github-copilot",
+                "ollama": "local-llm",
+            }
+            # マッピングから取得します
+            inferred_provider = token_map.get(first_token)
+        # CLIエージェント実行ファイルの解決を実行します
+        cli_info = resolve_agent_cli_executable(
+            repo_root=repo_root,
+            agent_provider=inferred_provider,
+            which_fn=which_fn,
+        )
+        # CLIエージェントが未導入・未検出の場合
+        if not cli_info["available"]:
+            # シミュレーション許可時のみ内蔵フォールバックを実行します
+            if allow_builtin_fallback:
+                # stage_a の場合はシミュレーションPBIを生成します
+                sim_pbi = pbi_path
+                # stage_a かつPBI未作成の場合は標準ドラフターで作成します
+                if stage_name == "stage_a" and (sim_pbi is None or not sim_pbi.is_file()):
+                    # 標準ドラフターを呼び出してシミュレーションPBIを作成します
+                    sim_pbi = _default_stage_a_drafter(repo_root, issue_info, pbi_id)
+                # シミュレーションフォールバック結果を返却します
+                return {
+                    "stage": stage_name,
+                    "agent_role": agent_role,
+                    "session_id": session_id,
+                    "returncode": 0,
+                    "pbi_path": str(sim_pbi) if sim_pbi else "",
+                    "stdout": f"Simulated {stage_name} (fallback due to missing CLI in simulate mode)",
+                    "stderr": "",
+                    "session_destroyed": True,
+                }
+            # 本番モードでは空振り成功を絶対に返さず、導入案内メッセージ付きで returncode=127 を返却します
+            return {
+                "stage": stage_name,
+                "agent_role": agent_role,
+                "session_id": session_id,
+                "returncode": 127,
+                "pbi_path": str(pbi_path) if pbi_path else "",
+                "stdout": "",
+                "stderr": f"[ERR-ENV-004] {cli_info['message']}",
+                "cli_missing": True,
+                "agent_provider": cli_info["provider"],
+                "install_guide": cli_info["install_guide"],
+                "session_destroyed": True,
+            }
+        # 解決された実行ファイルパスを取得します
+        cli_bin_value = cli_info["executable_path"]
+        # テンプレートが {cli_bin} ではなく生の先頭コマンド名（例: "agy chat ..."）で書かれていた場合は実パスへ置換します
+        if "{cli_bin}" not in effective_template and first_token in ("agy", "agy.exe", "claude", "copilot", "ollama"):
+            # 先頭トークンをクォート付きの実バイナリパスへ置換します
+            effective_template = re.sub(
+                rf"^['\"]?{re.escape(first_token)}['\"]?",
+                lambda _m: f'"{cli_bin_value}"',
+                effective_template.strip(),
+                count=1,
+            )
+
+    # 5. コマンド文字列のプレースホルダを展開します
+    safe_title = str(issue_info.get("title", "")).replace('"', "'")
+    # 対象Issue番号を整数として取得します
+    target_issue_num = int(issue_info["issue_number"])
+    # format で各プレースホルダを展開します
+    cmd_str = effective_template.format(
+        cli_bin=cli_bin_value,
+        issue_number=target_issue_num,
+        issue_title=safe_title,
+        pbi_path=str(pbi_path or ""),
+        pbi_id=pbi_id,
+        agent_role=agent_role,
+        drafter_role=agent_role,
+        reviewer_role="ROLE-ARCH",
+    )
+    # ホストOS上で実行されており、コマンド先頭が python3 の場合はWindows Storeスタブ回避のため実行中インタプリタへ置換します
+    if not is_running_in_container() and cmd_str.strip().startswith("python3 "):
+        # 先頭の python3 を現在のPython実行ファイルパスへ置換します
+        cmd_str = re.sub(r"^python3\b", lambda _m: f'"{sys.executable}"', cmd_str.strip(), count=1)
+
+    # 5.5 再起動・中断からの冪等レジューム判定（既に規約準拠の成果物がディスク上に完了している場合は無駄なLLM再実行を省略します）
+    if not allow_builtin_fallback and worker_runner is None:
+        # 当該Issueに対応する既存PBIファイルを探索します
+        existing_pbi = discover_generated_pbi_path(
+            repo_root=repo_root,
+            pbi_id=pbi_id,
+            explicit_path=pbi_path,
+            issue_number=target_issue_num,
+        )
+        # Stage A で既にゲート審査合格済みのPBIが存在する場合はそれをレジューム採用します
+        if stage_name == "stage_a" and existing_pbi is not None and existing_pbi.is_file():
+            # 独立ゲート審査で規約準拠性を検証します
+            pre_gate = evaluate_stage_a_to_b_gate(
+                pbi_path=existing_pbi,
+                drafter_agent_id=agent_role,
+                reviewer_agent_id="ROLE-ARCH",
+            )
+            # 審査に合格している場合は既存の起票成果物をそのまま返します
+            if pre_gate.get("decision") == "PASS":
+                # 冪等レジューム結果を返却します
+                return {
+                    "stage": stage_name,
+                    "agent_role": agent_role,
+                    "session_id": session_id,
+                    "command": cmd_str,
+                    "returncode": 0,
+                    "pbi_path": str(existing_pbi),
+                    "stdout": f"Resumed existing compliant Stage A PBI: {existing_pbi.name}",
+                    "stderr": "",
+                    "session_destroyed": True,
+                }
+        # Stage B で既に done/ 配下に全AC達成・status: done のPBIが存在する場合はそれをレジューム採用します
+        if (
+            stage_name == "stage_b"
+            and existing_pbi is not None
+            and existing_pbi.is_file()
+            and existing_pbi.parent.name == "done"
+        ):
+            # PBI全文を読み込みます
+            done_text = existing_pbi.read_text(encoding="utf-8", errors="replace")
+            # status: done かつ未達成ACが残っていないことを確認します
+            if (
+                ('status: "done"' in done_text or "status: done" in done_text)
+                and "- [x] **AC-1:" in done_text
+                and "- [ ] **AC-" not in done_text
+            ):
+                # 冪等レジューム結果を返却します
+                return {
+                    "stage": stage_name,
+                    "agent_role": agent_role,
+                    "session_id": session_id,
+                    "command": cmd_str,
+                    "returncode": 0,
+                    "pbi_path": str(existing_pbi),
+                    "stdout": f"Resumed completed Stage B PBI from done/: {existing_pbi.name}",
+                    "stderr": "",
+                    "session_destroyed": True,
+                }
+
+    # サブプロセス用の環境変数を複製します
+    sub_env = dict(os.environ)
+    # Pythonスクリプト呼び出し時のUTF-8入出力を強制します
+    sub_env.setdefault("PYTHONIOENCODING", "utf-8")
+    sub_env.setdefault("PYTHONUTF8", "1")
+
+    # 6. サブプロセスを新規起動し完了まで待機します（内部スレッドでのUnicodeDecodeErrorを100%防ぐためバイト列で取得します）
+    try:
+        # subprocess.run で独立ワーカープロセスを起動します
         proc = subprocess.run(
             cmd_str,
             shell=True,
             cwd=str(repo_root),
             capture_output=True,
-            text=True,
+            text=False,
+            env=sub_env,
         )
-        # サブプロセス実行結果を返却します
-        return {
-            "stage": stage_name,
-            "agent_role": agent_role,
-            "session_id": session_id,
-            "returncode": proc.returncode,
-            "pbi_path": str(pbi_path) if pbi_path else "",
-            "stdout": proc.stdout.strip(),
-            "stderr": proc.stderr.strip(),
-            "session_destroyed": True,
-        }
+        # 終了コードを取得します
+        worker_rc = proc.returncode
+        # 標準出力文字列をNull安全にデコードして取得します
+        worker_stdout = _decode_subprocess_output(proc.stdout).strip()
+        # 標準エラー出力文字列をNull安全にデコードして取得します
+        worker_stderr = _decode_subprocess_output(proc.stderr).strip()
+    except Exception as exc:
+        # プロセス起動例外時は非ゼロ終了コードを設定します
+        worker_rc = 1
+        # 標準出力を空文字列とします
+        worker_stdout = ""
+        # エラーメッセージに例外詳細を設定します
+        worker_stderr = f"Subprocess execution failed with exception: {exc}"
 
-    # デフォルトの決定論的内蔵ワーカー処理（stage_a の場合はPBIドラフトを生成）を実行します
+    # 7. stage_a 完了後に生成されたPBIファイルパスを解決します
     resolved_pbi = pbi_path
-    # stage_a でPBIが未作成の場合は自動生成します
-    if stage_name == "stage_a" and (resolved_pbi is None or not resolved_pbi.is_file()):
-        # 標準ドラフターでPBIを作成します
-        resolved_pbi = _default_stage_a_drafter(repo_root, issue_info, pbi_id)
+    # stage_a かつプロセスが正常終了した場合、リポジトリ内から PBI-xxx*.md を探索します
+    if stage_name == "stage_a" and worker_rc == 0:
+        # 生成されたPBIファイルを探索します
+        resolved_pbi = discover_generated_pbi_path(
+            repo_root=repo_root,
+            pbi_id=pbi_id,
+            explicit_path=pbi_path,
+            issue_number=target_issue_num,
+        )
 
-    # 実行完了結果を返却します
+    # サブプロセス実行結果を返却します
     return {
         "stage": stage_name,
         "agent_role": agent_role,
         "session_id": session_id,
-        "returncode": 0,
+        "command": cmd_str,
+        "returncode": worker_rc,
         "pbi_path": str(resolved_pbi) if resolved_pbi else "",
-        "stdout": f"Completed {stage_name} in isolated stateless session {session_id}",
-        "stderr": "",
+        "stdout": worker_stdout,
+        "stderr": worker_stderr,
         "session_destroyed": True,
     }
 
@@ -612,7 +1367,12 @@ def execute_master_daemon_cycle(
     actual_github_login: str = "N-Y-Public",
     actual_github_id: int = 330902043,
     worker_runner: Optional[Callable[[str, Dict[str, Any], Path, str, Optional[Path]], Dict[str, Any]]] = None,
+    worker_commands: Optional[Dict[str, str]] = None,
+    agent_provider: Optional[str] = None,
+    allow_builtin_fallback: bool = False,
+    which_fn: Optional[Callable[[str], Optional[str]]] = None,
     dod_checker: Optional[Callable[[Path, Dict[str, Any]], Tuple[bool, str]]] = None,
+    run_configured_dod: bool = False,
     verbose: bool = True,
     cycle_number: int = 1,
 ) -> Dict[str, Any]:
@@ -731,10 +1491,22 @@ def execute_master_daemon_cycle(
         now_jst=now_jst,
     )
 
+    # ワーカーコマンドテンプレート辞書を解決します（引数指定 > 設定ファイル解決）
+    resolved_worker_cmds = (
+        dict(worker_commands)
+        if worker_commands is not None
+        else resolve_worker_command_templates(repo_root=repo_root, agent_provider=agent_provider)
+    )
+
     # 5. Stage A（PBI起票）と独立レビュアーによる Stage A→B ゲート審査ループ（最大 max_stage_a_retry 回）を実行します
     gate_result: Dict[str, Any] = {}
     # 解決されたPBIパスを保持する変数を初期化します
     pbi_path: Optional[Path] = None
+    # Stage A ワーカー自体の起動・実行失敗情報を保持する変数を初期化します
+    stage_a_worker_error: Optional[str] = None
+    # CLI未導入による失敗かどうかを保持するフラグです
+    cli_missing_aborted = False
+
     # リトライ回数分ループします
     for attempt in range(1, max_stage_a_retry + 1):
         # Stage A 開始ログをコンソールへリアルタイム出力します
@@ -752,6 +1524,10 @@ def execute_master_daemon_cycle(
             pbi_path=pbi_path,
             pbi_id=pbi_id,
             worker_runner=worker_runner,
+            worker_cmd_template=resolved_worker_cmds.get("stage_a"),
+            agent_provider=agent_provider,
+            allow_builtin_fallback=allow_builtin_fallback,
+            which_fn=which_fn,
         )
         # ワーカー実行履歴へ追加します
         curr_state["worker_history"].append(
@@ -760,12 +1536,48 @@ def execute_master_daemon_cycle(
                 "stage": "stage_a",
                 "attempt": attempt,
                 "agent_role": drafter_role,
+                "returncode": stage_a_res.get("returncode", 0),
                 "session_id": stage_a_res["session_id"],
                 "session_destroyed": stage_a_res["session_destroyed"],
             }
         )
-        # PBIパスを取得します
-        pbi_path = Path(stage_a_res["pbi_path"]) if stage_a_res.get("pbi_path") else None
+
+        # Stage A ワーカーが非ゼロ終了コードを返した場合（CLI未導入 returncode=127 や起動失敗を含む）
+        if stage_a_res.get("returncode", 0) != 0:
+            # エラーメッセージを取得します
+            stage_a_worker_error = (
+                stage_a_res.get("stderr")
+                or stage_a_res.get("stdout")
+                or f"Stage A worker exited with code {stage_a_res.get('returncode')}"
+            )
+            # エラーログをコンソールへリアルタイム出力します
+            _emit_daemon_log(
+                f"[Cycle #{cycle_number}] [Issue #{issue_num} | Step 5/9: Stage A ワーカー異常終了] returncode={stage_a_res.get('returncode')} | {stage_a_worker_error}",
+                verbose=verbose,
+                now_jst=now_jst,
+            )
+            # CLI自体が未導入（cli_missing=True または returncode=127）の場合は無意味なリトライを行わず即座に抜けます
+            if stage_a_res.get("cli_missing") or stage_a_res.get("returncode") == 127:
+                # CLI未導入フラグを設定します
+                cli_missing_aborted = True
+                # ループを中断します
+                break
+            # それ以外の実行失敗時は次試行へ進みます
+            continue
+
+        # Stage A ワーカーエラーをクリアします
+        stage_a_worker_error = None
+        # PBIパスを取得・探索します
+        raw_pbi_str = stage_a_res.get("pbi_path", "")
+        # 明示パスがあればPathオブジェクト化します
+        explicit_pbi = Path(raw_pbi_str) if raw_pbi_str else None
+        # リポジトリ内から生成されたPBIを解決します
+        pbi_path = discover_generated_pbi_path(
+            repo_root=repo_root,
+            pbi_id=pbi_id,
+            explicit_path=explicit_pbi,
+            issue_number=issue_num,
+        )
         # 表示用PBI相対パスを算出します
         pbi_disp = (
             pbi_path.relative_to(repo_root).as_posix()
@@ -818,6 +1630,35 @@ def execute_master_daemon_cycle(
             # ループを終了します
             break
 
+    # Stage A ワーカー自体が失敗した場合（CLI未導入・コマンド未設定・非ゼロ終了）は空PRを作らず保留隔離します
+    if stage_a_worker_error is not None:
+        # 進行中リストから当該Issueを解除します
+        curr_state["in_progress_issues"] = sorted(in_progress_set - {issue_num})
+        # 保留Issue集合へ追加します
+        escalated_set = set(curr_state["escalated_issues"])
+        # 当該Issue番号を追加します
+        escalated_set.add(issue_num)
+        # ソートして保存します
+        curr_state["escalated_issues"] = sorted(escalated_set)
+        # ステータス名を決定します（CLI未導入時は CLI_AGENT_MISSING_SKIPPED、それ以外は STAGE_A_FAILED_SKIPPED）
+        err_status = "CLI_AGENT_MISSING_SKIPPED" if cli_missing_aborted else "STAGE_A_FAILED_SKIPPED"
+        # 保留スキップログをコンソールへリアルタイム出力します
+        _emit_daemon_log(
+            f"[Cycle #{cycle_number}] [Issue #{issue_num} | 保留遷移: {err_status}] Stage A ワーカー実行失敗のため保留リストへ登録し次Issueへ遷移します (理由={stage_a_worker_error})",
+            verbose=verbose,
+            now_jst=now_jst,
+        )
+        # 失敗結果を返却します
+        return {
+            "status": err_status,
+            "processed_issue": issue_num,
+            "gate_decision": "REJECT",
+            "worker_error": stage_a_worker_error,
+            "violations": [stage_a_worker_error],
+            "generated_reports": emitted_files,
+            "state": curr_state,
+        }
+
     # ゲート審査が PASS でない場合（ESCALATE または 最大リトライ超過 REJECT または 自己承認拒絶）は保留記録して次Issueへ遷移します
     if gate_result.get("decision") != "PASS":
         # 進行中リストから当該Issueを解除します
@@ -861,6 +1702,10 @@ def execute_master_daemon_cycle(
         pbi_path=pbi_path,
         pbi_id=pbi_id,
         worker_runner=worker_runner,
+        worker_cmd_template=resolved_worker_cmds.get("stage_b"),
+        agent_provider=agent_provider,
+        allow_builtin_fallback=allow_builtin_fallback,
+        which_fn=which_fn,
     )
     # Stage B ワーカー履歴を記録します
     curr_state["worker_history"].append(
@@ -869,6 +1714,7 @@ def execute_master_daemon_cycle(
             "stage": "stage_b",
             "attempt": 1,
             "agent_role": developer_role,
+            "returncode": stage_b_res.get("returncode", 0),
             "session_id": stage_b_res["session_id"],
             "session_destroyed": stage_b_res["session_destroyed"],
         }
@@ -881,13 +1727,24 @@ def execute_master_daemon_cycle(
     )
 
     # 7. DoD（Definition of Done）客観検証を実行します
-    dod_ok = stage_b_res.get("returncode", 0) == 0
+    stage_b_rc = stage_b_res.get("returncode", 0)
+    # Stage B ワーカー自体が非ゼロ終了したかどうかを判定します
+    dod_ok = stage_b_rc == 0
     # DoDメッセージを初期化します
-    dod_msg = "DoD checks passed"
-    # カスタムDoDチェッカーが指定されている場合は実行します
+    dod_msg = (
+        "DoD checks passed"
+        if dod_ok
+        else f"Stage B worker failed (rc={stage_b_rc}): {stage_b_res.get('stderr') or stage_b_res.get('stdout') or ''}"
+    )
+    # カスタムDoDチェッカーが指定されている場合はそれを実行します
     if dod_ok and dod_checker is not None:
-        # DoD検証を実行します
+        # カスタムDoD検証を実行します
         dod_ok, dod_msg = dod_checker(repo_root, selected)
+    # カスタムDoDチェッカー未指定で、本番モードまたは run_configured_dod=True の場合は設定ファイルの dod_commands を実行します
+    elif dod_ok and (run_configured_dod or (not allow_builtin_fallback and worker_runner is None)):
+        # 設定ファイルに定義された dod_commands を順次実行します
+        dod_ok, dod_msg = run_configured_dod_commands(repo_root, selected)
+
     # DoD検証結果ログをコンソールへリアルタイム出力します
     _emit_daemon_log(
         f"[Cycle #{cycle_number}] [Issue #{issue_num} | Step 7/9: DoD客観検証] 判定={'PASS' if dod_ok else 'FAIL'} ({dod_msg})",
@@ -951,11 +1808,23 @@ def execute_master_daemon_cycle(
         }
 
     # 9. PRテンプレート準拠のPull Requestドラフトを生成し、完了済みIssueへ記録します
-    pbi_rel = (
-        pbi_path.relative_to(repo_root).as_posix()
-        if (pbi_path and pbi_path.is_file() and pbi_path.is_relative_to(repo_root))
-        else f"docs/backlog/done/{pbi_id}.md"
-    )
+    # Stage B で done/ へ移動された場合も考慮してパスを解決します
+    done_matches = [
+        cand
+        for cand in sorted((repo_root / "docs" / "backlog" / "done").glob(f"{pbi_id}*.md"))
+        if _pbi_matches_issue(cand, issue_num)
+    ]
+    # done/ に存在する場合はそのパスを採用します
+    if done_matches:
+        # done配下のPBIパスを設定します
+        pbi_rel = done_matches[0].relative_to(repo_root).as_posix()
+    elif pbi_path and pbi_path.is_file() and pbi_path.is_relative_to(repo_root):
+        # 現在のPBI相対パスを設定します
+        pbi_rel = pbi_path.relative_to(repo_root).as_posix()
+    else:
+        # デフォルトのdoneパスを設定します
+        pbi_rel = f"docs/backlog/done/{pbi_id}.md"
+
     # PRドラフトを生成します
     pr_rel_path = generate_pr_draft_file(
         repo_root=repo_root,
@@ -1014,7 +1883,12 @@ def run_master_orchestrator_daemon(
     actual_github_login: str = "N-Y-Public",
     actual_github_id: int = 330902043,
     worker_runner: Optional[Callable[[str, Dict[str, Any], Path, str, Optional[Path]], Dict[str, Any]]] = None,
+    worker_commands: Optional[Dict[str, str]] = None,
+    agent_provider: Optional[str] = None,
+    allow_builtin_fallback: bool = False,
+    which_fn: Optional[Callable[[str], Optional[str]]] = None,
     dod_checker: Optional[Callable[[Path, Dict[str, Any]], Tuple[bool, str]]] = None,
+    run_configured_dod: bool = False,
     verbose: bool = True,
 ) -> Dict[str, Any]:
     # 停止シグナル受信フラグを保持する辞書を定義します
@@ -1039,8 +1913,8 @@ def run_master_orchestrator_daemon(
 
     # 既存の状態ファイルが存在すれば読み込み、なければ初期状態を作成します
     if state_json_path and state_json_path.is_file():
-        # JSONファイルから状態を読み込みます
-        loaded_state = json.loads(state_json_path.read_text(encoding="utf-8"))
+        # JSONファイルから状態を読み込みます（PowerShell保存時のUTF-8 BOMにも耐性を持たせます）
+        loaded_state = json.loads(state_json_path.read_text(encoding="utf-8-sig"))
     else:
         # 空辞書で初期化します
         loaded_state = {}
@@ -1053,6 +1927,12 @@ def run_master_orchestrator_daemon(
     cfg = load_autonomous_config(repo_root)
     # 監視対象のGitHubリポジトリ名文字列を決定します
     resolved_repo = github_repo or str(cfg.get("daemon", {}).get("github_repo", "N-Y-Public/marp-slide-mcp"))
+    # CLIエージェントプロバイダ解決情報（プリフライト検査）を取得します
+    cli_check = resolve_agent_cli_executable(
+        repo_root=repo_root,
+        agent_provider=agent_provider,
+        which_fn=which_fn,
+    )
     # Issue取得モードの説明文字列を作成します
     source_desc = (
         "ローカルJSON指定"
@@ -1061,9 +1941,16 @@ def run_master_orchestrator_daemon(
     )
     # デーモン起動バナーをコンソールへリアルタイム出力します
     _emit_daemon_log(
-        f"[DAEMON START] 24H365D自律開発マスターオーケストレーター起動 | 監視ソース={source_desc} | ポーリング間隔={poll_interval_seconds}秒 | 最大並行Issue数={state['max_concurrent_issues']}件 | ロール(起票={drafter_role}, 審査={reviewer_role}, 実装={developer_role}) | 初期状態(完了={state['completed_issues']}, 保留={state['escalated_issues']}, 進行中={state['in_progress_issues']})",
+        f"[DAEMON START] 24H365D自律開発マスターオーケストレーター起動 | 監視ソース={source_desc} | CLIプロバイダ={cli_check['provider']} (利用可能={cli_check['available']}) | シミュレーション={allow_builtin_fallback} | ポーリング間隔={poll_interval_seconds}秒 | 最大並行Issue数={state['max_concurrent_issues']}件 | ロール(起票={drafter_role}, 審査={reviewer_role}, 実装={developer_role})",
         verbose=verbose,
     )
+    # 本番モード（worker_runner未指定かつallow_builtin_fallback=False）でCLIエージェントが見つからない場合は、警告と導入案内を明示出力します
+    if not allow_builtin_fallback and worker_runner is None and not cli_check["available"]:
+        # メンテナーへCLI未導入を伝達する警告ログを出力します
+        _emit_daemon_log(
+            f"[DAEMON NOTICE] {cli_check['message']} (※CLIエージェント不要な定時レポート出力および日報フィードバックスキャンは継続実行します)",
+            verbose=verbose,
+        )
 
     # 実行サイクルカウンタを初期化します
     iteration = 0
@@ -1148,7 +2035,12 @@ def run_master_orchestrator_daemon(
             actual_github_login=actual_github_login,
             actual_github_id=actual_github_id,
             worker_runner=worker_runner,
+            worker_commands=worker_commands,
+            agent_provider=agent_provider,
+            allow_builtin_fallback=allow_builtin_fallback,
+            which_fn=which_fn,
             dod_checker=dod_checker,
+            run_configured_dod=run_configured_dod,
             verbose=verbose,
             cycle_number=iteration,
         )
@@ -1194,6 +2086,10 @@ def run_master_orchestrator_daemon(
     return {
         # 実行された総サイクル数です
         "iterations": iteration,
+        # 使用されたCLIエージェントプロバイダ名です
+        "agent_provider": cli_check["provider"],
+        # CLIエージェントバイナリの検出可否です
+        "agent_cli_available": cli_check["available"],
         # 完了したIssue番号リストです
         "completed_issues": state["completed_issues"],
         # エスカレーション保留されたIssue番号リストです
@@ -1244,6 +2140,19 @@ def main(argv: Optional[List[str]] = None) -> int:
         default=1,
         help="1度に並行して取り組む最大Issue数（デフォルト: 1）",
     )
+    # CLIエージェントプロバイダ指定引数を追加します
+    parser.add_argument(
+        "--agent-provider",
+        type=str,
+        default=None,
+        help="使用するCLIエージェントプロバイダ名（antigravity | claude-code | github-copilot | local-llm | custom）",
+    )
+    # オフライン検証・テスト用のシミュレーションワーカー許可フラグを追加します
+    parser.add_argument(
+        "--simulate-workers",
+        action="store_true",
+        help="外部CLIエージェントを呼ばず内蔵シミュレーションワーカーを実行します（オフライン検証・テスト用）",
+    )
     # 状態保存JSONファイルパス引数を追加します
     parser.add_argument("--state-json", type=Path, default=None, help="デーモン状態保存先JSONファイルパス")
     # 最大反復回数引数を追加します（未指定時は無限常駐ループ）
@@ -1286,6 +2195,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         max_concurrent_issues=args.max_concurrent_issues,
         github_repo=args.github_repo,
         fetch_github_issues=not args.no_github_fetch,
+        agent_provider=args.agent_provider,
+        allow_builtin_fallback=args.simulate_workers,
         verbose=not args.quiet,
     )
     # 実行サマリーをJSON形式で標準出力へ表示します

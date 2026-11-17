@@ -47,6 +47,10 @@ switch ($Command.ToLower()) {
     "exec" {
         docker compose exec app @RemainingArgs
     }
+    "daemon" {
+        Write-Host "🤖 Starting 24H365D Autonomous Orchestrator Daemon (Host CLI Agent + Docker DoD Bridge)..." -ForegroundColor Cyan
+        python scripts/autonomous_daemon.py @RemainingArgs
+    }
     "unlock-worktrees" {
         Write-Host "🔓 Releasing branch locks on all secondary worktrees (detaching HEAD)..." -ForegroundColor Cyan
         $wtLines = git worktree list --porcelain
@@ -73,6 +77,7 @@ switch ($Command.ToLower()) {
         Write-Host "  .\dev.ps1 stop             - Stop container"
         Write-Host "  .\dev.ps1 status           - Check container status"
         Write-Host "  .\dev.ps1 run <cmd>        - Run command inside container"
+        Write-Host "  .\dev.ps1 daemon [args]    - Run 24H365D autonomous orchestrator daemon with host CLI agent"
         Write-Host "  .\dev.ps1 unlock-worktrees - Release branch locks across worktrees for IDE checkout"
     }
 }

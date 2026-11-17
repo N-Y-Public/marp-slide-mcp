@@ -2,9 +2,9 @@
 id: DOC-REQ-001
 title: 要件定義書
 doc_type: requirements
-version: 1.4.0
+version: 1.5.0
 status: Approved
-date: 2026-11-09
+date: 2026-11-10
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -35,6 +35,7 @@ tags:
 | 1.2.0 | 2026-11-08 | PBI-020 | 中見出し（セクションディバイダー）スライド生成および章別目次要件（REQ-FNC-012）の追加 |
 | 1.3.0 | 2026-11-08 | PBI-021 | 中見出しスライドの表示位置・機密表示配置・リンクHTML化・4:3比率適用の品質是正要件の追加 |
 | 1.4.0 | 2026-11-09 | PBI-022 | 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤要件（REQ-FNC-013）の追加 |
+| 1.5.0 | 2026-11-10 | PBI-023 | 汎用CLIエージェントプロバイダ配線および未導入・実行失敗時フェイルファスト統制（REQ-FNC-013-AC06）の追加 |
 
 # 2 業務要件
 
@@ -286,6 +287,7 @@ tags:
 | `REQ-FNC-013-AC03` | 複数の未対応Issueが存在する環境（`--issues-json` 省略時のGitHub REST API自動取得を含む）およびデフォルト並行上限（`max_concurrent_issues = 1`） | 常駐オーケストレーターがタスク実行サイクル（Stage A起票→独立審査→Stage B実装→DoD検証→PR生成）を処理 | 1度に並行して取り組むIssueが1件に制御され、Stage A・審査・Stage Bがそれぞれ独立したワーカープロセスとして分離実行され、1件のIssueが完了または `ESCALATE` 保留となった後に停止せず次の未対応Issueへ自動遷移すること |
 | `REQ-FNC-013-AC04` | Stage A→B移行ゲート審査および外部PR発行処理 | 同一エージェントIDによる自己承認または不正GitHubアカウントでの操作が試行された状態 | ゲート審査が `REJECT`（`ERR-VAL-005`）または `IDENTITY-GATE-ABORT` として遮断され、Stage A差し戻しが最大リトライ回数（2回）を超過した場合は次Issueへ安全にスキップされること |
 | `REQ-FNC-013-AC05` | 常駐オーケストレーター実装および運用取扱説明書スライドの更新が完了した状態 | Dockerコンテナ内でビルド、PDF出力、自動テスト、および `verify_rtm.py` を実行 | ビルドエラー0件、取扱説明書PDFの正常出力、全テスト合格、トレーサビリティ断絶0件・構文違反0件で終了コード0となること |
+| `REQ-FNC-013-AC06` | `scripts/autonomous_config.json` に複数のCLIエージェントプロバイダ（Antigravity `agy`、Claude Code `claude`、GitHub Copilot `gh`、ローカル生成AI `ollama`）および `worker_commands`・`dod_commands` が設定された環境 | 本番モードで常駐オーケストレーターを実行 | 選択されたプロバイダのCLIコマンドおよび `dod_commands` が展開・実行され、CLIバイナリ未導入または非ゼロ終了時は空振り成功（`returncode: 0`）へフォールバックせず導入案内メッセージとともに対象Issueを `escalated_issues` に隔離すること |
 
 # 4 非機能要件
 
