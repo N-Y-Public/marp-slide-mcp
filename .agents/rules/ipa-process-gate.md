@@ -15,7 +15,7 @@
 
 | 順序 | 工程名称 | 担当スキル | 必須成果物（差分更新対象テンプレート / 正本配置先） | 次工程移行ゲート条件（Exit Criteria） |
 | :---: | :--- | :--- | :--- | :--- |
-| **0** | **PBI起票・解析**<br>(Backlog Item) | `ipa-pbi-orchestrator` | ・`docs/templates/tpl_98_pbi_template.md`<br>（実体: `docs/backlog/todo/PBI-xxx*.md`） | ・タスク開始時プロトコル（Gitブランチ名が規約準拠か検証、違反時は `git branch -m` で是正済み）<br>・Why/WhatおよびGiven-When-Then形式のACが定義済み<br>・PBI種別（`feature` / `enhancement` / `bugfix`）が確定済み |
+| **0** | **PBI起票・解析**<br>(Backlog Item / Stage A) | `ipa-pbi-orchestrator` | ・`docs/templates/tpl_98_pbi_template.md`<br>（実体: `docs/backlog/todo/PBI-xxx*.md`） | ・タスク開始時プロトコル（Gitブランチ名が規約準拠か検証、違反時は `git branch -m` で是正済み）<br>・Why/WhatおよびGiven-When-Then形式のACが定義済み、PBI種別が確定済み<br>・**手動依頼時**: 起票者と分離した独立セッション（サブエージェント＋`review-gate`）による補助レビューを実施した上で人間へレビュー依頼し、**人間の明示的承認を受領するまでStage B着手禁止（ここで必ず停止）**<br>・**24H365Dデーモン時**: 独立審査エージェント（`ROLE-ARCH`）が `evaluate_stage_a_to_b_gate` で `PASS` 判定済み |
 | **1** | **要件定義（差分）**<br>(Requirements Diff) | `ipa-requirements-analyst` | ・`docs/legacy/templates/01`〜`03_*.md`<br>（実体: `docs/01_requirements/`） | ・対象PBIに対応する `REQ-F-xxx`（または `REQ-FNC-xxx`）が採番・差分追記済み<br>・PBIの `related_req_ids` に記録済み |
 | **2** | **方式設計（差分）**<br>(Architecture Diff) | `ipa-system-architect` | ・`docs/legacy/templates/04_system_architecture.md`<br>（実体: `docs/02_basic_design/`） | ・影響する構成図・外部I/F仕様・エラーコード一覧（最終行「上記以外（未定義エラー）」受け皿含む）の差分更新済み（※`bugfix`時はスキップ可） |
 | **3** | **詳細設計（差分）**<br>(Detail Design Diff) | `ipa-detail-designer` | ・`docs/legacy/templates/05_software_design.md`<br>（実体: `docs/03_detail_design/`） | ・影響するデータモデル・モジュール（`MOD-xxx`）・関数仕様・単体テスト観点の差分更新が完了し、PBIの `related_mod_ids` に記録済み |
@@ -26,6 +26,15 @@
 - Antigravity 2.0 等でWorktreeを作成してセッションを開始した際、自動採番された一時ブランチ名（`resolve_issue_eight` 等のフラットなsnake_case）がリポジトリ規約に違反している場合、エージェントはStep 0（PBI起票）の着手前に必ず `git branch --show-current` を検査すること。
 - 規約違反を検知した場合は、対象Issue情報から規約準拠ブランチ名（`{type}/{author}/issue-{number}/{description}`）を自動導出し、直ちに `git branch -m <compliant_branch_name>` を実行して是正してからPBI作業を開始すること。
 
+### 1.2 実行モード別 Stage A→Stage B 移行ゲート（手動開発 vs 24H365D自律デーモン）
+
+| 比較軸 | 手動開発モード（対話セッションでの作業依頼時） | 24H365D自律デーモンモード（`autonomous_daemon.py` 実行時） |
+| :--- | :--- | :--- |
+| **作業工程** | Stage A（工程 0）→ 移行ゲート → Stage B（工程 1〜5） | **手動時と完全に同一**（Stage A → 移行ゲート → Stage B 工程 1〜5） |
+| **Stage A 独立セッション審査** | 起票セッションと別コンテキストの独立セッション（例: `invoke_subagent`）＋Docker 内 `review-gate` を**人間レビューの補助**として実施 | 独立審査ロール（`ROLE-ARCH`）が `evaluate_stage_a_to_b_gate` により機械審査（自己承認 `ERR-VAL-005` 拒否） |
+| **Stage B 移行許可** | **人間の明示的許可が必須**（独立セッションが `PASS` でも必ず停止し人間確認を待つ） | 人間の明示的指示なしで `PASS` 時に自動移行（未承認 `ASM-NNN` 時は `ESCALATE` 保留し日報経由で人間承認） |
+| **DoD・自律上限** | ビルド・テスト・`verify_rtm.py` 合格後にコミット＆Worktreeデタッチ（PR/マージは人間） | DoD（`npm run build`, `unittest`, `verify_rtm.py`）は現状不変。自律上限は **PR/PRドラフト作成まで**、`main` マージは人間判断 |
+
 ### 1.4 PBI種別（`type`）に応じたテーラリング（軽量化ゲート）
 - **`feature`（新機能）**: 全工程（要件追加 → 方式・詳細設計更新 → 実装 → 単体/結合/総合テスト → RTM更新）を実施。
 - **`enhancement`（改善）**: 影響する設計書の差分更新 → 実装 → テスト → RTM更新を実施。
@@ -33,10 +42,11 @@
 
 ---
 
-## 2. 【最重要】PBI駆動・実装前設計書差分レビュー強制ルール（PBI Pre-Implementation Gate）
+## 2. 【最重要】PBI駆動・Stage A人間承認＆実装前設計書差分ゲート
 
 > [!CAUTION]
-> **実装コードの変更は、対象となる `PBI-xxx.md` が存在し、かつそのPBIに対応する詳細設計書の差分更新が完了している場合のみ許可する。**
+> **1. 手動開発モードでは、Stage A（`PBI-xxx.md` 起票＋独立セッション補助レビュー）の完了後に必ず停止し、人間の明示的な承認指示なしに Stage B（工程 1〜5：設計書差分更新・実装・テスト）へ進んではならない。**
+> **2. 実装コードの変更は、対象となる `PBI-xxx.md` が人間（または24H365D時は独立審査エージェント）に承認され、かつ詳細設計書の差分更新が完了している場合のみ許可する。**
 
 1. **実装着手の絶対前提条件**:
    - 対象となる `PBI-xxx.md` が `docs/backlog/` に存在し、対応する要件ID（`REQ-*`）およびモジュールID（`MOD-*`）がPBIのFrontmatter（`related_req_ids`, `related_mod_ids`）とマスター設計書（`docs/01_requirements/`〜`docs/03_detail_design/` または `docs/templates/`）に差分反映済みであること。

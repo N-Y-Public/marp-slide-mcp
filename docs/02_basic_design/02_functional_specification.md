@@ -2,9 +2,9 @@
 id: DOC-BD-002
 title: 機能仕様書
 doc_type: basic_design
-version: 1.6.0
+version: 1.7.0
 status: Approved
-date: 2026-11-26
+date: 2026-11-27
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -36,6 +36,7 @@ tags:
 | 1.4.0 | 2026-11-09 | PBI-022 | 常駐Pythonオーケストレーターによる24H365D自律開発デーモン機能（FNC-013）の追加 |
 | 1.5.0 | 2026-11-10 | PBI-023 | FNC-013への汎用CLIエージェントプロバイダ配線および空振り成功防止（フェイルファスト統制）の反映 |
 | 1.6.0 | 2026-11-26 | PBI-024 | FNC-008へのAntigravityプラグイン形式およびClaude Code `.mcp.json` 併用Docker MCP起動構成の反映 |
+| 1.7.0 | 2026-11-27 | PBI-025 | FNC-009への手動開発モードStage A独立セッション補助レビューおよび人間承認ゲート強制・24H365D工程対比の反映 |
 
 # 2 機能仕様
 
@@ -136,7 +137,7 @@ Antigravity向けプラグイン（`.agents/plugins/marp-slide-mcp-tools/`）お
 | 概要 | 2層分離規約、Issue Forms、PRテンプレート、ブランチ自動是正 |
 
 ### 2.9.1 振る舞い
-セッション開始時に現在のGitブランチ名を検査し、規約違反を検知した場合は `git branch -m` により自動是正する。
+セッション開始時に現在のGitブランチ名を検査し、規約違反を検知した場合は `git branch -m` により自動是正する。手動開発モード（対話セッションでの作業依頼時）では、Stage A（`docs/backlog/todo/PBI-xxx_*.md` 起票）完了後に起票セッションとコンテキストを分離した独立セッション（`invoke_subagent` による独立レビュアーサブエージェント）およびDocker内 `autonomous_dev_loop.py review-gate` による補助レビューを実施し、その結果を添えて人間へレビューを依頼した上で必ずツール実行を停止する。独立セッションが `PASS` を返した場合でも人間から明示的な承認指示を受領するまでStage B（Step 1〜5）へ移行しない。24H365D自律デーモンモードでは手動時と同一の作業工程を辿りつつStage A→B移行のみ独立審査エージェント（`ROLE-ARCH`）が人間の明示的指示なしで判定・進行し、既存のDoD検証（`npm run build`, `unittest`, `verify_rtm.py`）を経てPR（またはPRドラフト）までを自律実施し、最終的な `main` マージは人間が判断する。
 
 ## 2.10 FNC-010 設計図書記述規約・構文検査機能
 | 項目 | 内容 |

@@ -11,7 +11,8 @@ description: >-
 # IPA PBI駆動オーケストレータースキル (`ipa-pbi-orchestrator`)
 
 本スキルは、**PBI（Product Backlog Item）駆動型アジャイル開発**の機動性と、**IPA共通フレーム2013（SLCP-JCF2013）** の厳格な品質保証サイクル（ミニ・ウォーターフォール）をハイブリッド統合する司令塔（Orchestrator）スキルである。
-1つのPBIファイル（`docs/backlog/*/PBI-xxx*.md`）を起点として、既存のIPA各工程スキルを直列に呼び出し、マスター設計書の**差分更新（Living Documentation）**・規約準拠実装・テスト検証・RTM追跡性監査を一気通貫で完遂させる。
+1つのPBIファイル（`docs/backlog/*/PBI-xxx*.md`）を起点として、**Stage A（PBI起票・独立補助レビュー・人間承認ゲート）** と **Stage B（既存のIPA各工程スキルを直列に呼び出す差分更新・規約準拠実装・テスト検証・RTM追跡性監査）** を厳格なゲート統制のもとで遂行する。
+> **重要**: 手動開発モードでは Stage A 完了後に独立セッションの補助レビュー結果付きで人間に確認を求め、**人間の明示的承認なしに Stage B へ絶対に進まない**。24H365D自律デーモン稼働時のみ、独立審査エージェント（`ROLE-ARCH`）の判定により Stage A→B 移行を自動実施する（PR作成まで、最終 `main` マージは人間判断）。
 
 > **基本信条**: 「マクロはPBI駆動のアジャイルで高速に回し、ミクロ（1つのPBI内部）はIPA共通フレームのV字/W字品質ゲートを1ミリも妥協せず通過させる。」
 
@@ -59,9 +60,10 @@ description: >-
 
 ```mermaid
 flowchart LR
-    subgraph StageA ["Stage A: PBI起票・合意フェーズ"]
-        U1["ユーザー指示:<br>『Issue #xxx に対応せよ』"] --> P0["PBIファイル作成<br>(docs/backlog/todo/PBI-xxx.md)"]
-        P0 --> U2["ユーザー確認:<br>Why / What / AC の合意"]
+    subgraph StageA ["Stage A: PBI起票・独立補助レビュー・人間承認ゲート"]
+        U1["ユーザー指示:<br>『Issue #xxx に対応せよ』"] --> P0["PBI作成<br>(todo/PBI-xxx.md)"]
+        P0 --> R0["独立セッション補助レビュー<br>(別サブエージェント + review-gate)"]
+        R0 --> U2["人間レビュー依頼 & 強制停止<br>(自動移行禁止)"]
     end
 
     subgraph StageB ["Stage B: PBIオーケストレーション実行フェーズ"]
@@ -74,20 +76,25 @@ flowchart LR
     end
 ```
 
-### Stage A: Issue・要求からのPBI起票フェーズ
-ユーザーから「Issue #xxx に対応せよ」または機能要望が提示された場合、または24H365D自律ループによりIssueが選定された場合：
+### Stage A: Issue・要求からのPBI起票・独立補助レビュー・承認ゲートフェーズ
+ユーザーから「Issue #xxx に対応せよ」または機能要望が提示された場合（手動開発モード）、または24H365D自律ループによりIssueが選定された場合：
 0. **タスク開始時プロトコル（ブランチ自動検査・是正）**:
    セッション開始時、必ず現在のブランチ名（`git branch --show-current`）を確認する。Antigravity 2.0 等の自動採番による規約外ブランチ名（`resolve_issue_xxx` 等）の場合、直ちに `git branch -m <compliant_branch_name>`（例: `fix/antigravity-2.0/issue-8/worktree-branch-naming-compliance`）を実行して是正してからPBI起票を行う。
-1. 直ちに設計書やコードを編集せず、`docs/templates/tpl_98_pbi_template.md` のフォーマットに従い `docs/backlog/todo/PBI-xxx_<slug>.md` を作成する。
-2. 曖昧さ4分類（【未定義】【多義】【暗黙】【矛盾】）を検出し、対話モード時はユーザーにPBIの内容（Why / What / Given-When-Then形式のAC）の確認を求める。
-3. **24H365D自律運用時のマルチエージェントStage A→Stage B移行ゲート審査**:
-   24H365D自律開発体制においては、Stage AからStage Bへの移行ゲートの判断は、**必ずStage Aを実行した起票エージェント（`pbi-drafter-agent` / `ROLE-PM`）とは異なる独立した厳格なレビュアーエージェント（`stage-gate-reviewer-agent` / `ROLE-ARCH`）**が行うこととする（同一エージェントによる自己承認は `ERR-VAL-005` として拒否）。レビュアーエージェントが `PASS` と判定したPBIのみがStage Bへ移行し、人間判断が必要な事項は `ESCALATE` として日報へ計上する。
-4. **定型テンプレートによる日報（1日3回）・週報（毎週水曜16:00）の発行**:
+1. **PBI起票のみの実施（設計書・コード編集の禁止）**:
+   直ちに設計書やコードを編集せず、`docs/templates/tpl_98_pbi_template.md` のフォーマットに従い `docs/backlog/todo/PBI-xxx_<slug>.md` を作成し、曖昧さ4分類（【未定義】【多義】【暗黙】【矛盾】）を検出・整理する。
+2. **独立セッションによる補助レビュー（手動開発モード時）**:
+   手動開発モードでは人間への提示前に、起票セッションとはコンテキストを分離した独立セッション（Antigravity 2.0 では `invoke_subagent` による独立レビュアーサブエージェント）を起動し、さらに Docker 内で `autonomous_dev_loop.py review-gate --pbi docs/backlog/todo/PBI-xxx_*.md --drafter ROLE-PM --reviewer ROLE-ARCH` を実行する。指摘があれば Stage A 内で是正する。
+3. **【強制停止ゲート】人間へのレビュー依頼（手動開発モード時）**:
+   手動開発モードでは、作成した PBI と独立セッションの補助レビュー結果を人間レビューの補助情報として提示し、**ここで必ずツール実行を停止して人間の承認待ちとする**。独立セッションが `PASS` を返した場合であっても、人間から「問題ない。Stage B まで完了させよ」等の明示的な移行許可を受領するまで Stage B（第4章 Step 1〜5）へ絶対に進まない。
+4. **24H365D自律運用時のマルチエージェントStage A→Stage B移行ゲート審査（例外ルート）**:
+   `scripts/autonomous_daemon.py`（または `autonomous_dev_loop.py run-daemon`）による24H365D自律開発運用時のみ、作業工程は手動時と同一のまま、Stage AからStage Bへの移行ゲートの判断を**起票エージェント（`pbi-drafter-agent` / `ROLE-PM`）とは異なる独立した厳格なレビュアーエージェント（`stage-gate-reviewer-agent` / `ROLE-ARCH`）**が実施し、`PASS` 時のみ人間の明示的指示なしでStage Bへ移行する（自己承認は `ERR-VAL-005` で拒否、未承認 `ASM-NNN` 時は `ESCALATE` として日報へ計上）。なお、24H365D時の DoD（`npm run build`, `unittest`, `verify_rtm.py`）は現状のまま不変とし、AIの自律作業上限は PR（または PR ドラフト）まで、最終的な `main` マージは必ず人間の判断とする。
+5. **定型テンプレートによる日報（1日3回）・週報（毎週水曜16:00）の発行**:
    - **日報**: 毎日 `07:30`（朝刊）、`11:50`（昼刊）、`18:00`（夕刊）の3回、必ず正本テンプレート `docs/templates/tpl_96_daily_report.md` を用いてメンテナー向けに生成する（`scripts/generate_reports.py`）。
    - **週報**: 毎週水曜日 `16:00` に日報と併せて、必ず正本テンプレート `docs/templates/tpl_97_weekly_report.md` を用いてプロジェクトとりまとめ（メンテナーの上司層）向けに生成する。週報は細かな実装詳細ではなく「何が課題または先週からの宿題で、どのような解決を行って、結果がどうで、新たな宿題事項はいつまでの何なのか」が一目でわかる構成とする。
 
-### Stage B: PBI承認後の一気通貫オーケストレーション実行フェーズ
-ユーザーから「問題ない。設計・実装・テストまで完了させよ」等の実行指示を受けた場合、次節（第4章）の **Input解析およびStep 1〜Step 5** を順序通りに実行する。
+### Stage B: 承認後の一気通貫オーケストレーション実行フェーズ
+- **手動開発モード**: ユーザーから「問題ない。設計・実装・テストまで完了させよ」等の**明示的な承認指示を受領した場合のみ**、次節（第4章）の **Input解析およびStep 1〜Step 5** を順序通りに実行する。
+- **24H365D自律デーモンモード**: 独立審査エージェント（`ROLE-ARCH`）が `PASS` と判定した場合のみ、`stage_b` ワーカーを起動して第4章を実行する。
 
 ---
 

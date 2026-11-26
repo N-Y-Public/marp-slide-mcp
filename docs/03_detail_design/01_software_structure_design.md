@@ -2,9 +2,9 @@
 id: DOC-DD-001
 title: ソフトウェア構造設計書
 doc_type: detail_design
-version: 1.4.0
+version: 1.5.0
 status: Approved
-date: 2026-11-26
+date: 2026-11-27
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -35,6 +35,7 @@ tags:
 | 1.2.0 | 2026-11-08 | PBI-020 | 中見出しスライド生成および章別目次機能に伴う MOD-SRV-001 および MOD-ENG-001 の責務拡張 |
 | 1.3.0 | 2026-11-09 | PBI-022 | 常駐Pythonオーケストレーターデーモン（`scripts/autonomous_daemon.py`）の追加に伴う MOD-AUT-001 の拡張 |
 | 1.4.0 | 2026-11-26 | PBI-024 | Antigravityプラグイン構成とClaude `.mcp.json` 併設に伴う MOD-INF-001 および MOD-DOC-001 の拡張 |
+| 1.5.0 | 2026-11-27 | PBI-025 | 手動開発モードStage A独立セッション補助レビューおよび人間承認ゲート強制に伴う MOD-SKL-001 の責務拡張 |
 
 # 2 モジュール構成
 
@@ -121,8 +122,8 @@ flowchart LR
 | 上位ID | `FNC-009` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 主要ファイル | `.agents/skills/github-workflows/SKILL.md`, `.github/` |
-| 責務 | Issue Forms/PRテンプレート、コントリビューション規約、ブランチ運用スキル |
+| 主要ファイル | `.agents/skills/github-workflows/SKILL.md`, `.agents/skills/ipa-pbi-orchestrator/SKILL.md`, `.agents/rules/ipa-process-gate.md`, `AGENTS.md`, `GEMINI.md`, `.github/` |
+| 責務 | Issue Forms/PRテンプレート、コントリビューション規約、ブランチ運用スキル、手動Stage A独立補助レビュー・人間承認ゲートおよび工程統制ルール |
 
 ### 2.6.1 依存関係
 ```mermaid

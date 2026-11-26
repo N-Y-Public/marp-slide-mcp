@@ -2,9 +2,9 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.7.0
+version: 1.8.0
 status: Approved
-date: 2026-11-26
+date: 2026-11-27
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -39,6 +39,7 @@ tags:
 | 1.5.0 | 2026-11-09 | PBI-022 | 常駐Pythonオーケストレーターデーモン（PRG-AUT-003, FN-AUT-005, FN-AUT-006, FN-AUT-007）の追加 |
 | 1.6.0 | 2026-11-10 | PBI-023 | FN-AUT-006およびFN-AUT-007への汎用CLIエージェントプロバイダ解決・フェイルファスト統制・DoD検証自動配線の反映 |
 | 1.7.0 | 2026-11-26 | PBI-024 | FN-DOC-001へのAntigravityプラグイン（`plugin.json`, `mcp_config.json`）・`${env:...}` 混入禁止検査・`.mcp.json` 検証の反映 |
+| 1.8.0 | 2026-11-27 | PBI-025 | PRG-SKL-001への手動開発モードStage A独立セッション補助レビューおよび人間承認ゲート強制論理の追加 |
 
 # 2 プログラム
 
@@ -497,6 +498,12 @@ tags:
 #### 2.5.1.2 Issueドラフト生成論理
 1. 機能要望ドラフト作成時、利用者ペルソナ（Who）と背景課題（Why）を個別構造で整理する。
 2. 提案仕様（What）および検討済み代替案（Alternative）を記述する。
+
+#### 2.5.1.3 手動開発モードStage Aゲート・独立補助レビュー論理
+1. 手動開発モードでは、ブランチ名検査・是正および `docs/backlog/todo/PBI-xxx_*.md` 起票（Stage A）完了後、起票セッションとは分離された別コンテキストの独立セッション（Antigravity 2.0 では `invoke_subagent` による独立レビュアーサブエージェント）を起動し、さらに Docker 内で `scripts/autonomous_dev_loop.py review-gate --pbi <path> --drafter ROLE-PM --reviewer ROLE-ARCH` を実行する。
+2. 独立セッションレビュー結果に `REJECT` 相当の不備があれば Stage A 内で PBI を修正する。
+3. 独立セッションのレビュー結果（判定・指摘・確認論点）を人間レビューの補助情報として提示した上で、ツール実行を必ず停止し、人間の明示的な移行許可を受領するまで Stage B（Step 1〜5）を実行しない。
+4. 24H365D自律デーモンモードでは作業工程を同一としつつ、Stage A→B 移行のみ独立審査エージェント（`ROLE-ARCH`）が自動判定し、DoD コマンド（`npm run build`, `unittest`, `verify_rtm.py`）は現状のまま維持して PR（または PR ドラフト）生成までを自律実施し、最終的な `main` マージは人間判断に委ねる。
 
 ## 2.6 PRG-DOC-001 設計図書構文検査器
 | 項目 | 内容 |

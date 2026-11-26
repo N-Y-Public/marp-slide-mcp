@@ -35,6 +35,7 @@ tags:
 | 1.4.0 | 2026-11-09 | PBI-022 | 常駐マスターオーケストレーターデーモン単体テスト（TEST-UT-008）および総合テスト（TEST-ST-014）の追加 |
 | 1.5.0 | 2026-11-10 | PBI-023 | 汎用CLIエージェントプロバイダ解決・フェイルファスト統制単体テスト（TEST-UT-009）およびワーカー・DoDコマンド配線総合テスト（TEST-ST-015）の追加 |
 | 1.6.0 | 2026-11-26 | PBI-024 | Antigravityプラグイン・Claude `.mcp.json` Docker統合テスト（TEST-IT-007）およびプラグイン構成監査総合テスト（TEST-ST-016）の追加 |
+| 1.7.0 | 2026-11-27 | PBI-025 | 手動開発モードStage A独立補助レビュー・人間承認ゲート強制単体テスト（TEST-UT-010）および24H365D DoD不変・RTM整合総合テスト（TEST-ST-017）の追加 |
 
 # 2 テストケース
 
@@ -50,6 +51,7 @@ tags:
 | `TEST-UT-007` | [[03_program_specification#2.1.9 FN-SRV-009 resolveSectionDividerSlide\|FN-SRV-009]] | ページ一覧を含む中見出しデータが準備されている | `resolveSectionDividerSlide` を実行する | 生Markdown（`- [...]`）が混入せず、純粋なHTMLタグ（`<ul>`, `<li>`, `<a>`）としてアンカーリンクが生成される | [[01_requirements_specification#3.12 REQ-FNC-012 中見出し（セクションディバイダー）スライド生成・章別目次機能\|REQ-FNC-012-AC07]] |
 | `TEST-UT-008` | [[03_program_specification#2.9.3 FN-AUT-007 runMasterOrchestratorDaemon\|FN-AUT-007]] | 疑似JST時計（07:30, 11:50, 18:00, 水曜16:00）、メンテナーコメント記入日報、GitHub Issues APIレスポンスモック、同一または別エージェント審査設定、並行上限設定が準備されている | `checkAndEmitScheduledReports`、`fetch_open_issues_from_github`、`executeStatelessWorkerStage`、および `executeMasterDaemonCycle` を実行する | 定刻でのみ重複なく日報・週報が生成され、GitHub APIからPRを除いたOpen Issueと依存関係が抽出され、並行上限1件が強制され、自己承認は `ERR-VAL-005` で拒否、上限超過時は `escalated_issues` へ退避される | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC01]] |
 | `TEST-UT-009` | [[03_program_specification#2.9.2 FN-AUT-006 executeStatelessWorkerStage\|FN-AUT-006]] | 複数CLIエージェントプロバイダ設定（`antigravity`, `claude-code`, `github-copilot`, `local-llm`）およびCLI未導入環境モックが準備されている | `resolve_agent_cli_executable`、`resolve_worker_command_templates`、および本番モードでの `executeStatelessWorkerStage` / `executeMasterDaemonCycle` を実行する | 各プロバイダの実行パスとテンプレートが解決され、本番モードでCLI未導入または未設定時は空振り成功（`returncode: 0`）せず終了コード `127` と導入案内メッセージを返し、空PRを作らず `escalated_issues` に隔離される | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC06]] |
+| `TEST-UT-010` | [[03_program_specification#2.5 PRG-SKL-001 GitHub運用支援スキル\|PRG-SKL-001]] | `AGENTS.md`、`GEMINI.md`、`.agents/rules/ipa-process-gate.md`、`.agents/skills/ipa-pbi-orchestrator/SKILL.md`、および `IPA_FRAMEWORK_SETUP.md` が配置されている | 手動開発時の独立セッション補助レビュー・Stage A人間承認ゲート強制文言、モード分岐、`AGENTS.md` と `GEMINI.md` の同期、および24,000バイト上限を検証する | 全統制文書に手動人間ゲートと24H365D分岐・`main` マージ境界が明記され、`AGENTS.md` と `GEMINI.md` が完全一致し、`ipa-process-gate.md` が24,000バイト以下であること | [[01_requirements_specification#3.9 REQ-FNC-009 業界標準GitHub運用・エージェント支援機能\|REQ-FNC-009-AC03]] |
 
 ## 2.2 結合テスト
 | テストID | 対象ID | 前提（Given） | 手順（When） | 期待結果（Then） | 上位ID |
@@ -81,6 +83,7 @@ tags:
 | `TEST-ST-014` | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | 複数の未対応Issue、状態ファイル、および取扱説明書スライド一式が準備されている | `runMasterOrchestratorDaemon`（または `autonomous_dev_loop.py run-daemon`）を実行し、複数Issueの連続消化および取扱説明書PDF出力を検証する | 各ステージが独立ワーカーで実行され、1件目の完了およびPRドラフト生成後に停止せず2件目のIssueへ自動遷移し、取扱説明書スライドPDFが正常出力される | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC03]] |
 | `TEST-ST-015` | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | `autonomous_config.json` に実サブプロセスを起動する `worker_commands`（`stage_a`, `stage_b`）および `dod_commands` が設定されている | 本番モード（`allow_builtin_fallback=False`）で `runMasterOrchestratorDaemon` および `run_configured_dod_commands` を実行する | 外部ワーカーサブプロセスが引数展開されて起動し、Stage A生成PBIの自動探索・独立審査・Stage B実行・DoD検証コマンド順次実行を経てPRドラフトが生成され、DoD失敗時は `DOD_FAILED_SKIPPED` となる | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC06]] |
 | `TEST-ST-016` | [[01_software_structure_design#2.7 MOD-DOC-001 設計図書規約・構文検査モジュール\|MOD-DOC-001]] | Antigravityプラグイン構成、`.mcp.json`、および設計図書一式が配置されている | `verify_antigravity_configs`（`${env:...}` 罠検査を含む）および `verify_rtm.py` をDocker内で実行する | 実リポジトリでエラー0件かつ終了コード0となり、意図的な `${env:...}` 罠を含む一時構成では `[AGY-PLUGIN-ENV]` が検出されること | [[01_requirements_specification#4.5 REQ-NFR-005 セキュリティ・プライバシー\|REQ-NFR-005]] |
+| `TEST-ST-017` | [[01_software_structure_design#2.6 MOD-SKL-001 GitHub運用支援スキル体系\|MOD-SKL-001]] | `scripts/autonomous_config.json`、`PBI-025`、および設計図書・スキル・ルール一式が配置されている | `dod_commands` の不変性、`evaluate_stage_a_to_b_gate` の自己承認拒否（`ERR-VAL-005`）と独立審査合格（`PASS`）、および `verify_rtm.py` をDocker内で実行する | 24H365Dの `dod_commands` が現状不変であり、自己承認は `REJECT`、独立審査は `PASS` となり、RTM断絶0件・構文違反0件で終了コード0となること | [[01_requirements_specification#4.8 REQ-NFR-008 マルチエージェント相互牽制・生成と検証の分離統制\|REQ-NFR-008]] |
 
 # 3 実行手順
 

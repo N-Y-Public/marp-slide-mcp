@@ -101,6 +101,13 @@ flowchart LR
 ```
 
 > [!IMPORTANT]
+> **Stage A → Stage B 移行ゲート分岐（手動開発 vs 24H365D自律デーモン）**:
+> - **手動開発モード（対話セッションでの「Issue #xxx に対応せよ」等の依頼時）**:
+>   1. Stage A（ブランチ是正 ＋ `docs/backlog/todo/PBI-xxx_*.md` 起票）を完了したら、**起票セッションとは分離された別コンテキストの独立セッション（`invoke_subagent` 等）および Docker 内 `autonomous_dev_loop.py review-gate` による補助レビュー**を実施する。
+>   2. 独立レビュー結果を**人間レビューの補助情報**として添えた上で人間に PBI レビューを依頼し、**必ずツール実行を停止する**。独立レビューが `PASS` であっても、**人間から明示的な承認指示（「問題ない」「Stage Bへ進め」等）を受領するまで Stage B（Step 1〜5）へ絶対に進まないこと**。
+> - **24H365D自律デーモンモード（`scripts/autonomous_daemon.py` / `run-daemon` 実行時）**:
+>   - 作業工程は手動時と完全に同一としつつ、この場合のみ Stage A→Stage B 移行を独立審査エージェント（`ROLE-ARCH` による `evaluate_stage_a_to_b_gate`）が人間の明示的指示なしで判定・進行する。24H365D時の DoD（`npm run build`, `unittest`, `verify_rtm.py`）は現状のまま不変とし、AIの自律作業上限は **PR作成（またはPRドラフト生成）まで**、最終的な `main` マージは必ず人間の判断とする。
+>
 > **PBI駆動・実装前設計書差分レビュー強制原則 (PBI Pre-Implementation Design Gate)**:
 > **実装コード（`src/`, `pptx_converter/`, `themes/`, `marp.config.js`）の変更は、対象となる `PBI-xxx.md` が存在し、かつそのPBIに対応する詳細設計書（`docs/03_detail_design/` または `docs/legacy/templates/05_software_design.md`）の差分更新が完了している場合のみ許可する。**
 > - **Living Documentation（差分更新原則）**: PBIごとにゼロから巨大な設計書を作るのではなく、既存のマスター設計書に対してPBI単位で差分を追記・更新する。
