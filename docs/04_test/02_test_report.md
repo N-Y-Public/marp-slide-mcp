@@ -2,9 +2,9 @@
 id: DOC-TST-002
 title: テスト成績書
 doc_type: test
-version: 1.5.0
+version: 1.6.0
 status: Approved
-date: 2026-11-10
+date: 2026-11-26
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -34,14 +34,15 @@ tags:
 | 1.3.0 | 2026-11-08 | PBI-021 | TEST-UT-007およびTEST-ST-013の実行結果（TRS-UT-007-R01, TRS-ST-013-R01）追加 |
 | 1.4.0 | 2026-11-09 | PBI-022 | TEST-UT-008およびTEST-ST-014の実行結果（TRS-UT-008-R01, TRS-ST-014-R01）追加 |
 | 1.5.0 | 2026-11-10 | PBI-023 | TEST-UT-009およびTEST-ST-015の実行結果（TRS-UT-009-R01, TRS-ST-015-R01）追加 |
+| 1.6.0 | 2026-11-26 | PBI-024 | TEST-IT-007およびTEST-ST-016の実行結果（TRS-IT-007-R01, TRS-ST-016-R01）追加 |
 
 # 2 数値サマリー
 
 ## 2.1 サマリー表
 | 指標 | 計画値 | 実測値 | 判定 |
 | :--- | :--- | :--- | :--- |
-| 総テストケース数 | 30 | 30 | 合格（PASS） |
-| 合格件数 | 30 | 30 | 合格（PASS） |
+| 総テストケース数 | 32 | 32 | 合格（PASS） |
+| 合格件数 | 32 | 32 | 合格（PASS） |
 | 不合格件数 | 0 | 0 | 合格（PASS） |
 | トレーサビリティ断絶件数 | 0 | 0 | 合格（PASS） |
 
@@ -65,6 +66,7 @@ tags:
 | `TRS-IT-004-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-004]] | 2026-11-04 | PASS | 事前アカウント検証遮断正常終了 | なし |
 | `TRS-IT-005-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-005]] | 2026-11-04 | PASS | ブランチ名自動是正正常終了 | なし |
 | `TRS-IT-006-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-006]] | 2026-11-04 | PASS | 非対話ビルド正常終了（デッドロック0件） | なし |
+| `TRS-IT-007-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-007]] | 2026-11-26 | PASS | プラグイン・`.mcp.json` Docker定義統一および`${env:...}`罠0件正常終了 | なし |
 | `TRS-ST-001-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-001]] | 2026-11-04 | PASS | TypeScriptビルドおよびPDF出力正常終了 | なし |
 | `TRS-ST-002-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-002]] | 2026-11-04 | PASS | PPTX変換正常終了（60秒以内） | なし |
 | `TRS-ST-003-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-003]] | 2026-11-04 | PASS | コメント規約・PII・RTM断絶0件 | なし |
@@ -80,6 +82,7 @@ tags:
 | `TRS-ST-013-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-013]] | 2026-11-08 | PASS | 4:3比率ビルド・フッター絶対配置・通常ヘッダー非表示・章題名大見出し正常終了 | なし |
 | `TRS-ST-014-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-014]] | 2026-11-09 | PASS | 複数Issue連続消化・独立ワーカー実行・PRドラフト出力・取扱説明書PDF出力正常終了 | なし |
 | `TRS-ST-015-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-015]] | 2026-11-10 | PASS | 実サブプロセスワーカーコマンド（stage_a/stage_b）展開起動・PBI自動探索・DoDコマンド実行正常終了 | なし |
+| `TRS-ST-016-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-016]] | 2026-11-26 | PASS | プラグイン構成検査・`${env:...}`罠検知・RTM監査0件・グローバル設定整理正常終了 | なし |
 
 # 4 不具合記録
 

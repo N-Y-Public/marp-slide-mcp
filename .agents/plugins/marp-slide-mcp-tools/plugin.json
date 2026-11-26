@@ -1,0 +1,5 @@
+{
+  "name": "marp-slide-mcp-tools",
+  "displayName": "Marp Slide & GitHub MCP (Docker)",
+  "description": "Docker Compose-backed MCP servers (marp-slide-mcp and github-mcp-server) with repository-isolated PAT inheritance."
+}

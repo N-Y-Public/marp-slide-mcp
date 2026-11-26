@@ -2,9 +2,9 @@
 id: DOC-DD-001
 title: ソフトウェア構造設計書
 doc_type: detail_design
-version: 1.3.0
+version: 1.4.0
 status: Approved
-date: 2026-11-09
+date: 2026-11-26
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -34,6 +34,7 @@ tags:
 | 1.1.0 | 2026-11-07 | PBI-019 | 24H365D自律開発統制・レポーティングモジュール（MOD-AUT-001）の追加 |
 | 1.2.0 | 2026-11-08 | PBI-020 | 中見出しスライド生成および章別目次機能に伴う MOD-SRV-001 および MOD-ENG-001 の責務拡張 |
 | 1.3.0 | 2026-11-09 | PBI-022 | 常駐Pythonオーケストレーターデーモン（`scripts/autonomous_daemon.py`）の追加に伴う MOD-AUT-001 の拡張 |
+| 1.4.0 | 2026-11-26 | PBI-024 | Antigravityプラグイン構成とClaude `.mcp.json` 併設に伴う MOD-INF-001 および MOD-DOC-001 の拡張 |
 
 # 2 モジュール構成
 
@@ -105,8 +106,8 @@ flowchart LR
 | 上位ID | `FNC-008` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 主要ファイル | `docker-compose.yml`, `.agents/mcp_config.json` |
-| 責務 | リポジトリ専用PAT環境変数バインド、揮発性ワンショット実行統制 |
+| 主要ファイル | `docker-compose.yml`, `.agents/plugins/marp-slide-mcp-tools/plugin.json`, `.agents/plugins/marp-slide-mcp-tools/mcp_config.json`, `.mcp.json`, `.agents/mcp_config.json` |
+| 責務 | リポジトリ専用PAT環境変数バインド、Antigravityプラグイン・Claude `.mcp.json` 両対応の揮発性Docker Composeワンショット実行統制 |
 
 ### 2.5.1 依存関係
 ```mermaid
@@ -135,8 +136,8 @@ flowchart LR
 | 上位ID | `FNC-010` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 主要ファイル | `docs/00_project_charter/03_documentation_standard.md`, `verify_doc_syntax.py` |
-| 責務 | 図書体系・記述構文・ID附番規則の正本、および構文検査器 |
+| 主要ファイル | `docs/00_project_charter/03_documentation_standard.md`, `verify_doc_syntax.py`, `verify_rtm.py` |
+| 責務 | 図書体系・記述構文・ID附番規則の正本、構文検査器、RTM・プラグイン・MCP設定整合監査 |
 
 ### 2.7.1 依存関係
 ```mermaid

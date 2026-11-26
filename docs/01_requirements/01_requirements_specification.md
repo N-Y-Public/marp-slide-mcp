@@ -2,9 +2,9 @@
 id: DOC-REQ-001
 title: 要件定義書
 doc_type: requirements
-version: 1.5.0
+version: 1.6.0
 status: Approved
-date: 2026-11-10
+date: 2026-11-26
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -36,6 +36,7 @@ tags:
 | 1.3.0 | 2026-11-08 | PBI-021 | 中見出しスライドの表示位置・機密表示配置・リンクHTML化・4:3比率適用の品質是正要件の追加 |
 | 1.4.0 | 2026-11-09 | PBI-022 | 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤要件（REQ-FNC-013）の追加 |
 | 1.5.0 | 2026-11-10 | PBI-023 | 汎用CLIエージェントプロバイダ配線および未導入・実行失敗時フェイルファスト統制（REQ-FNC-013-AC06）の追加 |
+| 1.6.0 | 2026-11-26 | PBI-024 | Antigravityプラグイン形式およびClaude Code互換Docker MCP構成の受入基準（REQ-FNC-008-AC02, REQ-FNC-008-AC03）の追加 |
 
 # 2 業務要件
 
@@ -201,6 +202,8 @@ tags:
 | 受入基準ID | Given（前提） | When（操作） | Then（観測可能な期待結果） |
 | :--- | :--- | :--- | :--- |
 | `REQ-FNC-008-AC01` | GitHub外部書き込み操作前 | アカウント検証ゲートを実行 | 認証アカウントが期待値と不一致のときは直ちに処理が中断されること |
+| `REQ-FNC-008-AC02` | AntigravityおよびClaude Codeのプロジェクト構成 | ワークスペースMCP定義を検査 | `.agents/plugins/marp-slide-mcp-tools/` と `.mcp.json` の双方が `marp-slide-mcp` と `github-mcp-server` を `docker compose run --rm -T` で定義していること |
+| `REQ-FNC-008-AC03` | ホスト環境変数 `GITHUB_PAT_MARP_SLIDE_MCP` 設定環境 | プラグインMCP構成を検証しDocker起動を実行 | `mcp_config.json` に `${env:...}` プレースホルダーが含まれず親環境変数を継承してコンテナへトークンが渡ること |
 
 ## 3.9 REQ-FNC-009 業界標準GitHub運用・エージェント支援機能
 | 項目 | 内容 |

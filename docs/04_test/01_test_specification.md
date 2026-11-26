@@ -2,9 +2,9 @@
 id: DOC-TST-001
 title: テスト仕様書
 doc_type: test
-version: 1.5.0
+version: 1.6.0
 status: Approved
-date: 2026-11-10
+date: 2026-11-26
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -34,6 +34,7 @@ tags:
 | 1.3.0 | 2026-11-08 | PBI-021 | 中見出しスライド品質是正単体テスト（TEST-UT-007）および総合テスト（TEST-ST-013）の追加 |
 | 1.4.0 | 2026-11-09 | PBI-022 | 常駐マスターオーケストレーターデーモン単体テスト（TEST-UT-008）および総合テスト（TEST-ST-014）の追加 |
 | 1.5.0 | 2026-11-10 | PBI-023 | 汎用CLIエージェントプロバイダ解決・フェイルファスト統制単体テスト（TEST-UT-009）およびワーカー・DoDコマンド配線総合テスト（TEST-ST-015）の追加 |
+| 1.6.0 | 2026-11-26 | PBI-024 | Antigravityプラグイン・Claude `.mcp.json` Docker統合テスト（TEST-IT-007）およびプラグイン構成監査総合テスト（TEST-ST-016）の追加 |
 
 # 2 テストケース
 
@@ -59,6 +60,7 @@ tags:
 | `TEST-IT-004` | [[01_software_structure_design#2.6 MOD-SKL-001 GitHub運用支援スキル体系\|MOD-SKL-001]] | 事前アカウント検証ゲートの規約が定義されている | 期待アカウントと認証アカウントの照合論理を実行する | 一致時は外部書込が許可され、不一致または未認証時は即座に処理が遮断される | [[01_requirements_specification#4.5 REQ-NFR-005 セキュリティ・プライバシー\|REQ-NFR-005]] |
 | `TEST-IT-005` | [[01_software_structure_design#2.6 MOD-SKL-001 GitHub運用支援スキル体系\|MOD-SKL-001]] | 規約外ブランチ名（resolve_issue_eight等）のセッションが開始される | タスク開始時プロトコルのブランチ名検査を実行する | 規約準拠ブランチ名が自動導出されgit branch -mで是正される | [[01_requirements_specification#4.5 REQ-NFR-005 セキュリティ・プライバシー\|REQ-NFR-005]] |
 | `TEST-IT-006` | [[01_software_structure_design#2.2 MOD-ENG-001 カスタムMarpエンジン\|MOD-ENG-001]] | Dockerコンテナ実行環境が準備されている | 非対話環境でスライドPDFビルドおよびPPTXビルドを実行する | stdin入力待ちデッドロックが発生せず30秒以内に終了コード0で完了する | [[01_requirements_specification#4.1 REQ-NFR-001 可用性・信頼性\|REQ-NFR-001]] |
+| `TEST-IT-007` | [[01_software_structure_design#2.5 MOD-INF-001 GitHub MCP連携インフラ\|MOD-INF-001]] | `.agents/plugins/marp-slide-mcp-tools/` と `.mcp.json` および `.agents/mcp_config.json` が配置されている | 各設定JSONの `mcpServers` とコンテナ内環境変数注入を検証する | `marp-slide-mcp` と `github-mcp-server` の双方が `docker compose run --rm -T` 定義であり `env` に `${env:...}` 混入がなくコンテナへトークンが渡ること | [[01_requirements_specification#3.8 REQ-FNC-008 GitHub MCP連携・PAT分離機能\|REQ-FNC-008-AC02]] |
 
 ## 2.3 総合テスト
 | テストID | 対象ID | 前提（Given） | 手順（When） | 期待結果（Then） | 上位ID |
@@ -78,6 +80,7 @@ tags:
 | `TEST-ST-013` | [[01_software_structure_design#2.1 MOD-SRV-001 MCPサービスモジュール\|MOD-SRV-001]] | 中見出しスライド（4パターン全て）およびショウケースデッキ（4:3比率）が準備されている | Dockerコンテナ内でHTML/PDFビルドを実行しDOMおよびCSSレンダリングを検証する | 通常ヘッダー非表示、章題名大見出し表示、フッター帯内への機密・著作権絶対配置、生Markdown露出0件、および4:3比率での正常出力が検証される | [[01_requirements_specification#3.12 REQ-FNC-012 中見出し（セクションディバイダー）スライド生成・章別目次機能\|REQ-FNC-012-AC05]] |
 | `TEST-ST-014` | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | 複数の未対応Issue、状態ファイル、および取扱説明書スライド一式が準備されている | `runMasterOrchestratorDaemon`（または `autonomous_dev_loop.py run-daemon`）を実行し、複数Issueの連続消化および取扱説明書PDF出力を検証する | 各ステージが独立ワーカーで実行され、1件目の完了およびPRドラフト生成後に停止せず2件目のIssueへ自動遷移し、取扱説明書スライドPDFが正常出力される | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC03]] |
 | `TEST-ST-015` | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | `autonomous_config.json` に実サブプロセスを起動する `worker_commands`（`stage_a`, `stage_b`）および `dod_commands` が設定されている | 本番モード（`allow_builtin_fallback=False`）で `runMasterOrchestratorDaemon` および `run_configured_dod_commands` を実行する | 外部ワーカーサブプロセスが引数展開されて起動し、Stage A生成PBIの自動探索・独立審査・Stage B実行・DoD検証コマンド順次実行を経てPRドラフトが生成され、DoD失敗時は `DOD_FAILED_SKIPPED` となる | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC06]] |
+| `TEST-ST-016` | [[01_software_structure_design#2.7 MOD-DOC-001 設計図書規約・構文検査モジュール\|MOD-DOC-001]] | Antigravityプラグイン構成、`.mcp.json`、および設計図書一式が配置されている | `verify_antigravity_configs`（`${env:...}` 罠検査を含む）および `verify_rtm.py` をDocker内で実行する | 実リポジトリでエラー0件かつ終了コード0となり、意図的な `${env:...}` 罠を含む一時構成では `[AGY-PLUGIN-ENV]` が検出されること | [[01_requirements_specification#4.5 REQ-NFR-005 セキュリティ・プライバシー\|REQ-NFR-005]] |
 
 # 3 実行手順
 

@@ -570,6 +570,84 @@ def verify_antigravity_configs(repo_root: Path) -> Tuple[List[str], int]:
             # JSONパースエラーを追加します
             errors.append(f"[AGY-MCP-JSON] .agents/mcp_config.json のJSON構文エラー: {exc}")
 
+    # 4. .agents/plugins/*/plugin.json および mcp_config.json の構文・環境変数罠検査を行います
+    plugins_dir = repo_root / ".agents" / "plugins"
+    # プラグインディレクトリが存在するか確認します
+    if plugins_dir.is_dir():
+        # 各プラグインディレクトリをソート順で走査します
+        for plugin_dir in sorted(p for p in plugins_dir.iterdir() if p.is_dir()):
+            # plugin.json のパスを組み立てます
+            plugin_manifest = plugin_dir / "plugin.json"
+            # plugin.json が存在するか確認します
+            if not plugin_manifest.is_file():
+                # マニフェスト欠落エラーを追加します
+                errors.append(f"[AGY-PLUGIN-MISSING] {plugin_dir.relative_to(repo_root)} に plugin.json がありません。")
+                # 次のプラグインへ進みます
+                continue
+            # 検査ファイル数をインクリメントします
+            checked_count += 1
+            # plugin.json をJSONとして解析します
+            try:
+                # マニフェストを読み込みます
+                manifest_data = json.loads(plugin_manifest.read_text(encoding="utf-8"))
+                # name フィールドがディレクトリ名と一致するか検証します
+                if manifest_data.get("name") != plugin_dir.name:
+                    # プラグイン名不一致エラーを追加します
+                    errors.append(f"[AGY-PLUGIN-NAME] {plugin_manifest.relative_to(repo_root)} の name がディレクトリ名 ({plugin_dir.name}) と一致しません。")
+            except Exception as exc:
+                # マニフェストJSON構文エラーを追加します
+                errors.append(f"[AGY-PLUGIN-JSON] {plugin_manifest.relative_to(repo_root)} のJSON構文エラー: {exc}")
+            # プラグイン内の mcp_config.json パスを組み立てます
+            plugin_mcp = plugin_dir / "mcp_config.json"
+            # プラグインに mcp_config.json が存在する場合に検査します
+            if plugin_mcp.is_file():
+                # 検査ファイル数をインクリメントします
+                checked_count += 1
+                # mcp_config.json をJSONとして解析します
+                try:
+                    # プラグインMCP設定を読み込みます
+                    pmcp_data = json.loads(plugin_mcp.read_text(encoding="utf-8"))
+                    # mcpServers 辞書を取得します
+                    p_servers = pmcp_data.get("mcpServers")
+                    # mcpServers が辞書でない場合はエラーとします
+                    if not isinstance(p_servers, dict):
+                        # スキーマ不正エラーを追加します
+                        errors.append(f"[AGY-PLUGIN-MCP-SCHEMA] {plugin_mcp.relative_to(repo_root)} に 'mcpServers' オブジェクトがありません。")
+                    else:
+                        # 各サーバー定義の環境変数マップを走査します
+                        for srv_name, srv_cfg in p_servers.items():
+                            # サーバー定義の env 辞書を取得します
+                            srv_env = srv_cfg.get("env") if isinstance(srv_cfg, dict) else None
+                            # env が辞書の場合に展開されないプレースホルダーを検査します
+                            if isinstance(srv_env, dict):
+                                # 各環境変数エントリを走査します
+                                for env_key, env_val in srv_env.items():
+                                    # ${env:...} 形式のリテラル混入を検出します
+                                    if isinstance(env_val, str) and "${env:" in env_val:
+                                        # リテラル環境変数罠エラーを追加します
+                                        errors.append(f"[AGY-PLUGIN-ENV] {plugin_mcp.relative_to(repo_root)} ({srv_name}.env.{env_key}) に展開されない '${{env:...}}' 記述が含まれています。")
+                except Exception as exc:
+                    # プラグインMCP JSON構文エラーを追加します
+                    errors.append(f"[AGY-PLUGIN-MCP-JSON] {plugin_mcp.relative_to(repo_root)} のJSON構文エラー: {exc}")
+
+    # 5. Claude Code 用リポジトリルート .mcp.json の構文検査を行います
+    claude_mcp = repo_root / ".mcp.json"
+    # .mcp.json が存在する場合に検証します
+    if claude_mcp.is_file():
+        # 検査ファイル数をインクリメントします
+        checked_count += 1
+        # .mcp.json をJSONとして解析します
+        try:
+            # Claude MCP設定を読み込みます
+            cmcp_data = json.loads(claude_mcp.read_text(encoding="utf-8"))
+            # mcpServers キーが辞書として存在するか確認します
+            if not isinstance(cmcp_data.get("mcpServers"), dict):
+                # スキーマ不正エラーを追加します
+                errors.append("[CLAUDE-MCP-SCHEMA] .mcp.json に 'mcpServers' オブジェクトがありません。")
+        except Exception as exc:
+            # JSONパースエラーを追加します
+            errors.append(f"[CLAUDE-MCP-JSON] .mcp.json のJSON構文エラー: {exc}")
+
     # エラーリストと検査済みファイル数を返却します
     return errors, checked_count
 

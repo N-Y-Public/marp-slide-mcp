@@ -2,9 +2,9 @@
 id: DOC-BD-001
 title: システム方式設計書
 doc_type: basic_design
-version: 1.2.0
+version: 1.3.0
 status: Approved
-date: 2026-11-09
+date: 2026-11-26
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -33,6 +33,7 @@ tags:
 | 1.0.0 | 2026-11-04 | PBI-016 | 規約 DOC-GOV-003 準拠への再編および旧方式設計テンプレート統合 |
 | 1.1.0 | 2026-11-07 | PBI-019 | 24H365Dマルチエージェント自律開発・2階層レポーティング方式（ADR-005）の追加 |
 | 1.2.0 | 2026-11-09 | PBI-022 | 常駐Pythonオーケストレーター主導・ステートレスAIワーカー呼び出し方式（ADR-006）の追加 |
+| 1.3.0 | 2026-11-26 | PBI-024 | Antigravityプラグイン形式とClaude Code設定ファイル併設によるDocker MCP統一方式（ADR-007）の追加 |
 
 # 2 システム構成
 
@@ -155,3 +156,14 @@ flowchart TB
 | 判断 | 決定論的な常駐Pythonデーモン（`autonomous_daemon.py`）を「主」として稼働させ、時計監視による定時レポート直接出力と日報フィードバックスキャンを行い、1工程（Stage A・独立審査・Stage B）ごとに新規ステートレスAIワーカーセッションを外部起動して破棄する方式を採用する |
 | 代替案 | 単一チャットスレッド内での `/goal` 継続、またはOS Cronとシェルスクリプトのみによるバッチ実行 |
 | 影響 | コンテキストウィンドウ肥大化と1件完了停止問題を解消し、起票・審査のプロセス完全分離と1秒の遅延もない定時レポーティングを実現する |
+
+## 3.7 ADR-007 Antigravityプラグイン形式とClaudeプロジェクト設定によるDocker MCP統一
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `REQ-FNC-008` `REQ-NFR-005` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 背景 | Antigravityは `.agents/mcp_config.json` 単体を自動ロードせず、さらにプラグインの `mcp_config.json` では `${env:...}` 形式のOS環境変数展開が行われないため、GitHub MCP未接続や認証失敗およびグローバル設定の古いローカルMCP参照が生じる課題があった |
+| 判断 | Antigravity向けに `.agents/plugins/marp-slide-mcp-tools/`（`plugin.json` と `mcp_config.json`）を配置し、Claude Code向けにリポジトリ直下へ `.mcp.json` を併設した上で、双方とも `env` の `${env:...}` を排し `docker compose run --rm -T` でホスト環境変数を直接継承する方式を採用する |
+| 代替案 | グローバル設定 `~/.gemini/config/mcp_config.json` への固定パス登録 |
+| 影響 | AntigravityとClaude Codeの双方がリポジトリごとの `docker-compose.yml` を介してPAT分離とDocker統一実行を自動適用できる |

@@ -29,7 +29,9 @@ marp-slide-mcp/
 ├─ docker-compose.yml            # 開発コンテナ環境定義
 ├─ dev.ps1 / dev.sh              # 開発コンテナ管理・実行スクリプト
 ├─ .devcontainer/                # Dev Container 定義（Node 22 / Chromium / Noto CJK）
-├─ .agents/                      # AI エージェント用 Skill 定義（marp-slides）
+├─ .agents/                      # AI エージェント用 Skill・Rule・Antigravity プラグイン定義
+│  └─ plugins/marp-slide-mcp-tools/ # Antigravity 自動読込用 Docker MCP プラグイン
+├─ .mcp.json                     # Claude Code 用リポジトリスコープ Docker MCP 設定
 ├─ docs/                         # IPA標準準拠・Obsidian対応 設計図書体系
 │  ├─ README.md                  # 設計図書統合インデックス & トレーサビリティ
 │  ├─ 00_project_charter/        # プロジェクト憲章・コーディング規約
@@ -466,10 +468,23 @@ Claude Desktop の設定ファイル（`claude_desktop_config.json`）の `mcpSe
 }
 ```
 
+##### ⑤ 本リポジトリ開発時の自動認識構成（Antigravity プラグイン / Claude Code `.mcp.json`）
+本リポジトリ自体を開く場合、AI クライアントごとに以下のリポジトリ内設定が自動認識され、`marp-slide-mcp` と `github-mcp-server` の双方が `docker compose run --rm -T` 経由で起動します。
+- **Antigravity**: `.agents/plugins/marp-slide-mcp-tools/`（`plugin.json` + `mcp_config.json`）
+- **Claude Code**: リポジトリ直下の `.mcp.json`
+
+> [!IMPORTANT]
+> **グローバル設定との重複・古いパス参照の防止**  
+> 本リポジトリを開発する際は、`~/.gemini/config/mcp_config.json` などのグローバル設定にローカル `node` 直実行の `marp-slide-mcp` エントリを残さないでください。残存すると別ディレクトリ／旧ビルドが優先参照され、ワークスペースプラグイン側の Docker 実行と衝突する原因になります。
+
 #### 2.3 GitHub MCP 連携と PAT 完全分離アーキテクチャ
 
 本リポジトリは、GitHub MCP サーバー（`ghcr.io/github/github-mcp-server`）を利用した Issue/PR の自動管理に対応しています。
-ホスト側のグローバル設定に依存した常駐コンテナによる PAT 混線や誤起票を防ぐため、**リポジトリ単位の PAT 完全分離 ＆ 揮発性ワンショット実行** を採用しています。
+ホスト側のグローバル設定に依存した常駐コンテナによる PAT 混線や誤起票を防ぐため、**リポジトリ単位の PAT 完全分離 ＆ 揮発性ワンショット実行**（Antigravity 用 `.agents/plugins/marp-slide-mcp-tools/mcp_config.json` および Claude Code 用 `.mcp.json`）を採用しています。
+
+> [!NOTE]
+> **プラグイン `mcp_config.json` における環境変数の継承仕様**  
+> Antigravity プラグインの `mcp_config.json` では `${env:...}` 形式の OS 環境変数展開は行われません（展開されず文字列リテラルのまま渡されます）。そのため `github-mcp-server` 定義には `env` キーを記述せず、親プロセス（OS）から `GITHUB_PAT_MARP_SLIDE_MCP` をそのまま継承させ、`docker-compose.yml` 側でコンテナ内の `GITHUB_PERSONAL_ACCESS_TOKEN` へ変換して注入します。
 
 ##### ① PAT（パーソナルアクセストークン）の設定方法
 

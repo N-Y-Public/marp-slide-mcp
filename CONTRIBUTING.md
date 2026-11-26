@@ -89,7 +89,7 @@ Google Antigravity 2.0 で「Worktree」を選択して新しいセッション�
   - APIキー、トークン（PAT）、パスワード、秘密鍵、`.env` ファイルを絶対にコミットしないでください。
 
 ### 3.3 AIエージェント利用時の安全装置（Pre-Execution Identity Gate）
-本リポジトリで自律AIエージェント（Antigravity, Cursor等）にGitHub操作を行わせる場合、エージェントは外部書き込み前に必ず `get_me` で認証アカウントを検証します。
+本リポジトリでは、Antigravity（`.agents/plugins/marp-slide-mcp-tools/`）および Claude Code（`.mcp.json`）の双方が `docker compose run --rm -T github-mcp` 経由で GitHub MCP を起動する構成を備えています。自律AIエージェント（Antigravity, Cursor, Claude等）にGitHub操作を行わせる場合、エージェントは外部書き込み前に必ず `get_me` で認証アカウントを検証します。
 - **各自環境での設定**:
   外部コントリビューターが開発を行う場合は、環境変数 `EXPECTED_GITHUB_LOGIN`（および任意で `EXPECTED_GITHUB_ID`）にご自身のGitHubユーザー名を設定してください。
   ```bash

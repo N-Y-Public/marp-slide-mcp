@@ -2,7 +2,7 @@
 
 > **関連GitHub Issue**: [#4 feat: Issue起点PBI駆動型アジャイル開発とIPA品質保証サイクルのハイブリッド統合基盤の導入](https://github.com/N-Y-Public/marp-slide-mcp/issues/4)
 
-本ドキュメントは、`CT-masato-hino/claude-code-project-pack` で定義されている「IPA共通フレーム2013（SLCP-JCF2013）に準拠した開発統制・サブエージェント群・QCD品質基準」を解析し、**Antigravity 2.0** の標準アーキテクチャ（`AGENTS.md`, `.agents/rules/`, `.agents/skills/`, `.agents/mcp_config.json`, `docs/templates/`）へ最適化して導入した結果をまとめたセットアップ・運用ガイドである。
+本ドキュメントは、`CT-masato-hino/claude-code-project-pack` で定義されている「IPA共通フレーム2013（SLCP-JCF2013）に準拠した開発統制・サブエージェント群・QCD品質基準」を解析し、**Antigravity 2.0** の標準アーキテクチャ（`AGENTS.md`, `.agents/rules/`, `.agents/skills/`, `.agents/plugins/`, `.agents/mcp_config.json`, `docs/templates/`）および Claude Code 用プロジェクト設定（`.mcp.json`）へ最適化して導入した結果をまとめたセットアップ・運用ガイドである。
 
 ---
 
@@ -48,7 +48,9 @@
 │   │   │   └── scripts/verify_rtm.py        # PBI構文・ID整合性・Antigravity構文を検査する自動化スクリプト
 │   │   └── marp-slides/                     # 既存のMarpビジネススライド生成スキル（共存）
 │   │       └── SKILL.md
-│   └── mcp_config.json                      # ドキュメント・スライド操作用MCP構成定義
+│   ├── plugins/
+│   │   └── marp-slide-mcp-tools/            # Antigravity自動認識用Docker MCPプラグイン（plugin.json / mcp_config.json）
+│   └── mcp_config.json                      # 互換用MCP構成定義（.mcp.json は Claude Code 用）
 └── docs/
     ├── README.md                            # 設計図書統合インデックス & 完全RTM（PBI_IDカラム対応済）
     ├── backlog/                             # PBI（プロダクトバックログアイテム）管理ディレクトリ
@@ -192,7 +194,7 @@ Dockerコンテナ内での検証スクリプトおよびTypeScriptビルド実�
 - **`verify_rtm.py` 実行結果**:
   - テンプレート＆PBI RTM検査: `PBI: 1件` (`PBI-001_sample.md` + 初期ベースライン `PBI-000`), `REQ: 9件` (`REQ-F-001`〜`003`, `REQ-NFR-001`〜`006`), `MOD: 3件` (`MOD-001`〜`003`), `TEST: 8件` (`TEST-UT-001`〜`003`, `TEST-IT-001`〜`002`, `TEST-ST-001`〜`003`) → **PBI↔REQ↔MOD↔TEST 双方向追跡率 100%（断絶 0件）**
   - プロジェクト正本設計図書検査: `REQ-FNC: 7件`, `MOD: 4件`, `PRG: 4件` → **完全一致（断絶 0件）**
-  - Antigravity 2.0 構成ファイル検査: `.agents/rules/ipa-process-gate.md`, `.agents/skills/*/SKILL.md` (全7スキル: `ipa-pbi-orchestrator` 追加済), `.agents/mcp_config.json` → **構文エラー 0件**
+  - Antigravity 2.0 / Claude Code 構成ファイル検査: `.agents/rules/ipa-process-gate.md`, `.agents/skills/*/SKILL.md`, `.agents/plugins/marp-slide-mcp-tools/{plugin.json,mcp_config.json}`, `.agents/mcp_config.json`, `.mcp.json` → **構文エラー 0件**
   - 終了コード: `0 (PASS)`
 
 ---

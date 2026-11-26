@@ -2,9 +2,9 @@
 id: DOC-BD-002
 title: 機能仕様書
 doc_type: basic_design
-version: 1.5.0
+version: 1.6.0
 status: Approved
-date: 2026-11-10
+date: 2026-11-26
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -35,6 +35,7 @@ tags:
 | 1.3.0 | 2026-11-08 | PBI-021 | 中見出しスライドの表示位置・機密表示配置・リンクHTML化・4:3比率適用の品質是正 |
 | 1.4.0 | 2026-11-09 | PBI-022 | 常駐Pythonオーケストレーターによる24H365D自律開発デーモン機能（FNC-013）の追加 |
 | 1.5.0 | 2026-11-10 | PBI-023 | FNC-013への汎用CLIエージェントプロバイダ配線および空振り成功防止（フェイルファスト統制）の反映 |
+| 1.6.0 | 2026-11-26 | PBI-024 | FNC-008へのAntigravityプラグイン形式およびClaude Code `.mcp.json` 併用Docker MCP起動構成の反映 |
 
 # 2 機能仕様
 
@@ -124,7 +125,7 @@ MCPツール（`generate_slide_deck`, `get_slide_deck`, `insert_slide`, `update_
 | 概要 | リポジトリ専用環境変数バインドおよび事前アカウント検証ゲート |
 
 ### 2.8.1 振る舞い
-外部書き込み操作の直前に `get_me` を実行し、認証アカウントが期待値と一致する場合のみ書き込みを許可する。
+Antigravity向けプラグイン（`.agents/plugins/marp-slide-mcp-tools/`）およびClaude Code向け設定（`.mcp.json`）から `docker compose run --rm -T` で `marp-slide-mcp` と `github-mcp-server` を起動する。プラグイン側 `mcp_config.json` には `${env:...}` 記述を置かず親プロセスのホスト環境変数 `GITHUB_PAT_MARP_SLIDE_MCP` を継承させ、外部書き込み操作の直前に `get_me` を実行して認証アカウントが期待値と一致する場合のみ書き込みを許可する。
 
 ## 2.9 FNC-009 業界標準GitHub運用・エージェント支援機能
 | 項目 | 内容 |

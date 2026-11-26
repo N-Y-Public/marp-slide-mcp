@@ -2,9 +2,9 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.6.0
+version: 1.7.0
 status: Approved
-date: 2026-11-10
+date: 2026-11-26
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -38,6 +38,7 @@ tags:
 | 1.4.0 | 2026-11-08 | PBI-021 | 中見出しスライドのHTMLセマンティックタグ直接出力および生Markdown露出根絶論理の追加 |
 | 1.5.0 | 2026-11-09 | PBI-022 | 常駐Pythonオーケストレーターデーモン（PRG-AUT-003, FN-AUT-005, FN-AUT-006, FN-AUT-007）の追加 |
 | 1.6.0 | 2026-11-10 | PBI-023 | FN-AUT-006およびFN-AUT-007への汎用CLIエージェントプロバイダ解決・フェイルファスト統制・DoD検証自動配線の反映 |
+| 1.7.0 | 2026-11-26 | PBI-024 | FN-DOC-001へのAntigravityプラグイン（`plugin.json`, `mcp_config.json`）・`${env:...}` 混入禁止検査・`.mcp.json` 検証の反映 |
 
 # 2 プログラム
 
@@ -527,7 +528,8 @@ tags:
 1. 指定パス配下の対象Markdownファイルを走査する。
 2. 各ファイルに対してFrontmatter、見出し番号体系、第1章固定構造、ID一意性と所有権、Obsidianリンク、禁止語、ホスト絶対パスの7系統を検査する。
 3. 違反を検出した場合はファイル名、行番号、エラーコード、詳細理由を出力する。
-4. 全ファイルの検査完了後、結果集計を出力し終了コードを返却する。
+4. `verify_rtm.py` は `.agents/plugins/*/plugin.json`、`.agents/plugins/*/mcp_config.json`（`${env:...}` リテラル罠混入禁止を含む）、`.agents/mcp_config.json`、および `.mcp.json` の構文とDocker起動整合を検査する。
+5. 全ファイルの検査完了後、結果集計を出力し終了コードを返却する。
 
 #### 2.6.1.4 異常系
 | 条件 | エラーコード | 動作 |
