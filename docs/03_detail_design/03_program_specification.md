@@ -2,9 +2,9 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.8.0
+version: 1.9.0
 status: Approved
-date: 2026-11-27
+date: 2026-11-29
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -40,6 +40,7 @@ tags:
 | 1.6.0 | 2026-11-10 | PBI-023 | FN-AUT-006およびFN-AUT-007への汎用CLIエージェントプロバイダ解決・フェイルファスト統制・DoD検証自動配線の反映 |
 | 1.7.0 | 2026-11-26 | PBI-024 | FN-DOC-001へのAntigravityプラグイン（`plugin.json`, `mcp_config.json`）・`${env:...}` 混入禁止検査・`.mcp.json` 検証の反映 |
 | 1.8.0 | 2026-11-27 | PBI-025 | PRG-SKL-001への手動開発モードStage A独立セッション補助レビューおよび人間承認ゲート強制論理の追加 |
+| 1.9.0 | 2026-11-29 | PBI-026 | PRG-SKL-001への聴衆疑問駆動型（全体結論起点SCQA展開・ページ間Q&A連鎖）ナラティブ章立て構成論理の追加 |
 
 # 2 プログラム
 
@@ -486,7 +487,7 @@ tags:
 | 上位ID | [[01_software_structure_design#2.6 MOD-SKL-001 GitHub運用支援スキル体系|MOD-SKL-001]] |
 | 状態 | Approved |
 | 後継ID | なし |
-| 実装ファイル | `.agents/skills/github-workflows/SKILL.md` |
+| 実装ファイル | `.agents/skills/github-workflows/SKILL.md`, `.agents/skills/marp-slides/SKILL.md`, `.agents/skills/marp-slides/references/slide_patterns.md`, `.agents/skills/marp-slides/examples/sample_deck_payload.json`, `prompts/mcp_slide_generator.md` |
 | 所属モジュール | `MOD-SKL-001` |
 
 ### 2.5.1 スキル処理手順仕様
@@ -504,6 +505,16 @@ tags:
 2. 独立セッションレビュー結果に `REJECT` 相当の不備があれば Stage A 内で PBI を修正する。
 3. 独立セッションのレビュー結果（判定・指摘・確認論点）を人間レビューの補助情報として提示した上で、ツール実行を必ず停止し、人間の明示的な移行許可を受領するまで Stage B（Step 1〜5）を実行しない。
 4. 24H365D自律デーモンモードでは作業工程を同一としつつ、Stage A→B 移行のみ独立審査エージェント（`ROLE-ARCH`）が自動判定し、DoD コマンド（`npm run build`, `unittest`, `verify_rtm.py`）は現状のまま維持して PR（または PR ドラフト）生成までを自律実施し、最終的な `main` マージは人間判断に委ねる。
+
+#### 2.5.1.4 マクロ・ナラティブ章立て構成論理（全体結論起点SCQA展開）
+1. 入力資料またはユーザー要求を分析し、資料全体を通じて最も伝えたい全体結論（Governing Thought / Core Message）を1文で特定し、冒頭の導入スライド（エグゼクティブサマリ）の `claim` に配置する。
+2. 書き手目線の作業時系列順・苦労順・単なる機能カタログ羅列でのスライド構成を禁止する。
+3. 冒頭の全体結論を聞いた聴衆の頭の中に自然に生じる大局的な疑問の順序（Why: なぜその結論に至るのか・背景と放置時のリスクは何か → What: 解決策の全体像と代替案に対する優位性は何か → How: 具体的なアーキテクチャ・仕組み・実行計画はどうなっているか → Impact: 定量効果・移行リスク対策・次の一手は何か）に沿って章立て（`sectionDivider` 中見出しスライドを含む）およびスライド展開順序を設計する。
+
+#### 2.5.1.5 ミクロ・ページ間Q&A連鎖論理（Question-Answer Chaining）
+1. 各スライド内部では「1スライド1主張（One Slide, One Message）」および「本文・図表による主張の補足」を維持する。
+2. 連続するページ $N$ とページ $N+1$ の間において、ページ $N$ の主張（`claim`）と本文（`bodyContent` / `twoColumns` / `imageGrid`）を見た聴衆が次に抱く疑問（Implicit Listener Question）を特定する。
+3. 次ページ（ページ $N+1$）のメッセージ（`claim`）を、特定した前ページの聴衆疑問に対する直接の回答（Answer）として記述し、資料冒頭から最終ページまで「結論 → 聴衆の疑問 → 次ページの回答（主張） → 新たな疑問 → 次ページの回答」という論理的Q&A連鎖（Narrative Flow）を構築する。
 
 ## 2.6 PRG-DOC-001 設計図書構文検査器
 | 項目 | 内容 |

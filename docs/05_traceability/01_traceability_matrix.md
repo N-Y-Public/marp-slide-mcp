@@ -2,9 +2,9 @@
 id: DOC-RTM-001
 title: 要件追跡マトリクス
 doc_type: traceability
-version: 1.7.0
+version: 1.8.0
 status: Approved
-date: 2026-11-27
+date: 2026-11-29
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -37,6 +37,7 @@ tags:
 | 1.5.0 | 2026-11-10 | PBI-023 | 汎用CLIエージェントプロバイダ配線およびフェイルファスト統制（PBI-023）の追跡行追加 |
 | 1.6.0 | 2026-11-26 | PBI-024 | Antigravityプラグイン化・Claude `.mcp.json` 併設・環境変数罠排除（PBI-024）の追跡行追加 |
 | 1.7.0 | 2026-11-27 | PBI-025 | 手動開発依頼時の独立セッション補助レビュー導入およびStage A人間承認ゲート強制（PBI-025）の追跡行追加 |
+| 1.8.0 | 2026-11-29 | PBI-026 | Issue #23 ナラティブ章立てスキル・プロンプト資産の最新main追従およびサンプル検証（PBI-026）の追跡行追加 |
 
 # 2 追跡表
 
@@ -89,12 +90,14 @@ tags:
 | [[PBI-024_antigravity_plugin_mcp_docker_unification\|PBI-024]] | [[01_requirements_specification#4.5 REQ-NFR-005 セキュリティ・プライバシー\|REQ-NFR-005]] | [[02_functional_specification#2.8 FNC-008 GitHub MCP連携・PAT分離機能\|FNC-008]] | [[03_external_interface_specification#2.8 EXT-MCP-008 github_pre_execution_identity_gate\|EXT-MCP-008]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.7 MOD-DOC-001 設計図書規約・構文検査モジュール\|MOD-DOC-001]] | [[03_program_specification#2.6 PRG-DOC-001 設計図書構文検査器\|PRG-DOC-001]] | [[03_program_specification#2.6.1 FN-DOC-001 verifyDocSyntax\|FN-DOC-001]] | [[01_test_specification#2.3 総合テスト\|TEST-ST-016]] | [[02_test_report#3.1 結果表\|TRS-ST-016-R01]] |
 | [[PBI-025_enforce_stage_a_human_gate\|PBI-025]] | [[01_requirements_specification#3.9 REQ-FNC-009 業界標準GitHub運用・エージェント支援機能\|REQ-FNC-009]] | [[02_functional_specification#2.9 FNC-009 業界標準GitHub運用・エージェント支援機能\|FNC-009]] | [[03_external_interface_specification#2.9 EXT-CLI-001 marp_cli_pdf\|EXT-CLI-001]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.6 MOD-SKL-001 GitHub運用支援スキル体系\|MOD-SKL-001]] | [[03_program_specification#2.5 PRG-SKL-001 GitHub運用支援スキル\|PRG-SKL-001]] | [[03_program_specification#2.1.1 FN-SRV-001 resolveChromiumPath\|FN-SRV-001]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-010]] | [[02_test_report#3.1 結果表\|TRS-UT-010-R01]] |
 | [[PBI-025_enforce_stage_a_human_gate\|PBI-025]] | [[01_requirements_specification#4.8 REQ-NFR-008 マルチエージェント相互牽制・生成と検証の分離統制\|REQ-NFR-008]] | [[02_functional_specification#2.9 FNC-009 業界標準GitHub運用・エージェント支援機能\|FNC-009]] | [[03_external_interface_specification#2.11 EXT-CLI-003 autonomous_dev_loop\|EXT-CLI-003]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | [[03_program_specification#2.7 PRG-AUT-001 自律開発オーケストレーター\|PRG-AUT-001]] | [[03_program_specification#2.7.2 FN-AUT-002 evaluateStageAToBGate\|FN-AUT-002]] | [[01_test_specification#2.3 総合テスト\|TEST-ST-017]] | [[02_test_report#3.1 結果表\|TRS-ST-017-R01]] |
+| [[PBI-026_rebase_issue_23_narrative_storyline_pr\|PBI-026]] | [[01_requirements_specification#3.7 REQ-FNC-007 AI協調プロンプト資産\|REQ-FNC-007]] | [[02_functional_specification#2.7 FNC-007 AI協調支援機能\|FNC-007]] | [[03_external_interface_specification#2.1 EXT-MCP-001 generate_slide_deck\|EXT-MCP-001]] | [[07_screen_specification#3.2 SCR-002 通常スライド\|SCR-002]] | [[01_software_structure_design#2.6 MOD-SKL-001 GitHub運用支援スキル体系\|MOD-SKL-001]] | [[03_program_specification#2.5 PRG-SKL-001 GitHub運用支援スキル\|PRG-SKL-001]] | [[03_program_specification#2.1.2 FN-SRV-002 generateSlideDeck\|FN-SRV-002]] | [[01_test_specification#2.2 結合テスト\|TEST-IT-008]] | [[02_test_report#3.1 結果表\|TRS-IT-008-R01]] |
+| [[PBI-026_rebase_issue_23_narrative_storyline_pr\|PBI-026]] | [[01_requirements_specification#3.7 REQ-FNC-007 AI協調プロンプト資産\|REQ-FNC-007]] | [[02_functional_specification#2.7 FNC-007 AI協調支援機能\|FNC-007]] | [[03_external_interface_specification#2.1 EXT-MCP-001 generate_slide_deck\|EXT-MCP-001]] | [[07_screen_specification#3.2 SCR-002 通常スライド\|SCR-002]] | [[01_software_structure_design#2.1 MOD-SRV-001 MCPサービスモジュール\|MOD-SRV-001]] | [[03_program_specification#2.1 PRG-SRV-001 MCPサーバー本体\|PRG-SRV-001]] | [[03_program_specification#2.1.2 FN-SRV-002 generateSlideDeck\|FN-SRV-002]] | [[01_test_specification#2.3 総合テスト\|TEST-ST-018]] | [[02_test_report#3.1 結果表\|TRS-ST-018-R01]] |
 
 ## 2.2 集計
 | 追跡指標 | 対象総数 | 追跡完了数 | 断絶数 |
 | :--- | :--- | :--- | :--- |
-| PBI追跡 | 25 | 25 | 0 |
+| PBI追跡 | 26 | 26 | 0 |
 | 機能要件追跡 | 13 | 13 | 0 |
 | 非機能要件追跡 | 8 | 8 | 0 |
 | モジュール追跡 | 8 | 8 | 0 |
-| テストケース追跡 | 34 | 34 | 0 |
+| テストケース追跡 | 36 | 36 | 0 |

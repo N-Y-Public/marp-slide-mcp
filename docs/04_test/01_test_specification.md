@@ -2,9 +2,9 @@
 id: DOC-TST-001
 title: テスト仕様書
 doc_type: test
-version: 1.6.0
+version: 1.8.0
 status: Approved
-date: 2026-11-26
+date: 2026-11-29
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -36,6 +36,7 @@ tags:
 | 1.5.0 | 2026-11-10 | PBI-023 | 汎用CLIエージェントプロバイダ解決・フェイルファスト統制単体テスト（TEST-UT-009）およびワーカー・DoDコマンド配線総合テスト（TEST-ST-015）の追加 |
 | 1.6.0 | 2026-11-26 | PBI-024 | Antigravityプラグイン・Claude `.mcp.json` Docker統合テスト（TEST-IT-007）およびプラグイン構成監査総合テスト（TEST-ST-016）の追加 |
 | 1.7.0 | 2026-11-27 | PBI-025 | 手動開発モードStage A独立補助レビュー・人間承認ゲート強制単体テスト（TEST-UT-010）および24H365D DoD不変・RTM整合総合テスト（TEST-ST-017）の追加 |
+| 1.8.0 | 2026-11-29 | PBI-026 | 聴衆疑問駆動型（全体結論起点SCQA展開・ページ間Q&A連鎖）ナラティブ章立てスキル・プロンプト結合テスト（TEST-IT-008）およびサンプルデッキスキーマ検証総合テスト（TEST-ST-018）の追加 |
 
 # 2 テストケース
 
@@ -63,6 +64,7 @@ tags:
 | `TEST-IT-005` | [[01_software_structure_design#2.6 MOD-SKL-001 GitHub運用支援スキル体系\|MOD-SKL-001]] | 規約外ブランチ名（resolve_issue_eight等）のセッションが開始される | タスク開始時プロトコルのブランチ名検査を実行する | 規約準拠ブランチ名が自動導出されgit branch -mで是正される | [[01_requirements_specification#4.5 REQ-NFR-005 セキュリティ・プライバシー\|REQ-NFR-005]] |
 | `TEST-IT-006` | [[01_software_structure_design#2.2 MOD-ENG-001 カスタムMarpエンジン\|MOD-ENG-001]] | Dockerコンテナ実行環境が準備されている | 非対話環境でスライドPDFビルドおよびPPTXビルドを実行する | stdin入力待ちデッドロックが発生せず30秒以内に終了コード0で完了する | [[01_requirements_specification#4.1 REQ-NFR-001 可用性・信頼性\|REQ-NFR-001]] |
 | `TEST-IT-007` | [[01_software_structure_design#2.5 MOD-INF-001 GitHub MCP連携インフラ\|MOD-INF-001]] | `.agents/plugins/marp-slide-mcp-tools/` と `.mcp.json` および `.agents/mcp_config.json` が配置されている | 各設定JSONの `mcpServers` とコンテナ内環境変数注入を検証する | `marp-slide-mcp` と `github-mcp-server` の双方が `docker compose run --rm -T` 定義であり `env` に `${env:...}` 混入がなくコンテナへトークンが渡ること | [[01_requirements_specification#3.8 REQ-FNC-008 GitHub MCP連携・PAT分離機能\|REQ-FNC-008-AC02]] |
+| `TEST-IT-008` | [[01_software_structure_design#2.6 MOD-SKL-001 GitHub運用支援スキル体系\|MOD-SKL-001]] | `.agents/skills/marp-slides/SKILL.md`、`.agents/skills/marp-slides/references/slide_patterns.md`、および `prompts/mcp_slide_generator.md` が配置されている | スライド構成手順（Step 1: Analyze & Outline および `# Steps`）とページ間論理展開ルールを検査する | 冒頭で全体結論（Governing Thought）を提示し聴衆の大局的疑問（Why / What / How / Impact）に沿って章立てを展開するマクロ・ナラティブ規則、前ページの疑問に対する回答を次ページの `claim` とするミクロQ&A連鎖規則、および書き手目線（Bad例）対聴衆疑問駆動（Good例）の対比リファレンスが定義されている | [[01_requirements_specification#3.7 REQ-FNC-007 AI協調プロンプト資産\|REQ-FNC-007-AC02]] |
 
 ## 2.3 総合テスト
 | テストID | 対象ID | 前提（Given） | 手順（When） | 期待結果（Then） | 上位ID |
@@ -84,6 +86,7 @@ tags:
 | `TEST-ST-015` | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | `autonomous_config.json` に実サブプロセスを起動する `worker_commands`（`stage_a`, `stage_b`）および `dod_commands` が設定されている | 本番モード（`allow_builtin_fallback=False`）で `runMasterOrchestratorDaemon` および `run_configured_dod_commands` を実行する | 外部ワーカーサブプロセスが引数展開されて起動し、Stage A生成PBIの自動探索・独立審査・Stage B実行・DoD検証コマンド順次実行を経てPRドラフトが生成され、DoD失敗時は `DOD_FAILED_SKIPPED` となる | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC06]] |
 | `TEST-ST-016` | [[01_software_structure_design#2.7 MOD-DOC-001 設計図書規約・構文検査モジュール\|MOD-DOC-001]] | Antigravityプラグイン構成、`.mcp.json`、および設計図書一式が配置されている | `verify_antigravity_configs`（`${env:...}` 罠検査を含む）および `verify_rtm.py` をDocker内で実行する | 実リポジトリでエラー0件かつ終了コード0となり、意図的な `${env:...}` 罠を含む一時構成では `[AGY-PLUGIN-ENV]` が検出されること | [[01_requirements_specification#4.5 REQ-NFR-005 セキュリティ・プライバシー\|REQ-NFR-005]] |
 | `TEST-ST-017` | [[01_software_structure_design#2.6 MOD-SKL-001 GitHub運用支援スキル体系\|MOD-SKL-001]] | `scripts/autonomous_config.json`、`PBI-025`、および設計図書・スキル・ルール一式が配置されている | `dod_commands` の不変性、`evaluate_stage_a_to_b_gate` の自己承認拒否（`ERR-VAL-005`）と独立審査合格（`PASS`）、および `verify_rtm.py` をDocker内で実行する | 24H365Dの `dod_commands` が現状不変であり、自己承認は `REJECT`、独立審査は `PASS` となり、RTM断絶0件・構文違反0件で終了コード0となること | [[01_requirements_specification#4.8 REQ-NFR-008 マルチエージェント相互牽制・生成と検証の分離統制\|REQ-NFR-008]] |
+| `TEST-ST-018` | [[01_software_structure_design#2.1 MOD-SRV-001 MCPサービスモジュール\|MOD-SRV-001]] | `.agents/skills/marp-slides/examples/sample_deck_payload.json` が配置されている | JSON構文、各スライドのQ&A連鎖展開順序、およびMCPサーバーのMarp Markdown生成処理との互換性を検証する | 冒頭スライドの全体結論から後続スライド（Why / What / Why This Option / How & Impact）の各 `claim` までが聴衆の疑問と回答の連鎖として構成され、スキーマエラー0件でMarp Markdownが正常生成される | [[01_requirements_specification#3.7 REQ-FNC-007 AI協調プロンプト資産\|REQ-FNC-007-AC03]] |
 
 # 3 実行手順
 

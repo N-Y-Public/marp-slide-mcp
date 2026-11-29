@@ -1,6 +1,45 @@
 # Slide Design Patterns & Best Practices
 
-This document provides reusable JSON structural patterns for the `marp-slide-mcp` tools.
+This document provides reusable JSON structural patterns and **Listener-Question-Driven Narrative Storyline (`SCQA` & `Q&A Chaining`)** guidelines for the `marp-slide-mcp` tools.
+
+---
+
+## Narrative Storyline & Question-Answer Chaining (`SCQA` & `Q&A Chaining`)
+
+High-impact consulting presentations maintain **One Slide, One Message** within each slide while connecting slides across the deck using **Listener-Question-Driven Narrative Flow** rather than writer-centric work order.
+
+### 1. Macro Narrative Structure (`Governing Thought` + `Why -> What -> How -> Impact`)
+1. **Opening Governing Thought (Executive Summary)**: State the single overarching conclusion of the entire deck on the first content slide.
+2. **Macro Chapter Flow**: Group slides (using `sectionDivider` chapters for multi-section decks) around the sequence of macro questions triggered in the listener's mind:
+   - **Why (Background & Root Cause)**: *Why is this conclusion necessary, and why can't we keep the status quo?*
+   - **What (Solution & Comparative Evaluation)**: *What is the proposed solution, and why is it better than other options?*
+   - **How (Architecture & Implementation Roadmap)**: *How does the solution work technically and operationally?*
+   - **Impact (Quantitative ROI & Risk Mitigation)**: *What concrete business value does it deliver, and how are transition risks controlled?*
+
+### 2. Micro Page-to-Page Q&A Chaining Protocol (`Page N -> Implicit Question -> Page N+1 Claim`)
+For every consecutive pair of slides (Page $N$ and Page $N+1$):
+- **Step A**: Inspect Page $N$'s `claim` and supporting `bodyContent`.
+- **Step B**: Formulate the **Implicit Listener Question ($Q_N$)** that a skeptical decision-maker naturally asks after reading Page $N$.
+- **Step C**: Write Page $N+1$'s `claim` as the direct, conclusion-first **Answer ($A_N$)** to $Q_N$.
+
+### 3. Storyline Comparison: Writer-Centric (Bad例) vs. Listener-Question-Driven (Good例)
+
+| Aspect | Writer-Centric Anti-Pattern (Bad例: 書き手目線の作業順・カタログ羅列) | Listener-Question-Driven Narrative (Good例: 聴衆疑問駆動のQ&A連鎖) |
+| :--- | :--- | :--- |
+| **Opening Slide** | Starts with generic background history or agenda definitions without stating the conclusion. | Opens with the **Governing Thought** (Executive Summary) stating the final recommendation and quantitative target. |
+| **Chapter Ordering** | Ordered by the author's chronological work log, effort spent ("苦労順"), or system component catalog. | Ordered by the listener's cognitive questions: **Why** (Problem) $\rightarrow$ **What** (Solution) $\rightarrow$ **How** (Mechanism) $\rightarrow$ **Impact** (ROI & Risk). |
+| **Page $N \rightarrow N+1$ Transition** | Disconnected topics ("Next, here is Feature B..."). The audience must guess why the slide is being shown. | **Q&A Chaining**: Page $N$ raises a natural question in the listener's mind; Page $N+1$'s `claim` directly answers that question. |
+| **Tone & Style** | Either dry specification dumps or overly emotional/novelistic storytelling. | Logical, evidence-backed MBB consulting prose where narrative momentum comes purely from Question $\rightarrow$ Answer alignment. |
+
+### 4. Concrete Multi-Slide Q&A Chaining Example
+
+| Page | Slide Role / Title | `claim` (Answer to Previous Page's Question) | Supporting Body Summary | Implicit Listener Question Triggered ($Q_N \rightarrow$ Next Page) |
+| :---: | :--- | :--- | :--- | :--- |
+| **P.2** | **Executive Summary**<br>(Governing Thought) | 全社業務プロセスのAI自律化とデータ基盤統合により、3年で営業利益率+4.5ptを達成する | 3大推進柱と2028年度定量目標（利益率12.7%、工数12万時間削減） | **Q1 (Why)**: *「目標は魅力的だが、なぜ現行システムの延長では達成できないのか？根本課題は何か？」* |
+| **P.3** | **現状の構造的課題**<br>(Why / Complication) | 事業部ごとのサイロ化DBと手動バッチ連携が意思決定遅延と保守費高騰の根本原因である | As-Isの部門分断構造と年間保守工数浪費の内訳データ | **Q2 (What)**: *「そのサイロ化を解消するために、具体的にどのようなアーキテクチャへ刷新するのか？」* |
+| **P.4** | **ターゲットアーキテクチャ**<br>(What / Solution) | クラウドネイティブ統合データレイクとMCPエージェント連携により、俊敏性と統制を両立する | 顧客接点・イベントハブ・統合データレイクの3層システム構成図 | **Q3 (Why this option?)**: *「他社パッケージやスクラッチ開発と比べて、なぜその基盤構成が最適と言えるのか？」* |
+| **P.5** | **ソリューション比較評価**<br>(What / Justification) | 導入速度・3年累計TCO・AI親和性の総合評価において、オープン標準統合基盤が最適である | 提案基盤 vs 従来型パッケージ vs スクラッチ開発の4軸評価マトリクス | **Q4 (How & Risk)**: *「優位性は理解したが、業務を止めずにどうやって移行し、リスクをどう抑えるのか？」* |
+| **P.6** | **段階的移行計画とリスク対策**<br>(How & Impact) | 3フェーズの段階的移行と並行稼働ゲート統制により、業務停止ゼロで2028年度の本番完遂を実現する | Phase 1〜3の移行ロードマップとフォールバック統制策 | *(Listener's key questions resolved $\rightarrow$ Ready for decision approval)* |
 
 ---
 
