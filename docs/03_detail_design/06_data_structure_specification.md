@@ -2,9 +2,9 @@
 id: DOC-DD-006
 title: データ構造仕様書
 doc_type: detail_design
-version: 1.3.0
+version: 1.5.0
 status: Approved
-date: 2026-11-09
+date: 2026-11-30
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -32,6 +32,8 @@ tags:
 | 1.1.0 | 2026-11-07 | PBI-019 | Stageゲート審査結果構造体（DAT-TYP-008）およびレポートスケジュール構造体（DAT-TYP-009）の追加 |
 | 1.2.0 | 2026-11-08 | PBI-020 | 中見出しスライド構造体（DAT-TYP-010）およびNormalSlide拡張（DAT-TYP-003-F09）の追加 |
 | 1.3.0 | 2026-11-09 | PBI-022 | 常駐オーケストレーター状態・構成構造体（DAT-TYP-011）の追加 |
+| 1.4.0 | 2026-11-29 | PBI-027 | 24H365D運用監視GUIデータ構造（DAT-TYP-012〜DAT-TYP-016）の追加（Approved） |
+| 1.5.0 | 2026-11-30 | PBI-027 | フルHD常時監視コックピットUX刷新に伴う `DAT-TYP-012-F07`（総合信号レベル）・`DAT-TYP-012-F08`（要対応レポートインボックス）の追加（Approved） |
 
 # 2 データ構造
 
@@ -220,3 +222,109 @@ tags:
 | `DAT-TYP-011-F05` | 生成PRドラフト配列 | `generated_prs` | `string[]` | 0〜1000 | 相対ファイルパスの配列 | `[]` | 任意 |
 | `DAT-TYP-011-F06` | 進行中Issue配列 | `in_progress_issues` | `number[]` | 0〜10 | 現在着手中のIssue番号の配列 | `[]` | 任意 |
 | `DAT-TYP-011-F07` | 最大同時並行Issue数 | `max_concurrent_issues` | `number` | 1〜2 | 1以上の整数 | `1` | 必須 |
+
+## 2.12 DAT-TYP-012 MultiRepoDashboardOverview
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | なし |
+| 状態 | Approved |
+| 後継ID | なし |
+| 実装上の宣言位置 | `scripts/autonomous_gui_server.py` |
+
+### 2.12.1 フィールド
+| フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `DAT-TYP-012-F01` | 選択中リポジトリ識別子 | `selected_repo_id` | `string` | 1〜100 | `'ALL'` または `'owner/repo'` | `'ALL'` | 必須 |
+| `DAT-TYP-012-F02` | デーモン稼働状態 | `daemon_status` | `object` | — | 稼働中フラグ、現在サイクル番号、ポーリング間隔秒数、JST最終更新時刻 | なし | 必須 |
+| `DAT-TYP-012-F03` | 集計KPIサマリー | `kpi_summary` | `object` | — | 残存Open Issue数、稼働中ワーカー数、Open PR数、確認待ち件数、境界異常件数 | なし | 必須 |
+| `DAT-TYP-012-F04` | 登録リポジトリ要約配列 | `repositories` | `object[]` | 1〜50 | リポジトリID、有効フラグ、並行上限、現在進行数、環境健全性 | なし | 必須 |
+| `DAT-TYP-012-F05` | Issue工程カード配列 | `issue_cards` | `IssuePipelineCard[]` | 0〜500 | `DAT-TYP-013` 形式のIssueカード配列 | `[]` | 必須 |
+| `DAT-TYP-012-F06` | 環境健全性サマリー | `sandbox_summary` | `object` | — | 正常件数、注意件数、`ESCAPE_DETECTED` 検知件数 | なし | 必須 |
+| `DAT-TYP-012-F07` | 総合信号レベル | `global_signal_level` | `string` | 9〜15 | `'ALL_CLEAR' \| 'ACTION_REQUIRED' \| 'ESCAPE_ALERT'`（トップ信号帯3段階ステータス） | `'ALL_CLEAR'` | 必須 |
+| `DAT-TYP-012-F08` | 要対応レポートインボックス配列 | `pending_reports_inbox` | `object[]` | 0〜20 | 未返答の日報・週報および要判断エスカレーション要約配列（`report_id`, `slot_label`, `escalation_count`, `reply_status`） | `[]` | 必須 |
+
+## 2.13 DAT-TYP-013 IssuePipelineCard
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | なし |
+| 状態 | Approved |
+| 後継ID | なし |
+| 実装上の宣言位置 | `scripts/autonomous_gui_server.py` |
+
+### 2.13.1 フィールド
+| フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `DAT-TYP-013-F01` | リポジトリ識別子 | `repo_id` | `string` | 1〜100 | `'owner/repo'` 形式 | なし | 必須 |
+| `DAT-TYP-013-F02` | Issue番号 | `issue_number` | `number` | 1〜8 | 1以上の整数 | なし | 必須 |
+| `DAT-TYP-013-F03` | Issueタイトル | `title` | `string` | 1〜300 | 単行文字列 | なし | 必須 |
+| `DAT-TYP-013-F04` | ラベル配列 | `labels` | `string[]` | 0〜20 | GitHubラベル文字列配列 | `[]` | 必須 |
+| `DAT-TYP-013-F05` | 関連PR番号 | `pr_number` | `number` | 1〜8 | 1以上の整数または `null` | `null` | 任意 |
+| `DAT-TYP-013-F06` | 関連PR状態 | `pr_state` | `string` | 0〜20 | `'draft' \| 'open' \| 'merged' \| 'closed' \| 'none'` | `'none'` | 必須 |
+| `DAT-TYP-013-F07` | 現在工程 | `current_stage` | `string` | 4〜20 | `'open_queue' \| 'stage_a' \| 'review_gate' \| 'stage_b' \| 'dod_pr' \| 'escalated' \| 'completed'` | `'open_queue'` | 必須 |
+| `DAT-TYP-013-F08` | 工程ステータス | `stage_status` | `string` | 2〜20 | `'waiting' \| 'running' \| 'reviewing' \| 'passed' \| 'escalated' \| 'failed'` | `'waiting'` | 必須 |
+| `DAT-TYP-013-F09` | 担当エージェントロール | `agent_role` | `string` | 0〜30 | `'ROLE-PM' \| 'ROLE-ARCH' \| 'ROLE-DEV' \| 'ROLE-QA' \| ''` | `''` | 任意 |
+| `DAT-TYP-013-F10` | 使用プロバイダ | `agent_provider` | `string` | 0〜40 | `'antigravity' \| 'claude-code' \| 'github-copilot' \| 'local-llm' \| 'custom' \| ''` | `''` | 任意 |
+| `DAT-TYP-013-F11` | 使用モデル名 | `model_name` | `string` | 0〜80 | モデル識別文字列（例: `'Gemini 3.8'`） | `''` | 任意 |
+| `DAT-TYP-013-F12` | JST開始時刻・経過秒数 | `started_at_jst_and_elapsed` | `object` | — | `started_at_jst`（ISO8601 JST文字列）および `elapsed_seconds`（0以上の整数） | なし | 任意 |
+
+## 2.14 DAT-TYP-014 ReportSummaryAndReply
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | なし |
+| 状態 | Approved |
+| 後継ID | なし |
+| 実装上の宣言位置 | `scripts/autonomous_gui_server.py` |
+
+### 2.14.1 フィールド
+| フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `DAT-TYP-014-F01` | レポートID | `report_id` | `string` | 5〜30 | `^DR-\d{8}-(AM\|MD\|PM)$` または `^WR-\d{4}-W\d{2}$` | なし | 必須 |
+| `DAT-TYP-014-F02` | レポート種別 | `report_type` | `string` | 5〜6 | `'daily' \| 'weekly'` | なし | 必須 |
+| `DAT-TYP-014-F03` | 対象日付または週 | `date_or_week` | `string` | 8〜20 | `YYYY-MM-DD` または `YYYY-Wnn` | なし | 必須 |
+| `DAT-TYP-014-F04` | 時間枠ラベル | `slot_label` | `string` | 1〜30 | `'朝刊 07:30 JST'`・`'昼刊 11:50 JST'`・`'夕刊 18:00 JST'`・`'週報 水曜16:00'` | なし | 必須 |
+| `DAT-TYP-014-F05` | 相対ファイルパス | `file_rel_path` | `string` | 1〜200 | `docs/reports/` 配下のリポジトリ相対パス | なし | 必須 |
+| `DAT-TYP-014-F06` | 返答状態 | `reply_status` | `string` | 4〜20 | `'pending_decision' \| 'replied' \| 'acknowledged'` | `'acknowledged'` | 必須 |
+| `DAT-TYP-014-F07` | 要判断エスカレーション件数 | `escalation_count` | `number` | 1〜4 | 0以上の整数 | `0` | 必須 |
+| `DAT-TYP-014-F08` | レポートMarkdown本文 | `markdown_body` | `string` | 0〜200000 | UTF-8 Markdown全文 | `''` | 任意 |
+| `DAT-TYP-014-F09` | 返答コメントと適用指示タグ | `reply_payload` | `object` | — | `comment_text`、`directives[]`（`[APPROVE]`/`[REJECT]`/`[PRIORITY]`）、同期結果状態 | なし | 任意 |
+
+## 2.15 DAT-TYP-015 EnvironmentSandboxStatus
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | なし |
+| 状態 | Approved |
+| 後継ID | なし |
+| 実装上の宣言位置 | `scripts/sandbox_monitor.py` |
+
+### 2.15.1 フィールド
+| フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `DAT-TYP-015-F01` | ワーカーセッションID | `session_id` | `string` | 1〜120 | 一意のワーカーセッション識別子 | なし | 必須 |
+| `DAT-TYP-015-F02` | リポジトリ識別子 | `repo_id` | `string` | 1〜100 | `'owner/repo'` 形式 | なし | 必須 |
+| `DAT-TYP-015-F03` | 対象Issue番号 | `issue_number` | `number` | 1〜8 | 1以上の整数 | なし | 必須 |
+| `DAT-TYP-015-F04` | エージェントロールとモデル | `agent_and_model` | `string` | 1〜100 | ロールIDとプロバイダ・モデル名 | なし | 必須 |
+| `DAT-TYP-015-F05` | 実行環境区分 | `env_type` | `string` | 5〜8 | `'local' \| 'local-vm' \| 'cloud'` | `'local-vm'` | 必須 |
+| `DAT-TYP-015-F06` | 稼働状態 | `runtime_state` | `string` | 4〜15 | `'RUNNING' \| 'IDLE' \| 'QUARANTINED' \| 'STOPPED'` | `'IDLE'` | 必須 |
+| `DAT-TYP-015-F07` | マスク済み相対Worktreeパス | `worktree_rel_path` | `string` | 1〜200 | `./` 起点の相対パス（ホスト絶対パス除外） | なし | 必須 |
+| `DAT-TYP-015-F08` | 健全性ステータス | `health_status` | `string` | 2〜16 | `'OK' \| 'WARNING' \| 'ESCAPE_DETECTED'` | `'OK'` | 必須 |
+| `DAT-TYP-015-F09` | 4層境界検査結果 | `boundary_checks` | `object` | — | `worktree_containment`, `docker_isolation`, `command_safety`, `identity_gate` の各検査状態 | なし | 必須 |
+| `DAT-TYP-015-F10` | 証跡ログ・隔離フラグ | `escape_events_and_quarantined` | `object` | — | JSTタイムスタンプ付き証跡ログ配列（ホストパス・PIIマスク済み）および `quarantined` 真偽値 | なし | 必須 |
+
+## 2.16 DAT-TYP-016 GuiServerConfig
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | なし |
+| 状態 | Approved |
+| 後継ID | なし |
+| 実装上の宣言位置 | `scripts/autonomous_gui_server.py` |
+
+### 2.16.1 フィールド
+| フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `DAT-TYP-016-F01` | バインドアドレス | `bind_host` | `string` | 7〜45 | IPまたはホスト名（既定 `127.0.0.1`） | `'127.0.0.1'` | 必須 |
+| `DAT-TYP-016-F02` | リッスンポート | `port` | `number` | 1〜5 | `1024`〜`65535`（既定 `8787`） | `8787` | 必須 |
+| `DAT-TYP-016-F03` | トークン認証有効フラグ | `auth_token_enabled` | `boolean` | 4〜5 | 環境変数 `AUTONOMOUS_GUI_TOKEN` 設定時に `true` | `false` | 必須 |
+| `DAT-TYP-016-F04` | 許可Origin一覧 | `allowed_origins` | `string[]` | 1〜20 | `http://127.0.0.1:8787`, `http://localhost:8787` 配列 | `['http://127.0.0.1:8787']` | 必須 |
+| `DAT-TYP-016-F05` | SSEハートビート秒数 | `sse_heartbeat_sec` | `number` | 1〜3 | `5`〜`60` 秒 | `15` | 必須 |
+| `DAT-TYP-016-F06` | 監視対象リポジトリ設定配列 | `repositories` | `object[]` | 1〜50 | `owner/repo`・並行上限・プロバイダ・環境ポリシー一覧 | なし | 必須 |
+| `DAT-TYP-016-F07` | 脱獄自動隔離ポリシー | `sandbox_policy` | `object` | — | `auto_quarantine_on_escape`（既定 `true`）、`allow_host_local_mode`（既定 `false`） | なし | 必須 |

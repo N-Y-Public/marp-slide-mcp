@@ -2,7 +2,7 @@
 id: DOC-DD-001
 title: ソフトウェア構造設計書
 doc_type: detail_design
-version: 1.6.0
+version: 1.7.0
 status: Approved
 date: 2026-11-29
 author: N-Y-Public
@@ -37,6 +37,7 @@ tags:
 | 1.4.0 | 2026-11-26 | PBI-024 | Antigravityプラグイン構成とClaude `.mcp.json` 併設に伴う MOD-INF-001 および MOD-DOC-001 の拡張 |
 | 1.5.0 | 2026-11-27 | PBI-025 | 手動開発モードStage A独立セッション補助レビューおよび人間承認ゲート強制に伴う MOD-SKL-001 の責務拡張 |
 | 1.6.0 | 2026-11-29 | PBI-026 | 聴衆疑問駆動型ナラティブ章立て・ページ間Q&A連鎖スキルおよびプロンプト資産の拡充に伴う MOD-SKL-001 の責務拡張 |
+| 1.7.0 | 2026-11-29 | PBI-027 | 24H365D自律開発運用GUI監視・環境隔離監視モジュール（MOD-AUT-002）の追加（Approved） |
 
 # 2 モジュール構成
 
@@ -161,6 +162,22 @@ flowchart LR
 flowchart LR
     MOD_AUT["MOD-AUT-001 (自律開発・レポート)"] --> MOD_DOC["MOD-DOC-001 (規約・RTM検査)"]
     MOD_AUT --> MOD_SKL["MOD-SKL-001 (GitHub運用スキル)"]
+```
+
+## 2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `FNC-014` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 主要ファイル | `scripts/autonomous_gui_server.py`, `scripts/sandbox_monitor.py`, `gui/index.html`, `gui/app.js`, `gui/styles.css` |
+| 責務 | マルチリポジトリテレメトリ集約、HTTP/SSE APIおよびWeb SPA配信、日報・週報GUI返答と状態即時同期、ならびに実行環境3区分・4層脱獄境界検査と自動隔離統制 |
+
+### 2.9.1 依存関係
+```mermaid
+flowchart LR
+    MOD_GUI["MOD-AUT-002 (運用GUI・環境隔離監視)"] --> MOD_AUT["MOD-AUT-001 (自律開発・レポート)"]
+    MOD_GUI --> MOD_DOC["MOD-DOC-001 (規約・RTM検査)"]
 ```
 
 # 3 クラス構成

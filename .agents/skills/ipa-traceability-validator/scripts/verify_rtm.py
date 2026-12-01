@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# @spec FN-DOC-001 verifyRtm
+# @spec PRG-DOC-001 verifyRtm
 """IPA共通フレーム2013 × PBI駆動アジャイル 要件追跡マトリクス (RTM) & 構文検証ツール。
 
 機能概要:
@@ -17,6 +17,8 @@
 # ---------------------------------------------------------------------------
 # コマンドライン引数解析モジュールをインポートします
 import argparse
+# Python構文木から関数定義を抽出するためのASTモジュールをインポートします
+import ast
 # JSON構造データの解析・出力モジュールをインポートします
 import json
 # 正規表現マッチングモジュールをインポートします
@@ -41,22 +43,57 @@ PAT_REQ = re.compile(r"\bREQ-(?:FNC|NFR|F)-\d{3}\b")
 PAT_MOD = re.compile(r"\bMOD-(?:[A-Z0-9]+(?:-[A-Z0-9]+)*)\b")
 # プログラム仕様ID（PRG-SRV-001 等）を抽出する正規表現です
 PAT_PRG = re.compile(r"\bPRG-[A-Z]{3}-\d{3}\b")
+# 内部I/F仕様ID（INT-SRV-001 等）を抽出する正規表現です
+PAT_INT = re.compile(r"\bINT-[A-Z]{3}-\d{3}\b")
 # 関数仕様ID（FN-SRV-001 等）を抽出する正規表現です
 PAT_FN = re.compile(r"\bFN-[A-Z]{3}-\d{3}\b")
 # テストケースID（TEST-UT-001, TEST-IT-001, TEST-ST-001 等）を抽出する正規表現です
 PAT_TEST = re.compile(r"\bTEST-(?:UT|IT|ST)-\d{3}\b")
-# ソースコード内の @spec タグを抽出する正規表現です
-PAT_TAG_SPEC = re.compile(r"@spec\s+([A-Za-z0-9_-]+)")
+# ソースコードのコメント行内 @spec 行全体からID列候補を抽出する正規表現です
+PAT_TAG_SPEC_LINE = re.compile(r"(?:#|//)[^\r\n]*@spec\s+([^\r\n]+)")
+# @spec 行内の有効IDトークンを判定する正規表現です
+PAT_SPEC_TOKEN = re.compile(r"^(?:MOD|PRG|INT|FN|EXT|ERR|SCR|TRN|DAT|REQ|PBI|TEST|TRS)-[A-Z0-9-]+$")
 # テストコード内の @test タグを抽出する正規表現です
 PAT_TAG_TEST = re.compile(r"@test\s+(TEST-(?:UT|IT|ST)-\d{3})")
 
 
+# @spec FN-DOC-009 INT-DOC-009 extractIds
 # テキスト全体から指定パターンのIDを一意に抽出する補助関数です
 def extract_ids(text: str, pattern: re.Pattern) -> Set[str]:
     # 見つかったすべてのIDを集合として返却します
     return set(pattern.findall(text))
 
 
+# @spec FN-DOC-019 INT-DOC-019 extractActiveAndAllIds
+# 設計図書テキストから全ID集合およびDeprecatedを除いた有効ID集合を抽出する関数です
+def extract_active_and_all_ids(doc_text: str, id_pattern: re.Pattern) -> Tuple[Set[str], Set[str]]:
+    # テキスト内の対象IDをすべて抽出します
+    all_ids = set(id_pattern.findall(doc_text))
+    # Deprecated指定されたIDを格納する集合を初期化します
+    deprecated_ids: Set[str] = set()
+    # 現在追跡中の見出し定義IDを保持する変数です
+    current_heading_id: Optional[str] = None
+    # 行ごとに走査して属性表のDeprecated状態を検出します
+    for line in doc_text.splitlines():
+        # 見出し行（## または ###）を検出します
+        if re.match(r"^#{2,3}\s+\d+(?:\.\d+)*\s+", line):
+            # 見出し行先頭側の定義IDを検索します
+            m = id_pattern.search(line)
+            # 定義IDが見つかれば現在見出しIDを更新します
+            current_heading_id = m.group(0) if m else None
+            # 次行へ進みます
+            continue
+        # 属性表の「状態 | Deprecated」行を検出した場合
+        if current_heading_id and re.match(r"^\|\s*状態\s*\|\s*Deprecated\s*\|", line.strip()):
+            # 当該IDを廃止集合へ追加します
+            deprecated_ids.add(current_heading_id)
+            # 同一セクション内の重複判定を防ぐためリセットします
+            current_heading_id = None
+    # 全ID集合と有効ID集合を返却します
+    return all_ids, all_ids - deprecated_ids
+
+
+# @spec FN-DOC-010 INT-DOC-010 parseProjectRtm
 # 正本要件追跡マトリクス（01_traceability_matrix.md）のテーブル行を解析する関数です
 def parse_project_rtm(rtm_text: str) -> Dict[str, Dict[str, Set[str]]]:
     # 要件IDをキーとし、紐付くPBI・MOD・FN・TESTの集合を保持する辞書を初期化します
@@ -105,6 +142,7 @@ def parse_project_rtm(rtm_text: str) -> Dict[str, Dict[str, Set[str]]]:
     return mapping
 
 
+# @spec FN-DOC-011 INT-DOC-011 verifyProjectDocsRtm
 # 正本設計図書群におけるID整合性と双方向トレーサビリティを検証する関数です
 def verify_project_docs_rtm(repo_root: Path) -> Tuple[List[str], Dict[str, int], Dict[str, Set[str]]]:
     # エラーメッセージのリストを初期化します
@@ -113,6 +151,8 @@ def verify_project_docs_rtm(repo_root: Path) -> Tuple[List[str], Dict[str, int],
     req_path = repo_root / "docs" / "01_requirements" / "01_requirements_specification.md"
     # ソフトウェア構造設計書のパスを設定します
     mod_path = repo_root / "docs" / "03_detail_design" / "01_software_structure_design.md"
+    # 内部I/F仕様書のパスを設定します
+    int_path = repo_root / "docs" / "03_detail_design" / "02_internal_interface_specification.md"
     # プログラム仕様書のパスを設定します
     prg_path = repo_root / "docs" / "03_detail_design" / "03_program_specification.md"
     # テスト仕様書のパスを設定します
@@ -121,7 +161,7 @@ def verify_project_docs_rtm(repo_root: Path) -> Tuple[List[str], Dict[str, int],
     rtm_path = repo_root / "docs" / "05_traceability" / "01_traceability_matrix.md"
 
     # 正本ファイル群の存在を確認します
-    required_docs = [req_path, mod_path, prg_path, test_path, rtm_path]
+    required_docs = [req_path, mod_path, int_path, prg_path, test_path, rtm_path]
     # 各ファイルが存在するか走査します
     for doc in required_docs:
         # ファイルが存在しない場合
@@ -132,12 +172,14 @@ def verify_project_docs_rtm(repo_root: Path) -> Tuple[List[str], Dict[str, int],
     # 欠落がある場合は処理を中断して返却します
     if errors:
         # 空の統計情報とともにエラーリストを返します
-        return errors, {"doc_req_count": 0, "doc_mod_count": 0, "doc_fn_count": 0, "doc_test_count": 0}, {}
+        return errors, {"doc_req_count": 0, "doc_mod_count": 0, "doc_int_count": 0, "doc_prg_count": 0, "doc_fn_count": 0, "doc_test_count": 0}, {}
 
     # 各正本図書のテキストを読み込みます
     req_text = req_path.read_text(encoding="utf-8")
     # 構造設計書テキストを読み込みます
     mod_text = mod_path.read_text(encoding="utf-8")
+    # 内部I/F仕様書テキストを読み込みます
+    int_text = int_path.read_text(encoding="utf-8")
     # プログラム仕様書テキストを読み込みます
     prg_text = prg_path.read_text(encoding="utf-8")
     # テスト仕様書テキストを読み込みます
@@ -149,10 +191,12 @@ def verify_project_docs_rtm(repo_root: Path) -> Tuple[List[str], Dict[str, int],
     defined_reqs = extract_ids(req_text, PAT_REQ)
     # モジュールID集合を抽出します
     defined_mods = extract_ids(mod_text, PAT_MOD)
+    # 内部I/F ID集合（全件・有効分）を抽出します
+    defined_ints, active_ints = extract_active_and_all_ids(int_text, PAT_INT)
     # プログラムID集合を抽出します
     defined_prgs = extract_ids(prg_text, PAT_PRG)
-    # 関数ID集合を抽出します
-    defined_fns = extract_ids(prg_text, PAT_FN)
+    # 関数ID集合（全件・有効分）を抽出します
+    defined_fns, active_fns = extract_active_and_all_ids(prg_text, PAT_FN)
     # テストID集合を抽出します
     defined_tests = extract_ids(test_text, PAT_TEST)
 
@@ -186,12 +230,16 @@ def verify_project_docs_rtm(repo_root: Path) -> Tuple[List[str], Dict[str, int],
     rtm_all_mods: Set[str] = set()
     # RTM内の全テストIDを収集します
     rtm_all_tests: Set[str] = set()
+    # RTM内の全プログラムIDを収集します
+    rtm_all_prgs: Set[str] = set()
     # RTM内の全関数IDを収集します
     rtm_all_fns: Set[str] = set()
     # 各要件のエントリを走査します
     for entry in rtm_map.values():
         # モジュールIDを統合します
         rtm_all_mods.update(entry["mods"])
+        # プログラムIDを統合します
+        rtm_all_prgs.update(entry["prgs"])
         # テストIDを統合します
         rtm_all_tests.update(entry["tests"])
         # 関数IDを統合します
@@ -205,6 +253,10 @@ def verify_project_docs_rtm(repo_root: Path) -> Tuple[List[str], Dict[str, int],
     for dangling_mod in sorted(rtm_all_mods - defined_mods):
         # 未定義モジュールエラーを追加します
         errors.append(f"[RTM-DANGLING-MOD] RTMが未定義のモジュールID {dangling_mod} を参照しています。")
+    # 未定義プログラム参照を検査します
+    for dangling_prg in sorted(rtm_all_prgs - defined_prgs):
+        # 未定義プログラムエラーを追加します
+        errors.append(f"[RTM-DANGLING-PRG] RTMが未定義のプログラムID {dangling_prg} を参照しています。")
     # 未定義テスト参照を検査します
     for dangling_test in sorted(rtm_all_tests - defined_tests):
         # 未定義テストエラーを追加します
@@ -214,10 +266,18 @@ def verify_project_docs_rtm(repo_root: Path) -> Tuple[List[str], Dict[str, int],
         # 未定義関数エラーを追加します
         errors.append(f"[RTM-DANGLING-FN] RTMが未定義の関数ID {dangling_fn} を参照しています。")
 
-    # 3. 孤立モジュール・孤立テスト検査
+    # 3. 孤立モジュール・プログラム・関数・テスト検査（順方向・逆方向の漏れ防止）
     for orphan_mod in sorted(defined_mods - rtm_all_mods):
         # 孤立モジュールエラーを追加します
         errors.append(f"[RTM-ORPHAN-MOD] モジュール {orphan_mod} がRTM内のどの要件にも紐付いていません。")
+    # 孤立プログラムを検査します
+    for orphan_prg in sorted(defined_prgs - rtm_all_prgs):
+        # 孤立プログラムエラーを追加します
+        errors.append(f"[RTM-ORPHAN-PRG] プログラム {orphan_prg} がRTM内のどの要件にも紐付いていません。")
+    # 孤立関数を検査します
+    for orphan_fn in sorted(active_fns - rtm_all_fns):
+        # 孤立関数エラーを追加します
+        errors.append(f"[RTM-ORPHAN-FN] 関数 {orphan_fn} がRTM内のどの要件にも紐付いていません。")
     # 孤立テストを検査します
     for orphan_test in sorted(defined_tests - rtm_all_tests):
         # 孤立テストエラーを追加します
@@ -227,21 +287,27 @@ def verify_project_docs_rtm(repo_root: Path) -> Tuple[List[str], Dict[str, int],
     stats = {
         "doc_req_count": len(defined_reqs),
         "doc_mod_count": len(defined_mods),
-        "doc_fn_count": len(defined_fns),
+        "doc_int_count": len(active_ints),
+        "doc_prg_count": len(defined_prgs),
+        "doc_fn_count": len(active_fns),
         "doc_test_count": len(defined_tests),
     }
     # 定義集合辞書を作成します
     defined_sets = {
         "reqs": defined_reqs,
         "mods": defined_mods,
+        "ints": defined_ints,
+        "active_ints": active_ints,
         "prgs": defined_prgs,
         "fns": defined_fns,
+        "active_fns": active_fns,
         "tests": defined_tests,
     }
     # エラーと統計および定義集合を返却します
     return errors, stats, defined_sets
 
 
+# @spec FN-DOC-012 INT-DOC-012 verifyPbiBacklog
 # PBI管理ディレクトリおよびPBIファイルの構文・トレーサビリティを検証する関数です
 def verify_pbi_backlog(repo_root: Path, rtm_text: str, defined_sets: Dict[str, Set[str]]) -> Tuple[List[str], int]:
     # 検出されたPBI関連エラーのリストを初期化します
@@ -378,7 +444,90 @@ def verify_pbi_backlog(repo_root: Path, rtm_text: str, defined_sets: Dict[str, S
     return errors, pbi_count
 
 
-# ソースコード内の @spec タグおよびテストコード内の @test タグの整合性を検証する関数です
+# @spec FN-DOC-013 INT-DOC-013 extractDeclaredFunctions
+def extract_declared_functions(file_path: Path) -> List[Tuple[str, int, Set[str]]]:
+    # UTF-8でソースコードを読み込みます
+    text = file_path.read_text(encoding="utf-8")
+    # 行配列へ分割します
+    lines = text.splitlines()
+    # 抽出した（関数名, 1始まり行番号）リストを初期化します
+    declarations: List[Tuple[str, int]] = []
+
+    # Pythonファイルの場合はAST解析でモジュール直下の関数定義を抽出します
+    if file_path.suffix == ".py":
+        # 構文木を解析します
+        tree = ast.parse(text)
+        # モジュール直下の関数定義を順番に収集します
+        for node in tree.body:
+            # 通常関数および非同期関数定義のみ対象とします
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                # 関数名と行番号を記録します
+                declarations.append((node.name, int(node.lineno)))
+    else:
+        # JS/TSファイルの場合は行走査でfunction宣言および名前付きアロー関数を抽出します
+        for idx, raw_line in enumerate(lines, start=1):
+            # 通常関数宣言パターンに一致するか判定します
+            m_fn = re.match(r"^\s*(?:export\s+)?(?:async\s+)?function\s+([A-Za-z0-9_]+)\s*\(", raw_line)
+            # 名前付きアロー関数パターンに一致するか判定します
+            m_arw = re.match(r"^\s*(?:export\s+)?const\s+([A-Za-z0-9_]+)\s*=\s*(?:async\s*)?\([^)]*\)\s*(?::[^=]+)?=>", raw_line)
+            # いずれか一致したパターンから関数名を登録します
+            matched = m_fn or m_arw
+            # 一致時は宣言リストへ追加します
+            if matched:
+                # 関数名と行番号を記録します
+                declarations.append((matched.group(1), idx))
+
+    # 各宣言関数の直上コメントブロックから @spec ID群を収集します
+    results: List[Tuple[str, int, Set[str]]] = []
+    # 各宣言を順番に走査します
+    for fn_name, lineno in declarations:
+        # 見つかった @spec ID集合を初期化します
+        fn_specs: Set[str] = set()
+        # 直前行から上方向へ最大12行・連続コメントブロックを辿ります
+        cur_idx = lineno - 2
+        # 直前空行のスキップ許容残数です
+        blank_budget = 1
+        # 上方向へ走査します
+        while cur_idx >= 0 and (lineno - 2 - cur_idx) < 12:
+            # 行文字列を取得して前後空白除去します
+            stripped = lines[cur_idx].strip()
+            # 空行の場合は許容残数以内なら1回だけ跨ぎます
+            if not stripped:
+                # 残数が無ければ打ち切ります
+                if blank_budget <= 0:
+                    # 走査を終了します
+                    break
+                # 許容残数を減算して次行へ進みます
+                blank_budget -= 1
+                # 上の行へ移動します
+                cur_idx -= 1
+                # 次のループへ進みます
+                continue
+            # PythonまたはJS/TSコメント行またはデコレータ行であるか判定します
+            if stripped.startswith(("#", "//", "@")):
+                # @spec 行からID候補を抽出します
+                m_spec = PAT_TAG_SPEC_LINE.search(stripped)
+                # @spec が含まれる場合は全IDトークンを収集します
+                if m_spec:
+                    # 空白区切りトークンを走査します
+                    for tok in m_spec.group(1).split():
+                        # 仕様ID書式に合致するトークンのみ採用します
+                        if PAT_SPEC_TOKEN.match(tok):
+                            # 仕様ID集合へ追加します
+                            fn_specs.add(tok)
+                # さらに上の行へ進みます
+                cur_idx -= 1
+                # 次のループへ進みます
+                continue
+            # コード本体行に到達したためブロック探索を終了します
+            break
+        # 関数名・行番号・直上仕様ID集合を結果へ追加します
+        results.append((fn_name, lineno, fn_specs))
+    # 抽出結果リストを返却します
+    return results
+
+
+# @spec FN-DOC-014 INT-DOC-014 verifyCodeTraceTags
 def verify_code_trace_tags(repo_root: Path, defined_sets: Dict[str, Set[str]]) -> Tuple[List[str], Dict[str, int]]:
     # エラーメッセージのリストを初期化します
     errors: List[str] = []
@@ -386,16 +535,36 @@ def verify_code_trace_tags(repo_root: Path, defined_sets: Dict[str, Set[str]]) -
     found_specs: Set[str] = set()
     # 検出された @test タグの集合を初期化します
     found_tests: Set[str] = set()
+    # コード上で検出された全宣言関数数を初期化します
+    total_code_fns = 0
+    # 直上に @spec FN-* を持つ関数数を初期化します
+    documented_code_fns = 0
+    # 直上に @spec INT-* を持つ関数数を初期化します
+    documented_code_ints = 0
 
-    # 有効な仕様ID（関数仕様およびモジュール・プログラム仕様）を構築します
-    valid_spec_ids = defined_sets.get("fns", set()) | defined_sets.get("mods", set()) | defined_sets.get("prgs", set())
+    # 有効な仕様ID（関数・内部I/F・モジュール・プログラム仕様）を構築します
+    valid_spec_ids = (
+        defined_sets.get("fns", set())
+        | defined_sets.get("ints", set())
+        | defined_sets.get("mods", set())
+        | defined_sets.get("prgs", set())
+    )
     # 有効なテストIDを構築します
     valid_test_ids = defined_sets.get("tests", set())
-    # 必須検査対象の関数仕様ID集合を取得します
-    defined_fns = defined_sets.get("fns", set())
+    # 必須検査対象の有効関数仕様ID集合を取得します
+    active_fns = defined_sets.get("active_fns", defined_sets.get("fns", set()))
+    # 必須検査対象の有効内部I/F仕様ID集合を取得します
+    active_ints = defined_sets.get("active_ints", set())
 
-    # 1. ソースコード走査対象ファイルの探索
-    src_patterns = ["src/**/*.ts", "marp.config.js", "pptx_converter/**/*.js", "scripts/**/*.py", ".agents/skills/ipa-traceability-validator/scripts/*.py"]
+    # 1. ソースコード走査対象ファイルの探索（フロントエンドGUI JavaScriptを含む）
+    src_patterns = [
+        "src/**/*.ts",
+        "marp.config.js",
+        "pptx_converter/**/*.js",
+        "scripts/**/*.py",
+        "gui/**/*.js",
+        ".agents/skills/ipa-traceability-validator/scripts/*.py",
+    ]
     # 走査対象ソースファイルのリストを初期化します
     source_files: List[Path] = []
     # 各パターンに合致するファイルを収集します
@@ -407,21 +576,54 @@ def verify_code_trace_tags(repo_root: Path, defined_sets: Dict[str, Set[str]]) -
     for s_file in sorted(set(source_files)):
         # ファイル内容をUTF-8で読み込みます
         text = s_file.read_text(encoding="utf-8")
-        # @spec タグを抽出します
-        specs = PAT_TAG_SPEC.findall(text)
-        # 各specタグを検査します
-        for sp in specs:
-            # 見つかったタグ集合に追加します
-            found_specs.add(sp)
-            # 有効な仕様IDに含まれない場合はエラーとします
-            if sp not in valid_spec_ids:
-                # 未定義仕様タグエラーを追加します
-                errors.append(f"[TAG-DANGLING-SPEC] {s_file.relative_to(repo_root)} の @spec {sp} は正本仕様書に定義されていません。")
+        # コメント行内の @spec 記述から仕様IDを抽出して存在検証します
+        for m_line in PAT_TAG_SPEC_LINE.finditer(text):
+            # 空白区切りの各トークンを検査します
+            for sp in m_line.group(1).split():
+                # 仕様ID書式に合致しない説明語はスキップします
+                if not PAT_SPEC_TOKEN.match(sp):
+                    # 次のトークンへ進みます
+                    continue
+                # 見つかったタグ集合に追加します
+                found_specs.add(sp)
+                # 有効な仕様IDに含まれない場合はエラーとします
+                if sp not in valid_spec_ids:
+                    # 未定義仕様タグエラーを追加します
+                    errors.append(f"[TAG-DANGLING-SPEC] {s_file.relative_to(repo_root)} の @spec {sp} は正本仕様書に定義されていません。")
 
-    # 2. 定義済み関数（FN-*）がすべてソースコード内に実装されているか（AC-2）検査します
-    for missing_fn in sorted(defined_fns - found_specs):
+        # 逆方向検査: ソースコード内の全宣言関数に @spec FN-* と @spec INT-* があるか確認します
+        for fn_name, lineno, fn_specs in extract_declared_functions(s_file):
+            # 関数総数をインクリメントします
+            total_code_fns += 1
+            # 関数仕様IDタグの有無を判定します
+            if any(sp.startswith("FN-") for sp in fn_specs):
+                # 記録済み関数仕様カウンタを加算します
+                documented_code_fns += 1
+            else:
+                # プログラム仕様書未紐付エラーを追加します
+                errors.append(
+                    f"[TAG-UNDOCUMENTED-FN] {s_file.relative_to(repo_root).as_posix()}:{lineno} "
+                    f"関数 '{fn_name}' の直上に @spec FN-* タグがありません。"
+                )
+            # 内部I/F仕様IDタグの有無を判定します
+            if any(sp.startswith("INT-") for sp in fn_specs):
+                # 記録済み内部I/F仕様カウンタを加算します
+                documented_code_ints += 1
+            else:
+                # 内部I/F仕様書未紐付エラーを追加します
+                errors.append(
+                    f"[TAG-UNDOCUMENTED-INT] {s_file.relative_to(repo_root).as_posix()}:{lineno} "
+                    f"関数 '{fn_name}' の直上に @spec INT-* タグがありません。"
+                )
+
+    # 2. 順方向検査: 定義済み有効関数（FN-*）および内部I/F（INT-*）がすべて実装されているか検証します
+    for missing_fn in sorted(active_fns - found_specs):
         # 実装欠落エラーを追加します
         errors.append(f"[TAG-UNIMPLEMENTED-FN] プログラム仕様書の関数 {missing_fn} に対する @spec タグがソースコードに存在しません。")
+    # 内部I/F仕様書の有効IDがすべてソースコード上に存在するか検査します
+    for missing_int in sorted(active_ints - found_specs):
+        # 内部I/F実装欠落エラーを追加します
+        errors.append(f"[TAG-UNIMPLEMENTED-INT] 内部I/F仕様書のI/F {missing_int} に対する @spec タグがソースコードに存在しません。")
 
     # 3. テストコード走査対象ファイルの探索
     test_patterns = ["tests/**/*.py", "tests/**/*.js"]
@@ -451,12 +653,17 @@ def verify_code_trace_tags(repo_root: Path, defined_sets: Dict[str, Set[str]]) -
     stats = {
         "tagged_specs": len(found_specs),
         "tagged_tests": len(found_tests),
-        "verified_fns": len(defined_fns & found_specs),
+        "verified_fns": len(active_fns & found_specs),
+        "verified_ints": len(active_ints & found_specs),
+        "code_functions": total_code_fns,
+        "documented_code_fns": documented_code_fns,
+        "documented_code_ints": documented_code_ints,
     }
     # エラーリストと統計情報を返却します
     return errors, stats
 
 
+# @spec FN-DOC-015 INT-DOC-015 verifyDocSyntaxFiles
 # 設計図書の記述構文検査器 (verify_doc_syntax.py) を呼び出して構文違反を集計する関数です
 def verify_doc_syntax_files(repo_root: Path) -> Tuple[List[str], Dict[str, int]]:
     # 同一ディレクトリの構文検査器のパスを組み立てます
@@ -475,6 +682,7 @@ def verify_doc_syntax_files(repo_root: Path) -> Tuple[List[str], Dict[str, int]]
     return module.check_docs(repo_root / "docs", repo_root / "docs")
 
 
+# @spec FN-DOC-016 INT-DOC-016 verifyAntigravityConfigs
 # Antigravity 2.0 用のスキル (SKILL.md)・ルール・MCP設定の構文を検証する関数です
 def verify_antigravity_configs(repo_root: Path) -> Tuple[List[str], int]:
     # 構文エラーリストを初期化します
@@ -652,6 +860,7 @@ def verify_antigravity_configs(repo_root: Path) -> Tuple[List[str], int]:
     return errors, checked_count
 
 
+# @spec FN-DOC-017 INT-DOC-017 verifyCustomFiles
 # カスタム指定されたファイル群に対するRTM検査を実行する関数です
 def verify_custom_files(req_file: Path, design_file: Path, test_file: Path, rtm_file: Path) -> Tuple[List[str], Dict[str, int]]:
     # エラーリストを初期化します
@@ -695,6 +904,7 @@ def verify_custom_files(req_file: Path, design_file: Path, test_file: Path, rtm_
     return errors, stats
 
 
+# @spec FN-DOC-018 INT-DOC-018 verifyRtmMain
 # メインエントリポイント関数を定義します
 def main(argv: Optional[List[str]] = None) -> int:
     # コマンドライン引数パーサーを初期化します
@@ -827,16 +1037,24 @@ def main(argv: Optional[List[str]] = None) -> int:
         print("=" * 72)
         # 正本設計図書統計がある場合は表示します
         if "doc_req_count" in summary_stats:
-            # 正本設計図書のREQ/MOD/FN/TEST件数を表示します
-            print(f" [Project RTM  ] REQ: {summary_stats['doc_req_count']} | MOD: {summary_stats['doc_mod_count']} | FN: {summary_stats['doc_fn_count']} | TEST: {summary_stats['doc_test_count']}")
+            # 正本設計図書のREQ/MOD/INT/PRG/FN/TEST件数を表示します
+            print(
+                f" [Project RTM  ] REQ: {summary_stats['doc_req_count']} | MOD: {summary_stats['doc_mod_count']} "
+                f"| INT: {summary_stats.get('doc_int_count', 0)} | PRG: {summary_stats.get('doc_prg_count', 0)} "
+                f"| FN: {summary_stats['doc_fn_count']} | TEST: {summary_stats['doc_test_count']}"
+            )
         # PBI統計がある場合は表示します
         if "pbi_count" in summary_stats:
             # PBI数を表示します
             print(f" [PBI Backlog  ] Verified PBIs: {summary_stats['pbi_count']}")
         # コード追跡タグ統計がある場合は表示します
         if "tagged_specs" in summary_stats:
-            # タグ数を表示します
-            print(f" [Code Tags    ] @spec: {summary_stats['tagged_specs']} | @test: {summary_stats['tagged_tests']} | Verified FN Impl: {summary_stats['verified_fns']}")
+            # 双方向（順方向・逆方向）の検証統計を表示します
+            print(
+                f" [Code Tags    ] @spec: {summary_stats['tagged_specs']} | @test: {summary_stats['tagged_tests']} "
+                f"| Fwd FN/INT: {summary_stats['verified_fns']}/{summary_stats.get('verified_ints', 0)} "
+                f"| Rev CodeFns(FN/INT): {summary_stats.get('documented_code_fns', 0)}/{summary_stats.get('documented_code_ints', 0)}/{summary_stats.get('code_functions', 0)}"
+            )
         # 設計図書構文検査の対象件数がある場合は表示します
         if "doc_syntax_files" in summary_stats:
             # 構文検査の対象図書数を表示します

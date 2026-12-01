@@ -2,9 +2,9 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.3.0
+version: 1.5.0
 status: Approved
-date: 2026-11-09
+date: 2026-12-01
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -33,6 +33,8 @@ tags:
 | 1.1.0 | 2026-11-04 | PBI-014 | PPTX変換およびOffice MathML数式注入I/F（INT-PPT-002）の追加 |
 | 1.2.0 | 2026-11-07 | PBI-019 | マルチエージェントStage A→Bゲート審査I/F（INT-AUT-001）および定期レポート生成I/F（INT-AUT-002）の追加 |
 | 1.3.0 | 2026-11-09 | PBI-022 | 常駐オーケストレーターサイクル実行I/F（INT-AUT-003）の追加 |
+| 1.4.0 | 2026-11-29 | PBI-027 | 運用監視GUIテレメトリ集約（INT-AUT-004）、レポート返答同期（INT-AUT-005）、および環境境界検査（INT-AUT-006）の追加（Approved） |
+| 1.5.0 | 2026-12-01 | PBI-027 | リポジトリ全関数の内部I/F仕様全量列挙および廃止I/F（INT-SRV-003→INT-SRV-009）の整理を実施 |
 
 # 2 内部インターフェース
 
@@ -90,8 +92,8 @@ tags:
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `MOD-SRV-001` |
-| 状態 | Approved |
-| 後継ID | なし |
+| 状態 | Deprecated |
+| 後継ID | `INT-SRV-009` |
 | 目的 | 既存Markdownテキストからフロントマターとスライド生要素を抽出する |
 | 提供元 | `MOD-SRV-001` (`src/index.ts`) |
 | 利用元 | `MOD-SRV-001` |
@@ -262,3 +264,3907 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | 自己承認試行またはゲート審査違反時 | `ERR-VAL-005` |
+
+## 2.10 INT-AUT-004 collectMultiRepoTelemetry
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 登録された全リポジトリのGitHub Open Issue・PR情報、状態JSON（`daemon_state.json`）、アクティブワーカー工程・モデル・経過時間を統合し、GUIダッシュボード用スナップショットを構築する |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` (`gui/app.js`) |
+
+### 2.10.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-004-IN01` | 対象リポジトリと設定情報 | フィルタ対象 `repo_id`（`ALL` または `owner/repo`）およびリポジトリ構成設定 | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
+
+### 2.10.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-004-OUT01` | 統合ダッシュボードデータ | KPIサマリー、リポジトリ一覧、およびIssue工程カード配列 | 必須 | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012]] |
+
+### 2.10.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| GitHub API未接続時または状態ファイル構文異常時 | `ERR-SYS-999` |
+
+## 2.11 INT-AUT-005 submitReportFeedbackReply
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 日報または週報ファイルの対象コメント欄へメンテナー返答を追記保存し、指示タグが含まれる場合は `apply_maintainer_feedback` で状態JSONへ即時同期する |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` (`gui/app.js`) |
+
+### 2.11.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-005-IN01` | 対象レポートIDと返答内容 | 検証済み `report_id` およびコメント本文（任意指示タグ含む） | 必須 | [[06_data_structure_specification#2.14 DAT-TYP-014 ReportSummaryAndReply|DAT-TYP-014]] |
+
+### 2.11.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-005-OUT01` | 更新後レポートおよび同期状態 | 更新後返答ステータスおよび `approved_ids`・`rejected_ids`・`priority_order` | 必須 | [[06_data_structure_specification#2.14 DAT-TYP-014 ReportSummaryAndReply|DAT-TYP-014]] |
+
+### 2.11.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 対象レポート不在時 | `ERR-NOT-002` |
+| 不正レポートIDまたはパストラバーサル検知時 | `ERR-VAL-006` |
+
+## 2.12 INT-AUT-006 evaluateSandboxBoundary
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | ワーカーセッションの実行環境（`local`・`local-vm`・`cloud`）を分類し、4層境界検査と逸脱時の自動停止・隔離を実行する |
+| 提供元 | `MOD-AUT-002` (`scripts/sandbox_monitor.py`) |
+| 利用元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`), `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+
+### 2.12.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-006-IN01` | ワーカー環境・検査対象情報 | セッションID、コマンド・参照パス一覧、作業ディレクトリ、および環境ポリシー | 必須 | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015]] |
+
+### 2.12.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-006-OUT01` | 環境健全性・隔離結果 | 4層検査結果、健全性ステータス（`OK` / `WARNING` / `ESCAPE_DETECTED`）、およびマスク済み証跡ログ | 必須 | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015]] |
+
+### 2.12.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| Worktree外アクセス・危険コマンド・隔離不整合・アカウント検証違反検知時 | `ERR-ENV-005` |
+
+## 2.13 INT-SRV-011 resolveChromiumPath
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-SRV-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | PuppeteerまたはOS標準パスからChromium実行バイナリを解決する |
+| 提供元 | `MOD-SRV-001` (`src/index.ts`) |
+| 利用元 | `MOD-SRV-001` |
+
+### 2.13.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| なし | - | 引数なし | - | - |
+
+### 2.13.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-011-OUT01` | 実行結果 | 解決済みバイナリパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.13.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 実行バイナリ未検出時 | `ERR-ENV-004` |
+
+## 2.14 INT-SRV-012 generateSlideDeck
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-SRV-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 入力デッキデータを検証してMarp MarkdownおよびJSONを生成保存する |
+| 提供元 | `MOD-SRV-001` (`src/index.ts`) |
+| 利用元 | `MOD-SRV-001` |
+
+### 2.14.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-012-IN01` | deckDataパラメータ | 入力パラメータ `deckData` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.14.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-012-OUT01` | 実行結果 | 生成結果メッセージ | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.14.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| スキーマ検証違反時 | `ERR-VAL-001` |
+
+## 2.15 INT-SRV-013 getSlideDeck
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-SRV-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 指定スライドファイルを読み込み構造化データを返却する |
+| 提供元 | `MOD-SRV-001` (`src/index.ts`) |
+| 利用元 | `MOD-SRV-001` |
+
+### 2.15.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-013-IN01` | fileIdパラメータ | 入力パラメータ `fileId` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.15.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-013-OUT01` | 実行結果 | スライド構造データ | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.15.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 対象ファイル不在時 | `ERR-NOT-001` |
+
+## 2.16 INT-SRV-014 insertSlide
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-SRV-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 指定位置へ新規スライドを挿入してファイル保存する |
+| 提供元 | `MOD-SRV-001` (`src/index.ts`) |
+| 利用元 | `MOD-SRV-001` |
+
+### 2.16.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-014-IN01` | fileIdパラメータ | 入力パラメータ `fileId` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-SRV-014-IN02` | indexパラメータ | 入力パラメータ `index` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-SRV-014-IN03` | slideパラメータ | 入力パラメータ `slide` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.16.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-014-OUT01` | 実行結果 | 更新結果メッセージ | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.16.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 挿入位置範囲外時 | `ERR-RNG-003` |
+
+## 2.17 INT-SRV-015 updateSlide
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-SRV-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 指定スライド内容を更新してファイル保存する |
+| 提供元 | `MOD-SRV-001` (`src/index.ts`) |
+| 利用元 | `MOD-SRV-001` |
+
+### 2.17.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-015-IN01` | fileIdパラメータ | 入力パラメータ `fileId` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-SRV-015-IN02` | indexパラメータ | 入力パラメータ `index` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-SRV-015-IN03` | slideパラメータ | 入力パラメータ `slide` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.17.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-015-OUT01` | 実行結果 | 更新結果メッセージ | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.17.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 更新位置範囲外時 | `ERR-RNG-003` |
+
+## 2.18 INT-SRV-016 deleteSlide
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-SRV-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 指定スライドを削除してファイル保存する |
+| 提供元 | `MOD-SRV-001` (`src/index.ts`) |
+| 利用元 | `MOD-SRV-001` |
+
+### 2.18.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-016-IN01` | fileIdパラメータ | 入力パラメータ `fileId` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-SRV-016-IN02` | indexパラメータ | 入力パラメータ `index` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.18.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-016-OUT01` | 実行結果 | 削除結果メッセージ | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.18.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 削除位置範囲外時 | `ERR-RNG-003` |
+
+## 2.19 INT-SRV-017 exportToPdf
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-SRV-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 対象スライドをPDF形式へ変換出力する |
+| 提供元 | `MOD-SRV-001` (`src/index.ts`) |
+| 利用元 | `MOD-SRV-001` |
+
+### 2.19.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-017-IN01` | fileIdパラメータ | 入力パラメータ `fileId` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-SRV-017-IN02` | outputPathパラメータ | 入力パラメータ `outputPath` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.19.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-017-OUT01` | 実行結果 | 出力PDFパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.19.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| PDF描画失敗時 | `ERR-ENV-004` |
+
+## 2.20 INT-SRV-018 exportToPptx
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-SRV-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 対象スライドをネイティブPPTX形式へ変換出力する |
+| 提供元 | `MOD-SRV-001` (`src/index.ts`) |
+| 利用元 | `MOD-SRV-001` |
+
+### 2.20.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-018-IN01` | fileIdパラメータ | 入力パラメータ `fileId` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-SRV-018-IN02` | markdownPathパラメータ | 入力パラメータ `markdownPath` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.20.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-018-OUT01` | 実行結果 | 出力PPTXパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.20.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| PPTX変換失敗時 | `ERR-SYS-999` |
+
+## 2.21 INT-SRV-019 resolveSectionDividerSlide
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-SRV-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 中見出しパターンに応じたHTMLコンテンツとクラス配列を解決する |
+| 提供元 | `MOD-SRV-001` (`src/index.ts`) |
+| 利用元 | `MOD-SRV-001` |
+
+### 2.21.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-019-IN01` | dividerパラメータ | 入力パラメータ `divider` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.21.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-019-OUT01` | 実行結果 | 解決後コンテンツ | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.21.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 不正パターン指定時 | `ERR-VAL-001` |
+
+## 2.22 INT-ENG-003 marpTocPlugin
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-ENG-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 目次スライドの自動分割と章別抽出ルールをMarkdownItへ登録する |
+| 提供元 | `MOD-ENG-001` (`marp.config.js`) |
+| 利用元 | `MOD-ENG-001` |
+
+### 2.22.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-ENG-003-IN01` | mdパラメータ | 入力パラメータ `md` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.22.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-ENG-003-OUT01` | 実行結果 | プラグイン登録副作用 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.22.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| トークン走査異常時 | `ERR-SYS-999` |
+
+## 2.23 INT-ENG-004 tableCodeResizePlugin
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-ENG-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 表およびコードブロックの静的縮小スタイル注入ルールを登録する |
+| 提供元 | `MOD-ENG-001` (`marp.config.js`) |
+| 利用元 | `MOD-ENG-001` |
+
+### 2.23.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-ENG-004-IN01` | mdパラメータ | 入力パラメータ `md` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.23.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-ENG-004-OUT01` | 実行結果 | プラグイン登録副作用 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.23.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| スタイル注入異常時 | `ERR-SYS-999` |
+
+## 2.24 INT-SRV-004 ensureOutputDir
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-SRV-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 出力先ディレクトリが存在しない場合に自動生成する関数です |
+| 提供元 | `MOD-SRV-001` (`src/index.ts`) |
+| 利用元 | `MOD-SRV-001` |
+
+### 2.24.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-004-IN01` | dirPathパラメータ | 入力パラメータ `dirPath` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.24.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-004-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.24.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| ディレクトリ作成失敗時 | `ERR-SYS-001` |
+
+## 2.25 INT-SRV-005 runMarpCliSafe
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-SRV-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | Marp CLI 出力の安全実行ラッパー（stdout の完全保護）関数です |
+| 提供元 | `MOD-SRV-001` (`src/index.ts`) |
+| 利用元 | `MOD-SRV-001` |
+
+### 2.25.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-005-IN01` | argsパラメータ | 入力パラメータ `args` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.25.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-005-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.25.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| Marp CLIサブプロセス異常終了時 | `ERR-SYS-001` |
+
+## 2.26 INT-SRV-006 renderMarkdownToHtmlAndPdf
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-SRV-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | Marp CLI による公式高精度 PDF/HTML 出力関数です |
+| 提供元 | `MOD-SRV-001` (`src/index.ts`) |
+| 利用元 | `MOD-SRV-001` |
+
+### 2.26.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-006-IN01` | mdFilepathパラメータ | 入力パラメータ `mdFilepath` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-SRV-006-IN02` | htmlFilepathパラメータ | 入力パラメータ `htmlFilepath` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-SRV-006-IN03` | pdfFilepathパラメータ | 入力パラメータ `pdfFilepath` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.26.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-006-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.26.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| HTMLまたはPDF描画失敗時 | `ERR-ENV-004` |
+
+## 2.27 INT-SRV-007 renderMarkdownToPptx
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-SRV-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | カスタムPPTXコンバーター（pptx_converter/convert.js）を安全に実行してPPTXを出力する関数です |
+| 提供元 | `MOD-SRV-001` (`src/index.ts`) |
+| 利用元 | `MOD-SRV-001` |
+
+### 2.27.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-007-IN01` | mdFilepathパラメータ | 入力パラメータ `mdFilepath` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-SRV-007-IN02` | pptxFilepathパラメータ | 入力パラメータ `pptxFilepath` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.27.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-007-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.27.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| PPTX変換サブプロセス失敗時 | `ERR-SYS-999` |
+
+## 2.28 INT-SRV-008 saveDeckAndRebuild
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-SRV-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | JSONマスター保存とPDF/HTML再ビルド共通処理関数です |
+| 提供元 | `MOD-SRV-001` (`src/index.ts`) |
+| 利用元 | `MOD-SRV-001` |
+
+### 2.28.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-008-IN01` | fileIdパラメータ | 入力パラメータ `fileId` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-SRV-008-IN02` | deckパラメータ | 入力パラメータ `deck` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.28.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-008-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.28.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| スライドファイル保存または再構築失敗時 | `ERR-SYS-001` |
+
+## 2.29 INT-SRV-010 mcpServerMain
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-SRV-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | サーバーメイン起動関数です |
+| 提供元 | `MOD-SRV-001` (`src/index.ts`) |
+| 利用元 | `MOD-SRV-001` |
+
+### 2.29.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| なし | - | 引数なし | - | - |
+
+### 2.29.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-010-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.29.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| MCPサーバー起動またはトランスポート接続失敗時 | `ERR-SYS-999` |
+
+## 2.30 INT-ENG-002 cloneToken
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-ENG-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | トークンを正しく複製するためのヘルパー関数を定義します |
+| 提供元 | `MOD-ENG-001` (`marp.config.js`) |
+| 利用元 | `MOD-ENG-001` |
+
+### 2.30.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-ENG-002-IN01` | tパラメータ | 入力パラメータ `t` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.30.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-ENG-002-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.30.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| トークン複製不能時 | `ERR-SYS-999` |
+
+## 2.31 INT-PPT-003 resolveLocalOrDataImage
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-PPT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | ブラウザから取得した画像URL（file://, data:, 相対パス等）をローカルファイルパスまたはData URIへ正規化する関数です |
+| 提供元 | `MOD-PPT-001` (`pptx_converter/convert.js`) |
+| 利用元 | `MOD-PPT-001` |
+
+### 2.31.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-003-IN01` | rawSrcパラメータ | 入力パラメータ `rawSrc` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-PPT-003-IN02` | baseDirパラメータ | 入力パラメータ `baseDir` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.31.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-003-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.31.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 画像ファイル不在または不正パス時 | `ERR-NOT-001` |
+
+## 2.32 INT-PPT-004 rgbToHex
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-PPT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | RGB/RGBA形式およびCSS Color 4形式のカラー文字列を6桁の16進数HEX（例: '1F497D'）へ変換する補助関数です |
+| 提供元 | `MOD-PPT-001` (`pptx_converter/convert.js`) |
+| 利用元 | `MOD-PPT-001` |
+
+### 2.32.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-004-IN01` | rgbパラメータ | 入力パラメータ `rgb` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.32.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-004-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.32.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 不正な色文字列解析時 | `ERR-VAL-001` |
+
+## 2.33 INT-PPT-005 extractMathTree
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-PPT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | MathJaxのSVG内にある <g data-mml-node="..."> または標準 <math> DOMから構造化MathMLツリーを抽出する関数です |
+| 提供元 | `MOD-PPT-001` (`pptx_converter/convert.js`) |
+| 利用元 | `MOD-PPT-001` |
+
+### 2.33.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-005-IN01` | containerElパラメータ | 入力パラメータ `containerEl` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.33.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-005-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.33.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 数式DOM構造解析失敗時 | `ERR-SYS-999` |
+
+## 2.34 INT-PPT-006 getCharFromDataC
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-PPT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | MathJaxの path[data-c] からUnicode文字を復元する補助関数です |
+| 提供元 | `MOD-PPT-001` (`pptx_converter/convert.js`) |
+| 利用元 | `MOD-PPT-001` |
+
+### 2.34.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-006-IN01` | elパラメータ | 入力パラメータ `el` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.34.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-006-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.34.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 文字コードポイント変換不能時 | `ERR-VAL-001` |
+
+## 2.35 INT-PPT-007 walkStandardMml
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-PPT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 標準MathMLノードを再帰的にシリアライズする関数です |
+| 提供元 | `MOD-PPT-001` (`pptx_converter/convert.js`) |
+| 利用元 | `MOD-PPT-001` |
+
+### 2.35.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-007-IN01` | nodeパラメータ | 入力パラメータ `node` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.35.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-007-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.35.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 標準MathMLノード走査失敗時 | `ERR-SYS-999` |
+
+## 2.36 INT-PPT-008 walkMjxMml
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-PPT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | data-mml-node階層を再帰的に走査してMathMLツリーを構築する関数です |
+| 提供元 | `MOD-PPT-001` (`pptx_converter/convert.js`) |
+| 利用元 | `MOD-PPT-001` |
+
+### 2.36.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-008-IN01` | gNodeパラメータ | 入力パラメータ `gNode` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.36.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-008-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.36.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| MathJaxノード走査失敗時 | `ERR-SYS-999` |
+
+## 2.37 INT-PPT-009 findDirectMmlChildren
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-PPT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 直下または子孫のdata-mml-node要素を収集する関数です |
+| 提供元 | `MOD-PPT-001` (`pptx_converter/convert.js`) |
+| 利用元 | `MOD-PPT-001` |
+
+### 2.37.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-009-IN01` | parentパラメータ | 入力パラメータ `parent` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.37.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-009-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.37.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 子要素検索失敗時 | `ERR-SYS-999` |
+
+## 2.38 INT-PPT-010 registerMathElement
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-PPT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 数式要素（mjx-container または .katex または math）を登録し、プレースホルダートークン文字列を発行する関数です |
+| 提供元 | `MOD-PPT-001` (`pptx_converter/convert.js`) |
+| 利用元 | `MOD-PPT-001` |
+
+### 2.38.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-010-IN01` | elパラメータ | 入力パラメータ `el` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.38.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-010-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.38.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 数式プレースホルダ登録失敗時 | `ERR-SYS-999` |
+
+## 2.39 INT-PPT-011 extractCleanText
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-PPT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 要素からインラインテキスト（数式トークン置換・<br>改行維持・太字/コード等のラン情報またはプレーン文字列）を抽出する補助関数です |
+| 提供元 | `MOD-PPT-001` (`pptx_converter/convert.js`) |
+| 利用元 | `MOD-PPT-001` |
+
+### 2.39.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-011-IN01` | rootElパラメータ | 入力パラメータ `rootEl` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.39.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-011-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.39.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| テキスト抽出失敗時 | `ERR-SYS-999` |
+
+## 2.40 INT-PPT-012 walkTextDom
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-PPT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | ノードを再帰的に走査して文字列を組み立てます |
+| 提供元 | `MOD-PPT-001` (`pptx_converter/convert.js`) |
+| 利用元 | `MOD-PPT-001` |
+
+### 2.40.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-012-IN01` | nodeパラメータ | 入力パラメータ `node` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.40.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-012-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.40.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| テキストDOM走査失敗時 | `ERR-SYS-999` |
+
+## 2.41 INT-PPT-013 getEffectiveFontSizePx
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-PPT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 要素の画面上の見た目（marp-auto-scaling等のSVGスケーリングを含む）に一致するフォントサイズ（px）を取得する関数です |
+| 提供元 | `MOD-PPT-001` (`pptx_converter/convert.js`) |
+| 利用元 | `MOD-PPT-001` |
+
+### 2.41.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-013-IN01` | elパラメータ | 入力パラメータ `el` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.41.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-013-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.41.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 計算済みフォントサイズ取得失敗時 | `ERR-SYS-999` |
+
+## 2.42 INT-PPT-014 getTightTextRect
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-PPT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | DOM Rangeを用いて要素内部で実際に描画されているテキスト文字列のタイトな外接矩形と行数を取得する関数です |
+| 提供元 | `MOD-PPT-001` (`pptx_converter/convert.js`) |
+| 利用元 | `MOD-PPT-001` |
+
+### 2.42.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-014-IN01` | elパラメータ | 入力パラメータ `el` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.42.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-014-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.42.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| Range実寸計測失敗時 | `ERR-SYS-999` |
+
+## 2.43 INT-PPT-015 estimateMeiryoSingleLineWidth
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-PPT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | Windows PowerPointのメイリオ（Meiryo）フォントで描画した際の1行あたりの必要横幅（px）を推定する関数です |
+| 提供元 | `MOD-PPT-001` (`pptx_converter/convert.js`) |
+| 利用元 | `MOD-PPT-001` |
+
+### 2.43.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-015-IN01` | textパラメータ | 入力パラメータ `text` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-PPT-015-IN02` | fontSizePxパラメータ | 入力パラメータ `fontSizePx` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-PPT-015-IN03` | isBoldパラメータ | 入力パラメータ `isBold` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.43.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-015-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.43.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 文字幅推定失敗時 | `ERR-SYS-999` |
+
+## 2.44 INT-PPT-016 estimateWrappedLinesCount
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-PPT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | メイリオ（Meiryo）または等幅フォント（Consolas）で指定横幅（availWidthPx）内にテキストを描画した際の折り返し総行数を厳密に推定する関数です |
+| 提供元 | `MOD-PPT-001` (`pptx_converter/convert.js`) |
+| 利用元 | `MOD-PPT-001` |
+
+### 2.44.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-016-IN01` | textパラメータ | 入力パラメータ `text` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-PPT-016-IN02` | fontSizePxパラメータ | 入力パラメータ `fontSizePx` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-PPT-016-IN03` | availWidthPxパラメータ | 入力パラメータ `availWidthPx` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-PPT-016-IN04` | isBoldパラメータ | 入力パラメータ `isBold` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-PPT-016-IN05` | isMonospaceパラメータ | 入力パラメータ `isMonospace` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.44.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-016-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.44.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 折り返し行数計算失敗時 | `ERR-SYS-999` |
+
+## 2.45 INT-PPT-017 getNextSiblingTopBoundaryPx
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-PPT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 同一親コンテナ内で対象要素（el）の直下に配置されている次の可視ブロック要素の上端Y座標（スライド相対px）を取得する関数です |
+| 提供元 | `MOD-PPT-001` (`pptx_converter/convert.js`) |
+| 利用元 | `MOD-PPT-001` |
+
+### 2.45.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-017-IN01` | elパラメータ | 入力パラメータ `el` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-PPT-017-IN02` | slideパラメータ | 入力パラメータ `slide` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-PPT-017-IN03` | slideRectパラメータ | 入力パラメータ `slideRect` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.45.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-017-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.45.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 次要素境界座標算出失敗時 | `ERR-SYS-999` |
+
+## 2.46 INT-PPT-018 rasterizeAvatarToPngDataUrl
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-PPT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 会話アバター画像またはデフォルトシルエットアイコンをCanvas上で角丸・背景色付きのPNG Data URIへラスタライズする関数です |
+| 提供元 | `MOD-PPT-001` (`pptx_converter/convert.js`) |
+| 利用元 | `MOD-PPT-001` |
+
+### 2.46.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-018-IN01` | avatarImgパラメータ | 入力パラメータ `avatarImg` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-PPT-018-IN02` | bgHexColorパラメータ | 入力パラメータ `bgHexColor` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.46.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-018-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.46.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| アバター画像ラスタライズ失敗時 | `ERR-SYS-999` |
+
+## 2.47 INT-PPT-019 getContainedImageRect
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-PPT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | コンテンツ画像（<img>）のobject-fit: contain実描画領域とPowerPoint互換画像ソースを取得する補助関数です |
+| 提供元 | `MOD-PPT-001` (`pptx_converter/convert.js`) |
+| 利用元 | `MOD-PPT-001` |
+
+### 2.47.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-019-IN01` | imgElパラメータ | 入力パラメータ `imgEl` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-PPT-019-IN02` | slideRectパラメータ | 入力パラメータ `slideRect` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.47.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-019-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.47.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 画像内接矩形計算失敗時 | `ERR-SYS-999` |
+
+## 2.48 INT-PPT-020 extractListItems
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-PPT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | リスト要素（<ul> / <ol>）から階層付き箇条書きアイテム配列を抽出する関数です |
+| 提供元 | `MOD-PPT-001` (`pptx_converter/convert.js`) |
+| 利用元 | `MOD-PPT-001` |
+
+### 2.48.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-020-IN01` | listElパラメータ | 入力パラメータ `listEl` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-PPT-020-IN02` | levelパラメータ | 入力パラメータ `level` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.48.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-020-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.48.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 箇条書き要素抽出失敗時 | `ERR-SYS-999` |
+
+## 2.49 INT-PPT-021 extractCodeRuns
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-PPT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | コードブロック（<pre> / <marp-pre>）からシンタックスハイライト色を保持したテキストラン配列を抽出する関数です |
+| 提供元 | `MOD-PPT-001` (`pptx_converter/convert.js`) |
+| 利用元 | `MOD-PPT-001` |
+
+### 2.49.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-021-IN01` | preElパラメータ | 入力パラメータ `preEl` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.49.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-021-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.49.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| コードブロックラン抽出失敗時 | `ERR-SYS-999` |
+
+## 2.50 INT-PPT-022 walkCode
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-PPT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | ノードを再帰走査して色付きテキストランを収集します |
+| 提供元 | `MOD-PPT-001` (`pptx_converter/convert.js`) |
+| 利用元 | `MOD-PPT-001` |
+
+### 2.50.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-022-IN01` | nodeパラメータ | 入力パラメータ `node` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-PPT-022-IN02` | inheritedColorパラメータ | 入力パラメータ `inheritedColor` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-PPT-022-IN03` | inheritedBoldパラメータ | 入力パラメータ `inheritedBold` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.50.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-022-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.50.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| シンタックスハイライト走査失敗時 | `ERR-SYS-999` |
+
+## 2.51 INT-PPT-023 extractTableData
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-PPT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | HTMLの <table> 要素からPptxGenJSの addTable 用の行・セル構造および寸法・スタイルを抽出する関数です |
+| 提供元 | `MOD-PPT-001` (`pptx_converter/convert.js`) |
+| 利用元 | `MOD-PPT-001` |
+
+### 2.51.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-023-IN01` | tableElパラメータ | 入力パラメータ `tableEl` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-PPT-023-IN02` | slideRectパラメータ | 入力パラメータ `slideRect` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.51.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-023-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.51.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 表構造データ抽出失敗時 | `ERR-SYS-999` |
+
+## 2.52 INT-PPT-024 extractMermaidPrimitives
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-PPT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | MermaidのSVG要素（div.mermaid > svg）を個別のネイティブPowerPoint図形・コネクタ線・テキストボックスへ分解抽出する関数です |
+| 提供元 | `MOD-PPT-001` (`pptx_converter/convert.js`) |
+| 利用元 | `MOD-PPT-001` |
+
+### 2.52.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-024-IN01` | mermaidContainerパラメータ | 入力パラメータ `mermaidContainer` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-PPT-024-IN02` | slideRectパラメータ | 入力パラメータ `slideRect` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.52.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-024-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.52.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| Mermaid図形分解失敗時 | `ERR-SYS-999` |
+
+## 2.53 INT-PPT-025 processContentBlock
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-PPT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 通常のブロック要素（p, ul, ol, pre, blockquote, table, div.mermaid等）を解析してスライド要素配列へ追加する関数です |
+| 提供元 | `MOD-PPT-001` (`pptx_converter/convert.js`) |
+| 利用元 | `MOD-PPT-001` |
+
+### 2.53.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-025-IN01` | elパラメータ | 入力パラメータ `el` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-PPT-025-IN02` | headerTagパラメータ | 入力パラメータ `headerTag` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-PPT-025-IN03` | slideパラメータ | 入力パラメータ `slide` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-PPT-025-IN04` | slideRectパラメータ | 入力パラメータ `slideRect` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-PPT-025-IN05` | slideObjパラメータ | 入力パラメータ `slideObj` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.53.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-025-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.53.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| ブロック要素変換失敗時 | `ERR-SYS-999` |
+
+## 2.54 INT-PPT-026 flushInlineNodes
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-PPT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 蓄積されたインラインノード群を1つのテキストボックスとして出力する補助関数です |
+| 提供元 | `MOD-PPT-001` (`pptx_converter/convert.js`) |
+| 利用元 | `MOD-PPT-001` |
+
+### 2.54.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| なし | - | 引数なし | - | - |
+
+### 2.54.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-026-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.54.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| インラインテキスト確定処理失敗時 | `ERR-SYS-999` |
+
+## 2.55 INT-PPT-027 calcListRequiredHeightPx
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-PPT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 指定されたスケール倍率（scale）でPowerPoint（Meiryo）描画時のリスト総必要高さ（px）を計算する補助関数です |
+| 提供元 | `MOD-PPT-001` (`pptx_converter/convert.js`) |
+| 利用元 | `MOD-PPT-001` |
+
+### 2.55.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-027-IN01` | scaleパラメータ | 入力パラメータ `scale` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.55.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-027-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.55.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 箇条書き必要高さ計算失敗時 | `ERR-SYS-999` |
+
+## 2.56 INT-PPT-028 escapeXml
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-PPT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | XML特殊文字（&, <, >, ", '）を安全にエスケープする補助関数です |
+| 提供元 | `MOD-PPT-001` (`pptx_converter/omml.js`) |
+| 利用元 | `MOD-PPT-001` |
+
+### 2.56.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-028-IN01` | strパラメータ | 入力パラメータ `str` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.56.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-028-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.56.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| XML文字列変換失敗時 | `ERR-VAL-001` |
+
+## 2.57 INT-PPT-029 convertMmlNodesToOmmlXml
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-PPT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 構造化MathMLノード配列をOffice MathML（OMML）XML文字列へ再帰的に変換する関数です |
+| 提供元 | `MOD-PPT-001` (`pptx_converter/omml.js`) |
+| 利用元 | `MOD-PPT-001` |
+
+### 2.57.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-029-IN01` | nodesパラメータ | 入力パラメータ `nodes` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.57.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-029-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.57.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 数式ノード配列変換失敗時 | `ERR-SYS-999` |
+
+## 2.58 INT-PPT-030 convertMmlNodeToOmmlXml
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-PPT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 単一の構造化MathMLノードをOffice MathML（OMML）XML文字列へ変換する関数です |
+| 提供元 | `MOD-PPT-001` (`pptx_converter/omml.js`) |
+| 利用元 | `MOD-PPT-001` |
+
+### 2.58.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-030-IN01` | nodeパラメータ | 入力パラメータ `node` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.58.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-030-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.58.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 単一数式ノード変換失敗時 | `ERR-SYS-999` |
+
+## 2.59 INT-PPT-031 buildOfficeMathXml
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-PPT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 構造化MathMLオブジェクトまたはフォールバックTeX文字列から完全な <a14:m> ブロックXMLを生成する関数です |
+| 提供元 | `MOD-PPT-001` (`pptx_converter/omml.js`) |
+| 利用元 | `MOD-PPT-001` |
+
+### 2.59.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-031-IN01` | mathEntryパラメータ | 入力パラメータ `mathEntry` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.59.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-PPT-031-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.59.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| OMMLルートXML生成失敗時 | `ERR-SYS-999` |
+
+## 2.60 INT-DOC-002 readRuleTable
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 規約表（指定見出し章の表の第1列に書かれたバッククォート付き語）を読み出す関数です |
+| 提供元 | `MOD-DOC-001` (`.agents/skills/ipa-traceability-validator/scripts/verify_doc_syntax.py`) |
+| 利用元 | `MOD-DOC-001` |
+
+### 2.60.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-002-IN01` | pathパラメータ | 入力パラメータ `path` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-002-IN02` | heading_keywordパラメータ | 入力パラメータ `heading_keyword` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.60.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-002-OUT01` | 実行結果 | 返却値（`Optional[Set[str]]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.60.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 規約図書不在時 | `ERR-NOT-001` |
+
+## 2.61 INT-DOC-003 parseFrontmatter
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | Frontmatter を解析し、キー辞書と本文開始行番号（0始まり）を返す関数です |
+| 提供元 | `MOD-DOC-001` (`.agents/skills/ipa-traceability-validator/scripts/verify_doc_syntax.py`) |
+| 利用元 | `MOD-DOC-001` |
+
+### 2.61.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-003-IN01` | linesパラメータ | 入力パラメータ `lines` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.61.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-003-OUT01` | 実行結果 | 返却値（`Tuple[Dict[str, str], int]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.61.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| Frontmatter構文不適合時 | `ERR-VAL-001` |
+
+## 2.62 INT-DOC-004 computeFenceFlags
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 各行がフェンスドコードブロック内かどうかのフラグ列を返す関数です |
+| 提供元 | `MOD-DOC-001` (`.agents/skills/ipa-traceability-validator/scripts/verify_doc_syntax.py`) |
+| 利用元 | `MOD-DOC-001` |
+
+### 2.62.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-004-IN01` | linesパラメータ | 入力パラメータ `lines` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-004-IN02` | startパラメータ | 入力パラメータ `start` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.62.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-004-OUT01` | 実行結果 | 返却値（`List[bool]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.62.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| コードフェンス走査失敗時 | `ERR-SYS-999` |
+
+## 2.63 INT-DOC-005 listHeadings
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 図書の見出し本文（番号付き文字列）の一覧を返す関数です |
+| 提供元 | `MOD-DOC-001` (`.agents/skills/ipa-traceability-validator/scripts/verify_doc_syntax.py`) |
+| 利用元 | `MOD-DOC-001` |
+
+### 2.63.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-005-IN01` | pathパラメータ | 入力パラメータ `path` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.63.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-005-OUT01` | 実行結果 | 返却値（`List[str]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.63.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 対象図書読込失敗時 | `ERR-NOT-001` |
+
+## 2.64 INT-DOC-006 judgeId
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | ID文字列が種別・副種別の規約に適合するか判定し、不適合の理由を返す関数です |
+| 提供元 | `MOD-DOC-001` (`.agents/skills/ipa-traceability-validator/scripts/verify_doc_syntax.py`) |
+| 利用元 | `MOD-DOC-001` |
+
+### 2.64.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-006-IN01` | matchパラメータ | 入力パラメータ `match` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-006-IN02` | ledgerパラメータ | 入力パラメータ `ledger` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.64.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-006-OUT01` | 実行結果 | 返却値（`Optional[str]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.64.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| ID種別または分類コード未登録時 | `ERR-VAL-001` |
+
+## 2.65 INT-DOC-007 checkFile
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 1つの図書を検査し、エラー一覧とID定義一覧を返す関数です |
+| 提供元 | `MOD-DOC-001` (`.agents/skills/ipa-traceability-validator/scripts/verify_doc_syntax.py`) |
+| 利用元 | `MOD-DOC-001` |
+
+### 2.65.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-007-IN01` | pathパラメータ | 入力パラメータ `path` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-007-IN02` | relパラメータ | 入力パラメータ `rel` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-007-IN03` | stemsパラメータ | 入力パラメータ `stems` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-007-IN04` | forbiddenパラメータ | 入力パラメータ `forbidden` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-007-IN05` | ledgerパラメータ | 入力パラメータ `ledger` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.65.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-007-OUT01` | 実行結果 | 返却値（`Tuple[List[str], List[Tuple[str, int]]]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.65.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 設計図書個別構文違反検出時 | `ERR-VAL-001` |
+
+## 2.66 INT-DOC-001 verifyDocSyntax
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 規約図書を読み込んで docs 配下の対象図書全体を検査する関数です |
+| 提供元 | `MOD-DOC-001` (`.agents/skills/ipa-traceability-validator/scripts/verify_doc_syntax.py`) |
+| 利用元 | `MOD-DOC-001` |
+
+### 2.66.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-001-IN01` | docs_rootパラメータ | 入力パラメータ `docs_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-001-IN02` | rules_rootパラメータ | 入力パラメータ `rules_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.66.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-001-OUT01` | 実行結果 | 返却値（`Tuple[List[str], Dict[str, int]]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.66.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 規約または対象ディレクトリ不在時 | `ERR-NOT-001` |
+
+## 2.67 INT-DOC-008 verifyDocSyntaxMain
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | メインエントリポイント関数です |
+| 提供元 | `MOD-DOC-001` (`.agents/skills/ipa-traceability-validator/scripts/verify_doc_syntax.py`) |
+| 利用元 | `MOD-DOC-001` |
+
+### 2.67.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-008-IN01` | argvパラメータ | 入力パラメータ `argv` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.67.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-008-OUT01` | 実行結果 | 返却値（`int` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.67.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 入力ディレクトリ不在時終了コード2 | `ERR-NOT-001` |
+
+## 2.68 INT-DOC-009 extractIds
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | テキスト全体から指定パターンのIDを一意に抽出する補助関数です |
+| 提供元 | `MOD-DOC-001` (`.agents/skills/ipa-traceability-validator/scripts/verify_rtm.py`) |
+| 利用元 | `MOD-DOC-001` |
+
+### 2.68.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-009-IN01` | textパラメータ | 入力パラメータ `text` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-009-IN02` | patternパラメータ | 入力パラメータ `pattern` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.68.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-009-OUT01` | 実行結果 | 返却値（`Set[str]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.68.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 正規表現抽出失敗時 | `ERR-SYS-999` |
+
+## 2.69 INT-DOC-019 extractActiveAndAllIds
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 設計図書テキストから全ID集合およびDeprecatedを除いた有効ID集合を抽出する関数です |
+| 提供元 | `MOD-DOC-001` (`.agents/skills/ipa-traceability-validator/scripts/verify_rtm.py`) |
+| 利用元 | `MOD-DOC-001` |
+
+### 2.69.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-019-IN01` | doc_textパラメータ | 入力パラメータ `doc_text` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-019-IN02` | id_patternパラメータ | 入力パラメータ `id_pattern` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.69.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-019-OUT01` | 実行結果 | 返却値（`Tuple[Set[str], Set[str]]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.69.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 有効IDおよびDeprecated除外抽出失敗時 | `ERR-SYS-999` |
+
+## 2.70 INT-DOC-010 parseProjectRtm
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 正本要件追跡マトリクス（01_traceability_matrix.md）のテーブル行を解析する関数です |
+| 提供元 | `MOD-DOC-001` (`.agents/skills/ipa-traceability-validator/scripts/verify_rtm.py`) |
+| 利用元 | `MOD-DOC-001` |
+
+### 2.70.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-010-IN01` | rtm_textパラメータ | 入力パラメータ `rtm_text` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.70.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-010-OUT01` | 実行結果 | 返却値（`Dict[str, Dict[str, Set[str]]]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.70.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| RTMテーブル行解析失敗時 | `ERR-VAL-001` |
+
+## 2.71 INT-DOC-011 verifyProjectDocsRtm
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 正本設計図書群におけるID整合性と双方向トレーサビリティを検証する関数です |
+| 提供元 | `MOD-DOC-001` (`.agents/skills/ipa-traceability-validator/scripts/verify_rtm.py`) |
+| 利用元 | `MOD-DOC-001` |
+
+### 2.71.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-011-IN01` | repo_rootパラメータ | 入力パラメータ `repo_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.71.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-011-OUT01` | 実行結果 | 返却値（`Tuple[List[str], Dict[str, int], Dict[str, Set[str]]]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.71.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 正本設計図書欠落または双方向RTM断絶時 | `ERR-NOT-002` |
+
+## 2.72 INT-DOC-012 verifyPbiBacklog
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | PBI管理ディレクトリおよびPBIファイルの構文・トレーサビリティを検証する関数です |
+| 提供元 | `MOD-DOC-001` (`.agents/skills/ipa-traceability-validator/scripts/verify_rtm.py`) |
+| 利用元 | `MOD-DOC-001` |
+
+### 2.72.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-012-IN01` | repo_rootパラメータ | 入力パラメータ `repo_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-012-IN02` | rtm_textパラメータ | 入力パラメータ `rtm_text` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-012-IN03` | defined_setsパラメータ | 入力パラメータ `defined_sets` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.72.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-012-OUT01` | 実行結果 | 返却値（`Tuple[List[str], int]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.72.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| PBI管理構造またはAC形式不適合時 | `ERR-VAL-001` |
+
+## 2.73 INT-DOC-013 extractDeclaredFunctions
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | extract_declared_functions の処理を実行する |
+| 提供元 | `MOD-DOC-001` (`.agents/skills/ipa-traceability-validator/scripts/verify_rtm.py`) |
+| 利用元 | `MOD-DOC-001` |
+
+### 2.73.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-013-IN01` | file_pathパラメータ | 入力パラメータ `file_path` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.73.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-013-OUT01` | 実行結果 | 返却値（`List[Tuple[str, int, Set[str]]]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.73.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| ソースコードASTまたは宣言関数抽出失敗時 | `ERR-SYS-999` |
+
+## 2.74 INT-DOC-014 verifyCodeTraceTags
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | verify_code_trace_tags の処理を実行する |
+| 提供元 | `MOD-DOC-001` (`.agents/skills/ipa-traceability-validator/scripts/verify_rtm.py`) |
+| 利用元 | `MOD-DOC-001` |
+
+### 2.74.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-014-IN01` | repo_rootパラメータ | 入力パラメータ `repo_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-014-IN02` | defined_setsパラメータ | 入力パラメータ `defined_sets` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.74.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-014-OUT01` | 実行結果 | 返却値（`Tuple[List[str], Dict[str, int]]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.74.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 順方向未実装または逆方向未記載関数検出時 | `ERR-VAL-001` |
+
+## 2.75 INT-DOC-015 verifyDocSyntaxFiles
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 設計図書の記述構文検査器 (verify_doc_syntax.py) を呼び出して構文違反を集計する関数です |
+| 提供元 | `MOD-DOC-001` (`.agents/skills/ipa-traceability-validator/scripts/verify_rtm.py`) |
+| 利用元 | `MOD-DOC-001` |
+
+### 2.75.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-015-IN01` | repo_rootパラメータ | 入力パラメータ `repo_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.75.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-015-OUT01` | 実行結果 | 返却値（`Tuple[List[str], Dict[str, int]]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.75.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 構文検査器不在または構文違反検出時 | `ERR-NOT-002` |
+
+## 2.76 INT-DOC-016 verifyAntigravityConfigs
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | Antigravity 2.0 用のスキル (SKILL.md)・ルール・MCP設定の構文を検証する関数です |
+| 提供元 | `MOD-DOC-001` (`.agents/skills/ipa-traceability-validator/scripts/verify_rtm.py`) |
+| 利用元 | `MOD-DOC-001` |
+
+### 2.76.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-016-IN01` | repo_rootパラメータ | 入力パラメータ `repo_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.76.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-016-OUT01` | 実行結果 | 返却値（`Tuple[List[str], int]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.76.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| スキル・ルール上限超過またはMCP設定不備時 | `ERR-VAL-001` |
+
+## 2.77 INT-DOC-017 verifyCustomFiles
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | カスタム指定されたファイル群に対するRTM検査を実行する関数です |
+| 提供元 | `MOD-DOC-001` (`.agents/skills/ipa-traceability-validator/scripts/verify_rtm.py`) |
+| 利用元 | `MOD-DOC-001` |
+
+### 2.77.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-017-IN01` | req_fileパラメータ | 入力パラメータ `req_file` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-017-IN02` | design_fileパラメータ | 入力パラメータ `design_file` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-017-IN03` | test_fileパラメータ | 入力パラメータ `test_file` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-017-IN04` | rtm_fileパラメータ | 入力パラメータ `rtm_file` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.77.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-017-OUT01` | 実行結果 | 返却値（`Tuple[List[str], Dict[str, int]]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.77.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| カスタム指定RTM関連ファイル不整合時 | `ERR-NOT-001` |
+
+## 2.78 INT-DOC-018 verifyRtmMain
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | メインエントリポイント関数を定義します |
+| 提供元 | `MOD-DOC-001` (`.agents/skills/ipa-traceability-validator/scripts/verify_rtm.py`) |
+| 利用元 | `MOD-DOC-001` |
+
+### 2.78.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-018-IN01` | argvパラメータ | 入力パラメータ `argv` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.78.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-018-OUT01` | 実行結果 | 返却値（`int` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.78.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| CLI引数不備またはトレーサビリティ違反検出時 | `ERR-VAL-001` |
+
+## 2.79 INT-AUT-007 slugifyTitle
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | スラッグ文字列を英小文字とハイフンのみのケバブケースへ正規化する補助関数です |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_dev_loop.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.79.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-007-IN01` | titleパラメータ | 入力パラメータ `title` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-007-IN02` | issue_numberパラメータ | 入力パラメータ `issue_number` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.79.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-007-OUT01` | 実行結果 | 返却値（`str` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.79.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| タイトル正規化不能時 | `ERR-VAL-001` |
+
+## 2.80 INT-AUT-010 selectNextPriorityIssue
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 未対応Issue群から依存関係と優先度ラベルに基づいて次タスクを選定する関数です |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_dev_loop.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.80.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-010-IN01` | issuesパラメータ | 入力パラメータ `issues` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-010-IN02` | stateパラメータ | 入力パラメータ `state` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-010-IN03` | ai_actorパラメータ | 入力パラメータ `ai_actor` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.80.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-010-OUT01` | 実行結果 | 返却値（`Optional[Dict[str, Any]]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.80.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 着手可能Issue不在時 | `ERR-NOT-002` |
+
+## 2.81 INT-AUT-011 applyMaintainerFeedback
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 日報やコメントに記述されたメンテナーの非同期指示を解析して状態辞書へ反映する関数です |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_dev_loop.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.81.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-011-IN01` | feedback_textパラメータ | 入力パラメータ `feedback_text` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-011-IN02` | current_stateパラメータ | 入力パラメータ `current_state` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.81.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-011-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.81.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 指示タグ書式不適合時 | `ERR-VAL-001` |
+
+## 2.82 INT-AUT-008 verifyGithubIdentityGate
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 事前アカウント検証ゲート（Pre-Execution Identity Gate）を検証する関数です |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_dev_loop.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.82.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-008-IN01` | actual_loginパラメータ | 入力パラメータ `actual_login` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-008-IN02` | actual_idパラメータ | 入力パラメータ `actual_id` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-008-IN03` | expected_loginパラメータ | 入力パラメータ `expected_login` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-008-IN04` | expected_idパラメータ | 入力パラメータ `expected_id` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.82.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-008-OUT01` | 実行結果 | 返却値（`Tuple[bool, str]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.82.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| GitHubアカウント期待値不一致または未認証時 | `ERR-VAL-005` |
+
+## 2.83 INT-AUT-009 autonomousDevLoopMain
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | CLIエントリポイント関数です |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_dev_loop.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.83.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-009-IN01` | argvパラメータ | 入力パラメータ `argv` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.83.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-009-OUT01` | 実行結果 | 返却値（`int` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.83.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| サブコマンド実行失敗時 | `ERR-SYS-999` |
+
+## 2.84 INT-AUT-012 collectBacklogSummary
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | バックログディレクトリ（todo / in_progress / done）からPBI情報を収集する補助関数です |
+| 提供元 | `MOD-AUT-001` (`scripts/generate_reports.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.84.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-012-IN01` | repo_rootパラメータ | 入力パラメータ `repo_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.84.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-012-OUT01` | 実行結果 | 返却値（`Dict[str, List[Dict[str, str]]]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.84.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| バックログディレクトリ走査失敗時 | `ERR-SYS-001` |
+
+## 2.85 INT-AUT-013 renderTemplateText
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | テンプレート文字列内の {{KEY}} プレースホルダを辞書値で置換する補助関数です |
+| 提供元 | `MOD-AUT-001` (`scripts/generate_reports.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.85.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-013-IN01` | template_textパラメータ | 入力パラメータ `template_text` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-013-IN02` | replacementsパラメータ | 入力パラメータ `replacements` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.85.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-013-OUT01` | 実行結果 | 返却値（`str` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.85.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| テンプレート置換処理異常時 | `ERR-VAL-001` |
+
+## 2.86 INT-AUT-014 resolveDailySlot
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 指定時刻（07:30 / 11:50 / 18:00 等）から日報スロット情報を解決する補助関数です |
+| 提供元 | `MOD-AUT-001` (`scripts/generate_reports.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.86.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-014-IN01` | time_jstパラメータ | 入力パラメータ `time_jst` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-014-IN02` | configパラメータ | 入力パラメータ `config` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.86.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-014-OUT01` | 実行結果 | 返却値（`Tuple[str, str, str, str]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.86.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 時刻文字列解析失敗時 | `ERR-VAL-001` |
+
+## 2.87 INT-AUT-015 generateReportsMain
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | CLIエントリポイント関数です |
+| 提供元 | `MOD-AUT-001` (`scripts/generate_reports.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.87.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-015-IN01` | argvパラメータ | 入力パラメータ `argv` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.87.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-015-OUT01` | 実行結果 | 返却値（`int` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.87.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| レポート生成失敗時 | `ERR-SYS-999` |
+
+## 2.88 INT-AUT-016 emitDaemonLog
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | コンソール（PowerShell等）へリアルタイム進捗ログを即時フラッシュ出力する補助関数です |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.88.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-016-IN01` | messageパラメータ | 入力パラメータ `message` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-016-IN02` | verboseパラメータ | 入力パラメータ `verbose` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-016-IN03` | now_jstパラメータ | 入力パラメータ `now_jst` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.88.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-016-OUT01` | 実行結果 | なし（副作用または状態更新のみ） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.88.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 標準エラー出力失敗時 | `ERR-SYS-999` |
+
+## 2.89 INT-AUT-017 isRunningInContainer
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 現在のプロセスがDockerコンテナ内部で実行されているかを判定する補助関数です |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.89.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| なし | - | 引数なし | - | - |
+
+### 2.89.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-017-OUT01` | 実行結果 | 返却値（`bool` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.89.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| コンテナ環境判定例外時 | `ERR-SYS-999` |
+
+## 2.90 INT-AUT-018 normalizeDaemonState
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | デーモン状態辞書を初期値付きで正規化する補助関数です |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.90.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-018-IN01` | raw_stateパラメータ | 入力パラメータ `raw_state` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.90.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-018-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.90.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 状態辞書型変換失敗時 | `ERR-VAL-001` |
+
+## 2.91 INT-AUT-019 getDefaultAgentProviders
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 組み込みのCLIエージェントプロバイダ定義辞書を返す補助関数です |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.91.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| なし | - | 引数なし | - | - |
+
+### 2.91.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-019-OUT01` | 実行結果 | 返却値（`Dict[str, Dict[str, Any]]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.91.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 既定プロバイダ辞書生成失敗時 | `ERR-SYS-999` |
+
+## 2.92 INT-AUT-020 loadAutonomousConfig
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 自律開発設定ファイル（autonomous_config.json）を読み込む補助関数です |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.92.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-020-IN01` | repo_rootパラメータ | 入力パラメータ `repo_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.92.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-020-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.92.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 設定JSON構文エラー時 | `ERR-VAL-001` |
+
+## 2.93 INT-AUT-021 getOsStandardCliPaths
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | OS別の標準インストールディレクトリから指定プロバイダのCLI実行ファイルを探索する内部補助関数です |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.93.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-021-IN01` | provider_nameパラメータ | 入力パラメータ `provider_name` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.93.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-021-OUT01` | 実行結果 | 返却値（`List[Path]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.93.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 標準実行パス一覧構築失敗時 | `ERR-ENV-004` |
+
+## 2.94 INT-AUT-022 resolveAgentCliExecutable
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 指定されたCLIエージェントプロバイダの実行バイナリパスを解決・検証する関数です |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.94.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-022-IN01` | repo_rootパラメータ | 入力パラメータ `repo_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-022-IN02` | agent_providerパラメータ | 入力パラメータ `agent_provider` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-022-IN03` | which_fnパラメータ | 入力パラメータ `which_fn` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.94.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-022-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.94.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| CLIバイナリ未検出時 | `ERR-ENV-004` |
+
+## 2.95 INT-AUT-023 resolveAgyExecutable
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 後方互換およびAntigravity特化呼び出し用のエイリアス補助関数です |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.95.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-023-IN01` | repo_rootパラメータ | 入力パラメータ `repo_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-023-IN02` | which_fnパラメータ | 入力パラメータ `which_fn` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.95.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-023-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.95.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| agyバイナリ未検出時 | `ERR-ENV-004` |
+
+## 2.96 INT-AUT-024 resolveWorkerCommandTemplates
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 設定ファイルと選択されたプロバイダから各ステージのワーカーコマンドテンプレート辞書を解決する関数です |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.96.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-024-IN01` | repo_rootパラメータ | 入力パラメータ `repo_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-024-IN02` | agent_providerパラメータ | 入力パラメータ `agent_provider` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.96.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-024-OUT01` | 実行結果 | 返却値（`Dict[str, str]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.96.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| コマンドテンプレート未設定時 | `ERR-ENV-004` |
+
+## 2.97 INT-AUT-025 pbiMatchesIssue
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | PBIファイルが指定されたIssue番号に対応しているか判定する内部補助関数です |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.97.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-025-IN01` | pbi_fileパラメータ | 入力パラメータ `pbi_file` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-025-IN02` | issue_numberパラメータ | 入力パラメータ `issue_number` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.97.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-025-OUT01` | 実行結果 | 返却値（`bool` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.97.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| PBIファイル読込不能時 | `ERR-NOT-002` |
+
+## 2.98 INT-AUT-026 discoverGeneratedPbiPath
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | Stage A/B ワーカー実行後にリポジトリ内（todo / in_progress / done）に生成されたPBIファイルを探索する補助関数です |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.98.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-026-IN01` | repo_rootパラメータ | 入力パラメータ `repo_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-026-IN02` | pbi_idパラメータ | 入力パラメータ `pbi_id` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-026-IN03` | explicit_pathパラメータ | 入力パラメータ `explicit_path` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-026-IN04` | issue_numberパラメータ | 入力パラメータ `issue_number` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.98.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-026-OUT01` | 実行結果 | 返却値（`Optional[Path]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.98.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 対象PBI探索不能時 | `ERR-NOT-002` |
+
+## 2.99 INT-AUT-027 decodeSubprocessOutput
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | サブプロセスの標準出力・標準エラー出力バイト列をUTF-8およびシステムロケール（CP932等）に対応して安全に文字列化する補助関数です |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.99.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-027-IN01` | raw_bytesパラメータ | 入力パラメータ `raw_bytes` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.99.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-027-OUT01` | 実行結果 | 返却値（`str` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.99.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 出力バイト列デコード不能時 | `ERR-SYS-999` |
+
+## 2.100 INT-AUT-028 runConfiguredDodCommands
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 設定ファイル（autonomous_config.json）の dod_commands を順次実行してDoD合否を判定する関数です |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.100.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-028-IN01` | repo_rootパラメータ | 入力パラメータ `repo_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-028-IN02` | issue_infoパラメータ | 入力パラメータ `issue_info` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-028-IN03` | dod_commandsパラメータ | 入力パラメータ `dod_commands` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.100.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-028-OUT01` | 実行結果 | 返却値（`Tuple[bool, str]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.100.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| DoD検証コマンド非ゼロ終了時 | `ERR-SYS-999` |
+
+## 2.101 INT-AUT-029 resolveGithubToken
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 環境変数または .env ファイルからGitHub認証トークンを解決する内部補助関数です |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.101.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-029-IN01` | repo_rootパラメータ | 入力パラメータ `repo_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.101.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-029-OUT01` | 実行結果 | 返却値（`str` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.101.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 認証トークン未設定時 | `ERR-NOT-002` |
+
+## 2.102 INT-AUT-030 parseBlockedByFromBody
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | Issue本文からブロック元Issue番号（Blocked by #xx / Depends on #xx）を抽出する補助関数です |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.102.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-030-IN01` | body_textパラメータ | 入力パラメータ `body_text` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.102.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-030-OUT01` | 実行結果 | 返却値（`List[int]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.102.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 依存関係テキスト解析異常時 | `ERR-VAL-001` |
+
+## 2.103 INT-AUT-031 fetchOpenIssuesFromGithub
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | GitHub REST API から対象リポジトリの Open Issue 一覧を自動取得する関数です |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.103.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-031-IN01` | repo_rootパラメータ | 入力パラメータ `repo_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-031-IN02` | github_repoパラメータ | 入力パラメータ `github_repo` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-031-IN03` | timeout_secパラメータ | 入力パラメータ `timeout_sec` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-031-IN04` | urlopen_fnパラメータ | 入力パラメータ `urlopen_fn` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.103.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-031-OUT01` | 実行結果 | 返却値（`List[Dict[str, Any]]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.103.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| GitHub API通信失敗時 | `ERR-SYS-999` |
+
+## 2.104 INT-AUT-036 checkAndEmitScheduledReports
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 時計監視（JST）により定時レポート（日報3回・水曜週報）の到来を判定して直接生成する関数です |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.104.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-036-IN01` | repo_rootパラメータ | 入力パラメータ `repo_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-036-IN02` | stateパラメータ | 入力パラメータ `state` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-036-IN03` | now_jstパラメータ | 入力パラメータ `now_jst` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.104.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-036-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.104.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| レポートテンプレート不在時 | `ERR-NOT-002` |
+
+## 2.105 INT-AUT-032 scanAndApplyDailyFeedbacks
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 日報および週報ディレクトリ配下のメンテナー指示コメントを定期スキャンして状態へ反映する補助関数です |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.105.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-032-IN01` | repo_rootパラメータ | 入力パラメータ `repo_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-032-IN02` | stateパラメータ | 入力パラメータ `state` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.105.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-032-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.105.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 日週報ディレクトリ走査例外時 | `ERR-NOT-002` |
+
+## 2.106 INT-AUT-033 defaultStageADrafter
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | シミュレーション・テスト明示指定時（allow_builtin_fallback=True）のみ使用するStage A起票補助関数です |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.106.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-033-IN01` | repo_rootパラメータ | 入力パラメータ `repo_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-033-IN02` | issue_infoパラメータ | 入力パラメータ `issue_info` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-033-IN03` | pbi_idパラメータ | 入力パラメータ `pbi_id` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.106.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-033-OUT01` | 実行結果 | 返却値（`Path` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.106.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| シミュレーションPBI生成失敗時 | `ERR-SYS-001` |
+
+## 2.107 INT-AUT-037 executeStatelessWorkerStage
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 1工程（stage_a / review_gate / stage_b）ごとに独立したステートレスワーカーを実行・破棄する関数です |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.107.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-037-IN01` | stage_nameパラメータ | 入力パラメータ `stage_name` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-037-IN02` | issue_infoパラメータ | 入力パラメータ `issue_info` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-037-IN03` | repo_rootパラメータ | 入力パラメータ `repo_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-037-IN04` | agent_roleパラメータ | 入力パラメータ `agent_role` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-037-IN05` | pbi_pathパラメータ | 入力パラメータ `pbi_path` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-037-IN06` | pbi_idパラメータ | 入力パラメータ `pbi_id` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-037-IN07` | worker_runnerパラメータ | 入力パラメータ `worker_runner` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-037-IN08` | worker_cmd_templateパラメータ | 入力パラメータ `worker_cmd_template` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-037-IN09` | agent_providerパラメータ | 入力パラメータ `agent_provider` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-037-IN10` | allow_builtin_fallbackパラメータ | 入力パラメータ `allow_builtin_fallback` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-037-IN11` | その他オプション群 | 追加制御パラメータ（`which_fn`） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.107.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-037-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.107.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| CLIバイナリ未導入またはワーカー異常終了時 | `ERR-ENV-004` |
+
+## 2.108 INT-AUT-034 generatePrDraftFile
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | PRテンプレート（.github/pull_request_template.md）準拠のPRドラフトMarkdownを生成する補助関数です |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.108.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-034-IN01` | repo_rootパラメータ | 入力パラメータ `repo_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-034-IN02` | issue_infoパラメータ | 入力パラメータ `issue_info` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-034-IN03` | pbi_idパラメータ | 入力パラメータ `pbi_id` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-034-IN04` | pbi_rel_pathパラメータ | 入力パラメータ `pbi_rel_path` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.108.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-034-OUT01` | 実行結果 | 返却値（`str` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.108.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| PRドラフト書込失敗時 | `ERR-SYS-001` |
+
+## 2.109 INT-AUT-038 runMasterOrchestratorDaemon
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 常駐Pythonオーケストレーターデーモンのメインループを実行する関数です |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.109.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-038-IN01` | repo_rootパラメータ | 入力パラメータ `repo_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-038-IN02` | issuesパラメータ | 入力パラメータ `issues` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-038-IN03` | state_json_pathパラメータ | 入力パラメータ `state_json_path` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-038-IN04` | max_iterationsパラメータ | 入力パラメータ `max_iterations` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-038-IN05` | poll_interval_secondsパラメータ | 入力パラメータ `poll_interval_seconds` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-038-IN06` | now_jst_providerパラメータ | 入力パラメータ `now_jst_provider` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-038-IN07` | drafter_roleパラメータ | 入力パラメータ `drafter_role` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-038-IN08` | reviewer_roleパラメータ | 入力パラメータ `reviewer_role` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-038-IN09` | developer_roleパラメータ | 入力パラメータ `developer_role` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-038-IN10` | max_stage_a_retryパラメータ | 入力パラメータ `max_stage_a_retry` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-038-IN11` | その他オプション群 | 追加制御パラメータ（`max_concurrent_issues`, `github_repo`, `fetch_github_issues`, `github_fetcher`, `actual_github_login`, `actual_github_id`, `worker_runner`, `worker_commands`, `agent_provider`, `allow_builtin_fallback`, `which_fn`, `dod_checker`, `run_configured_dod`, `verbose`） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.109.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-038-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.109.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 常駐ループ内想定外例外時 | `ERR-SYS-999` |
+
+## 2.110 INT-AUT-035 autonomousDaemonMain
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | CLIエントリポイント関数です |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.110.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-035-IN01` | argvパラメータ | 入力パラメータ `argv` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.110.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-035-OUT01` | 実行結果 | 返却値（`int` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.110.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| デーモンCLI起動失敗時 | `ERR-SYS-999` |
+
+## 2.111 INT-AUT-039 notifySseSubscribers
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 状態変更発生時にSSE購読中の全クライアントへ更新を通知する補助関数です |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.111.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| なし | - | 引数なし | - | - |
+
+### 2.111.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-039-OUT01` | 実行結果 | なし（副作用または状態更新のみ） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.111.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| SSE条件変数通知失敗時 | `ERR-SYS-999` |
+
+## 2.112 INT-AUT-040 loadGuiConfig
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | GUIサーバー・マルチリポジトリ・環境監視の設定を既定値補完付きで読み込む補助関数です |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.112.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-040-IN01` | repo_rootパラメータ | 入力パラメータ `repo_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.112.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-040-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.112.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| GUI設定マージ異常時 | `ERR-VAL-001` |
+
+## 2.113 INT-AUT-041 fetchOpenPullsFromGithub
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | GitHub REST API からオープン中Pull Request一覧を取得する補助関数です |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.113.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-041-IN01` | repo_rootパラメータ | 入力パラメータ `repo_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-041-IN02` | github_repoパラメータ | 入力パラメータ `github_repo` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-041-IN03` | timeout_secパラメータ | 入力パラメータ `timeout_sec` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-041-IN04` | urlopen_fnパラメータ | 入力パラメータ `urlopen_fn` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.113.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-041-OUT01` | 実行結果 | 返却値（`List[Dict[str, Any]]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.113.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| GitHub Pulls API通信失敗時 | `ERR-SYS-999` |
+
+## 2.114 INT-AUT-042 getCachedGithubItems
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | TTLキャッシュ付きで対象リポジトリのOpen IssueおよびOpen PRを取得する補助関数です |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.114.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-042-IN01` | kindパラメータ | 入力パラメータ `kind` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-042-IN02` | repo_rootパラメータ | 入力パラメータ `repo_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-042-IN03` | repo_idパラメータ | 入力パラメータ `repo_id` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-042-IN04` | ttl_secondsパラメータ | 入力パラメータ `ttl_seconds` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-042-IN05` | fetcher_fnパラメータ | 入力パラメータ `fetcher_fn` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-042-IN06` | use_cacheパラメータ | 入力パラメータ `use_cache` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.114.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-042-OUT01` | 実行結果 | 返却値（`List[Dict[str, Any]]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.114.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| TTLキャッシュ参照または再取得失敗時 | `ERR-SYS-999` |
+
+## 2.115 INT-AUT-043 loadStateFile
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 状態JSONファイルパスを安全に読み込み正規化する補助関数です |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.115.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-043-IN01` | state_pathパラメータ | 入力パラメータ `state_path` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.115.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-043-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.115.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 状態JSON不在または破損時 | `ERR-NOT-002` |
+
+## 2.116 INT-AUT-044 computeElapsedSeconds
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | ISO8601 JST日時文字列から基準日時までの経過秒数を安全に算出する補助関数です |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.116.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-044-IN01` | started_at_jstパラメータ | 入力パラメータ `started_at_jst` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-044-IN02` | now_dtパラメータ | 入力パラメータ `now_dt` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-044-IN03` | fallback_elapsedパラメータ | 入力パラメータ `fallback_elapsed` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.116.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-044-OUT01` | 実行結果 | 返却値（`int` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.116.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| ISO8601時刻解析失敗時 | `ERR-VAL-001` |
+
+## 2.117 INT-AUT-045 mapStageToKanban
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | ステージ名から4列カンバン（waiting / design_review / implement_verify / done_pr）と進捗率へ写像する補助関数です |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.117.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-045-IN01` | current_stageパラメータ | 入力パラメータ `current_stage` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-045-IN02` | stage_statusパラメータ | 入力パラメータ `stage_status` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.117.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-045-OUT01` | 実行結果 | 返却値（`Tuple[str, int]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.117.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 未定義工程ステータス入力時 | `ERR-VAL-001` |
+
+## 2.118 INT-AUT-046 parseReportFile
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | レポートMarkdownファイルのFrontmatter簡易解析および要約メタデータ抽出を行う補助関数です |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.118.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-046-IN01` | file_pathパラメータ | 入力パラメータ `file_path` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-046-IN02` | repo_rootパラメータ | 入力パラメータ `repo_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-046-IN03` | report_typeパラメータ | 入力パラメータ `report_type` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-046-IN04` | stateパラメータ | 入力パラメータ `state` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.118.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-046-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.118.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| レポートMarkdown読込失敗時 | `ERR-NOT-002` |
+
+## 2.119 INT-AUT-047 listAllReports
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | docs/reports/{daily,weekly}/ 配下の全レポート一覧を新しい順で収集する補助関数です |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.119.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-047-IN01` | repo_rootパラメータ | 入力パラメータ `repo_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-047-IN02` | stateパラメータ | 入力パラメータ `state` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-047-IN03` | report_type_filterパラメータ | 入力パラメータ `report_type_filter` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-047-IN04` | include_bodyパラメータ | 入力パラメータ `include_body` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.119.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-047-OUT01` | 実行結果 | 返却値（`List[Dict[str, Any]]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.119.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| レポートディレクトリ不在時 | `ERR-NOT-002` |
+
+## 2.120 INT-AUT-048 resolveReportFilePath
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | report_id の書式検証と許可ディレクトリ配下の実ファイルパス解決を行う補助関数です |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.120.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-048-IN01` | repo_rootパラメータ | 入力パラメータ `repo_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-048-IN02` | report_idパラメータ | 入力パラメータ `report_id` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.120.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-048-OUT01` | 実行結果 | 返却値（`Path` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.120.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 不正レポートIDまたはパストラバーサル検知時 | `ERR-VAL-006` |
+
+## 2.121 INT-AUT-049 atomicWriteText
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | Markdownファイルを一時ファイル置換で原子的にUTF-8保存する補助関数です |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.121.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-049-IN01` | target_pathパラメータ | 入力パラメータ `target_path` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-049-IN02` | textパラメータ | 入力パラメータ `text` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.121.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-049-OUT01` | 実行結果 | なし（副作用または状態更新のみ） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.121.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 一時ファイル書込または原子置換失敗時 | `ERR-SYS-001` |
+
+## 2.122 INT-AUT-050 jsonResponse
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | JSONエラーレスポンスバイト列とステータスを構築する補助関数です |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.122.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-050-IN01` | status_codeパラメータ | 入力パラメータ `status_code` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-050-IN02` | payloadパラメータ | 入力パラメータ `payload` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.122.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-050-OUT01` | 実行結果 | 返却値（`Tuple[int, str, bytes, Dict[str, str]]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.122.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| JSONシリアライズ失敗時 | `ERR-SYS-999` |
+
+## 2.123 INT-AUT-051 updateRepositoriesConfig
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | リポジトリ設定配列（PUT /api/v1/config/repositories）を検証・保存する補助関数です |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.123.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-051-IN01` | repo_rootパラメータ | 入力パラメータ `repo_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-051-IN02` | body_objパラメータ | 入力パラメータ `body_obj` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.123.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-051-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.123.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| リポジトリ設定書式・並行上限・パス検証違反時 | `ERR-VAL-006` |
+
+## 2.124 INT-AUT-055 handleGuiHttpRequest
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | GUIのHTTP/SSEリクエストを受け取り認証・Origin・パス検証後に各処理へルーティングする関数です |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.124.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-055-IN01` | methodパラメータ | 入力パラメータ `method` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-055-IN02` | raw_pathパラメータ | 入力パラメータ `raw_path` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-055-IN03` | headersパラメータ | 入力パラメータ `headers` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-055-IN04` | body_bytesパラメータ | 入力パラメータ `body_bytes` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-055-IN05` | repo_rootパラメータ | 入力パラメータ `repo_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-055-IN06` | state_json_pathパラメータ | 入力パラメータ `state_json_path` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-055-IN07` | fetch_githubパラメータ | 入力パラメータ `fetch_github` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-055-IN08` | now_jstパラメータ | 入力パラメータ `now_jst` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-055-IN09` | github_issues_fetcherパラメータ | 入力パラメータ `github_issues_fetcher` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-055-IN10` | github_prs_fetcherパラメータ | 入力パラメータ `github_prs_fetcher` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.124.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-055-OUT01` | 実行結果 | 返却値（`Tuple[int, str, bytes, Dict[str, str]]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.124.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 認証不一致・Origin不正・静的パス逸脱時 | `ERR-VAL-006` |
+
+## 2.125 INT-AUT-052 createGuiHttpServer
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | スレッド対応GUI HTTP/SSEサーバーを生成するファクトリ関数です |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.125.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-052-IN01` | repo_rootパラメータ | 入力パラメータ `repo_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-052-IN02` | hostパラメータ | 入力パラメータ `host` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-052-IN03` | portパラメータ | 入力パラメータ `port` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-052-IN04` | state_json_pathパラメータ | 入力パラメータ `state_json_path` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-052-IN05` | fetch_githubパラメータ | 入力パラメータ `fetch_github` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-052-IN06` | github_issues_fetcherパラメータ | 入力パラメータ `github_issues_fetcher` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-052-IN07` | github_prs_fetcherパラメータ | 入力パラメータ `github_prs_fetcher` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.125.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-052-OUT01` | 実行結果 | 返却値（`ThreadingHTTPServer` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.125.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| ソケットバインド失敗時 | `ERR-ENV-004` |
+
+## 2.126 INT-AUT-053 serveGui
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | GUIサーバーを起動し終了まで待機する公開エントリー関数です |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.126.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-053-IN01` | repo_rootパラメータ | 入力パラメータ `repo_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-053-IN02` | hostパラメータ | 入力パラメータ `host` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-053-IN03` | portパラメータ | 入力パラメータ `port` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-053-IN04` | state_json_pathパラメータ | 入力パラメータ `state_json_path` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-053-IN05` | fetch_githubパラメータ | 入力パラメータ `fetch_github` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.126.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-053-OUT01` | 実行結果 | 返却値（`int` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.126.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| GUIサーバー起動失敗時 | `ERR-ENV-004` |
+
+## 2.127 INT-AUT-054 autonomousGuiServerMain
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | CLIエントリポイント関数です |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.127.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-054-IN01` | argvパラメータ | 入力パラメータ `argv` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.127.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-054-OUT01` | 実行結果 | 返却値（`int` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.127.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| CLI引数解析または起動異常時 | `ERR-SYS-999` |
+
+## 2.128 INT-AUT-056 maskSensitiveText
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 文字列および入れ子データからホスト固有絶対パスとトークンをマスクする補助関数です |
+| 提供元 | `MOD-AUT-002` (`scripts/sandbox_monitor.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.128.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-056-IN01` | textパラメータ | 入力パラメータ `text` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.128.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-056-OUT01` | 実行結果 | 返却値（`str` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.128.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| マスク置換例外時 | `ERR-SYS-999` |
+
+## 2.129 INT-AUT-057 sanitizePayload
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 辞書や配列の全文字列値に対して再帰的にホストパス・トークンマスクを適用する補助関数です |
+| 提供元 | `MOD-AUT-002` (`scripts/sandbox_monitor.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.129.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-057-IN01` | payloadパラメータ | 入力パラメータ `payload` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.129.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-057-OUT01` | 実行結果 | 返却値（`Any` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.129.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 再帰サニタイズ例外時 | `ERR-SYS-999` |
+
+## 2.130 INT-AUT-058 classifyExecutionEnvironment
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | ワーカーの実行環境種別（local / local-vm / cloud）を判定する補助関数です |
+| 提供元 | `MOD-AUT-002` (`scripts/sandbox_monitor.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.130.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-058-IN01` | env_overrideパラメータ | 入力パラメータ `env_override` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-058-IN02` | env_varsパラメータ | 入力パラメータ `env_vars` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-058-IN03` | dockerenv_existsパラメータ | 入力パラメータ `dockerenv_exists` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.130.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-058-OUT01` | 実行結果 | 返却値（`str` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.130.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 環境区分判定例外時 | `ERR-SYS-999` |
+
+## 2.131 INT-AUT-059 isPathWithinWorktree
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | パス文字列が割り当てられたWorktreeルート配下に収まっているか検証する補助関数です |
+| 提供元 | `MOD-AUT-002` (`scripts/sandbox_monitor.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.131.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-059-IN01` | candidateパラメータ | 入力パラメータ `candidate` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-059-IN02` | worktree_rootパラメータ | 入力パラメータ `worktree_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.131.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-059-OUT01` | 実行結果 | 返却値（`Tuple[bool, str]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.131.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| Worktree外パスまたは解決不能パス検出時 | `ERR-ENV-005` |
+
+## 2.132 INT-AUT-060 toSafeRelWorktree
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 指定ディレクトリをリポジトリルート起点の相対パス文字列へ安全に変換する補助関数です |
+| 提供元 | `MOD-AUT-002` (`scripts/sandbox_monitor.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.132.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-060-IN01` | working_dirパラメータ | 入力パラメータ `working_dir` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-060-IN02` | repo_rootパラメータ | 入力パラメータ `repo_root` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.132.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-060-OUT01` | 実行結果 | 返却値（`str` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.132.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 相対パス変換例外時 | `ERR-SYS-999` |
+
+## 2.133 INT-AUT-061 atomicWriteJson
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 状態JSONファイルを一時ファイル経由で原子的に保存する補助関数です |
+| 提供元 | `MOD-AUT-002` (`scripts/sandbox_monitor.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.133.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-061-IN01` | target_pathパラメータ | 入力パラメータ `target_path` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-061-IN02` | dataパラメータ | 入力パラメータ `data` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.133.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-061-OUT01` | 実行結果 | なし（副作用または状態更新のみ） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.133.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 状態JSON原子書込失敗時 | `ERR-SYS-001` |
+
+## 2.134 INT-AUT-062 quarantineEscapedWorker
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 脱獄・境界逸脱検知または手動操作に応じてワーカーを停止・隔離し監査ログを記録する関数です |
+| 提供元 | `MOD-AUT-002` (`scripts/sandbox_monitor.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.134.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-062-IN01` | session_idパラメータ | 入力パラメータ `session_id` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-062-IN02` | issue_numberパラメータ | 入力パラメータ `issue_number` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-062-IN03` | stateパラメータ | 入力パラメータ `state` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-062-IN04` | reasonパラメータ | 入力パラメータ `reason` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-062-IN05` | repo_idパラメータ | 入力パラメータ `repo_id` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-062-IN06` | pidパラメータ | 入力パラメータ `pid` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-062-IN07` | state_json_pathパラメータ | 入力パラメータ `state_json_path` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-062-IN08` | now_jstパラメータ | 入力パラメータ `now_jst` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-062-IN09` | releaseパラメータ | 入力パラメータ `release` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.134.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-062-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.134.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 対象プロセス既終了時の状態隔離処理 | `ERR-NOT-002` |
+
+## 2.135 INT-AUT-063 escapeHtml
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | HTML特殊文字を安全にエスケープしてXSSを防止する補助関数です |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.135.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-063-IN01` | rawValueパラメータ | 入力パラメータ `rawValue` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.135.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-063-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.135.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 文字列変換異常時 | `ERR-VAL-001` |
+
+## 2.136 INT-AUT-064 getStoredGuiToken
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | ブラウザのsessionStorageから任意Bearer認証トークンを取得する補助関数です |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.136.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| なし | - | 引数なし | - | - |
+
+### 2.136.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-064-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.136.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| sessionStorage利用不可時 | `ERR-ENV-004` |
+
+## 2.137 INT-AUT-065 apiFetchJson
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 認証ヘッダおよびJSONヘッダ付きでAPI呼び出しを実行する共通fetchラッパー関数です |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.137.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-065-IN01` | urlパラメータ | 入力パラメータ `url` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-065-IN02` | optionsパラメータ | 入力パラメータ `options` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.137.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-065-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.137.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| HTTPエラー応答または通信失敗時 | `ERR-SYS-999` |
+
+## 2.138 INT-AUT-066 formatDuration
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 秒数を読みやすい分・秒または時間表記へ整形する補助関数です |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.138.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-066-IN01` | totalSecondsパラメータ | 入力パラメータ `totalSeconds` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.138.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-066-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.138.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 数値以外の入力値指定時 | `ERR-VAL-001` |
+
+## 2.139 INT-AUT-067 updateJstClock
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | JST現在時刻表示を毎秒更新する関数です |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.139.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| なし | - | 引数なし | - | - |
+
+### 2.139.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-067-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.139.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 時計DOM要素未存在時 | `ERR-NOT-002` |
+
+## 2.140 INT-AUT-068 getStatusLedClass
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 工程状態に応じたLEDクラス名を決定する補助関数です |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.140.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-068-IN01` | stageStatusパラメータ | 入力パラメータ `stageStatus` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.140.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-068-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.140.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 未定義ステータス時は待機クラスへフォールバック | `ERR-VAL-001` |
+
+## 2.141 INT-AUT-069 renderDashboardOverview
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | SCR-008 コックピット全体の表示をスナップショットで最新化する関数です |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.141.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-069-IN01` | snapshotパラメータ | 入力パラメータ `snapshot` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.141.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-069-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.141.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 計器DOM要素欠落時 | `ERR-NOT-002` |
+
+## 2.142 INT-AUT-070 renderRepoFilterOptions
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | ヘッダーのリポジトリ切替ドロップダウンを更新する関数です |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.142.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-070-IN01` | repositoriesパラメータ | 入力パラメータ `repositories` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.142.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-070-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.142.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| リポジトリ選択要素不在時 | `ERR-NOT-002` |
+
+## 2.143 INT-AUT-071 renderKanbanLanes
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 4列カンバンレーン（SCR-008-C05 / C06）を描画する関数です |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.143.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-071-IN01` | cardsパラメータ | 入力パラメータ `cards` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.143.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-071-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.143.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| カンバン列DOM不在時 | `ERR-NOT-002` |
+
+## 2.144 INT-AUT-072 buildMinimalCardHtml
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | SCR-008-C06 最大3行ミニマルカードのHTML文字列をエスケープ安全に構築する関数です |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.144.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-072-IN01` | cardパラメータ | 入力パラメータ `card` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.144.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-072-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.144.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| カードデータ欠損時は既定表示へフォールバック | `ERR-VAL-001` |
+
+## 2.145 INT-AUT-073 renderSafeMarkdown
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 簡易的なXSS安全Markdown→HTML変換を行う補助関数です |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.145.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-073-IN01` | mdTextパラメータ | 入力パラメータ `mdText` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.145.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-073-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.145.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| HTML特殊文字混入時はエスケープ出力 | `ERR-VAL-001` |
+
+## 2.146 INT-AUT-074 loadAndRenderReportsDrawer
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | SCR-009 用のレポートデータを読み込んでドロワー内を描画する関数です |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.146.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| なし | - | 引数なし | - | - |
+
+### 2.146.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-074-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.146.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| レポート一覧API取得失敗時 | `ERR-SYS-999` |
+
+## 2.147 INT-AUT-075 renderSelectedReportBody
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | SCR-009 で現在選択中のレポート本文と状態バッジを描画する関数です |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.147.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-075-IN01` | baseSyncedStateパラメータ | 入力パラメータ `baseSyncedState` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.147.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-075-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.147.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 対象レポート未選択時 | `ERR-NOT-002` |
+
+## 2.148 INT-AUT-076 updateReplySyncPreview
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 入力欄の指示タグを擬似解析して SCR-009-C05 同期プレビューを更新する関数です |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.148.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-076-IN01` | baseSyncedStateパラメータ | 入力パラメータ `baseSyncedState` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.148.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-076-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.148.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 指示タグ未一致時は状態変更なしプレビュー | `ERR-VAL-001` |
+
+## 2.149 INT-AUT-077 buildBoundaryLedHtml
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 4層境界チェック状態を表すLEDドットHTML文字列を生成する補助関数です |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.149.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-077-IN01` | layerObjパラメータ | 入力パラメータ `layerObj` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.149.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-077-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.149.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 検査状態欠落時はOK表示へフォールバック | `ERR-VAL-001` |
+
+## 2.150 INT-AUT-078 loadAndRenderEnvironmentsDrawer
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | SCR-010 実行環境・隔離詳細ドロワーを取得・描画する関数です |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.150.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| なし | - | 引数なし | - | - |
+
+### 2.150.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-078-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.150.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 環境一覧API取得または隔離要求失敗時 | `ERR-SYS-999` |
+
+## 2.151 INT-AUT-079 loadAndRenderSettingsDrawer
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | SCR-011 運用設定ドロワーを取得・描画する関数です |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.151.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| なし | - | 引数なし | - | - |
+
+### 2.151.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-079-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.151.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 設定API取得失敗時 | `ERR-SYS-999` |
+
+## 2.152 INT-AUT-080 renderRepoSettingsList
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | SCR-011-C02 のリポジトリ設定カード群を描画する関数です |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.152.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-080-IN01` | reposパラメータ | 入力パラメータ `repos` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.152.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-080-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.152.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 設定コンテナDOM不在時 | `ERR-NOT-002` |
+
+## 2.153 INT-AUT-081 openDrawer
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 指定IDのスライドオーバードロワーを開く共通制御関数です |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.153.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-081-IN01` | drawerIdパラメータ | 入力パラメータ `drawerId` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.153.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-081-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.153.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 対象ドロワーDOM不在時 | `ERR-NOT-002` |
+
+## 2.154 INT-AUT-082 closeAllDrawers
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 開いている全ドロワーを閉じてSCR-008へ戻る関数です |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.154.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| なし | - | 引数なし | - | - |
+
+### 2.154.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-082-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.154.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| オーバーレイ非表示化例外時 | `ERR-SYS-999` |
+
+## 2.155 INT-AUT-083 refreshOverview
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | オーバービューAPIから最新スナップショットを取得して画面更新する関数です |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.155.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| なし | - | 引数なし | - | - |
+
+### 2.155.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-083-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.155.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| オーバービューAPI通信失敗時 | `ERR-SYS-999` |
+
+## 2.156 INT-AUT-084 connectSseStream
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | SSE (/api/v1/events) 接続を確立し、切断時はポーリングへ縮退する関数です |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.156.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| なし | - | 引数なし | - | - |
+
+### 2.156.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-084-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.156.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| SSE切断時は5秒間隔ポーリングへ自動フォールバック | `ERR-SYS-999` |
+
+## 2.157 INT-AUT-085 initAutonomousOpsGui
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 画面のUIイベントリスナーと初期データロードを登録する初期化関数です |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.157.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| なし | - | 引数なし | - | - |
+
+### 2.157.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-085-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.157.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 初期イベント登録例外時 | `ERR-SYS-999` |
+
+## 2.158 INT-AUT-086 collectRepoSettingsFromDom
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | SCR-011 DOM上から編集中のリポジトリ設定配列を収集する補助関数です |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.158.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| なし | - | 引数なし | - | - |
+
+### 2.158.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-086-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.158.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 設定カードDOM収集異常時 | `ERR-VAL-001` |
+
+## 2.159 INT-SRV-009 loadDeck
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-SRV-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 保存されたJSONマスターデータからスライドデッキを読み込む関数です |
+| 提供元 | `MOD-SRV-001` (`src/index.ts`) |
+| 利用元 | `MOD-SRV-001` |
+
+### 2.159.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-009-IN01` | fileIdパラメータ | 入力パラメータ `fileId` | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.159.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-009-OUT01` | 実行結果 | 読み込み済みスライドデッキ構造体 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.159.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 対象スライドファイル不在時 | `ERR-NOT-001` |

@@ -1,0 +1,1160 @@
+// 24H365D自律開発運用監視GUI フロントエンドSPA (SCR-008〜SCR-011)
+
+// 厳格モードでスクリプトを実行します
+"use strict";
+
+// アプリケーション全体で共有するクライアント状態です
+const appState = {
+  // 現在選択中のリポジトリフィルタIDです
+  selectedRepoId: "ALL",
+  // 最新のダッシュボードスナップショットデータです
+  overview: null,
+  // 取得済みレポート一覧配列です
+  reports: [],
+  // 現在SCR-009で表示中のレポートIDです
+  selectedReportId: null,
+  // 取得済み実行環境・監査ログデータです
+  environmentsData: null,
+  // 取得済み運用設定データです
+  configData: null,
+  // 現在開いているドロワー要素IDです
+  activeDrawerId: null,
+  // リアルタイム通知用のEventSourceインスタンスです
+  eventSource: null,
+  // SSE切断時のフォールバックポーリングタイマーIDです
+  fallbackTimerId: null,
+};
+
+// @spec FN-AUT-063 INT-AUT-063 escapeHtml
+// HTML特殊文字を安全にエスケープしてXSSを防止する補助関数です
+function escapeHtml(rawValue) {
+  // nullまたはundefinedを空文字列へ正規化します
+  const text = rawValue === null || rawValue === undefined ? "" : String(rawValue);
+  // 危険文字をHTML実体参照へ置換して返却します
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+// @spec FN-AUT-064 INT-AUT-064 getStoredGuiToken
+// ブラウザのsessionStorageから任意Bearer認証トークンを取得する補助関数です
+function getStoredGuiToken() {
+  // sessionStorage利用可能時にトークンを読み込みます
+  try {
+    // 保持中のトークン文字列または空文字列を返却します
+    return window.sessionStorage.getItem("autonomous_gui_token") || "";
+  } catch (_err) {
+    // ストレージ無効時は空文字列を返却します
+    return "";
+  }
+}
+
+// @spec FN-AUT-065 INT-AUT-065 apiFetchJson
+// 認証ヘッダおよびJSONヘッダ付きでAPI呼び出しを実行する共通fetchラッパー関数です
+async function apiFetchJson(url, options = {}) {
+  // リクエストヘッダオブジェクトを初期化します
+  const headers = Object.assign({ "Content-Type": "application/json" }, options.headers || {});
+  // 任意トークンが入力されていればAuthorizationヘッダを付与します
+  const token = getStoredGuiToken();
+  // トークン文字列が存在する場合
+  if (token) {
+    // Bearerヘッダを設定します
+    headers.Authorization = `Bearer ${token}`;
+  }
+  // 同一オリジンでfetchリクエストを送信します
+  const resp = await fetch(url, Object.assign({}, options, { headers }));
+  // JSONレスポンスを解析します
+  const payload = await resp.json().catch(() => ({}));
+  // HTTPエラー応答時はサーバーメッセージを含めて例外送出します
+  if (!resp.ok) {
+    // エラーコード付きのErrorを生成します
+    throw new Error(payload.message || `HTTP ${resp.status}`);
+  }
+  // パース済みJSONデータを返却します
+  return payload;
+}
+
+// @spec FN-AUT-066 INT-AUT-066 formatDuration
+// 秒数を読みやすい分・秒または時間表記へ整形する補助関数です
+function formatDuration(totalSeconds) {
+  // 非負整数へ正規化します
+  const sec = Math.max(0, Number(totalSeconds) || 0);
+  // 1時間以上の場合
+  if (sec >= 3600) {
+    // 時間と分を算出します
+    const hrs = Math.floor(sec / 3600);
+    // 残り分を算出します
+    const mins = Math.floor((sec % 3600) / 60);
+    // 整形文字列を返却します
+    return `${hrs}h ${mins}m`;
+  }
+  // 1分以上の場合
+  if (sec >= 60) {
+    // 分と秒を算出します
+    const mins = Math.floor(sec / 60);
+    // 残り秒を算出します
+    const rem = sec % 60;
+    // 整形文字列を返却します
+    return `${mins}m ${String(rem).padStart(2, "0")}s`;
+  }
+  // 1分未満の場合は秒表記を返却します
+  return `${sec}s`;
+}
+
+// @spec FN-AUT-067 INT-AUT-067 updateJstClock
+// JST現在時刻表示を毎秒更新する関数です
+function updateJstClock() {
+  // 時計DOM要素を取得します
+  const clockEl = document.getElementById("jst-clock");
+  // 要素が存在しない場合は終了します
+  if (!clockEl) {
+    // 処理を終了します
+    return;
+  }
+  // Asia/TokyoタイムゾーンでHH:MM:SS形式を生成します
+  const nowStr = new Intl.DateTimeFormat("ja-JP", {
+    timeZone: "Asia/Tokyo",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }).format(new Date());
+  // DOMテキストを更新します
+  clockEl.textContent = `${nowStr} JST`;
+}
+
+// @spec FN-AUT-068 INT-AUT-068 getStatusLedClass
+// 工程状態に応じたLEDクラス名を決定する補助関数です
+function getStatusLedClass(stageStatus) {
+  // エスカレーションまたは異常時は赤を返します
+  if (stageStatus === "escalated" || stageStatus === "failed") {
+    // 警告色クラスを返却します
+    return "is-escape";
+  }
+  // 実行中または独立審査中の場合は青を返します
+  if (stageStatus === "running" || stageStatus === "reviewing") {
+    // 進行中クラスを返却します
+    return "is-running";
+  }
+  // 完了・通過時は緑を返します
+  if (stageStatus === "passed") {
+    // 正常色クラスを返却します
+    return "is-ok";
+  }
+  // 待機中はアンバー系を返します
+  return "is-pending";
+}
+
+// @spec FN-AUT-069 INT-AUT-069 renderDashboardOverview
+// SCR-008 コックピット全体の表示をスナップショットで最新化する関数です
+function renderDashboardOverview(snapshot) {
+  // スナップショットを状態へ保存します
+  appState.overview = snapshot;
+  // ヘッダーリポジトリ選択肢を更新します
+  renderRepoFilterOptions(snapshot.repositories || []);
+
+  // KPIと要対応サマリーを取得します
+  const kpi = snapshot.kpi_summary || {};
+  // 要対応レポートインボックス配列を取得します
+  const pendingInbox = snapshot.pending_reports_inbox || [];
+  // 環境サマリーを取得します
+  const sbx = snapshot.sandbox_summary || {};
+  // 環境内訳を取得します
+  const byEnv = sbx.by_env_type || {};
+
+  // 1. SCR-008-C02 要対応・日報計器カードを更新します
+  const reportCard = document.getElementById("scr-008-c02");
+  // LED要素を取得します
+  const reportLed = document.getElementById("gauge-report-led");
+  // 件数表示要素を取得します
+  const reportCountEl = document.getElementById("gauge-report-count");
+  // 要約要素を取得します
+  const reportSummaryEl = document.getElementById("gauge-report-summary");
+  // 最新レポートバッジ要素を取得します
+  const latestBadgeEl = document.getElementById("gauge-latest-report-badge");
+  // 未対応件数を取得します
+  const pendingCount = Number(kpi.pending_decisions_count || pendingInbox.length || 0);
+  // 件数テキストを更新します
+  reportCountEl.textContent = `${pendingCount} 件`;
+  // 確認待ちが存在する場合
+  if (pendingCount > 0) {
+    // カード強調クラスを付与します
+    reportCard.classList.add("has-action");
+    // LEDをアンバーに設定します
+    reportLed.className = "led-dot is-pending";
+    // 先頭未対応レポートのIDと枠を表示します
+    const headRep = pendingInbox[0];
+    // 1行要約を設定します
+    reportSummaryEl.textContent = `${headRep.slot_label || headRep.report_id} に確認・判断依頼事項（${headRep.escalation_count || 1}件）があります。`;
+    // バッジテキストを更新します
+    latestBadgeEl.textContent = headRep.report_id;
+  } else {
+    // カード強調クラスを外します
+    reportCard.classList.remove("has-action");
+    // LEDを緑に設定します
+    reportLed.className = "led-dot is-ok";
+    // 静穏メッセージを出力します
+    reportSummaryEl.textContent = "日報・週報の確認待ち事項はありません。";
+    // 最新レポートがあればIDを表示します
+    latestBadgeEl.textContent = snapshot.latest_report ? snapshot.latest_report.report_id : "レポート待機中";
+  }
+
+  // 2. SCR-008-C03 稼働パイプライン計器カードを更新します
+  const activeWorkers = Number(kpi.active_workers_count || 0);
+  // 並行上限総数を取得します
+  const maxConc = Math.max(1, Number(kpi.max_concurrent_total || 1));
+  // 稼働比バーの幅パーセンテージを算出します
+  const barPct = Math.min(100, Math.round((activeWorkers / maxConc) * 100));
+  // 稼働数テキストを更新します
+  document.getElementById("gauge-pipeline-workers").textContent = `${activeWorkers} / ${maxConc} 並行`;
+  // バー幅を更新します
+  document.getElementById("gauge-pipeline-bar").style.width = `${barPct}%`;
+  // 残存Issue数とOpen PR数を更新します
+  document.getElementById("gauge-open-issues").textContent = `残存 Issue: ${Number(kpi.open_issues_count || 0)} 件`;
+  // Open PR数を更新します
+  document.getElementById("gauge-open-prs").textContent = `Open PR: ${Number(kpi.open_prs_count || 0)} 件`;
+
+  // 3. SCR-008-C04 実行環境・隔離計器カードを更新します
+  const sbxCard = document.getElementById("scr-008-c04");
+  // 安全LED要素を取得します
+  const sbxLed = document.getElementById("gauge-sandbox-led");
+  // 安全状態見出し要素を取得します
+  const sbxStatusEl = document.getElementById("gauge-sandbox-status");
+  // 安全要約要素を取得します
+  const sbxSummaryEl = document.getElementById("gauge-sandbox-summary");
+  // 脱獄検知件数を取得します
+  const escCount = Number(sbx.escape_detected_count || 0);
+  // 注意件数を取得します
+  const warnCount = Number(sbx.warning_count || 0);
+  // 脱獄検知有無に応じて表示を切り替えます
+  if (escCount > 0) {
+    // 警告縁クラスを付与します
+    sbxCard.classList.add("has-escape");
+    // LEDを赤に設定します
+    sbxLed.className = "led-dot is-escape";
+    // 脱獄検知テキストを表示します
+    sbxStatusEl.textContent = `脱獄検知 (${escCount}件)`;
+    // 詳細誘導メッセージを表示します
+    sbxSummaryEl.textContent = "境界逸脱ワーカーを停止・隔離しました。詳細で証跡を確認してください。";
+  } else if (warnCount > 0) {
+    // 警告縁クラスを外します
+    sbxCard.classList.remove("has-escape");
+    // LEDをアンバーに設定します
+    sbxLed.className = "led-dot is-warn";
+    // 注意稼働テキストを表示します
+    sbxStatusEl.textContent = "ホスト許可稼働";
+    // 要約を表示します
+    sbxSummaryEl.textContent = "意図されたホストローカルCLIモードで稼働中です。";
+  } else {
+    // 警告縁クラスを外します
+    sbxCard.classList.remove("has-escape");
+    // LEDを緑に設定します
+    sbxLed.className = "led-dot is-ok";
+    // 安全表示を出します
+    sbxStatusEl.textContent = "すべて安全";
+    // 要約を表示します
+    sbxSummaryEl.textContent = "4層境界チェック（Worktree / Docker / コマンド / アカウント）異常なし";
+  }
+  // 環境内訳カウントを更新します
+  document.getElementById("gauge-env-counts").textContent =
+    `Local: ${Number(byEnv.local || 0)} · Docker: ${Number(byEnv.local_vm || 0)} · Cloud: ${Number(byEnv.cloud || 0)}`;
+
+  // 4. SCR-008-C05 4列ミニマルカンバンを描画します
+  renderKanbanLanes(snapshot.issue_cards || []);
+}
+
+// @spec FN-AUT-070 INT-AUT-070 renderRepoFilterOptions
+// ヘッダーのリポジトリ切替ドロップダウンを更新する関数です
+function renderRepoFilterOptions(repositories) {
+  // セレクト要素を取得します
+  const selectEl = document.getElementById("repo-filter");
+  // 要素が存在しない場合は終了します
+  if (!selectEl) {
+    // 終了します
+    return;
+  }
+  // 現在選択値を退避します
+  const prevVal = appState.selectedRepoId || "ALL";
+  // 先頭に横断オプションを作成します
+  let optsHtml = '<option value="ALL">すべてのリポジトリ</option>';
+  // 各登録リポジトリを選択肢へ追加します
+  for (const repo of repositories) {
+    // 安全にエスケープしたリポジトリIDを作成します
+    const rid = escapeHtml(repo.repo_id);
+    // option要素を組み立てます
+    optsHtml += `<option value="${rid}">${rid}</option>`;
+  }
+  // セレクトボックス内を更新します
+  selectEl.innerHTML = optsHtml;
+  // 以前の選択値を復元します
+  selectEl.value = prevVal;
+}
+
+// @spec FN-AUT-071 INT-AUT-071 renderKanbanLanes
+// 4列カンバンレーン（SCR-008-C05 / C06）を描画する関数です
+function renderKanbanLanes(cards) {
+  // 4つのレーンごとにカードを振り分けます
+  const grouped = {
+    waiting: [],
+    design_review: [],
+    implement_verify: [],
+    done_pr: [],
+  };
+  // 各カードを対応する列配列へ格納します
+  for (const card of cards) {
+    // 列IDを取得し未定義時は待機列へフォールバックします
+    const laneKey = grouped[card.kanban_column] ? card.kanban_column : "waiting";
+    // 配列へ追加します
+    grouped[laneKey].push(card);
+  }
+
+  // 4列を順番にDOM反映します
+  for (const laneKey of Object.keys(grouped)) {
+    // 列内配列を取得します
+    const laneItems = grouped[laneKey];
+    // 件数バッジ要素を更新します
+    const countEl = document.getElementById(`lane-count-${laneKey}`);
+    // 要素が存在すれば件数を書き込みます
+    if (countEl) {
+      // 件数を更新します
+      countEl.textContent = String(laneItems.length);
+    }
+    // カードコンテナ要素を取得します
+    const boxEl = document.getElementById(`lane-cards-${laneKey}`);
+    // コンテナが存在しない場合はスキップします
+    if (!boxEl) {
+      // 次列へ進みます
+      continue;
+    }
+    // カードが0件の場合は空メッセージを表示します
+    if (laneItems.length === 0) {
+      // プレースホルダを出力します
+      boxEl.innerHTML = '<div class="lane-empty">該当Issueなし</div>';
+      // 次列へ進みます
+      continue;
+    }
+    // 各カードのHTML（最大3行構成）を生成して結合します
+    boxEl.innerHTML = laneItems.map((card) => buildMinimalCardHtml(card)).join("");
+  }
+
+  // カード内の環境ラベルボタンへクリック詳細遷移をバインドします
+  document.querySelectorAll(".env-pill-btn[data-env-open]").forEach((btn) => {
+    // クリック時にSCR-010を開くハンドラを登録します
+    btn.addEventListener("click", (evt) => {
+      // 親要素への伝播を止めます
+      evt.stopPropagation();
+      // 実行環境詳細ドロワーを開きます
+      openDrawer("scr-010");
+    });
+  });
+}
+
+// @spec FN-AUT-072 INT-AUT-072 buildMinimalCardHtml
+// SCR-008-C06 最大3行ミニマルカードのHTML文字列をエスケープ安全に構築する関数です
+function buildMinimalCardHtml(card) {
+  // 状態LEDクラスを決定します
+  const ledClass = getStatusLedClass(card.stage_status);
+  // リポジトリ短縮名（repo名部分）を抽出します
+  const repoShort = String(card.repo_id || "").split("/").pop() || "repo";
+  // 経過時間文字列を整形します
+  const elapsedText = card.elapsed_seconds > 0 ? formatDuration(card.elapsed_seconds) : (card.pr_number ? `PR #${card.pr_number}` : "待機中");
+  // モデル名・ロール文字列を組み立てます
+  const modelText = [card.model_name, card.agent_role].filter(Boolean).join(" · ") || card.current_stage || "open_queue";
+  // 進捗率を0〜100に丸めます
+  const pct = Math.max(0, Math.min(100, Number(card.progress_percent || 0)));
+  // 3行カードを返却します
+  return `
+    <article class="issue-card">
+      <div class="issue-card-row1">
+        <div class="issue-id-group">
+          <span class="led-dot ${escapeHtml(ledClass)}" aria-hidden="true"></span>
+          <span class="issue-num-text">#${escapeHtml(card.issue_number)}</span>
+          <span class="micro-pill">${escapeHtml(repoShort)}</span>
+        </div>
+        <span class="issue-elapsed">${escapeHtml(elapsedText)}</span>
+      </div>
+      <p class="issue-card-title">${escapeHtml(card.title)}</p>
+      <div class="issue-card-row3">
+        <div class="slim-progress-track" aria-hidden="true">
+          <div class="slim-progress-fill" style="width: ${pct}%"></div>
+        </div>
+        <div class="issue-meta-line">
+          <span>${escapeHtml(modelText)}</span>
+          <button type="button" class="env-pill-btn" data-env-open="1" title="環境隔離詳細を開く">${escapeHtml(card.env_type || "local-vm")}</button>
+        </div>
+      </div>
+    </article>
+  `;
+}
+
+// @spec FN-AUT-073 INT-AUT-073 renderSafeMarkdown
+// 簡易的なXSS安全Markdown→HTML変換を行う補助関数です
+function renderSafeMarkdown(mdText) {
+  // 全文を最初にHTMLエスケープしてスクリプト実行を完全に阻止します
+  const escaped = escapeHtml(mdText || "");
+  // 行単位に分割して構造タグへ変換します
+  const lines = escaped.split(/\r?\n/);
+  // 出力HTML配列を初期化します
+  const out = [];
+  // 表レンダリング中フラグです
+  let inTable = false;
+
+  // 各行を順番に整形します
+  for (const rawLine of lines) {
+    // 前後空白を取り除きます
+    const line = rawLine.trim();
+    // Markdownテーブル行の場合
+    if (line.startsWith("|") && line.endsWith("|")) {
+      // 区切り行（| :--- |）はスキップします
+      if (/^\|(?:\s*:?-+:?\s*\|)+$/.test(line)) {
+        // 次行へ進みます
+        continue;
+      }
+      // テーブル開始タグが未出力なら追加します
+      if (!inTable) {
+        // テーブルを開始します
+        out.push("<table><tbody>");
+        // フラグを立てます
+        inTable = true;
+      }
+      // セル配列へ分割します
+      const cells = line.slice(1, -1).split("|").map((c) => `<td>${c.trim()}</td>`).join("");
+      // 行を追加します
+      out.push(`<tr>${cells}</tr>`);
+      // 次行へ進みます
+      continue;
+    }
+
+    // テーブルブロックが終了した場合は閉じタグを出力します
+    if (inTable) {
+      // テーブルを閉じます
+      out.push("</tbody></table>");
+      // フラグを下げます
+      inTable = false;
+    }
+
+    // 見出し行を変換します
+    if (line.startsWith("### ")) {
+      // h3要素を追加します
+      out.push(`<h3>${line.slice(4)}</h3>`);
+    } else if (line.startsWith("## ")) {
+      // h2要素を追加します
+      out.push(`<h2>${line.slice(3)}</h2>`);
+    } else if (line.startsWith("# ")) {
+      // h1要素を追加します
+      out.push(`<h1>${line.slice(2)}</h1>`);
+    } else if (line.startsWith("- ")) {
+      // 箇条書き行を追加します
+      out.push(`<div>• ${line.slice(2)}</div>`);
+    } else if (line === "---") {
+      // 水平線を追加します
+      out.push("<hr />");
+    } else if (line) {
+      // 通常段落テキストを追加します
+      out.push(`<p>${line}</p>`);
+    }
+  }
+  // 末尾でテーブルが開いたままなら閉じます
+  if (inTable) {
+    // 閉じタグを追加します
+    out.push("</tbody></table>");
+  }
+  // 結合した安全HTMLを返却します
+  return out.join("\n");
+}
+
+// @spec FN-AUT-074 INT-AUT-074 loadAndRenderReportsDrawer
+// SCR-009 用のレポートデータを読み込んでドロワー内を描画する関数です
+async function loadAndRenderReportsDrawer() {
+  // APIからレポート一覧と現在状態を取得します
+  const data = await apiFetchJson("/api/v1/reports?type=all");
+  // レポート一覧を保持します
+  appState.reports = data.reports || [];
+  // セレクト要素を取得します
+  const selEl = document.getElementById("report-selector");
+  // レポートが1件も存在しない場合の表示を設定します
+  if (appState.reports.length === 0) {
+    // 空選択肢を設定します
+    selEl.innerHTML = '<option value="">生成済みレポートなし</option>';
+    // 本文を空メッセージにします
+    document.getElementById("scr-009-c02").innerHTML = "<p>docs/reports/ 配下に日報・週報がまだ生成されていません。</p>";
+    // 相対パス表示をハイフンにします
+    document.getElementById("report-rel-path").textContent = "-";
+    // 同期プレビューを更新します
+    updateReplySyncPreview(data.synced_state || {});
+    // 終了します
+    return;
+  }
+
+  // 未返答レポートまたは先頭レポートをデフォルト選択します
+  if (!appState.selectedReportId || !appState.reports.some((r) => r.report_id === appState.selectedReportId)) {
+    // 未判断レポートを優先探索します
+    const pendingFirst = appState.reports.find((r) => r.reply_status === "pending_decision");
+    // 対象IDを設定します
+    appState.selectedReportId = pendingFirst ? pendingFirst.report_id : appState.reports[0].report_id;
+  }
+
+  // セレクト選択肢を構築します
+  selEl.innerHTML = appState.reports
+    .map((r) => {
+      // 種別と日付ラベルを組み立てます
+      const badge = r.reply_status === "pending_decision" ? " [要対応]" : r.reply_status === "replied" ? " [返答済]" : "";
+      // option要素を返却します
+      return `<option value="${escapeHtml(r.report_id)}">${escapeHtml(r.report_id)} · ${escapeHtml(r.slot_label)}${badge}</option>`;
+    })
+    .join("");
+  // 選択値を反映します
+  selEl.value = appState.selectedReportId;
+  // 選択中レポート本文を描画します
+  renderSelectedReportBody(data.synced_state || {});
+}
+
+// @spec FN-AUT-075 INT-AUT-075 renderSelectedReportBody
+// SCR-009 で現在選択中のレポート本文と状態バッジを描画する関数です
+function renderSelectedReportBody(baseSyncedState) {
+  // 対象レポートを検索します
+  const target = appState.reports.find((r) => r.report_id === appState.selectedReportId) || appState.reports[0];
+  // 存在しない場合は終了します
+  if (!target) {
+    // 終了します
+    return;
+  }
+  // 相対パス表示を更新します
+  document.getElementById("report-rel-path").textContent = target.file_rel_path || "-";
+  // 安全なMarkdownレンダリング結果を反映します
+  document.getElementById("scr-009-c02").innerHTML = renderSafeMarkdown(target.markdown_body || "");
+
+  // SCR-009-C06 ステータスバッジを更新します
+  const badgeEl = document.getElementById("scr-009-c06");
+  // 返答済みの場合
+  if (target.reply_status === "replied") {
+    // 緑ピルを設定します
+    badgeEl.className = "status-pill is-ok";
+    // 文言を設定します
+    badgeEl.innerHTML = '<span class="led-dot" aria-hidden="true"></span>返答済み';
+  } else if (target.reply_status === "pending_decision") {
+    // アンバーピルを設定します
+    badgeEl.className = "status-pill is-pending";
+    // 文言を設定します
+    badgeEl.innerHTML = '<span class="led-dot" aria-hidden="true"></span>判断待ち';
+  } else {
+    // 確認済みピルを設定します
+    badgeEl.className = "status-pill is-ok";
+    // 文言を設定します
+    badgeEl.innerHTML = '<span class="led-dot" aria-hidden="true"></span>確認済み';
+  }
+  // 同期プレビューを更新します
+  updateReplySyncPreview(baseSyncedState);
+}
+
+// @spec FN-AUT-076 INT-AUT-076 updateReplySyncPreview
+// 入力欄の指示タグを擬似解析して SCR-009-C05 同期プレビューを更新する関数です
+function updateReplySyncPreview(baseSyncedState) {
+  // プレビュー表示要素を取得します
+  const preEl = document.getElementById("scr-009-c05");
+  // 要素が無い場合は終了します
+  if (!preEl) {
+    // 終了します
+    return;
+  }
+  // 入力欄テキストを取得します
+  const draft = (document.getElementById("reply-comment-input")?.value || "").trim();
+  // ベース状態配列を複製します
+  const approved = new Set(baseSyncedState.approved_ids || []);
+  // 差し戻し集合を複製します
+  const rejected = new Set(baseSyncedState.rejected_ids || []);
+  // 優先順配列を複製します
+  let priority = Array.from(baseSyncedState.priority_order || []);
+
+  // [APPROVE: ...] をプレビュー適用します
+  for (const m of draft.matchAll(/\[APPROVE:\s*([A-Za-z0-9_,\s#-]+)\]/g)) {
+    // 各IDを承認集合へ追加します
+    for (const tok of m[1].split(",")) {
+      // 空白除去後に追加します
+      const v = tok.trim();
+      // 空でなければ反映します
+      if (v) {
+        // 承認追加・差戻削除です
+        approved.add(v);
+        rejected.delete(v);
+      }
+    }
+  }
+  // [REJECT: ...] をプレビュー適用します
+  for (const m of draft.matchAll(/\[REJECT:\s*([A-Za-z0-9_,\s#-]+)\]/g)) {
+    // 各IDを差戻集合へ追加します
+    for (const tok of m[1].split(",")) {
+      // 空白除去後に追加します
+      const v = tok.trim();
+      // 空でなければ反映します
+      if (v) {
+        // 差戻追加・承認削除です
+        rejected.add(v);
+        approved.delete(v);
+      }
+    }
+  }
+  // [PRIORITY: ...] をプレビュー適用します
+  for (const m of draft.matchAll(/\[PRIORITY:\s*([0-9#,\s]+)\]/g)) {
+    // 優先Issue配列を組み立てます
+    const parsedNums = [];
+    // 各トークンから数値を抽出します
+    for (const tok of m[1].split(",")) {
+      // 数字文字列を取り出します
+      const nm = tok.match(/(\d+)/);
+      // 数字があれば追加します
+      if (nm) {
+        // 数値変換して重複回避します
+        const numVal = Number(nm[1]);
+        // 未追加なら格納します
+        if (!parsedNums.includes(numVal)) {
+          // 優先順位配列へ追加します
+          parsedNums.push(numVal);
+        }
+      }
+    }
+    // 1件以上抽出できた場合は優先順位を上書きします
+    if (parsedNums.length > 0) {
+      // 上書きします
+      priority = parsedNums;
+    }
+  }
+
+  // 整形済みJSONをプレビューへ表示します
+  preEl.textContent = JSON.stringify(
+    {
+      approved_ids: Array.from(approved).sort(),
+      rejected_ids: Array.from(rejected).sort(),
+      priority_order: priority,
+      comment_persists_to_markdown: Boolean(draft),
+    },
+    null,
+    2
+  );
+}
+
+// @spec FN-AUT-077 INT-AUT-077 buildBoundaryLedHtml
+// 4層境界チェック状態を表すLEDドットHTML文字列を生成する補助関数です
+function buildBoundaryLedHtml(layerObj) {
+  // ステータス文字列を取得します
+  const st = (layerObj && layerObj.status) || "OK";
+  // ステータスに対応するLEDクラスを決定します
+  const cls = st === "ESCAPE_DETECTED" ? "is-escape" : st === "WARNING" ? "is-warn" : "is-ok";
+  // LEDアイコンHTML文字列を返却します
+  return `<span class="led-dot ${cls}" title="${escapeHtml(st)}"></span>`;
+}
+
+// @spec FN-AUT-078 INT-AUT-078 loadAndRenderEnvironmentsDrawer
+// SCR-010 実行環境・隔離詳細ドロワーを取得・描画する関数です
+async function loadAndRenderEnvironmentsDrawer() {
+  // フィルタ値を取得します
+  const envVal = document.getElementById("env-filter-type")?.value || "all";
+  // 健全性フィルタ値を取得します
+  const healthVal = document.getElementById("env-filter-health")?.value || "all";
+  // 環境APIを呼び出します
+  const data = await apiFetchJson(`/api/v1/environments?env=${encodeURIComponent(envVal)}&health=${encodeURIComponent(healthVal)}`);
+  // 状態を保持します
+  appState.environmentsData = data;
+
+  // サマリー数値を更新します
+  const byType = (data.summary && data.summary.by_env_type) || {};
+  // Local件数を更新します
+  document.getElementById("env-count-local").textContent = String(byType.local || 0);
+  // Local-VM件数を更新します
+  document.getElementById("env-count-local-vm").textContent = String(byType.local_vm || 0);
+  // Cloud件数を更新します
+  document.getElementById("env-count-cloud").textContent = String(byType.cloud || 0);
+
+  // ESCAPE_DETECTED バナー制御を行います
+  const bannerEl = document.getElementById("scr-010-c01");
+  // 監査ログ要素を取得します
+  const auditDetailsEl = document.getElementById("scr-010-c06");
+  // 脱獄検知セッションを探索します
+  const escapedItems = (data.environments || []).filter((e) => e.health_status === "ESCAPE_DETECTED");
+  // 検知有無でバナーとログ自動展開を切り替えます
+  if (escapedItems.length > 0) {
+    // バナーを表示します
+    bannerEl.hidden = false;
+    // 詳細理由テキストを設定します
+    const firstEv = (escapedItems[0].escape_events && escapedItems[0].escape_events[0]) || {};
+    // 要約を表示します
+    document.getElementById("escape-banner-detail").textContent =
+      firstEv.detail || `セッション ${escapedItems[0].session_id} で境界逸脱を検知しました。`;
+    // 異常時は監査ログを自動展開します
+    auditDetailsEl.open = true;
+  } else {
+    // バナーを非表示にします
+    bannerEl.hidden = true;
+    // 正常時は初期折りたたみとします
+    auditDetailsEl.open = false;
+  }
+
+  // セッションテーブル本体を描画します
+  const tbody = document.getElementById("env-sessions-tbody");
+  // 全セッション行を生成します
+  tbody.innerHTML = (data.environments || [])
+    .map((sess) => {
+      // 4層チェック各状態を取得します
+      const bc = sess.boundary_checks || {};
+      // 隔離・解除アクションボタンを決定します
+      const actionBtn = sess.quarantined
+        ? `<button type="button" class="secondary-glass-btn" data-quarantine-action="release" data-session-id="${escapeHtml(sess.session_id)}" data-issue-number="${escapeHtml(sess.issue_number)}">再審査・解除</button>`
+        : `<button type="button" class="secondary-glass-btn" data-quarantine-action="quarantine" data-session-id="${escapeHtml(sess.session_id)}" data-issue-number="${escapeHtml(sess.issue_number)}">手動隔離</button>`;
+      // 1行分のHTMLを返却します
+      return `
+        <tr>
+          <td class="mono-num">${escapeHtml(sess.session_id)}</td>
+          <td>${escapeHtml(sess.repo_id)} #${escapeHtml(sess.issue_number)}</td>
+          <td><span class="micro-pill">${escapeHtml(sess.env_type)}</span></td>
+          <td class="mono-num">${escapeHtml(sess.worktree_rel_path)}</td>
+          <td>${buildBoundaryLedHtml(bc.worktree_containment)} ${buildBoundaryLedHtml(bc.docker_isolation)} ${buildBoundaryLedHtml(bc.command_safety)} ${buildBoundaryLedHtml(bc.identity_gate)}</td>
+          <td>${escapeHtml(sess.runtime_state)} ${actionBtn}</td>
+        </tr>
+      `;
+    })
+    .join("");
+
+  // テーブル内の隔離・解除ボタンへイベントをバインドします
+  tbody.querySelectorAll("button[data-quarantine-action]").forEach((btn) => {
+    // クリック時にAPIへ隔離・解除リクエストを送ります
+    btn.addEventListener("click", async () => {
+      // セッションIDを取得します
+      const sid = btn.getAttribute("data-session-id");
+      // アクションを取得します
+      const act = btn.getAttribute("data-quarantine-action");
+      // Issue番号を取得します
+      const issueNo = Number(btn.getAttribute("data-issue-number") || "0");
+      // 隔離APIを呼び出します
+      await apiFetchJson(`/api/v1/environments/${encodeURIComponent(sid)}/quarantine`, {
+        method: "POST",
+        body: JSON.stringify({
+          action: act,
+          issue_number: issueNo,
+          reason: act === "release" ? "GUIからの再審査・隔離解除" : "GUIからの手動隔離指示",
+        }),
+      });
+      // ドロワーとコックピットを再描画します
+      await Promise.all([loadAndRenderEnvironmentsDrawer(), refreshOverview()]);
+    });
+  });
+
+  // マスク済み監査証跡ログを表示します
+  const auditPre = document.getElementById("env-audit-log-pre");
+  // イベント一覧を整形します
+  const events = data.audit_events || [];
+  // イベント有無に応じて出力を切り替えます
+  auditPre.textContent =
+    events.length > 0
+      ? events.map((ev) => `[${ev.timestamp_jst}] [${ev.error_code}] ${ev.action} (${ev.session_id}): ${ev.detail}`).join("\n")
+      : "監査イベントはありません。";
+}
+
+// @spec FN-AUT-079 INT-AUT-079 loadAndRenderSettingsDrawer
+// SCR-011 運用設定ドロワーを取得・描画する関数です
+async function loadAndRenderSettingsDrawer() {
+  // 設定APIから現在設定を取得します
+  const cfg = await apiFetchJson("/api/v1/config");
+  // 設定データを保持します
+  appState.configData = cfg;
+  // リポジトリ設定カード一覧を描画します
+  renderRepoSettingsList(cfg.repositories || []);
+
+  // 日報・週報スケジュールとアカウント検証表示を更新します
+  const dailyArr = (cfg.daily_report && cfg.daily_report.schedules_jst) || ["07:30", "11:50", "18:00"];
+  // 日報ラベルを設定します
+  document.getElementById("cfg-daily-schedule").textContent = `${dailyArr.join(" / ")} JST`;
+  // 週報ラベルを設定します
+  const wk = cfg.weekly_report || {};
+  // 週報曜日と時刻を表示します
+  document.getElementById("cfg-weekly-schedule").textContent = `${wk.day_of_week || "WED"} ${wk.time_jst || "16:00"} JST`;
+  // アカウント検証ゲート表示を更新します
+  const idGate = cfg.identity_gate || {};
+  // アカウント名を表示します
+  document.getElementById("cfg-identity-gate").innerHTML = `<span class="led-dot" aria-hidden="true"></span>${escapeHtml(idGate.expected_github_login || "N-Y-Public")}`;
+
+  // 環境監視チェックボックスを反映します
+  const sbx = cfg.sandbox_monitor || {};
+  // Docker隔離強制チェックを反映します
+  document.getElementById("cfg-require-docker").checked = Boolean(sbx.require_docker_isolation);
+  // ホスト許可チェックを反映します
+  document.getElementById("cfg-allow-host-local").checked = Boolean(sbx.allow_host_local_mode);
+  // 自動隔離チェックを反映します
+  document.getElementById("cfg-auto-quarantine").checked = Boolean(sbx.auto_quarantine_on_escape);
+
+  // バインド情報を更新します
+  const gCfg = cfg.gui_server || {};
+  // ホスト・ポート・トークン有効化状態を表示します
+  document.getElementById("cfg-server-bind-info").textContent =
+    `Bind: ${gCfg.host || "127.0.0.1"}:${gCfg.port || 8787} · Origin検証: 有効 · 認証トークン環境設定: ${gCfg.token_configured ? "有効" : "任意未設定"}`;
+  // 保存フィードバックをクリアします
+  document.getElementById("cfg-save-feedback").textContent = "";
+}
+
+// @spec FN-AUT-080 INT-AUT-080 renderRepoSettingsList
+// SCR-011-C02 のリポジトリ設定カード群を描画する関数です
+function renderRepoSettingsList(repos) {
+  // リストコンテナ要素を取得します
+  const container = document.getElementById("scr-011-c02");
+  // 各リポジトリの編集カードを構築します
+  container.innerHTML = repos
+    .map(
+      (repo, idx) => `
+      <div class="repo-setting-card" data-repo-idx="${idx}">
+        <input type="text" class="glass-input cfg-repo-id" value="${escapeHtml(repo.repo_id)}" placeholder="owner/repo" />
+        <input type="number" class="glass-input cfg-repo-conc" min="1" max="20" value="${escapeHtml(repo.max_concurrent_issues)}" title="最大並行Issue数" />
+        <select class="glass-select cfg-repo-provider">
+          <option value="antigravity" ${repo.active_agent_provider === "antigravity" ? "selected" : ""}>antigravity</option>
+          <option value="claude-code" ${repo.active_agent_provider === "claude-code" ? "selected" : ""}>claude-code</option>
+          <option value="github-copilot" ${repo.active_agent_provider === "github-copilot" ? "selected" : ""}>github-copilot</option>
+          <option value="local-llm" ${repo.active_agent_provider === "local-llm" ? "selected" : ""}>local-llm</option>
+        </select>
+        <select class="glass-select cfg-repo-env">
+          <option value="local-vm" ${repo.env_policy === "local-vm" ? "selected" : ""}>local-vm</option>
+          <option value="local" ${repo.env_policy === "local" ? "selected" : ""}>local</option>
+          <option value="cloud" ${repo.env_policy === "cloud" ? "selected" : ""}>cloud</option>
+        </select>
+        <label class="check-row">
+          <input type="checkbox" class="cfg-repo-enabled" ${repo.enabled ? "checked" : ""} />
+          <span>有効</span>
+        </label>
+      </div>
+    `
+    )
+    .join("");
+}
+
+// @spec FN-AUT-081 INT-AUT-081 openDrawer
+// 指定IDのスライドオーバードロワーを開く共通制御関数です
+async function openDrawer(drawerId) {
+  // 既に開いているドロワーがあれば閉じます
+  closeAllDrawers();
+  // 背景暗転オーバーレイを表示します
+  document.getElementById("drawer-backdrop").hidden = false;
+  // 対象ドロワー要素を取得して表示します
+  const targetEl = document.getElementById(drawerId);
+  // 要素が存在する場合
+  if (targetEl) {
+    // 非表示属性を解除します
+    targetEl.hidden = false;
+    // アクティブドロワーIDを更新します
+    appState.activeDrawerId = drawerId;
+  }
+  // ドロワーごとの最新データ読み込みを実行します
+  if (drawerId === "scr-009") {
+    // レポート一覧と本文を読み込みます
+    await loadAndRenderReportsDrawer();
+  } else if (drawerId === "scr-010") {
+    // 実行環境詳細を読み込みます
+    await loadAndRenderEnvironmentsDrawer();
+  } else if (drawerId === "scr-011") {
+    // 運用設定を読み込みます
+    await loadAndRenderSettingsDrawer();
+  }
+}
+
+// @spec FN-AUT-082 INT-AUT-082 closeAllDrawers
+// 開いている全ドロワーを閉じてSCR-008へ戻る関数です
+function closeAllDrawers() {
+  // 背景オーバーレイを隠します
+  document.getElementById("drawer-backdrop").hidden = true;
+  // すべてのドロワー要素を非表示にします
+  document.querySelectorAll(".glass-drawer").forEach((el) => {
+    // hidden属性を付与します
+    el.hidden = true;
+  });
+  // アクティブドロワーIDをクリアします
+  appState.activeDrawerId = null;
+}
+
+// @spec FN-AUT-083 INT-AUT-083 refreshOverview
+// オーバービューAPIから最新スナップショットを取得して画面更新する関数です
+async function refreshOverview() {
+  // リポジトリフィルタクエリを組み立てます
+  const repoParam = encodeURIComponent(appState.selectedRepoId || "ALL");
+  // スナップショットを取得して描画します
+  const snapshot = await apiFetchJson(`/api/v1/overview?repo=${repoParam}`);
+  // コックピットを再描画します
+  renderDashboardOverview(snapshot);
+}
+
+// @spec FN-AUT-084 INT-AUT-084 connectSseStream
+// SSE (/api/v1/events) 接続を確立し、切断時はポーリングへ縮退する関数です
+function connectSseStream() {
+  // 既存SSE接続があれば切断します
+  if (appState.eventSource) {
+    // 既存ストリームを閉じます
+    appState.eventSource.close();
+  }
+  // フォールバックタイマーがあれば停止します
+  if (appState.fallbackTimerId) {
+    // タイマーを解除します
+    clearInterval(appState.fallbackTimerId);
+    appState.fallbackTimerId = null;
+  }
+  // クエリパラメータを組み立てます
+  const repoParam = encodeURIComponent(appState.selectedRepoId || "ALL");
+  // EventSourceで接続を開始します
+  const es = new EventSource(`/api/v1/events?repo=${repoParam}`);
+  // 状態へ保持します
+  appState.eventSource = es;
+
+  // スナップショット受信時に画面を更新します
+  es.addEventListener("snapshot", (evt) => {
+    // 接続ステータスを稼働中に保ちます
+    document.getElementById("sse-status-text").textContent = "稼働中";
+    // JSONをパースして描画します
+    try {
+      // 受信JSONを解析します
+      const snap = JSON.parse(evt.data);
+      // 画面を更新します
+      renderDashboardOverview(snap);
+    } catch (_err) {
+      // 不正イベントは無視します
+    }
+  });
+
+  // エラー切断時のハンドリングを設定します
+  es.onerror = () => {
+    // ステータス表示を同期待機へ変更します
+    document.getElementById("sse-status-text").textContent = "再接続中";
+    // ポーリングが未起動であれば5秒間隔で縮退取得を開始します
+    if (!appState.fallbackTimerId) {
+      // フォールバックポーリングを開始します
+      appState.fallbackTimerId = setInterval(() => {
+        // オーバービュー再取得を試行します
+        refreshOverview().catch(() => {});
+      }, 5000);
+    }
+  };
+}
+
+// @spec FN-AUT-085 INT-AUT-085 initAutonomousOpsGui
+// 画面のUIイベントリスナーと初期データロードを登録する初期化関数です
+function initAutonomousOpsGui() {
+  // JST時計の初回表示と毎秒更新を設定します
+  updateJstClock();
+  // 1秒周期のタイマーを開始します
+  setInterval(updateJstClock, 1000);
+
+  // ヘッダーのリポジトリ切替時に再取得とSSE再接続を行います
+  document.getElementById("repo-filter").addEventListener("change", (evt) => {
+    // 選択中リポジトリIDを更新します
+    appState.selectedRepoId = evt.target.value || "ALL";
+    // スナップショット再取得とSSE再接続を実行します
+    refreshOverview().catch(() => {});
+    connectSseStream();
+  });
+
+  // 計器カードからのドロワー起動を登録します
+  document.getElementById("btn-open-reports").addEventListener("click", () => {
+    // 日報・週報ドロワーを開きます
+    openDrawer("scr-009").catch(() => {});
+  });
+  // 実行環境計器カードのクリックとキーボードEnter起動を登録します
+  const envCard = document.getElementById("scr-008-c04");
+  // クリック時に環境詳細ドロワーを開きます
+  envCard.addEventListener("click", () => openDrawer("scr-010").catch(() => {}));
+  // Enterキー押下時も同様に開きます
+  envCard.addEventListener("keydown", (evt) => {
+    // EnterまたはSpaceキー押下時に開きます
+    if (evt.key === "Enter" || evt.key === " ") {
+      // デフォルトスクロールを抑止します
+      evt.preventDefault();
+      // 環境詳細ドロワーを開きます
+      openDrawer("scr-010").catch(() => {});
+    }
+  });
+  // 設定ギアボタンで設定ドロワーを開きます
+  document.getElementById("btn-open-settings").addEventListener("click", () => {
+    // 設定ドロワーを開きます
+    openDrawer("scr-011").catch(() => {});
+  });
+
+  // ドロワー閉じるボタンおよび背景クリック・Escキーで閉じます
+  document.getElementById("drawer-backdrop").addEventListener("click", closeAllDrawers);
+  // 各閉じるボタンをバインドします
+  document.querySelectorAll("[data-close-drawer]").forEach((btn) => {
+    // クリック時に閉じます
+    btn.addEventListener("click", closeAllDrawers);
+  });
+  // Escキー押下時に現在開いているドロワーを閉じます
+  document.addEventListener("keydown", (evt) => {
+    // Escapeキー押下かつドロワー表示中の場合
+    if (evt.key === "Escape" && appState.activeDrawerId) {
+      // ドロワーを閉じます
+      closeAllDrawers();
+    }
+  });
+
+  // SCR-009 レポート切替イベントを設定します
+  document.getElementById("report-selector").addEventListener("change", (evt) => {
+    // 選択中レポートIDを更新します
+    appState.selectedReportId = evt.target.value;
+    // 本文を再描画します
+    renderSelectedReportBody((appState.overview && appState.overview.synced_state) || {});
+  });
+
+  // SCR-009 ワンクリック指示チップボタンの挿入を登録します
+  document.querySelectorAll(".preset-chip").forEach((chip) => {
+    // クリック時にテキストエリアへ指示タグを追記します
+    chip.addEventListener("click", () => {
+      // タグ文字列を取得します
+      const tag = chip.getAttribute("data-tag") || "";
+      // テキストエリアを取得します
+      const ta = document.getElementById("reply-comment-input");
+      // 既存文字列の末尾へスペース付きで挿入します
+      ta.value = ta.value.trim() ? `${ta.value.trim()} ${tag}` : `${tag} `;
+      // 入力欄へフォーカスを当てます
+      ta.focus();
+      // 同期プレビューを即時更新します
+      updateReplySyncPreview({});
+    });
+  });
+
+  // SCR-009 テキスト入力ごとに同期プレビューをリアルタイム更新します
+  document.getElementById("reply-comment-input").addEventListener("input", () => {
+    // プレビューを再計算します
+    updateReplySyncPreview({});
+  });
+
+  // SCR-009 返答送信フォームを登録します
+  document.getElementById("scr-009-c04").addEventListener("submit", async (evt) => {
+    // 標準フォーム送信を抑止します
+    evt.preventDefault();
+    // 送信先レポートIDと本文を取得します
+    const repId = appState.selectedReportId;
+    // 入力テキストを取得します
+    const commentText = document.getElementById("reply-comment-input").value.trim();
+    // 結果表示要素を取得します
+    const statusEl = document.getElementById("reply-submit-status");
+    // レポート未選択または空欄時はメッセージを出します
+    if (!repId || !commentText) {
+      // エラー通知色を設定します
+      statusEl.className = "submit-feedback is-error";
+      // エラー内容を表示します
+      statusEl.textContent = "レポート選択とコメント入力が必要です。";
+      // 終了します
+      return;
+    }
+    // APIへPOST送信します
+    try {
+      // 返答保存・状態同期リクエストを実行します
+      const res = await apiFetchJson(`/api/v1/reports/${encodeURIComponent(repId)}/reply`, {
+        method: "POST",
+        body: JSON.stringify({ comment_text: commentText, author: "ROLE-MAINTAINER" }),
+      });
+      // 成功ステータスを表示します
+      statusEl.className = "submit-feedback";
+      // 保存・同期完了メッセージを表示します
+      statusEl.textContent = "Markdown保存・デーモン同期完了";
+      // 入力欄をクリアします
+      document.getElementById("reply-comment-input").value = "";
+      // ドロワーおよびコックピットを即時再描画します
+      await Promise.all([loadAndRenderReportsDrawer(), refreshOverview()]);
+      // 最新同期状態をプレビューへ反映します
+      if (res.reply_payload && res.reply_payload.synced_state) {
+        // 同期済み状態をプレビューへ表示します
+        updateReplySyncPreview(res.reply_payload.synced_state);
+      }
+    } catch (err) {
+      // 失敗メッセージを赤文字表示します
+      statusEl.className = "submit-feedback is-error";
+      // エラーメッセージを出力します
+      statusEl.textContent = err.message || "送信に失敗しました";
+    }
+  });
+
+  // SCR-010 フィルタ変更時に環境一覧を再取得します
+  document.getElementById("env-filter-type").addEventListener("change", () => {
+    // 環境一覧を再描画します
+    loadAndRenderEnvironmentsDrawer().catch(() => {});
+  });
+  // 健全性フィルタ変更時に環境一覧を再取得します
+  document.getElementById("env-filter-health").addEventListener("change", () => {
+    // 環境一覧を再描画します
+    loadAndRenderEnvironmentsDrawer().catch(() => {});
+  });
+
+  // SCR-011 リポジトリ追加ボタンを登録します
+  document.getElementById("btn-add-repo").addEventListener("click", () => {
+    // 現在画面上のカード配列を読み取って新規空白カードを追加します
+    const currentRepos = collectRepoSettingsFromDom();
+    // 新規エントリを末尾へ加えます
+    currentRepos.push({
+      repo_id: "owner/new-repo",
+      enabled: true,
+      max_concurrent_issues: 1,
+      active_agent_provider: "antigravity",
+      env_policy: "local-vm",
+    });
+    // リストを再描画します
+    renderRepoSettingsList(currentRepos);
+  });
+
+  // SCR-011 保存して反映ボタンを登録します
+  document.getElementById("btn-save-config").addEventListener("click", async () => {
+    // 保存フィードバック要素を取得します
+    const fbEl = document.getElementById("cfg-save-feedback");
+    // 任意トークンが入力されていればsessionStorageへ保持します
+    const tokInput = document.getElementById("cfg-gui-token-input").value.trim();
+    // 入力があれば保存します
+    if (tokInput) {
+      // sessionStorageへ保存します
+      window.sessionStorage.setItem("autonomous_gui_token", tokInput);
+    }
+    // フォームからリポジトリ配列および環境ポリシーを収集します
+    const payload = {
+      repositories: collectRepoSettingsFromDom(),
+      sandbox_monitor: {
+        require_docker_isolation: document.getElementById("cfg-require-docker").checked,
+        allow_host_local_mode: document.getElementById("cfg-allow-host-local").checked,
+        auto_quarantine_on_escape: document.getElementById("cfg-auto-quarantine").checked,
+      },
+    };
+    // PUT API で設定を永続化します
+    try {
+      // 更新リクエストを実行します
+      await apiFetchJson("/api/v1/config/repositories", {
+        method: "PUT",
+        body: JSON.stringify(payload),
+      });
+      // 成功フィードバックを表示します
+      fbEl.className = "submit-feedback";
+      // 完了文言を設定します
+      fbEl.textContent = "設定を保存しリアルタイム反映しました";
+      // コックピット全体を更新します
+      await refreshOverview();
+    } catch (err) {
+      // エラー通知を表示します
+      fbEl.className = "submit-feedback is-error";
+      // 詳細メッセージを表示します
+      fbEl.textContent = err.message || "保存に失敗しました";
+    }
+  });
+
+  // 初回スナップショット読込とSSE接続を開始します
+  refreshOverview().catch(() => {});
+  // SSE購読を開始します
+  connectSseStream();
+}
+
+// @spec FN-AUT-086 INT-AUT-086 collectRepoSettingsFromDom
+// SCR-011 DOM上から編集中のリポジトリ設定配列を収集する補助関数です
+function collectRepoSettingsFromDom() {
+  // 全カード要素を配列化します
+  const cards = Array.from(document.querySelectorAll(".repo-setting-card"));
+  // 各カードの入力値を抽出してオブジェクト配列へ変換します
+  return cards.map((card) => ({
+    repo_id: card.querySelector(".cfg-repo-id").value.trim(),
+    max_concurrent_issues: Number(card.querySelector(".cfg-repo-conc").value || "1"),
+    active_agent_provider: card.querySelector(".cfg-repo-provider").value,
+    env_policy: card.querySelector(".cfg-repo-env").value,
+    enabled: card.querySelector(".cfg-repo-enabled").checked,
+  }));
+}
+
+// DOM構築完了後にGUIアプリケーションを初期化します
+document.addEventListener("DOMContentLoaded", initAutonomousOpsGui);

@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>marp-slide-mcp | 24H365D 自律開発コックピット</title>
+  <!-- 商用利用可能なSIL Open Font License 1.1日本語フォントおよび等幅フォントを読み込みます -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+JP:wght@300;400;500;600&family=Zen+Kaku+Gothic+New:wght@400;500&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- 背面パール・オーロラ拡散グラデーションキャンバスです -->
+  <div class="aurora-canvas" aria-hidden="true">
+    <div class="aurora-blob aurora-blob-blue"></div>
+    <div class="aurora-blob aurora-blob-indigo"></div>
+    <div class="aurora-blob aurora-blob-cyan"></div>
+  </div>
+
+  <!-- SCR-008: フルHD常時監視コックピット（計器盤カンバン） -->
+  <div id="scr-008" class="cockpit-shell" data-screen-id="SCR-008">
+    <!-- SCR-008-C01: ミニマルLiquid Glassヘッダー帯（4要素のみ） -->
+    <header id="scr-008-c01" class="glass-header">
+      <div class="header-left">
+        <span class="brand-name">marp-slide-mcp</span>
+        <span class="header-divider" aria-hidden="true">/</span>
+        <label class="sr-only" for="repo-filter">監視リポジトリ切替</label>
+        <select id="repo-filter" class="glass-select" aria-label="監視リポジトリ切替">
+          <option value="ALL">すべてのリポジトリ</option>
+        </select>
+      </div>
+      <div class="header-right">
+        <span id="sse-status-pill" class="status-pill is-ok" title="SSEリアルタイム同期状態">
+          <span class="led-dot" aria-hidden="true"></span>
+          <span id="sse-status-text">稼働中</span>
+        </span>
+        <span id="jst-clock" class="mono-clock">00:00:00 JST</span>
+        <button id="btn-open-settings" type="button" class="icon-glass-btn" aria-label="運用設定を開く" title="運用設定 (SCR-011)">
+          ⚙
+        </button>
+      </div>
+    </header>
+
+    <!-- 上段: 3信号計器カード（Hero Instrument Strip） -->
+    <section class="instrument-strip" aria-label="主要運用計器">
+      <!-- SCR-008-C02: 要対応・日報計器カード（主役ゲージ） -->
+      <article id="scr-008-c02" class="glass-card gauge-card gauge-primary">
+        <div class="gauge-top">
+          <div class="gauge-label-row">
+            <span id="gauge-report-led" class="led-dot is-ok" aria-hidden="true"></span>
+            <span class="gauge-title">要対応・日報</span>
+          </div>
+          <span id="gauge-report-count" class="gauge-metric mono-num">0 件</span>
+        </div>
+        <p id="gauge-report-summary" class="gauge-summary">日報・週報の確認待ち事項はありません。</p>
+        <div class="gauge-footer">
+          <span id="gauge-latest-report-badge" class="micro-pill">最新レポート待機中</span>
+          <button id="btn-open-reports" type="button" class="primary-glass-cta">
+            確認して返答 →
+          </button>
+        </div>
+      </article>
+
+      <!-- SCR-008-C03: 稼働パイプライン計器カード -->
+      <article id="scr-008-c03" class="glass-card gauge-card">
+        <div class="gauge-top">
+          <div class="gauge-label-row">
+            <span id="gauge-pipeline-led" class="led-dot is-running" aria-hidden="true"></span>
+            <span class="gauge-title">稼働パイプライン</span>
+          </div>
+          <span id="gauge-pipeline-workers" class="gauge-metric mono-num">0 / 1 並行</span>
+        </div>
+        <div class="slim-progress-track" aria-hidden="true">
+          <div id="gauge-pipeline-bar" class="slim-progress-fill" style="width: 0%"></div>
+        </div>
+        <div class="gauge-footer mono-sub">
+          <span id="gauge-open-issues">残存 Issue: 0 件</span>
+          <span id="gauge-open-prs">Open PR: 0 件</span>
+        </div>
+      </article>
+
+      <!-- SCR-008-C04: 実行環境・隔離計器カード -->
+      <article id="scr-008-c04" class="glass-card gauge-card gauge-interactive" role="button" tabindex="0" aria-label="実行環境と隔離の詳細を開く">
+        <div class="gauge-top">
+          <div class="gauge-label-row">
+            <span id="gauge-sandbox-led" class="led-dot is-ok" aria-hidden="true"></span>
+            <span class="gauge-title">実行環境・隔離</span>
+          </div>
+          <span id="gauge-sandbox-status" class="gauge-metric-status">すべて安全</span>
+        </div>
+        <p id="gauge-sandbox-summary" class="gauge-summary">4層境界チェック（Worktree / Docker / コマンド / アカウント）異常なし</p>
+        <div class="gauge-footer mono-sub">
+          <span id="gauge-env-counts">Local: 0 · Docker: 0 · Cloud: 0</span>
+          <span class="link-hint">詳細を開く →</span>
+        </div>
+      </article>
+    </section>
+
+    <!-- SCR-008-C05: 下段 4列ミニマルLiquid Glassカンバン -->
+    <main id="scr-008-c05" class="kanban-board" aria-label="自律開発パイプラインカンバン">
+      <section class="kanban-lane" data-lane="waiting">
+        <header class="lane-header">
+          <span class="lane-title">待機</span>
+          <span id="lane-count-waiting" class="lane-count mono-num">0</span>
+        </header>
+        <div id="lane-cards-waiting" class="lane-cards"></div>
+      </section>
+
+      <section class="kanban-lane" data-lane="design_review">
+        <header class="lane-header">
+          <span class="lane-title">設計・審査</span>
+          <span id="lane-count-design_review" class="lane-count mono-num">0</span>
+        </header>
+        <div id="lane-cards-design_review" class="lane-cards"></div>
+      </section>
+
+      <section class="kanban-lane" data-lane="implement_verify">
+        <header class="lane-header">
+          <span class="lane-title">実装・検証</span>
+          <span id="lane-count-implement_verify" class="lane-count mono-num">0</span>
+        </header>
+        <div id="lane-cards-implement_verify" class="lane-cards"></div>
+      </section>
+
+      <section class="kanban-lane" data-lane="done_pr">
+        <header class="lane-header">
+          <span class="lane-title">完了・PR</span>
+          <span id="lane-count-done_pr" class="lane-count mono-num">0</span>
+        </header>
+        <div id="lane-cards-done_pr" class="lane-cards"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ドロワー背面暗転オーバーレイ -->
+  <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
+
+  <!-- SCR-009: 日報・週報閲覧および即時返答スライドオーバードロワー -->
+  <aside id="scr-009" class="glass-drawer drawer-70" data-screen-id="SCR-009" aria-labelledby="scr-009-title" hidden>
+    <header id="scr-009-c01" class="drawer-header">
+      <div class="drawer-title-group">
+        <h2 id="scr-009-title" class="drawer-title">日報・週報レビュー & 返答</h2>
+        <select id="report-selector" class="glass-select" aria-label="レポート切替"></select>
+        <span id="scr-009-c06" class="status-pill is-pending">確認待ち</span>
+      </div>
+      <button type="button" class="drawer-close-btn" data-close-drawer aria-label="閉じる">✕ 閉じる <span class="kbd-hint">Esc</span></button>
+    </header>
+
+    <div class="drawer-body drawer-split">
+      <!-- SCR-009-C02: Markdown本文ビューア (左56%) -->
+      <section class="report-pane">
+        <div class="pane-caption">レポート本文 (<span id="report-rel-path" class="mono-num">-</span>)</div>
+        <div id="scr-009-c02" class="report-markdown-view"></div>
+      </section>
+
+      <!-- SCR-009-C03〜C05: 返答フォームおよびdaemon_state同期プレビュー (右44%) -->
+      <section class="reply-pane">
+        <div class="pane-caption">メンテナー返答・非同期指示</div>
+        <div id="scr-009-c03" class="chip-row" aria-label="指示タグプリセット">
+          <button type="button" class="preset-chip" data-tag="[APPROVE: ASM-001]">[APPROVE: ...]</button>
+          <button type="button" class="preset-chip" data-tag="[REJECT: PBI-001]">[REJECT: ...]</button>
+          <button type="button" class="preset-chip" data-tag="[PRIORITY: #31]">[PRIORITY: #xx]</button>
+        </div>
+
+        <form id="scr-009-c04" class="reply-form">
+          <label class="field-label" for="reply-comment-input">コメント・指示内容（指示タグなし自由記述もMarkdownコメント欄へ保存されます）</label>
+          <textarea
+            id="reply-comment-input"
+            class="glass-textarea"
+            rows="6"
+            placeholder="例: [APPROVE: ASM-001] 夜間ビルドの方針を確認しました。このまま進行してください。"
+          ></textarea>
+          <div class="form-actions">
+            <span id="reply-submit-status" class="submit-feedback"></span>
+            <button type="submit" id="btn-submit-reply" class="solid-cta-btn">保存してデーモンへ反映</button>
+          </div>
+        </form>
+
+        <div class="sync-preview-box">
+          <div class="pane-caption">daemon_state.json 同期プレビュー</div>
+          <pre id="scr-009-c05" class="mono-pre">{}</pre>
+        </div>
+      </section>
+    </div>
+  </aside>
+
+  <!-- SCR-010: 実行環境・隔離および脱獄監視詳細スライドオーバードロワー -->
+  <aside id="scr-010" class="glass-drawer drawer-72" data-screen-id="SCR-010" aria-labelledby="scr-010-title" hidden>
+    <header class="drawer-header">
+      <div class="drawer-title-group">
+        <h2 id="scr-010-title" class="drawer-title">実行環境・隔離および脱獄監視詳細</h2>
+      </div>
+      <button type="button" class="drawer-close-btn" data-close-drawer aria-label="閉じる">✕ 閉じる <span class="kbd-hint">Esc</span></button>
+    </header>
+
+    <div class="drawer-body drawer-stack">
+      <!-- SCR-010-C01: ESCAPE_DETECTED 警告帯（検知時のみ表示） -->
+      <div id="scr-010-c01" class="escape-alert-banner" hidden>
+        <span class="led-dot is-escape" aria-hidden="true"></span>
+        <div class="escape-alert-text">
+          <strong>[ERR-ENV-005] 実行環境の境界逸脱・脱獄を検知し対象ワーカーを停止・隔離しました</strong>
+          <p id="escape-banner-detail">異常詳細を確認してください。</p>
+        </div>
+      </div>
+
+      <!-- SCR-010-C02: 実行環境3区分サマリー -->
+      <section id="scr-010-c02" class="env-tier-grid">
+        <div class="env-tier-card">
+          <span class="env-tier-label">Local (ホスト直実行)</span>
+          <span id="env-count-local" class="env-tier-num mono-num">0</span>
+        </div>
+        <div class="env-tier-card">
+          <span class="env-tier-label">Local-VM (Docker / WSL)</span>
+          <span id="env-count-local-vm" class="env-tier-num mono-num">0</span>
+        </div>
+        <div class="env-tier-card">
+          <span class="env-tier-label">Cloud (隔離クラウド)</span>
+          <span id="env-count-cloud" class="env-tier-num mono-num">0</span>
+        </div>
+      </section>
+
+      <!-- SCR-010-C03: フィルタバー -->
+      <section id="scr-010-c03" class="filter-bar">
+        <select id="env-filter-type" class="glass-select" aria-label="環境区分フィルタ">
+          <option value="all">すべての環境</option>
+          <option value="local">Local</option>
+          <option value="local-vm">Docker / Local-VM</option>
+          <option value="cloud">Cloud</option>
+        </select>
+        <select id="env-filter-health" class="glass-select" aria-label="健全性フィルタ">
+          <option value="all">すべての健全性</option>
+          <option value="OK">正常 (OK)</option>
+          <option value="WARNING">注意 (WARNING)</option>
+          <option value="ESCAPE_DETECTED">脱獄検知 (ESCAPE_DETECTED)</option>
+        </select>
+      </section>
+
+      <!-- SCR-010-C04 & C05: 4層境界ステータスリスト＆操作ボタン -->
+      <section class="table-wrap">
+        <table id="scr-010-c04" class="env-table">
+          <thead>
+            <tr>
+              <th>セッションID</th>
+              <th>リポジトリ / Issue</th>
+              <th>環境区分</th>
+              <th>Worktree相対パス</th>
+              <th>4層境界チェック (WT / DK / CMD / ID)</th>
+              <th>状態 / 操作</th>
+            </tr>
+          </thead>
+          <tbody id="env-sessions-tbody"></tbody>
+        </table>
+      </section>
+
+      <!-- SCR-010-C06: 折りたたみ式マスク済み監査証跡ログ -->
+      <details id="scr-010-c06" class="audit-details">
+        <summary class="audit-summary">マスク済み監査証跡ログ（JSTタイムスタンプ・ホスト絶対パス/PII除去済み）</summary>
+        <pre id="env-audit-log-pre" class="audit-log-pre">監査イベントはありません。</pre>
+      </details>
+    </div>
+  </aside>
+
+  <!-- SCR-011: マルチリポジトリ・並行度・運用設定スライドオーバードロワー -->
+  <aside id="scr-011" class="glass-drawer drawer-66" data-screen-id="SCR-011" aria-labelledby="scr-011-title" hidden>
+    <header id="scr-011-c01" class="drawer-header">
+      <div class="drawer-title-group">
+        <h2 id="scr-011-title" class="drawer-title">マルチリポジトリ・並行度・運用設定</h2>
+      </div>
+      <button type="button" class="drawer-close-btn" data-close-drawer aria-label="閉じる">✕ 閉じる <span class="kbd-hint">Esc</span></button>
+    </header>
+
+    <div class="drawer-body drawer-stack">
+      <!-- SCR-011-C02: 監視リポジトリ設定群 -->
+      <section class="settings-section">
+        <div class="settings-section-head">
+          <h3>監視リポジトリ一覧 (`repositories[]`)</h3>
+          <button type="button" id="btn-add-repo" class="secondary-glass-btn">+ リポジトリを追加</button>
+        </div>
+        <div id="scr-011-c02" class="repo-settings-list"></div>
+      </section>
+
+      <!-- SCR-011-C03: 定時レポートスケジュール情報 -->
+      <section id="scr-011-c03" class="settings-section">
+        <h3>定時レポートスケジュール（JST）</h3>
+        <div class="info-grid">
+          <div class="info-tile">
+            <span class="info-tile-label">日報 (メンテナー向け)</span>
+            <span id="cfg-daily-schedule" class="mono-num">07:30 / 11:50 / 18:00 JST</span>
+          </div>
+          <div class="info-tile">
+            <span class="info-tile-label">週報 (マネジメント向け)</span>
+            <span id="cfg-weekly-schedule" class="mono-num">WED 16:00 JST</span>
+          </div>
+          <div class="info-tile">
+            <span class="info-tile-label">事前アカウント検証ゲート</span>
+            <span id="cfg-identity-gate" class="status-pill is-ok"><span class="led-dot" aria-hidden="true"></span>N-Y-Public</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- SCR-011-C04: セキュリティ統制設定群 -->
+      <section id="scr-011-c04" class="settings-section">
+        <h3>ローカルサーバー・環境隔離統制</h3>
+        <div class="security-grid">
+          <label class="check-row">
+            <input type="checkbox" id="cfg-require-docker" checked />
+            <span>Docker隔離強制（`local` 実行時の境界逸脱を厳格検知）</span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" id="cfg-allow-host-local" />
+            <span>ホストローカルCLI連携許可（明示検証時は `WARNING` 表示に留める）</span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" id="cfg-auto-quarantine" checked />
+            <span>境界逸脱検知時にワーカーを自動停止・隔離（`ERR-ENV-005`）</span>
+          </label>
+          <div class="token-row">
+            <label class="field-label" for="cfg-gui-token-input">任意Bearerトークン（設定中の場合のみブラウザ一時セッションへ保持）</label>
+            <input type="password" id="cfg-gui-token-input" class="glass-input" placeholder="AUTONOMOUS_GUI_TOKEN（未設定時は入力不要）" autocomplete="off" />
+          </div>
+          <p id="cfg-server-bind-info" class="mono-sub">Bind: 127.0.0.1:8787 · Origin検証: 有効</p>
+        </div>
+      </section>
+    </div>
+
+    <!-- SCR-011-C05: スティッキーフッター -->
+    <footer id="scr-011-c05" class="drawer-footer">
+      <span id="cfg-save-feedback" class="submit-feedback"></span>
+      <div class="footer-buttons">
+        <button type="button" class="secondary-glass-btn" data-close-drawer>キャンセル</button>
+        <button type="button" id="btn-save-config" class="solid-cta-btn">保存して反映</button>
+      </div>
+    </footer>
+  </aside>
+
+  <script src="/app.js"></script>
+</body>
+</html>

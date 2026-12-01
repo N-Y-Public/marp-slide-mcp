@@ -2,9 +2,9 @@
 id: DOC-DD-005
 title: ファイル形式仕様書
 doc_type: detail_design
-version: 1.3.0
+version: 1.4.0
 status: Approved
-date: 2026-11-10
+date: 2026-11-29
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -31,6 +31,7 @@ tags:
 | 1.1.0 | 2026-11-07 | PBI-019 | 自律開発設定ファイル（DAT-FIL-005）および日報・週報Markdownファイル（DAT-FIL-006）の追加 |
 | 1.2.0 | 2026-11-09 | PBI-022 | 自律開発設定ファイル（DAT-FIL-005）への常駐デーモン設定フィールド（`DAT-FIL-005-F04`）追加 |
 | 1.3.0 | 2026-11-10 | PBI-023 | `DAT-FIL-005-F04` への汎用CLIエージェントプロバイダ定義（`active_agent_provider`, `agent_providers`）の反映 |
+| 1.4.0 | 2026-11-29 | PBI-027 | `DAT-FIL-005` へのGUI・マルチリポジトリ・環境監視設定追加、`DAT-FIL-006` 週報コメント欄拡張、および `DAT-FIL-007` 追加（Approved） |
 
 # 2 ファイル形式
 
@@ -157,6 +158,9 @@ size: 4:3
 | `DAT-FIL-005-F02` | 週報設定 | `weekly_report` | `object` | — | 曜日（`WED`）、時刻（`16:00`）、テンプレートパス | なし | 必須 |
 | `DAT-FIL-005-F03` | マルチエージェント審査設定 | `multi_agent_gate` | `object` | — | 別エージェント審査強制フラグおよび最大リトライ回数 | なし | 必須 |
 | `DAT-FIL-005-F04` | 常駐デーモン設定 | `daemon` | `object` | — | ポーリング間隔秒数、状態ファイルパス、CLIエージェントプロバイダ定義（`active_agent_provider`, `agent_providers`）、ワーカーコマンド定義、DoD検証コマンド配列 | なし | 任意 |
+| `DAT-FIL-005-F05` | GUIサーバー設定 | `gui_server` | `object` | — | `bind_host`（既定 `127.0.0.1`）、`port`（既定 `8787`）、`allowed_origins`、`sse_heartbeat_sec` | なし | 任意 |
+| `DAT-FIL-005-F06` | マルチリポジトリ設定配列 | `repositories` | `object[]` | 0〜50 | `repo_id`、`github_repo`、`enabled`、`max_concurrent_issues`、`active_agent_provider`、`env_policy` の定義配列 | なし | 任意 |
+| `DAT-FIL-005-F07` | 実行環境隔離監視設定 | `sandbox_monitor` | `object` | — | `auto_quarantine_on_escape`（既定 `true`）、`allow_host_local_mode`、`audit_log_max_lines` | なし | 任意 |
 
 ### 2.5.2 記述例
 ```json
@@ -194,6 +198,7 @@ size: 4:3
 | `DAT-FIL-006-F01` | レポートID | `report_id` | `string` | 5〜30 | `^DR-\d{8}-(AM\|MD\|PM)$` または `^WR-\d{4}-W\d{2}$` | なし | 必須 |
 | `DAT-FIL-006-F02` | レポート種別 | `report_type` | `string` | 5〜6 | `'daily'` または `'weekly'` | なし | 必須 |
 | `DAT-FIL-006-F03` | 対象読者ロール | `target_audience` | `string` | 1〜30 | `'ROLE-MAINTAINER'` または `'ROLE-PROJECT-DIRECTOR'` | なし | 必須 |
+| `DAT-FIL-006-F04` | メンテナー・マネジメントコメント欄 | `maintainer_feedback` | `string` | 0〜4000 | 日報（`tpl_96_daily_report.md`）および週報（`tpl_97_weekly_report.md`）末尾のコメント追記欄（確定済み仕様: ASM-004） | なし | 任意 |
 
 ### 2.6.2 記述例
 ```markdown
@@ -206,4 +211,45 @@ schedule_time_jst: "07:30"
 target_audience: "ROLE-MAINTAINER"
 generated_by: "report-generator-agent"
 ---
+```
+
+## 2.7 DAT-FIL-007 DaemonTelemetryStateFile
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | なし |
+| 状態 | Approved |
+| 後継ID | なし |
+| 拡張子 | `.json` |
+| 文字コード | UTF-8 |
+| 改行コード | LF |
+| 構文 | JSON |
+
+### 2.7.1 キーまたは列
+| フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `DAT-FIL-007-F01` | マルチリポジトリ状態辞書 | `repositories_state` | `object` | — | リポジトリIDをキーとする完了・保留・進行中Issueおよび並行上限辞書 | `{}` | 任意 |
+| `DAT-FIL-007-F02` | 稼働中ワーカーセッション辞書 | `active_sessions` | `object` | — | セッションIDをキーとする工程・ロール・プロバイダ・モデル・JST開始時刻・経過秒数・環境区分 | `{}` | 任意 |
+| `DAT-FIL-007-F03` | 拡張ワーカー実行履歴配列 | `worker_history` | `object[]` | 0〜5000 | 工程、ロール、プロバイダ、モデル名、開始・終了時刻、所要秒数、環境区分、終了コード履歴 | `[]` | 必須 |
+| `DAT-FIL-007-F04` | レポート返答履歴辞書 | `report_replies` | `object` | — | レポートIDをキーとする返答ステータス・最終返答時刻・コメント要約配列 | `{}` | 任意 |
+| `DAT-FIL-007-F05` | 実行環境隔離監査イベント配列 | `sandbox_events` | `object[]` | 0〜1000 | セッションID、検知種別、健全性ステータス、マスク済み相対証跡ログ、隔離有無 | `[]` | 任意 |
+
+### 2.7.2 記述例
+```json
+{
+  "completed_issues": [25, 26],
+  "in_progress_issues": [31],
+  "active_sessions": {
+    "stateless-stage_b-issue-31-ROLE-DEV": {
+      "repo_id": "N-Y-Public/marp-slide-mcp",
+      "issue_number": 31,
+      "stage": "stage_b",
+      "agent_role": "ROLE-DEV",
+      "agent_provider": "antigravity",
+      "model_name": "Gemini 3.8",
+      "env_type": "local-vm",
+      "started_at_jst": "2026-11-29T23:27:00+09:00"
+    }
+  },
+  "sandbox_events": []
+}
 ```

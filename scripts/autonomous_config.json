@@ -135,5 +135,34 @@
       "python3 -m unittest discover -s tests -p \"test_*.py\"",
       "python3 .agents/skills/ipa-traceability-validator/scripts/verify_rtm.py"
     ]
+  },
+  "gui_server": {
+    "host": "127.0.0.1",
+    "port": 8787,
+    "allowed_origins": [
+      "http://127.0.0.1:8787",
+      "http://localhost:8787"
+    ],
+    "token_env_var": "AUTONOMOUS_GUI_TOKEN",
+    "sse_heartbeat_seconds": 15,
+    "github_cache_ttl_seconds": 30
+  },
+  "repositories": [
+    {
+      "repo_id": "N-Y-Public/marp-slide-mcp",
+      "enabled": true,
+      "local_rel_path": ".",
+      "max_concurrent_issues": 1,
+      "active_agent_provider": "antigravity",
+      "model_name": "Gemini 3.8",
+      "env_policy": "local-vm",
+      "state_file_path": "docs/reports/daemon_state.json"
+    }
+  ],
+  "sandbox_monitor": {
+    "require_docker_isolation": true,
+    "allow_host_local_mode": false,
+    "auto_quarantine_on_escape": true,
+    "max_audit_events": 200
   }
 }

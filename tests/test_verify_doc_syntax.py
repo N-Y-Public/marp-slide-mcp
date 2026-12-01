@@ -206,6 +206,81 @@ class VerifyDocSyntaxTest(unittest.TestCase):
         # 終了コード0であることを検証します
         self.assertEqual(code, 0)
 
+    # @test TEST-UT-004 AC-1/AC-2/AC-3: 双方向コード追跡・Deprecated除外・逆方向未記載検知の検証
+    def test_verify_rtm_bidirectional_forward_and_reverse(self):
+        # 廃止状態を含む仮想内部IF定義テキストを構築します
+        sample_doc = "\n".join([
+            "## 2.1 INT-SRV-901 activeSample",
+            "| 状態 | Approved |",
+            "## 2.2 INT-SRV-902 deprecatedSample",
+            "| 状態 | Deprecated |",
+        ])
+        # 全定義集合と有効集合の抽出結果を検証します
+        all_ids, active_ids = RTM_MODULE.extract_active_and_all_ids(sample_doc, RTM_MODULE.PAT_INT)
+        # 有効ID集合からDeprecatedが除外されることを確認します
+        self.assertEqual(active_ids, {"INT-SRV-901"})
+        # 全ID集合には両方が保持されることを確認します
+        self.assertEqual(all_ids, {"INT-SRV-901", "INT-SRV-902"})
+
+        # 一時ディレクトリ上で順方向・逆方向検査の異常系と正常系を検証します
+        with tempfile.TemporaryDirectory() as tmpdir:
+            # 一時ルートパスを取得します
+            root = Path(tmpdir)
+            # スクリプト配置用ディレクトリを作成します
+            (root / "scripts").mkdir(parents=True)
+            # GUIスクリプト配置用ディレクトリを作成します
+            (root / "gui").mkdir(parents=True)
+            # タグ未付与のPython関数を書き込みます
+            (root / "scripts" / "sample.py").write_text("def py_helper():\n    return 1\n", encoding="utf-8")
+            # タグ未付与のJS関数を書き込みます
+            (root / "gui" / "sample.js").write_text("function jsHelper() {\n  return 1;\n}\n", encoding="utf-8")
+
+            # 定義済みID集合（FN-SRV-901と有効INT-SRV-901・廃止INT-SRV-902）を組み立てます
+            defined_sets = {
+                "fns": {"FN-SRV-901"},
+                "ints": {"INT-SRV-901", "INT-SRV-902"},
+                "active_fns": {"FN-SRV-901"},
+                "active_ints": {"INT-SRV-901"},
+                "tests": set(),
+            }
+            # 順方向・逆方向タグ検証を実行します
+            errors, _ = RTM_MODULE.verify_code_trace_tags(root, defined_sets)
+            # エラー文字列を連結して検索しやすくします
+            joined = "\n".join(errors)
+            # 逆方向のFN未付与エラーを検知できることを確認します
+            self.assertIn("[TAG-UNDOCUMENTED-FN]", joined)
+            # 逆方向のINT未付与エラーを検知できることを確認します
+            self.assertIn("[TAG-UNDOCUMENTED-INT]", joined)
+            # 順方向の未実装FNエラーを検知できることを確認します
+            self.assertIn("[TAG-UNIMPLEMENTED-FN]", joined)
+            # 順方向の未実装INTエラーを検知できることを確認します
+            self.assertIn("[TAG-UNIMPLEMENTED-INT]", joined)
+            # 廃止済みのINT-SRV-902は未実装エラーにならないことを確認します
+            self.assertNotIn("INT-SRV-902", joined)
+
+            # テスト自身の静的スキャン誤検知を避けるためタグ文字を組み立てます
+            tag_prefix = "@" + "spec"
+            # 両方の関数へ適切な仕様タグを付与した状態へ更新します
+            (root / "scripts" / "sample.py").write_text(
+                f"# {tag_prefix} FN-SRV-901 INT-SRV-901\ndef py_helper():\n    return 1\n",
+                encoding="utf-8",
+            )
+            # JS関数側にも仕様タグを付与して順方向・逆方向ともに解消します
+            (root / "gui" / "sample.js").write_text(
+                f"// {tag_prefix} FN-SRV-901 INT-SRV-901\nfunction jsHelper() {{\n  return 1;\n}}\n",
+                encoding="utf-8",
+            )
+            # タグ付与後の順方向・逆方向検査を再実行します
+            ok_errors, ok_stats = RTM_MODULE.verify_code_trace_tags(root, defined_sets)
+            # エラーが0件になり全宣言関数が逆方向検証を通過することを確認します
+            self.assertEqual(ok_errors, [])
+            # 宣言関数数が2件であることを確認します
+            self.assertEqual(ok_stats["code_functions"], 2)
+            # FNタグ付き関数数が2件であることを確認します
+            self.assertEqual(ok_stats["documented_code_fns"], 2)
+            # INTタグ付き関数数が2件であることを確認します
+            self.assertEqual(ok_stats["documented_code_ints"], 2)
+
 
 # スクリプトとして実行された場合にテストを開始します
 if __name__ == "__main__":

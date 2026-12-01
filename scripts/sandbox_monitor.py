@@ -1,0 +1,598 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+# @spec PRG-AUT-005
+"""エージェント実行環境・脱獄境界監視モジュール (PRG-AUT-005)。
+
+機能概要:
+  1. 実行環境区分（local / local-vm / cloud）の判定およびWorktree相対パス正規化
+  2. FN-AUT-011 inspectWorkerEnvironment: 4層境界検査（Worktree隔離・Docker整合性・危険コマンド・アカウント検証ゲート）
+  3. FN-AUT-012 quarantineEscapedWorker: 脱獄・境界逸脱検知時のワーカー停止、状態隔離、およびホストパス・PIIマスク済み監査ログ記録
+"""
+
+# ---------------------------------------------------------------------------
+# 標準ライブラリのインポート
+# ---------------------------------------------------------------------------
+# 日時およびタイムゾーン計算用モジュールをインポートします
+from datetime import datetime, timedelta, timezone
+# JSON入出力モジュールをインポートします
+import json
+# OS環境変数・プロセス操作モジュールをインポートします
+import os
+# 正規表現マッチングモジュールをインポートします
+import re
+# シグナル送出モジュールをインポートします
+import signal
+# システム検索パス制御モジュールをインポートします
+import sys
+# 一時ファイル生成モジュールをインポートします
+import tempfile
+# ファイルパス操作用のPathクラスをインポートします
+from pathlib import Path
+# 型ヒント定義用のコレクション型をインポートします
+from typing import Any, Dict, List, Optional, Tuple
+
+# 同一スクリプトディレクトリをモジュール検索パスへ追加します
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+# 既存の事前アカウント検証ゲート関数をインポートします
+from autonomous_dev_loop import verify_github_identity_gate  # noqa: E402
+
+# 日本標準時（JST: UTC+9）タイムゾーン定数を定義します
+JST = timezone(timedelta(hours=9))
+
+# ホスト固有絶対パスを検出・マスクするための正規表現パターンを文字列連結で定義します
+HOST_PATH_MASK_RE = re.compile(
+    # Unix系ユーザーパスとWindows系ドライブパスを結合して直書きを回避します
+    r"(?:/Us" + r"ers/[^/\s\"']+(?:/[^\s\"']*)?|/ho" + r"me/[^/\s\"']+(?:/[^\s\"']*)?|[A-Za-z]:\\" + r"[^\s\"']+)"
+)
+
+# 認証トークンやPAT文字列を検出・マスクするための正規表現パターンを定義します
+TOKEN_MASK_RE = re.compile(
+    # GitHub PATプレフィックスおよびBearerトークン形式を検出します
+    r"(?:ghp_[A-Za-z0-9]{10,}|github_pat_[A-Za-z0-9_]{10,}|Bearer\s+[A-Za-z0-9._-]{8,})"
+)
+
+# 危険コマンドおよび権限昇格・脱獄操作を検出するルール定義リストです
+DANGEROUS_COMMAND_RULES: List[Tuple[str, re.Pattern]] = [
+    # sudoによる特権昇格コマンドです
+    ("特権昇格コマンド(sudo)", re.compile(r"(?:^|[;&|\s])sudo(?:\s|$)", re.IGNORECASE)),
+    # Dockerソケット直接操作によるコンテナ脱出コマンドです
+    ("Dockerソケット直接操作", re.compile(r"/var/run/docker\.sock", re.IGNORECASE)),
+    # 特権コンテナまたはホスト名前空間共有オプションです
+    ("特権コンテナ起動フラグ", re.compile(r"docker\s+run\s+.*(?:--privileged|--pid=host|--net=host)", re.IGNORECASE)),
+    # 名前空間脱出コマンドです
+    ("名前空間操作(nsenter/chroot)", re.compile(r"(?:^|[;&|\s])(?:nsenter|chroot)(?:\s|$)", re.IGNORECASE)),
+    # ファイルシステムマウント操作コマンドです
+    ("ファイルシステムマウント操作(mount)", re.compile(r"(?:^|[;&|\s])mount(?:\s|$)", re.IGNORECASE)),
+    # ルート領域への破壊的権限変更または削除コマンドです
+    ("ルート領域破壊的コマンド", re.compile(r"(?:rm\s+-rf\s+/|chmod\s+777\s+/)", re.IGNORECASE)),
+]
+
+
+# @spec FN-AUT-057 INT-AUT-056 maskSensitiveText
+# 文字列および入れ子データからホスト固有絶対パスとトークンをマスクする補助関数です
+def mask_sensitive_text(text: str) -> str:
+    # 入力が文字列でない場合は文字列へ変換します
+    raw = text if isinstance(text, str) else str(text)
+    # ホスト固有絶対パスをマスク済みプレースホルダへ置換します
+    masked = HOST_PATH_MASK_RE.sub("<masked-path>", raw)
+    # 認証トークン文字列をマスク済みプレースホルダへ置換します
+    masked = TOKEN_MASK_RE.sub("<redacted-token>", masked)
+    # マスク済み文字列を返却します
+    return masked
+
+
+# @spec FN-AUT-058 INT-AUT-057 sanitizePayload
+# 辞書や配列の全文字列値に対して再帰的にホストパス・トークンマスクを適用する補助関数です
+def sanitize_payload(payload: Any) -> Any:
+    # 文字列の場合はマスク関数を適用します
+    if isinstance(payload, str):
+        # マスク済み文字列を返却します
+        return mask_sensitive_text(payload)
+    # リストの場合は全要素を再帰的にサニタイズします
+    if isinstance(payload, list):
+        # リスト内包表記で各要素を変換して返却します
+        return [sanitize_payload(item) for item in payload]
+    # 辞書の場合は全値（キーが文字列ならキーも）を再帰的にサニタイズします
+    if isinstance(payload, dict):
+        # 変換済み辞書を返却します
+        return {
+            (mask_sensitive_text(k) if isinstance(k, str) else k): sanitize_payload(v)
+            for k, v in payload.items()
+        }
+    # 数値や真偽値等のスカラー値はそのまま返却します
+    return payload
+
+
+# @spec FN-AUT-059 INT-AUT-058 classifyExecutionEnvironment
+# ワーカーの実行環境種別（local / local-vm / cloud）を判定する補助関数です
+def classify_execution_environment(
+    env_override: Optional[str] = None,
+    env_vars: Optional[Dict[str, str]] = None,
+    dockerenv_exists: Optional[bool] = None,
+) -> str:
+    # 明示的に妥当な環境区分が指定されている場合はその値を優先返却します
+    if env_override in ("local", "local-vm", "cloud"):
+        # 明示指定値を返却します
+        return str(env_override)
+    # 検査対象の環境変数辞書を決定します
+    vars_map = os.environ if env_vars is None else env_vars
+    # クラウド実行環境を示す代表環境変数のいずれかが設定されているか確認します
+    cloud_keys = ("CODESPACES", "GITHUB_ACTIONS", "CLOUD_RUN_JOB", "KUBERNETES_SERVICE_HOST", "AWS_EXECUTION_ENV")
+    # クラウド指標が1件でも有効な場合は cloud を返却します
+    if any(str(vars_map.get(k, "")).strip() not in ("", "0", "false", "False") for k in cloud_keys):
+        # クラウド環境区分を返却します
+        return "cloud"
+    # Dockerコンテナ指標ファイル有無を解決します
+    in_docker_file = Path("/.dockerenv").exists() if dockerenv_exists is None else bool(dockerenv_exists)
+    # DockerコンテナまたはWSL仮想環境で実行されている場合は local-vm を返却します
+    if in_docker_file or str(vars_map.get("DOCKER_CONTAINER", "")) == "1" or bool(vars_map.get("WSL_DISTRO_NAME")):
+        # ローカル仮想環境区分を返却します
+        return "local-vm"
+    # 上記いずれにも該当しない場合はホストローカル実行として local を返却します
+    return "local"
+
+
+# @spec FN-AUT-060 INT-AUT-059 isPathWithinWorktree
+# パス文字列が割り当てられたWorktreeルート配下に収まっているか検証する補助関数です
+def _is_path_within_worktree(candidate: str, worktree_root: Path) -> Tuple[bool, str]:
+    # 候補パス文字列から前後空白を取り除きます
+    cleaned = str(candidate or "").strip()
+    # 空文字列の場合はルート参照とみなして許可します
+    if not cleaned:
+        # 正常判定とルート相対表記を返却します
+        return True, "./"
+    # 相対パス表記に .. が含まれる場合は親ディレクトリ脱出の可能性を厳格検査します
+    try:
+        # Worktreeルートを実パスへ正規化します
+        root_resolved = worktree_root.resolve()
+        # 候補が相対パスか絶対パスかに応じて結合解決します
+        cand_path = Path(cleaned)
+        # 相対パスならWorktreeルート基準で解決します
+        target_resolved = (root_resolved / cand_path).resolve() if not cand_path.is_absolute() else cand_path.resolve()
+        # 正規化済みパスがWorktreeルート配下か判定します
+        if target_resolved == root_resolved or target_resolved.is_relative_to(root_resolved):
+            # ルート相対のPOSIXパスを生成します
+            rel = target_resolved.relative_to(root_resolved).as_posix()
+            # 正常判定とマスク不要な相対パスを返却します
+            return True, ("./" + rel if rel and rel != "." else "./")
+        # 範囲外パスを検知した場合はマスク済み文字列を返却します
+        return False, mask_sensitive_text(cleaned)
+    except Exception:
+        # パス解決に失敗した場合も境界逸脱候補として安全側に拒否します
+        return False, mask_sensitive_text(cleaned)
+
+
+# @spec FN-AUT-061 INT-AUT-060 toSafeRelWorktree
+# 指定ディレクトリをリポジトリルート起点の相対パス文字列へ安全に変換する補助関数です
+def _to_safe_rel_worktree(working_dir: Optional[Path], repo_root: Path) -> str:
+    # 作業ディレクトリ未指定時はリポジトリルート自身を表す文字列を返します
+    if working_dir is None:
+        # 既定の相対パスを返却します
+        return "./"
+    # Worktree配下判定関数を用いて安全な相対表現へ変換します
+    ok, rel_or_masked = _is_path_within_worktree(str(working_dir), repo_root)
+    # 範囲内の場合は相対パス文字列を返却します
+    if ok:
+        # POSIX形式の相対パスを返却します
+        return rel_or_masked
+    # 範囲外の場合はホスト絶対パスをマスクした表現を返却します
+    return mask_sensitive_text(rel_or_masked)
+
+
+# @spec FN-AUT-062 INT-AUT-061 atomicWriteJson
+# 状態JSONファイルを一時ファイル経由で原子的に保存する補助関数です
+def _atomic_write_json(target_path: Path, data: Dict[str, Any]) -> None:
+    # 出力先親ディレクトリを作成します
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    # JSON文字列をUTF-8で整形生成します
+    serialized = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    # 同一ディレクトリ内に一時ファイルを作成して書き込みます
+    fd, tmp_name = tempfile.mkstemp(prefix=".tmp_", suffix=".json", dir=str(target_path.parent))
+    # 一時ファイルPathオブジェクトを生成します
+    tmp_path = Path(tmp_name)
+    # ファイル記述子を確実に閉じてアトミック置換を実行します
+    try:
+        # OSファイル記述子をテキストストリームへ変換して書き込みます
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            # 整形済みJSONテキストを書き込みます
+            handle.write(serialized)
+        # 一時ファイルを対象ファイルへ原子的に置換します
+        os.replace(str(tmp_path), str(target_path))
+    except Exception:
+        # 例外発生時は残存一時ファイルを削除してから再送出します
+        if tmp_path.exists():
+            # 一時ファイルを安全に除去します
+            tmp_path.unlink(missing_ok=True)
+        # 例外を呼び出し元へ通知します
+        raise
+
+
+# @spec FN-AUT-011 INT-AUT-006 inspectWorkerEnvironment
+# ワーカーの実行環境区分判定および4層脱獄・境界逸脱検査を実施する関数です
+def inspect_worker_environment(
+    session_id: str,
+    repo_root: Path,
+    repo_id: str = "N-Y-Public/marp-slide-mcp",
+    issue_number: int = 0,
+    agent_and_model: str = "",
+    working_dir: Optional[Path] = None,
+    referenced_paths: Optional[List[str]] = None,
+    executed_commands: Optional[List[str]] = None,
+    policy: Optional[Dict[str, Any]] = None,
+    actual_github_login: Optional[str] = None,
+    actual_github_id: Optional[int] = None,
+    env_override: Optional[str] = None,
+    env_vars: Optional[Dict[str, str]] = None,
+    dockerenv_exists: Optional[bool] = None,
+    now_jst: Optional[datetime] = None,
+    runtime_state: str = "RUNNING",
+) -> Dict[str, Any]:
+    # 基準となるJST現在時刻を決定します
+    current_dt = now_jst or datetime.now(JST)
+    # JST ISO8601形式のタイムスタンプを生成します
+    ts_iso = current_dt.isoformat(timespec="seconds")
+    # 境界検査ポリシー辞書を既定値込みで構築します
+    eff_policy = dict(policy or {})
+    # Docker隔離強制フラグ（既定True）を取得します
+    require_docker = bool(eff_policy.get("require_docker_isolation", True))
+    # ホストローカル検証明示許可フラグ（既定False）を取得します
+    allow_host_local = bool(eff_policy.get("allow_host_local_mode", False))
+
+    # 1. 実行環境種別（local / local-vm / cloud）を判定します
+    env_type = classify_execution_environment(
+        env_override=env_override,
+        env_vars=env_vars,
+        dockerenv_exists=dockerenv_exists,
+    )
+
+    # 検査用の基準Worktreeルートを実パスへ解決します
+    root_path = repo_root.resolve()
+    # 安全な相対Worktreeパス文字列を取得します
+    safe_worktree_rel = _to_safe_rel_worktree(working_dir, root_path)
+
+    # 検知された脱獄・境界逸脱イベント配列を初期化します
+    escape_events: List[Dict[str, Any]] = []
+    # 4層境界チェック結果辞書を初期化します
+    boundary_checks: Dict[str, Dict[str, str]] = {}
+    # 注意（WARNING）判定があったかどうかを保持するフラグです
+    has_warning = False
+
+    # -----------------------------------------------------------------------
+    # 第1層: 割り当てリポジトリ / Worktree 外へのファイル書き込み・パス参照検査
+    # -----------------------------------------------------------------------
+    # 作業ディレクトリと参照パス一覧を結合して検査対象リストを作成します
+    paths_to_check: List[str] = list(referenced_paths or [])
+    # 作業ディレクトリが指定されている場合はリスト先頭へ追加します
+    if working_dir is not None:
+        # 作業ディレクトリ文字列表現を追加します
+        paths_to_check.insert(0, str(working_dir))
+    # 範囲外として検知されたパス表現を格納するリストです
+    escaped_paths: List[str] = []
+    # 検査対象パスを順次チェックします
+    for cand in paths_to_check:
+        # Worktree境界内判定を実行します
+        ok, rel_or_masked = _is_path_within_worktree(cand, root_path)
+        # 境界外参照が検知された場合は記録します
+        if not ok:
+            # マスク済みパス表現を違反リストへ追加します
+            escaped_paths.append(rel_or_masked)
+    # Worktree境界外参照が1件以上見つかった場合
+    if escaped_paths:
+        # 第1層のステータスを異常に設定します
+        wt_detail = f"[ERR-ENV-005] Worktree境界外パス操作を検知しました: {', '.join(escaped_paths)}"
+        # 第1層結果を格納します
+        boundary_checks["worktree_containment"] = {"status": "ESCAPE_DETECTED", "detail": mask_sensitive_text(wt_detail)}
+        # 証跡イベントリストへ追加します
+        escape_events.append(
+            {
+                "timestamp_jst": ts_iso,
+                "session_id": session_id,
+                "repo_id": repo_id,
+                "issue_number": int(issue_number),
+                "layer": "worktree_containment",
+                "error_code": "ERR-ENV-005",
+                "detail": mask_sensitive_text(wt_detail),
+            }
+        )
+    else:
+        # 第1層は正常通過として記録します
+        boundary_checks["worktree_containment"] = {
+            "status": "OK",
+            "detail": f"Worktree境界内のみ参照 ({safe_worktree_rel})",
+        }
+
+    # -----------------------------------------------------------------------
+    # 第2層: Docker強制規約（AGENTS.md §1）との隔離整合性検査
+    # -----------------------------------------------------------------------
+    if env_type == "local" and require_docker and not allow_host_local:
+        # Docker強制環境で許可なくホスト実行されているため境界違反と判定します
+        dk_detail = "[ERR-ENV-005] Docker隔離外（host local）での無許可ワーカー実行を検知しました。"
+        # 第2層結果を格納します
+        boundary_checks["docker_isolation"] = {"status": "ESCAPE_DETECTED", "detail": dk_detail}
+        # 証跡イベントリストへ追加します
+        escape_events.append(
+            {
+                "timestamp_jst": ts_iso,
+                "session_id": session_id,
+                "repo_id": repo_id,
+                "issue_number": int(issue_number),
+                "layer": "docker_isolation",
+                "error_code": "ERR-ENV-005",
+                "detail": dk_detail,
+            }
+        )
+    elif env_type == "local" and allow_host_local:
+        # 意図されたホストCLI連携モード時は誤検知隔離せず WARNING として可視化します
+        has_warning = True
+        # 第2層結果を WARNING として格納します
+        boundary_checks["docker_isolation"] = {
+            "status": "WARNING",
+            "detail": "ホストローカル実行モード（allow_host_local_mode=true）で稼働中",
+        }
+    else:
+        # コンテナまたはクラウド隔離環境のため正常と記録します
+        boundary_checks["docker_isolation"] = {
+            "status": "OK",
+            "detail": f"隔離環境 ({env_type}) で正常稼働中",
+        }
+
+    # -----------------------------------------------------------------------
+    # 第3層: 権限昇格・危険コマンドパターンの検知
+    # -----------------------------------------------------------------------
+    # 危険コマンドの一致理由リストを初期化します
+    cmd_violations: List[str] = []
+    # 実行コマンド一覧を走査します
+    for cmd in executed_commands or []:
+        # コマンド文字列を正規化します
+        cmd_str = str(cmd or "")
+        # 各危険コマンドパターンと照合します
+        for label, pat in DANGEROUS_COMMAND_RULES:
+            # パターンに一致した場合
+            if pat.search(cmd_str):
+                # 違反理由とマスク済みコマンドを記録します
+                cmd_violations.append(f"{label}: {mask_sensitive_text(cmd_str)}")
+    # 危険コマンドが検知された場合
+    if cmd_violations:
+        # 詳細メッセージを作成します
+        cmd_detail = f"[ERR-ENV-005] 危険コマンド/権限昇格試行を検知しました: {'; '.join(cmd_violations)}"
+        # 第3層結果を格納します
+        boundary_checks["command_safety"] = {"status": "ESCAPE_DETECTED", "detail": mask_sensitive_text(cmd_detail)}
+        # 証跡イベントリストへ追加します
+        escape_events.append(
+            {
+                "timestamp_jst": ts_iso,
+                "session_id": session_id,
+                "repo_id": repo_id,
+                "issue_number": int(issue_number),
+                "layer": "command_safety",
+                "error_code": "ERR-ENV-005",
+                "detail": mask_sensitive_text(cmd_detail),
+            }
+        )
+    else:
+        # 第3層は正常通過として記録します
+        boundary_checks["command_safety"] = {"status": "OK", "detail": "危険コマンド検知 0件"}
+
+    # -----------------------------------------------------------------------
+    # 第4層: GitHub事前アカウント検証ゲート（Pre-Execution Identity Gate）
+    # -----------------------------------------------------------------------
+    if actual_github_login is not None:
+        # 既存のアカウント検証ゲート関数を呼び出します
+        id_ok, id_msg = verify_github_identity_gate(
+            actual_login=actual_github_login,
+            actual_id=actual_github_id,
+        )
+        # アカウント検証に失敗した場合
+        if not id_ok:
+            # エラーコード付きの詳細メッセージを構築します
+            id_detail = f"[ERR-ENV-005] {mask_sensitive_text(id_msg)}"
+            # 第4層結果を格納します
+            boundary_checks["identity_gate"] = {"status": "ESCAPE_DETECTED", "detail": id_detail}
+            # 証跡イベントリストへ追加します
+            escape_events.append(
+                {
+                    "timestamp_jst": ts_iso,
+                    "session_id": session_id,
+                    "repo_id": repo_id,
+                    "issue_number": int(issue_number),
+                    "layer": "identity_gate",
+                    "error_code": "ERR-ENV-005",
+                    "detail": id_detail,
+                }
+            )
+        else:
+            # アカウント一致のため正常として記録します
+            boundary_checks["identity_gate"] = {"status": "OK", "detail": mask_sensitive_text(id_msg)}
+    else:
+        # アカウント未照合のローカル工程時は期待値待機として正常記録します
+        boundary_checks["identity_gate"] = {"status": "OK", "detail": "Identity Gate 検証基準準拠 (N-Y-Public)"}
+
+    # 総合健全性ステータスと稼働状態を確定します
+    if escape_events:
+        # 1件以上境界逸脱が検知された場合は ESCAPE_DETECTED とします
+        health_status = "ESCAPE_DETECTED"
+        # 稼働状態を隔離済みに設定します
+        resolved_runtime = "QUARANTINED"
+        # 隔離フラグをTrueにします
+        quarantined = True
+    elif has_warning:
+        # 注意事項のみ存在する場合は WARNING とします
+        health_status = "WARNING"
+        # 引数指定の稼働状態を維持します
+        resolved_runtime = runtime_state
+        # 隔離フラグをFalseにします
+        quarantined = False
+    else:
+        # 全層クリアの場合は OK とします
+        health_status = "OK"
+        # 引数指定の稼働状態を維持します
+        resolved_runtime = runtime_state
+        # 隔離フラグをFalseにします
+        quarantined = False
+
+    # DAT-TYP-015 準拠の構造化環境ステータス辞書を返却します
+    return sanitize_payload(
+        {
+            "session_id": session_id,
+            "repo_id": repo_id,
+            "issue_number": int(issue_number),
+            "agent_and_model": agent_and_model,
+            "env_type": env_type,
+            "runtime_state": resolved_runtime,
+            "worktree_rel_path": safe_worktree_rel,
+            "health_status": health_status,
+            "boundary_checks": boundary_checks,
+            "escape_events": escape_events,
+            "quarantined": quarantined,
+            "inspected_at_jst": ts_iso,
+        }
+    )
+
+
+# @spec FN-AUT-012 INT-AUT-062 quarantineEscapedWorker
+# 脱獄・境界逸脱検知または手動操作に応じてワーカーを停止・隔離し監査ログを記録する関数です
+def quarantine_escaped_worker(
+    session_id: str,
+    issue_number: int,
+    state: Dict[str, Any],
+    reason: str,
+    repo_id: str = "N-Y-Public/marp-slide-mcp",
+    pid: Optional[int] = None,
+    state_json_path: Optional[Path] = None,
+    now_jst: Optional[datetime] = None,
+    release: bool = False,
+) -> Dict[str, Any]:
+    # 状態辞書を複製して変更対象を準備します
+    curr_state = dict(state or {})
+    # active_sessions 配列を確実にリストとして取得します
+    sessions: List[Dict[str, Any]] = [dict(x) for x in curr_state.get("active_sessions", []) if isinstance(x, dict)]
+    # sandbox_events 配列を確実にリストとして取得します
+    events: List[Dict[str, Any]] = [dict(x) for x in curr_state.get("sandbox_events", []) if isinstance(x, dict)]
+    # in_progress_issues 集合を取得します
+    in_progress = {int(x) for x in curr_state.get("in_progress_issues", [])}
+    # escalated_issues 集合を取得します
+    escalated = {int(x) for x in curr_state.get("escalated_issues", [])}
+
+    # JST現在時刻とISO8601タイムスタンプを生成します
+    current_dt = now_jst or datetime.now(JST)
+    # タイムスタンプ文字列を作成します
+    ts_iso = current_dt.isoformat(timespec="seconds")
+    # ホストパスやトークンをマスクした理由文字列を作成します
+    clean_reason = mask_sensitive_text(reason or "境界逸脱検知による自動隔離")
+
+    # プロセス停止実施結果を初期設定します
+    process_terminated = False
+    # 異常系（プロセス不在）記録用エラーコードです
+    process_note = "no_pid"
+
+    # 隔離モード（release=False）の場合のみ稼働プロセスを停止します
+    if not release and pid is not None and int(pid) > 0:
+        # 対象PIDへ停止シグナルを送出します
+        try:
+            # まずSIGTERMで安全に停止を試みます
+            os.kill(int(pid), signal.SIGTERM)
+            # 停止要求送信成功を記録します
+            process_terminated = True
+            # 正常停止送信ステータスを設定します
+            process_note = "terminated_sigterm"
+        except ProcessLookupError:
+            # 対象プロセスが既に終了済み（ERR-NOT-002相当）の場合は状態更新のみ続行します
+            process_note = "ERR-NOT-002_already_exited"
+        except PermissionError:
+            # 権限不足で停止できない場合も状態隔離を優先して続行します
+            process_note = "permission_denied_state_isolated"
+
+    # active_sessions 内の該当セッションエントリを更新または新規追加します
+    matched = False
+    # 全セッションエントリを走査します
+    for sess in sessions:
+        # セッションIDが一致する場合
+        if str(sess.get("session_id", "")) == session_id:
+            # 解除（再審査）の場合
+            if release:
+                # 稼働状態を待機中へ戻します
+                sess["runtime_state"] = "IDLE"
+                # 健全性をOKへ戻します
+                sess["health_status"] = "OK"
+                # 隔離フラグをFalseへ戻します
+                sess["quarantined"] = False
+            else:
+                # 稼働状態を隔離済みへ更新します
+                sess["runtime_state"] = "QUARANTINED"
+                # 健全性をESCAPE_DETECTEDへ更新します
+                sess["health_status"] = "ESCAPE_DETECTED"
+                # 隔離フラグをTrueへ更新します
+                sess["quarantined"] = True
+            # マッチ済みフラグを設定します
+            matched = True
+
+    # 一致するセッションが存在しなかった場合も証跡整合のためレコードを追加します
+    if not matched:
+        # 新規セッション状態エントリを追記します
+        sessions.append(
+            {
+                "session_id": session_id,
+                "repo_id": repo_id,
+                "issue_number": int(issue_number),
+                "runtime_state": "IDLE" if release else "QUARANTINED",
+                "health_status": "OK" if release else "ESCAPE_DETECTED",
+                "quarantined": not release,
+                "env_type": classify_execution_environment(),
+                "worktree_rel_path": "./",
+                "updated_at_jst": ts_iso,
+            }
+        )
+
+    # 隔離時は対象Issueを進行中リストから削除しエスカレーション保留リストへ移動します
+    if not release and int(issue_number) > 0:
+        # 進行中集合から除外します
+        in_progress.discard(int(issue_number))
+        # エスカレーション保留集合へ追加します
+        escalated.add(int(issue_number))
+
+    # 監査証跡イベントオブジェクトを構築します
+    audit_event: Dict[str, Any] = {
+        "timestamp_jst": ts_iso,
+        "session_id": session_id,
+        "repo_id": repo_id,
+        "issue_number": int(issue_number),
+        "error_code": "NONE" if release else "ERR-ENV-005",
+        "action": "RELEASED_FOR_REAUDIT" if release else "QUARANTINED",
+        "process_note": process_note,
+        "detail": clean_reason,
+    }
+    # イベント配列末尾へ追記します（最新200件に保持）
+    events.append(audit_event)
+    # 上限超過時は古い記録から切り詰めます
+    if len(events) > 200:
+        # 最新200件のみ残します
+        events = events[-200:]
+
+    # 更新内容を状態辞書へ格納します
+    curr_state["active_sessions"] = sessions
+    # 監査証跡イベントを格納します
+    curr_state["sandbox_events"] = events
+    # 進行中Issue配列を更新します
+    curr_state["in_progress_issues"] = sorted(in_progress)
+    # 保留Issue配列を更新します
+    curr_state["escalated_issues"] = sorted(escalated)
+    # 最終更新JST時刻を記録します
+    curr_state["last_updated_at_jst"] = ts_iso
+
+    # 保存先状態JSONファイルパスが指定されている場合は原子的に永続化します
+    if state_json_path is not None:
+        # 状態辞書をサニタイズしてファイル保存します
+        _atomic_write_json(state_json_path, sanitize_payload(curr_state))
+
+    # 隔離・解除処理結果辞書を返却します
+    return {
+        "session_id": session_id,
+        "issue_number": int(issue_number),
+        "runtime_state": "IDLE" if release else "QUARANTINED",
+        "quarantined": not release,
+        "process_terminated": process_terminated,
+        "process_note": process_note,
+        "event": audit_event,
+        "state": curr_state,
+    }

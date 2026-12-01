@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 
+# @spec FN-AUT-016 INT-AUT-012 collectBacklogSummary
 # バックログディレクトリ（todo / in_progress / done）からPBI情報を収集する補助関数です
 def collect_backlog_summary(repo_root: Path) -> Dict[str, List[Dict[str, str]]]:
     # 状態別のPBIリスト格納辞書を初期化します
@@ -69,6 +70,7 @@ def collect_backlog_summary(repo_root: Path) -> Dict[str, List[Dict[str, str]]]:
     return summary
 
 
+# @spec FN-AUT-017 INT-AUT-013 renderTemplateText
 # テンプレート文字列内の {{KEY}} プレースホルダを辞書値で置換する補助関数です
 def render_template_text(template_text: str, replacements: Dict[str, str]) -> str:
     # 結果文字列をテンプレート初期値で設定します
@@ -83,6 +85,7 @@ def render_template_text(template_text: str, replacements: Dict[str, str]) -> st
     return rendered
 
 
+# @spec FN-AUT-018 INT-AUT-014 resolveDailySlot
 # 指定時刻（07:30 / 11:50 / 18:00 等）から日報スロット情報を解決する補助関数です
 def resolve_daily_slot(time_jst: str, config: Dict[str, Any]) -> Tuple[str, str, str, str]:
     # 設定ファイル内のスロットマッピングを取得します
@@ -107,7 +110,7 @@ def resolve_daily_slot(time_jst: str, config: Dict[str, Any]) -> Tuple[str, str,
     return "evening", "PM", "夕刊", "18:00"
 
 
-# @spec FN-AUT-004 generateDailyAndWeeklyReports
+# @spec FN-AUT-004 INT-AUT-002 generateDailyAndWeeklyReports
 # スケジュール設定と正本テンプレートに基づき日報および週報を生成する関数です
 def generate_daily_and_weekly_reports(
     repo_root: Path,
@@ -379,6 +382,8 @@ def generate_daily_and_weekly_reports(
             "MANAGEMENT_ESCALATION": str(
                 ctx.get("management_escalation", "特になし（計画通り自律運用中）")
             ),
+            # メンテナー・マネジメントコメント初期値です
+            "MAINTAINER_FEEDBACK": str(ctx.get("maintainer_feedback", "【未記入】")),
         }
 
         # 週報テンプレートを読み込んで置換を実行します
@@ -411,6 +416,7 @@ def generate_daily_and_weekly_reports(
     }
 
 
+# @spec FN-AUT-019 INT-AUT-015 generateReportsMain
 # CLIエントリポイント関数です
 def main(argv: Optional[List[str]] = None) -> int:
     # コマンドライン引数パーサーを初期化します

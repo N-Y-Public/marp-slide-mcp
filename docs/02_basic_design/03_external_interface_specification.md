@@ -2,9 +2,9 @@
 id: DOC-BD-003
 title: 外部I/F仕様書
 doc_type: basic_design
-version: 1.3.0
+version: 1.4.0
 status: Approved
-date: 2026-11-10
+date: 2026-11-29
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -35,6 +35,7 @@ tags:
 | 1.1.0 | 2026-11-07 | PBI-019 | 24H365D自律開発統制CLI（EXT-CLI-003）および日報・週報生成CLI（EXT-CLI-004）の追加 |
 | 1.2.0 | 2026-11-09 | PBI-022 | 常駐PythonオーケストレーターデーモンCLI（EXT-CLI-005）の追加 |
 | 1.3.0 | 2026-11-10 | PBI-023 | EXT-CLI-005へのCLIエージェントプロバイダ指定（`--agent-provider`）およびシミュレーション指定（`--simulate-workers`）の追加 |
+| 1.4.0 | 2026-11-29 | PBI-027 | 24H365D運用監視GUIサーバーCLI（EXT-CLI-006）、HTTP/SSE API（EXT-AUT-001〜EXT-AUT-004）、およびエラーコード（ERR-VAL-006, ERR-ENV-005）の追加（Approved） |
 
 # 2 外部インターフェース
 
@@ -293,6 +294,102 @@ tags:
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-CLI-005-OUT01` | デーモン実行サマリー | 実行されたサイクル数、生成レポート一覧、完了Issue一覧、保留Issue一覧、およびPR出力パスを含むJSON結果 | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
 
+## 2.14 EXT-CLI-006 autonomous_gui_server
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `FNC-014` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 24H365D自律開発運用監視GUIサーバー（HTTP静的SPA配信およびJSON/SSE API）をローカルループバックまたはDocker公開ポート上で起動する |
+| 前提条件 | Dockerコンテナ内のPython 3実行環境および `scripts/autonomous_config.json` が存在すること |
+
+### 2.14.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `EXT-CLI-006-IN01` | GUIサーバー起動オプション | バインドアドレス（既定 `127.0.0.1`）、ポート番号（既定 `8787`）、設定ファイルパス、および状態JSONパス（確定済み仕様: ASM-002） | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
+
+### 2.14.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `EXT-CLI-006-OUT01` | GUIサーバー起動情報 | リッスンURL、認証トークン有効化状態、および登録リポジトリ一覧を含む起動ログ | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
+
+## 2.15 EXT-AUT-001 get_ops_overview_api
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `FNC-014` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `GET /api/v1/overview` によりマルチリポジトリ横断または指定リポジトリの残存Issue・PR状態・各工程・担当ロール・使用モデル・経過時間およびKPIサマリーを取得する |
+| 前提条件 | GUIサーバーが稼働しており、Origin検証および任意トークン認証を通過していること |
+
+### 2.15.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `EXT-AUT-001-IN01` | 対象リポジトリフィルタ | クエリパラメータ `repo`（`ALL` または `owner/repo`） | 任意 | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012]] |
+
+### 2.15.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `EXT-AUT-001-OUT01` | 運用オーバービューJSON | KPIサマリー、リポジトリ一覧、およびIssue・PRパイプラインカード配列 | 必須 | [[06_data_structure_specification#2.13 DAT-TYP-013 IssuePipelineCard|DAT-TYP-013]] |
+
+## 2.16 EXT-AUT-002 reports_and_reply_api
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `FNC-014` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `GET /api/v1/reports` により日報・週報一覧と本文を取得し、`POST /api/v1/reports/{report_id}/reply` によりメンテナーコメントおよび指示タグをMarkdownへ追記保存して `daemon_state.json` へ即時反映する |
+| 前提条件 | `docs/reports/` 配下にレポートディレクトリが存在し、送信本文がUTF-8文字列であること |
+
+### 2.16.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `EXT-AUT-002-IN01` | レポート種別フィルタ | クエリパラメータ `type`（`all` / `daily` / `weekly`）および対象 `report_id` | 任意 | [[06_data_structure_specification#2.14 DAT-TYP-014 ReportSummaryAndReply|DAT-TYP-014]] |
+| `EXT-AUT-002-IN02` | 返答コメントペイロード | メンテナーコメント本文および任意指示タグ（`[APPROVE: ...]`, `[REJECT: ...]`, `[PRIORITY: #xx]`） | 必須 | [[06_data_structure_specification#2.14 DAT-TYP-014 ReportSummaryAndReply|DAT-TYP-014]] |
+
+### 2.16.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `EXT-AUT-002-OUT01` | レポート一覧・返答同期結果 | 更新済みレポートサマリー、返答ステータス、および更新後の承認・却下・優先順序配列 | 必須 | [[05_file_format_specification#2.6 DAT-FIL-006 AutonomousReportMarkdownFile|DAT-FIL-006]] |
+
+## 2.17 EXT-AUT-003 environment_sandbox_api
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `FNC-014` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `GET /api/v1/environments` により実行環境区分・4層境界検査結果・監査証跡ログを取得し、`POST /api/v1/environments/{session_id}/quarantine` により対象ワーカーを手動隔離または再審査する |
+| 前提条件 | ワーカーセッションまたは履歴情報が状態管理データに記録されていること |
+
+### 2.17.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `EXT-AUT-003-IN01` | 対象セッションおよび操作指定 | 環境区分フィルタ、`session_id`、および隔離・再審査アクション指定 | 任意 | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015]] |
+
+### 2.17.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `EXT-AUT-003-OUT01` | 環境・隔離ステータス一覧 | 全ワーカーの実行環境区分、4層境界チェック結果、健全性ステータス、およびマスク済み証跡ログ | 必須 | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015]] |
+
+## 2.18 EXT-AUT-004 realtime_events_and_config_api
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `FNC-014` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `GET /api/v1/events`（Server-Sent Events）で状態変更・脱獄アラートをリアルタイム配信し、`GET /api/v1/config` および `PUT /api/v1/config/repositories` でマルチリポジトリ設定とセキュリティ設定を参照・更新する |
+| 前提条件 | 入力パラメータにホスト絶対パスや秘密鍵が含まれず、Origin検証に合格していること |
+
+### 2.18.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `EXT-AUT-004-IN01` | 設定・購読パラメータ | SSE購読対象リポジトリ、またはマルチリポジトリ・並行上限・プロバイダ設定JSON | 任意 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
+
+### 2.18.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `EXT-AUT-004-OUT01` | SSEイベントまたは設定応答 | 差分更新イベントストリームまたは現在の設定JSON | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
+
 # 3 エラー体系
 
 ## 3.1 エラーコード表
@@ -303,4 +400,6 @@ tags:
 | `ERR-RNG-003` | 範囲外エラー | ページ番号がスライド総数を超過または2未満 | ページ番号が範囲外です | `insert_slide`, `update_slide`, `delete_slide` |
 | `ERR-ENV-004` | 環境実行エラー | Chromiumバイナリの探索失敗 | ブラウザ実行環境が見つかりません | `export_to_pdf`, `EXT-CLI-002` |
 | `ERR-VAL-005` | 自己承認・ゲート審査違反エラー | Stage A起票エージェントとStage A→B審査エージェントが同一、またはPBI審査基準不適合 | 独立レビュアーによるゲート審査要件を満たしていません | `EXT-CLI-003` |
+| `ERR-VAL-006` | GUIアクセス・入力検証違反エラー | 認証トークン不一致、不許可Origin/CSRF検出、またはレポートID・パスへのトラバーサル試行 | アクセスが拒否されました（認証または入力値が不正です） | `EXT-AUT-001`〜`EXT-AUT-004` |
+| `ERR-ENV-005` | 実行環境境界逸脱・脱獄検知エラー | Worktree外パス参照、Docker隔離不整合、危険コマンド検知、またはアカウント検証ゲート違反 | 実行環境の境界逸脱を検知したためワーカーを停止・隔離しました | `EXT-CLI-005`, `EXT-AUT-003` |
 | `ERR-SYS-999` | 上記以外（未定義エラー） | 上記のいずれにも該当しない想定外の例外 | 内部エラーが発生しました | 全I/F |

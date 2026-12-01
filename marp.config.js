@@ -9,6 +9,7 @@ export default {
     html: true,
   },
   // カスタムエンジンの初期化関数を定義します
+  // @spec INT-ENG-001 marpEnginePlugin
   engine: function(opts) {
     // HTMLタグの許可オプションをエンジンオプションにも明示的に設定します
     opts.html = true;
@@ -20,7 +21,7 @@ export default {
     
     // Markdown-itのプラグインを登録してMarpの変換処理を拡張します
     marp.use((md) => {
-      // @spec FN-ENG-001 marpTocPlugin
+      // @spec FN-ENG-001 INT-ENG-003 marpTocPlugin
       // 1. 目次（TOC）スライドの自動生成ルールをディレクティブ解析直後（SVGラッパーや属性適用より前）に追加します
       md.core.ruler.after('marpit_directives_parse', 'marp_toc', (state) => {
         // インラインモード（ヘッダー・フッター内部のパース時など）の場合は処理をスキップします
@@ -175,6 +176,7 @@ export default {
             }
           }
 
+          // @spec FN-ENG-003 INT-ENG-002 cloneToken
           // トークンを正しく複製するためのヘルパー関数を定義します
           const cloneToken = (t) => {
             // 同一タイプ・タグ・ネストレベルでトークンを新規インスタンス化します
@@ -448,7 +450,7 @@ export default {
         }
       });
       
-      // @spec FN-ENG-002 tableCodeResizePlugin
+      // @spec FN-ENG-002 INT-ENG-004 tableCodeResizePlugin
       // 2. 表やコードブロックの静的自動リサイズルールをパーサーに追加します
       md.core.ruler.push('auto_resize_static', (state) => {
         // 現在処理中のスライドIDカウンターを初期化します

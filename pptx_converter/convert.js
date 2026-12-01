@@ -57,6 +57,7 @@ const PX_TO_PT = 0.75;
 // 画像パスおよびSVG解決の補助関数
 // ==============================================================================
 
+// @spec FN-PPT-003 INT-PPT-003 resolveLocalOrDataImage
 // ブラウザから取得した画像URL（file://, data:, 相対パス等）をローカルファイルパスまたはData URIへ正規化する関数です
 function resolveLocalOrDataImage(rawSrc, baseDir) {
     // ソース文字列が空の場合はnullを返します
@@ -119,7 +120,7 @@ function resolveLocalOrDataImage(rawSrc, baseDir) {
 // ==============================================================================
 // メイン変換処理関数
 // ==============================================================================
-// @spec FN-PPT-001 convertToPptx
+// @spec FN-PPT-001 INT-PPT-001 convertToPptx
 async function main() {
     // 非対話パイプ実行時（execFile等）に標準入力ストリームが開いたまま待機するのを防ぐため即座に破棄します
     if (process.stdin && typeof process.stdin.destroy === 'function') {
@@ -377,6 +378,7 @@ async function main() {
             // スタイル変更後のレイアウト再計算とResizeObserver（marp-auto-scaling等）の完了を2フレーム待機します
             await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
 
+            // @spec FN-PPT-004 INT-PPT-004 rgbToHex
             // RGB/RGBA形式およびCSS Color 4形式のカラー文字列を6桁の16進数HEX（例: '1F497D'）へ変換する補助関数です
             const rgbToHex = (rgb) => {
                 // 未定義や透明の場合はnullを返します
@@ -427,8 +429,10 @@ async function main() {
             // プレースホルダートークンと構造化MathMLツリーの対応マップです
             const mathMap = {};
 
+            // @spec FN-PPT-005 INT-PPT-005 extractMathTree
             // MathJaxのSVG内にある <g data-mml-node="..."> または標準 <math> DOMから構造化MathMLツリーを抽出する関数です
             const extractMathTree = (containerEl) => {
+                // @spec FN-PPT-006 INT-PPT-006 getCharFromDataC
                 // MathJaxの path[data-c] からUnicode文字を復元する補助関数です
                 const getCharFromDataC = (el) => {
                     // data-c属性値を取得します
@@ -446,6 +450,7 @@ async function main() {
                 const mathEl = containerEl.tagName.toLowerCase() === 'math' ? containerEl : containerEl.querySelector('math');
                 // <math>要素が見つかった場合
                 if (mathEl) {
+                    // @spec FN-PPT-007 INT-PPT-007 walkStandardMml
                     // 標準MathMLノードを再帰的にシリアライズする関数です
                     const walkStandardMml = (node) => {
                         // タグ名を小文字で取得します
@@ -476,10 +481,12 @@ async function main() {
                     : containerEl.querySelector('[data-mml-node="math"]');
                 // MathJaxのMMLルートが見つかった場合
                 if (mmlRoot) {
+                    // @spec FN-PPT-008 INT-PPT-008 walkMjxMml
                     // data-mml-node階層を再帰的に走査してMathMLツリーを構築する関数です
                     const walkMjxMml = (gNode) => {
                         // data-mml-node属性名（mi, mn, mo, mfrac, msqrt, msup, msub, msubsup, mrow等）を取得します
                         const mmlTag = gNode.getAttribute('data-mml-node');
+                        // @spec FN-PPT-009 INT-PPT-009 findDirectMmlChildren
                         // 直下または子孫のdata-mml-node要素を収集する関数です
                         const findDirectMmlChildren = (parent) => {
                             // 結果配列です
@@ -551,6 +558,7 @@ async function main() {
                 return { tree: null, tex: (containerEl.textContent || '').trim() };
             };
 
+            // @spec FN-PPT-010 INT-PPT-010 registerMathElement
             // 数式要素（mjx-container または .katex または math）を登録し、プレースホルダートークン文字列を発行する関数です
             const registerMathElement = (el) => {
                 // カウンターをインクリメントします
@@ -565,8 +573,10 @@ async function main() {
                 return token;
             };
 
+            // @spec FN-PPT-011 INT-PPT-011 extractCleanText
             // 要素からインラインテキスト（数式トークン置換・<br>改行維持・太字/コード等のラン情報またはプレーン文字列）を抽出する補助関数です
             const extractCleanText = (rootEl) => {
+                // @spec FN-PPT-012 INT-PPT-012 walkTextDom
                 // ノードを再帰的に走査して文字列を組み立てます
                 const walk = (node) => {
                     // テキストノード（nodeType === 3）の場合
@@ -615,6 +625,7 @@ async function main() {
                 return walk(rootEl).replace(/[ \t]+\n/g, '\n').replace(/\n[ \t]+/g, '\n').trim();
             };
 
+            // @spec FN-PPT-013 INT-PPT-013 getEffectiveFontSizePx
             // 要素の画面上の見た目（marp-auto-scaling等のSVGスケーリングを含む）に一致するフォントサイズ（px）を取得する関数です
             const getEffectiveFontSizePx = (el) => {
                 // 計算済みスタイルから基本フォントサイズを取得します
@@ -637,6 +648,7 @@ async function main() {
                 return fs;
             };
 
+            // @spec FN-PPT-014 INT-PPT-014 getTightTextRect
             // DOM Rangeを用いて要素内部で実際に描画されているテキスト文字列のタイトな外接矩形と行数を取得する関数です
             const getTightTextRect = (el) => {
                 // フォールバック用に要素全体のバウンディングボックスを取得します
@@ -702,6 +714,7 @@ async function main() {
                 };
             };
 
+            // @spec FN-PPT-015 INT-PPT-015 estimateMeiryoSingleLineWidth
             // Windows PowerPointのメイリオ（Meiryo）フォントで描画した際の1行あたりの必要横幅（px）を推定する関数です
             const estimateMeiryoSingleLineWidth = (text, fontSizePx, isBold) => {
                 // 改行で文字列を行単位に分割します
@@ -731,6 +744,7 @@ async function main() {
                 return Math.ceil(maxW) + 6;
             };
 
+            // @spec FN-PPT-016 INT-PPT-016 estimateWrappedLinesCount
             // メイリオ（Meiryo）または等幅フォント（Consolas）で指定横幅（availWidthPx）内にテキストを描画した際の折り返し総行数を厳密に推定する関数です
             const estimateWrappedLinesCount = (text, fontSizePx, availWidthPx, isBold, isMonospace = false) => {
                 // 有効な横幅（最低20px）を確保します
@@ -768,6 +782,7 @@ async function main() {
                 return Math.max(1, totalLines);
             };
 
+            // @spec FN-PPT-017 INT-PPT-017 getNextSiblingTopBoundaryPx
             // 同一親コンテナ内で対象要素（el）の直下に配置されている次の可視ブロック要素の上端Y座標（スライド相対px）を取得する関数です
             const getNextSiblingTopBoundaryPx = (el, slide, slideRect) => {
                 // デフォルトの下限境界（出典h5の上端645px、またはフッター帯手前672px）を設定します
@@ -820,6 +835,7 @@ async function main() {
                 return boundaryY;
             };
 
+            // @spec FN-PPT-018 INT-PPT-018 rasterizeAvatarToPngDataUrl
             // 会話アバター画像またはデフォルトシルエットアイコンをCanvas上で角丸・背景色付きのPNG Data URIへラスタライズする関数です
             const rasterizeAvatarToPngDataUrl = (avatarImg, bgHexColor) => {
                 // 2倍解像度（160x160px）で鮮明に描画するためのキャンバスサイズを定義します
@@ -931,6 +947,7 @@ async function main() {
                 return canvas.toDataURL('image/png');
             };
 
+            // @spec FN-PPT-019 INT-PPT-019 getContainedImageRect
             // コンテンツ画像（<img>）のobject-fit: contain実描画領域とPowerPoint互換画像ソースを取得する補助関数です
             const getContainedImageRect = (imgEl, slideRect) => {
                 // 画像要素のバウンディングボックスを取得します
@@ -977,6 +994,7 @@ async function main() {
                 return { x: fitX, y: fitY, w: fitW, h: fitH, src: imgSrc };
             };
 
+            // @spec FN-PPT-020 INT-PPT-020 extractListItems
             // リスト要素（<ul> / <ol>）から階層付き箇条書きアイテム配列を抽出する関数です
             const extractListItems = (listEl, level = 0) => {
                 // 結果アイテム配列を初期化します
@@ -1114,6 +1132,7 @@ async function main() {
                 return items;
             };
 
+            // @spec FN-PPT-021 INT-PPT-021 extractCodeRuns
             // コードブロック（<pre> / <marp-pre>）からシンタックスハイライト色を保持したテキストラン配列を抽出する関数です
             const extractCodeRuns = (preEl) => {
                 // 内部のcode要素（なければpre自身）を対象とします
@@ -1123,6 +1142,7 @@ async function main() {
                 // ラン配列を初期化します
                 const runs = [];
 
+                // @spec FN-PPT-022 INT-PPT-022 walkCode
                 // ノードを再帰走査して色付きテキストランを収集します
                 const walkCode = (node, inheritedColor, inheritedBold) => {
                     // テキストノードの場合
@@ -1171,6 +1191,7 @@ async function main() {
                 return runs;
             };
 
+            // @spec FN-PPT-023 INT-PPT-023 extractTableData
             // HTMLの <table> 要素からPptxGenJSの addTable 用の行・セル構造および寸法・スタイルを抽出する関数です
             const extractTableData = (tableEl, slideRect) => {
                 // テーブル全体の矩形を取得します
@@ -1374,6 +1395,7 @@ async function main() {
                 };
             };
 
+            // @spec FN-PPT-024 INT-PPT-024 extractMermaidPrimitives
             // MermaidのSVG要素（div.mermaid > svg）を個別のネイティブPowerPoint図形・コネクタ線・テキストボックスへ分解抽出する関数です
             const extractMermaidPrimitives = (mermaidContainer, slideRect) => {
                 // 内部のsvg要素を取得します
@@ -1871,6 +1893,7 @@ async function main() {
                 return primitives;
             };
 
+            // @spec FN-PPT-025 INT-PPT-025 processContentBlock
             // 通常のブロック要素（p, ul, ol, pre, blockquote, table, div.mermaid等）を解析してスライド要素配列へ追加する関数です
             const processContentBlock = (el, headerTag, slide, slideRect, slideObj) => {
                 // 要素のタグ名を小文字で取得します
@@ -2149,6 +2172,7 @@ async function main() {
                         const blockTagSet = new Set(['p', 'ul', 'ol', 'pre', 'marp-pre', 'table', 'blockquote', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
                         // 連続するインラインノード群を一時保持する配列です
                         let inlineNodes = [];
+                        // @spec FN-PPT-026 INT-PPT-026 flushInlineNodes
                         // 蓄積されたインラインノード群を1つのテキストボックスとして出力する補助関数です
                         const flushInlineNodes = () => {
                             // インラインノードが空なら何もしません
@@ -2765,6 +2789,7 @@ async function main() {
                         // リストに許容される最大縦幅（px）を算出します
                         const availListH = Math.max(28, isInsideSubContainer ? Math.min(domTightH + 6, maxListBottomY - listY) : (maxListBottomY - listY));
 
+                        // @spec FN-PPT-027 INT-PPT-027 calcListRequiredHeightPx
                         // 指定されたスケール倍率（scale）でPowerPoint（Meiryo）描画時のリスト総必要高さ（px）を計算する補助関数です
                         const calcListRequiredHeightPx = (scale) => {
                             // 行高倍率（H2帯は1.15倍相当の1.30、本文は1.2倍相当の1.38）を設定します

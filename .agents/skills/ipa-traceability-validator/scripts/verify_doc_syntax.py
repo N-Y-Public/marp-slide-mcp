@@ -85,6 +85,7 @@ INLINE_CODE_PATTERN = re.compile(r"`[^`]*`")
 EXCLUDED_DIRS = {"backlog", "legacy"}
 
 
+# @spec FN-DOC-002 INT-DOC-002 readRuleTable
 # 規約表（指定見出し章の表の第1列に書かれたバッククォート付き語）を読み出す関数です
 def read_rule_table(path: Path, heading_keyword: str) -> Optional[Set[str]]:
     # 規約図書が存在しない場合は取得不能として None を返します
@@ -129,6 +130,7 @@ def read_rule_table(path: Path, heading_keyword: str) -> Optional[Set[str]]:
     return values
 
 
+# @spec FN-DOC-003 INT-DOC-003 parseFrontmatter
 # Frontmatter を解析し、キー辞書と本文開始行番号（0始まり）を返す関数です
 def parse_frontmatter(lines: List[str]) -> Tuple[Dict[str, str], int]:
     # 先頭が区切り線でなければ Frontmatter なしとして返します
@@ -155,6 +157,7 @@ def parse_frontmatter(lines: List[str]) -> Tuple[Dict[str, str], int]:
     return {}, 0
 
 
+# @spec FN-DOC-004 INT-DOC-004 computeFenceFlags
 # 各行がフェンスドコードブロック内かどうかのフラグ列を返す関数です
 def compute_fence_flags(lines: List[str], start: int) -> List[bool]:
     # 全行分のフラグを False で初期化します
@@ -176,6 +179,7 @@ def compute_fence_flags(lines: List[str], start: int) -> List[bool]:
     return flags
 
 
+# @spec FN-DOC-005 INT-DOC-005 listHeadings
 # 図書の見出し本文（番号付き文字列）の一覧を返す関数です
 def list_headings(path: Path) -> List[str]:
     # 図書を行に分割します
@@ -198,6 +202,7 @@ def list_headings(path: Path) -> List[str]:
     return result
 
 
+# @spec FN-DOC-006 INT-DOC-006 judgeId
 # ID文字列が種別・副種別の規約に適合するか判定し、不適合の理由を返す関数です
 def judge_id(match: "re.Match[str]", ledger: Set[str]) -> Optional[str]:
     # ID全体の文字列を取得します
@@ -224,6 +229,7 @@ def judge_id(match: "re.Match[str]", ledger: Set[str]) -> Optional[str]:
     return f"種別 '{kind}' は未登録"
 
 
+# @spec FN-DOC-007 INT-DOC-007 checkFile
 # 1つの図書を検査し、エラー一覧とID定義一覧を返す関数です
 def check_file(path: Path, rel: str, stems: Dict[str, Path], forbidden: Set[str], ledger: Set[str]) -> Tuple[List[str], List[Tuple[str, int]]]:
     # エラーメッセージのリストを初期化します
@@ -390,7 +396,7 @@ def check_file(path: Path, rel: str, stems: Dict[str, Path], forbidden: Set[str]
     return errors, defs
 
 
-# @spec FN-DOC-001 verifyDocSyntax
+# @spec FN-DOC-001 INT-DOC-001 verifyDocSyntax
 # 規約図書を読み込んで docs 配下の対象図書全体を検査する関数です
 def check_docs(docs_root: Path, rules_root: Path) -> Tuple[List[str], Dict[str, int]]:
     # エラーリストを初期化します
@@ -444,6 +450,7 @@ def check_docs(docs_root: Path, rules_root: Path) -> Tuple[List[str], Dict[str, 
     return errors, {"doc_syntax_files": count}
 
 
+# @spec FN-DOC-008 INT-DOC-008 verifyDocSyntaxMain
 # メインエントリポイント関数です
 def main(argv: Optional[List[str]] = None) -> int:
     # 引数パーサーを初期化します

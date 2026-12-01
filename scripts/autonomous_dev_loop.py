@@ -97,6 +97,7 @@ REQUIRED_PBI_HEADINGS: List[str] = [
 ]
 
 
+# @spec FN-AUT-013 INT-AUT-007 slugifyTitle
 # スラッグ文字列を英小文字とハイフンのみのケバブケースへ正規化する補助関数です
 def slugify_title(title: str, issue_number: int) -> str:
     # 英数字以外をハイフンに置換して小文字化します
@@ -111,7 +112,7 @@ def slugify_title(title: str, issue_number: int) -> str:
     return f"autonomous-task-{issue_number}"
 
 
-# @spec FN-AUT-001 selectNextPriorityIssue
+# @spec FN-AUT-001 INT-AUT-010 selectNextPriorityIssue
 # 未対応Issue群から依存関係と優先度ラベルに基づいて次タスクを選定する関数です
 def select_next_priority_issue(
     issues: List[Dict[str, Any]],
@@ -215,7 +216,7 @@ def select_next_priority_issue(
     return candidates[0][1]
 
 
-# @spec FN-AUT-002 evaluateStageAToBGate
+# @spec FN-AUT-002 INT-AUT-001 evaluateStageAToBGate
 # Stage A起票エージェントとは異なる独立審査エージェントがPBIのStage B移行可否を判定する関数です
 def evaluate_stage_a_to_b_gate(
     pbi_path: Path,
@@ -374,7 +375,7 @@ def evaluate_stage_a_to_b_gate(
     }
 
 
-# @spec FN-AUT-003 applyMaintainerFeedback
+# @spec FN-AUT-003 INT-AUT-011 applyMaintainerFeedback
 # 日報やコメントに記述されたメンテナーの非同期指示を解析して状態辞書へ反映する関数です
 def apply_maintainer_feedback(
     feedback_text: str,
@@ -454,6 +455,7 @@ def apply_maintainer_feedback(
     return state
 
 
+# @spec FN-AUT-014 INT-AUT-008 verifyGithubIdentityGate
 # 事前アカウント検証ゲート（Pre-Execution Identity Gate）を検証する関数です
 def verify_github_identity_gate(
     actual_login: str,
@@ -480,6 +482,7 @@ def verify_github_identity_gate(
     return True, f"[IDENTITY-GATE-PASS] 認証アカウント確認完了: {actual_login}"
 
 
+# @spec FN-AUT-015 INT-AUT-009 autonomousDevLoopMain
 # CLIエントリポイント関数です
 def main(argv: Optional[List[str]] = None) -> int:
     # コマンドライン引数パーサーを初期化します
@@ -554,6 +557,19 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_daemon.add_argument("--reviewer", type=str, default="ROLE-ARCH", help="Stage A→B独立審査エージェントロールID")
     # リアルタイムコンソール進捗ログ出力を抑制するフラグ引数を追加します
     p_daemon.add_argument("--quiet", action="store_true", help="リアルタイム進捗ログ出力を抑制します")
+
+    # 5. serve-gui サブコマンド（EXT-CLI-006）を定義します
+    p_gui = subparsers.add_parser("serve-gui", help="24H365D運用監視Web GUIダッシュボードサーバーを起動します")
+    # リポジトリルートパス引数を追加します
+    p_gui.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[1], help="リポジトリルートパス")
+    # バインドホストアドレス引数を追加します（既定はローカルループバック127.0.0.1）
+    p_gui.add_argument("--host", type=str, default="127.0.0.1", help="リッスンホストアドレス (既定: 127.0.0.1)")
+    # バインドポート番号引数を追加します（既定は8787）
+    p_gui.add_argument("--port", type=int, default=8787, help="リッスンポート番号 (既定: 8787)")
+    # 状態JSONファイルパス引数を追加します
+    p_gui.add_argument("--state-json", type=Path, default=None, help="デーモン状態JSONファイルパス")
+    # GitHub API自動取得を無効化するフラグ引数を追加します
+    p_gui.add_argument("--no-github-fetch", action="store_true", help="GitHub REST APIからのIssue・PR自動取得を無効化します")
 
     # 引数を解析します
     args = parser.parse_args(argv)
@@ -635,6 +651,21 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(json.dumps(daemon_res, ensure_ascii=False, indent=2))
         # 正常終了コード0を返します
         return 0
+
+    # serve-gui コマンドの処理です
+    if args.command == "serve-gui":
+        # 同一ディレクトリのGUIサーバー起動関数を動的にインポートします
+        from autonomous_gui_server import serve_gui
+        # リポジトリルートを絶対パスへ解決します
+        repo_root = args.repo_root.resolve()
+        # 運用監視GUIサーバーを起動します
+        return serve_gui(
+            repo_root=repo_root,
+            host=args.host,
+            port=args.port,
+            state_json_path=args.state_json,
+            fetch_github=not args.no_github_fetch,
+        )
 
     # 未知コマンド時は終了コード1を返します
     return 1

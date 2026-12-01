@@ -30,7 +30,7 @@ if (!process.env.CHROME_NO_SANDBOX) {
   process.env.CHROME_NO_SANDBOX = "1";
 }
 
-// @spec FN-SRV-001 resolveChromiumPath
+// @spec FN-SRV-001 INT-SRV-011 resolveChromiumPath
 // CHROME_PATH が未設定の場合は Puppeteer のブラウザパスまたはシステム Chromium を自動補完します
 if (!process.env.CHROME_PATH) {
   // Puppeteer 内蔵のブラウザパス取得を試みます
@@ -93,6 +93,7 @@ const SLIDES_DIR = path.join(ROOT_DIR, "slides");
 // 生成されたスライド成果物を保存する出力ディレクトリパスです（互換性維持用）
 const OUTPUT_DIR = path.join(ROOT_DIR, "output");
 
+// @spec FN-SRV-010 INT-SRV-004 ensureOutputDir
 // 出力先ディレクトリが存在しない場合に自動生成する関数です
 async function ensureOutputDir(dirPath: string = SLIDES_DIR) {
   // ディレクトリ作成を試みます
@@ -222,7 +223,7 @@ const SlideDeckSchema = z.object({
 // スライドデッキのTypeScript型定義を推論します
 type SlideDeck = z.infer<typeof SlideDeckSchema>;
 
-// @spec FN-SRV-009 resolveSectionDividerSlide
+// @spec FN-SRV-009 INT-SRV-019 resolveSectionDividerSlide
 // 中見出しスライド（セクションディバイダー）の構造化定義からHTML本文および適用クラスを生成する関数です
 export function resolveSectionDividerSlide(divider: z.infer<typeof SectionDividerSchema>): { bodyContent: string; classes: string[] } {
   // 基本クラス配列を初期化します
@@ -334,6 +335,7 @@ export function resolveSectionDividerSlide(divider: z.infer<typeof SectionDivide
   return { bodyContent: lines.join("\n"), classes };
 }
 
+// @spec FN-SRV-011 INT-SRV-001 resolveSlideContent
 // スライド本文およびクラスの解決（構造化データと直接指定の統合）を行う関数です
 export function resolveSlideContent(slide: z.infer<typeof NormalSlideSchema>): { bodyContent: string; classes: string[] } {
   // 指定されたクラス配列をコピーして初期化します
@@ -407,6 +409,7 @@ export function resolveSlideContent(slide: z.infer<typeof NormalSlideSchema>): {
   return { bodyContent: body, classes };
 }
 
+// @spec FN-SRV-012 INT-SRV-002 generateMarpMarkdown
 // スライドデッキ構造化データからMarp形式のMarkdownテキストを生成する関数です
 export function generateMarpMarkdown(deck: SlideDeck): string {
   // ヘッダーロゴ指定がある場合はMarpのheaderディレクティブを生成します
@@ -543,6 +546,7 @@ console.info = (...args: any[]) => {
 // Marp CLI モジュールをインポートします
 import { marpCli } from "@marp-team/marp-cli";
 
+// @spec FN-SRV-013 INT-SRV-005 runMarpCliSafe
 // Marp CLI 出力の安全実行ラッパー（stdout の完全保護）関数です
 async function runMarpCliSafe(args: string[]): Promise<number> {
   // 元の stdout.write 関数を退避します
@@ -571,6 +575,7 @@ async function runMarpCliSafe(args: string[]): Promise<number> {
   }
 }
 
+// @spec FN-SRV-014 INT-SRV-006 renderMarkdownToHtmlAndPdf
 // Marp CLI による公式高精度 PDF/HTML 出力関数です
 async function renderMarkdownToHtmlAndPdf(mdFilepath: string, htmlFilepath: string, pdfFilepath: string) {
   // marp.config.js の絶対パスを解決します
@@ -620,6 +625,7 @@ async function renderMarkdownToHtmlAndPdf(mdFilepath: string, htmlFilepath: stri
 // execFileをPromise化した非同期実行関数を定義します
 const execFileAsync = promisify(execFile);
 
+// @spec FN-SRV-015 INT-SRV-007 renderMarkdownToPptx
 // カスタムPPTXコンバーター（pptx_converter/convert.js）を安全に実行してPPTXを出力する関数です
 async function renderMarkdownToPptx(mdFilepath: string, pptxFilepath: string) {
   // 入力Markdownファイルの存在確認を行います
@@ -647,6 +653,7 @@ async function renderMarkdownToPptx(mdFilepath: string, pptxFilepath: string) {
   }
 }
 
+// @spec FN-SRV-016 INT-SRV-008 saveDeckAndRebuild
 // JSONマスター保存とPDF/HTML再ビルド共通処理関数です
 async function saveDeckAndRebuild(fileId: string, deck: SlideDeck) {
   // 資料ごとの専用ディレクトリ（slides/<fileId>/）を確保します
@@ -678,6 +685,7 @@ async function saveDeckAndRebuild(fileId: string, deck: SlideDeck) {
   return { fileId, deckDir, jsonFilepath, mdFilepath, pdfFilepath, htmlFilepath };
 }
 
+// @spec FN-SRV-017 INT-SRV-009 loadDeck
 // 保存されたJSONマスターデータからスライドデッキを読み込む関数です
 async function loadDeck(fileId: string): Promise<SlideDeck> {
   // 1. 専用ディレクトリ slides/<fileId>/<fileId>.json を優先探索します
@@ -716,7 +724,7 @@ const server = new McpServer({
   version: "1.0.0",
 });
 
-// @spec FN-SRV-002 generateSlideDeck
+// @spec FN-SRV-002 INT-SRV-012 generateSlideDeck
 // 1. 新規スライドデッキ作成ツールを登録します
 server.tool(
   // ツール名を指定します
@@ -769,7 +777,7 @@ server.tool(
   }
 );
 
-// @spec FN-SRV-003 getSlideDeck
+// @spec FN-SRV-003 INT-SRV-013 getSlideDeck
 // 2. スライドデッキの構成確認ツールを登録します
 server.tool(
   // ツール名を指定します
@@ -830,7 +838,7 @@ server.tool(
   }
 );
 
-// @spec FN-SRV-004 insertSlide
+// @spec FN-SRV-004 INT-SRV-014 insertSlide
 // 3. 指定位置へのスライド新規挿入ツールを登録します
 server.tool(
   // ツール名を指定します
@@ -872,7 +880,7 @@ server.tool(
   }
 );
 
-// @spec FN-SRV-005 updateSlide
+// @spec FN-SRV-005 INT-SRV-015 updateSlide
 // 4. 指定ページ内容の更新・編集ツールを登録します
 server.tool(
   // ツール名を指定します
@@ -919,7 +927,7 @@ server.tool(
   }
 );
 
-// @spec FN-SRV-006 deleteSlide
+// @spec FN-SRV-006 INT-SRV-016 deleteSlide
 // 5. 指定ページのスライド削除ツールを登録します
 server.tool(
   // ツール名を指定します
@@ -1022,7 +1030,7 @@ server.tool(
   }
 );
 
-// @spec FN-SRV-007 exportToPdf
+// @spec FN-SRV-007 INT-SRV-017 exportToPdf
 // 7. PDF出力専用ツールを登録します
 server.tool(
   // ツール名を指定します
@@ -1127,7 +1135,7 @@ server.tool(
   }
 );
 
-// @spec FN-SRV-008 exportToPptx
+// @spec FN-SRV-008 INT-SRV-018 exportToPptx
 // 8. PPTX出力専用ツールを登録します
 server.tool(
   // ツール名を指定します
@@ -1225,6 +1233,7 @@ server.tool(
 // テストや外部モジュール連携用にサーバーインスタンスおよびスキーマ・関数をエクスポートします
 export { server, SectionDividerSchema, NormalSlideSchema, SlideDeckSchema };
 
+// @spec FN-SRV-018 INT-SRV-010 mcpServerMain
 // サーバーメイン起動関数です
 async function main() {
   // 標準入出力トランスポートを作成します

@@ -1,0 +1,2004 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+# @spec PRG-AUT-004
+"""24H365D運用監視GUIバックエンドサーバー (PRG-AUT-004)。
+
+機能概要:
+  1. FN-AUT-008 buildDashboardSnapshot: マルチリポジトリ対応のIssue・PR・工程・エージェント・モデル・経過時間・日報状態・環境健全性集約
+  2. FN-AUT-009 appendReportReplyAndSyncState: 日報・週報MarkdownへのGUI返答追記およびdaemon_state.json即時同期
+  3. FN-AUT-010 handleGuiHttpRequest: ループバック限定HTTP/SSEサーバー、Origin/CSRF検証、Bearer認証、パストラバーサル防御
+"""
+
+# ---------------------------------------------------------------------------
+# 標準ライブラリのインポート
+# ---------------------------------------------------------------------------
+# コマンドライン引数解析モジュールをインポートします
+import argparse
+# 日時およびタイムゾーン計算用モジュールをインポートします
+from datetime import datetime, timedelta, timezone
+# 定数時間トークン比較用のHMACモジュールをインポートします
+import hmac
+# 標準HTTPサーバークラスをインポートします
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+# JSON入出力モジュールをインポートします
+import json
+# OS環境変数・ファイル記述子操作モジュールをインポートします
+import os
+# 正規表現マッチングモジュールをインポートします
+import re
+# システム検索パス制御モジュールをインポートします
+import sys
+# 一時ファイル生成モジュールをインポートします
+import tempfile
+# スレッド同期・SSE通知用モジュールをインポートします
+import threading
+# キャッシュ有効期限およびSSE待機用タイマーモジュールをインポートします
+import time
+# URLおよびクエリパラメータ解析モジュールをインポートします
+import urllib.parse
+# GitHub REST API取得用のHTTPクライアントモジュールをインポートします
+import urllib.request
+# ファイルパス操作用のPathクラスをインポートします
+from pathlib import Path
+# 型ヒント定義用のコレクション型をインポートします
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+# 同一スクリプトディレクトリをモジュール検索パスへ追加します
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+# 自律開発オーケストレーターの状態正規化およびGitHub Issue取得関数をインポートします
+from autonomous_daemon import (  # noqa: E402
+    _resolve_github_token,
+    fetch_open_issues_from_github,
+    load_autonomous_config,
+    normalize_daemon_state,
+)
+# メンテナー指示フィードバック解析関数をインポートします
+from autonomous_dev_loop import apply_maintainer_feedback  # noqa: E402
+# 環境監視・隔離・サニタイズ関数群をインポートします
+from sandbox_monitor import (  # noqa: E402
+    _atomic_write_json,
+    classify_execution_environment,
+    inspect_worker_environment,
+    mask_sensitive_text,
+    quarantine_escaped_worker,
+    sanitize_payload,
+)
+
+# 日本標準時（JST: UTC+9）タイムゾーン定数を定義します
+JST = timezone(timedelta(hours=9))
+
+# 許可されるレポートID書式（日報 DR-YYYYMMDD-AM|MD|PM または 週報 WR-YYYY-Wnn）の正規表現です
+REPORT_ID_RE = re.compile(r"^(?:DR-(\d{4})(\d{2})(\d{2})-(AM|MD|PM)|WR-(\d{4}-W\d{2}))$")
+
+# 許可されるGitHubリポジトリ識別子（owner/repo）の正規表現です
+REPO_ID_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+
+# 指示ディレクティブタグ（[APPROVE] / [REJECT] / [PRIORITY]）を検出する正規表現です
+DIRECTIVE_TAG_RE = re.compile(r"\[(?:APPROVE|REJECT|PRIORITY):\s*[^\]]+\]")
+
+# 日報スロットコードとファイル名接尾辞・表示ラベルの対応辞書です
+DAILY_SLOT_MAP: Dict[str, Tuple[str, str]] = {
+    # 07:30 JST 朝刊スロットです
+    "AM": ("morning", "朝刊 07:30 JST"),
+    # 11:50 JST 昼刊スロットです
+    "MD": ("midday", "昼刊 11:50 JST"),
+    # 18:00 JST 夕刊スロットです
+    "PM": ("evening", "夕刊 18:00 JST"),
+}
+
+# GitHub APIレスポンスのプロセス内TTLキャッシュとスレッドロックを定義します
+_GITHUB_CACHE_LOCK = threading.Lock()
+# リポジトリおよびデータ種別ごとのキャッシュ辞書です
+_GITHUB_CACHE: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
+
+# SSEクライアントへ即時更新を通知するための条件変数とバージョンカウンタです
+_SSE_COND = threading.Condition()
+# 状態変更ごとにインクリメントされるバージョンカウンタ辞書です
+_SSE_STATE = {"version": 0}
+
+
+# @spec FN-AUT-041 INT-AUT-039 notifySseSubscribers
+# 状態変更発生時にSSE購読中の全クライアントへ更新を通知する補助関数です
+def notify_sse_subscribers() -> None:
+    # 条件変数ロックを取得してバージョンを更新し待機スレッドを起こします
+    with _SSE_COND:
+        # 通知バージョンを1加算します
+        _SSE_STATE["version"] += 1
+        # 全待機中のSSEハンドラへ通知します
+        _SSE_COND.notify_all()
+
+
+# @spec FN-AUT-042 INT-AUT-040 loadGuiConfig
+# GUIサーバー・マルチリポジトリ・環境監視の設定を既定値補完付きで読み込む補助関数です
+def load_gui_config(repo_root: Path) -> Dict[str, Any]:
+    # 既存設定ファイル読み込み関数を呼び出します
+    raw_cfg = load_autonomous_config(repo_root)
+    # 既存daemonセクションを取得します
+    daemon_cfg = dict(raw_cfg.get("daemon", {}))
+    # 既定の単一リポジトリIDを解決します
+    default_repo_id = str(daemon_cfg.get("github_repo", "N-Y-Public/marp-slide-mcp"))
+    # 既定の最大同時並行Issue数を解決します
+    default_concurrency = max(1, int(daemon_cfg.get("max_concurrent_issues", 1)))
+    # 既定プロバイダ名を解決します
+    default_provider = str(daemon_cfg.get("active_agent_provider", "antigravity"))
+    # 既定状態ファイル相対パスを解決します
+    default_state_rel = str(daemon_cfg.get("state_file_path", "docs/reports/daemon_state.json"))
+
+    # gui_serverセクションを既定値とマージします
+    gui_defaults: Dict[str, Any] = {
+        "host": "127.0.0.1",
+        "port": 8787,
+        "allowed_origins": ["http://127.0.0.1:8787", "http://localhost:8787"],
+        "token_env_var": "AUTONOMOUS_GUI_TOKEN",
+        "sse_heartbeat_seconds": 15,
+        "github_cache_ttl_seconds": 30,
+    }
+    # 設定ファイルの値で上書きします
+    gui_cfg = dict(gui_defaults)
+    # 辞書型であれば更新します
+    if isinstance(raw_cfg.get("gui_server"), dict):
+        # gui_server設定を反映します
+        gui_cfg.update(raw_cfg["gui_server"])
+
+    # repositories[] 配列を取得します（未定義時は既定単一リポジトリを自動補完し100%後方互換性を維持します）
+    raw_repos = raw_cfg.get("repositories")
+    # 有効なリストでない場合は単一リポジトリ配列を生成します
+    if not isinstance(raw_repos, list) or not raw_repos:
+        # 後方互換用の既定リポジトリエントリを構築します
+        repos_list: List[Dict[str, Any]] = [
+            {
+                "repo_id": default_repo_id,
+                "enabled": True,
+                "local_rel_path": ".",
+                "max_concurrent_issues": default_concurrency,
+                "active_agent_provider": default_provider,
+                "model_name": "Gemini 3.8",
+                "env_policy": "local-vm",
+                "state_file_path": default_state_rel,
+            }
+        ]
+    else:
+        # 登録済み全リポジトリ設定を正規化して収集します
+        repos_list = []
+        # 各エントリを走査します
+        for entry in raw_repos:
+            # 辞書のみを対象とします
+            if not isinstance(entry, dict):
+                # スキップします
+                continue
+            # 正規化済みリポジトリ辞書を追加します
+            repos_list.append(
+                {
+                    "repo_id": str(entry.get("repo_id", default_repo_id)),
+                    "enabled": bool(entry.get("enabled", True)),
+                    "local_rel_path": str(entry.get("local_rel_path", ".")),
+                    "max_concurrent_issues": max(1, int(entry.get("max_concurrent_issues", default_concurrency))),
+                    "active_agent_provider": str(entry.get("active_agent_provider", default_provider)),
+                    "model_name": str(entry.get("model_name", "Gemini 3.8")),
+                    "env_policy": str(entry.get("env_policy", "local-vm")),
+                    "state_file_path": str(entry.get("state_file_path", default_state_rel)),
+                }
+            )
+
+    # sandbox_monitorセクションを既定値とマージします
+    sandbox_defaults: Dict[str, Any] = {
+        "require_docker_isolation": True,
+        "allow_host_local_mode": False,
+        "auto_quarantine_on_escape": True,
+        "max_audit_events": 200,
+    }
+    # 設定ファイルの値で上書きします
+    sandbox_cfg = dict(sandbox_defaults)
+    # 辞書型であれば更新します
+    if isinstance(raw_cfg.get("sandbox_monitor"), dict):
+        # sandbox_monitor設定を反映します
+        sandbox_cfg.update(raw_cfg["sandbox_monitor"])
+
+    # 補完後の統合設定辞書を返却します
+    merged = dict(raw_cfg)
+    # daemon設定を格納します
+    merged["daemon"] = daemon_cfg
+    # gui_server設定を格納します
+    merged["gui_server"] = gui_cfg
+    # repositories設定を格納します
+    merged["repositories"] = repos_list
+    # sandbox_monitor設定を格納します
+    merged["sandbox_monitor"] = sandbox_cfg
+    # 結果を返却します
+    return merged
+
+
+# @spec FN-AUT-043 INT-AUT-041 fetchOpenPullsFromGithub
+# GitHub REST API からオープン中Pull Request一覧を取得する補助関数です
+def fetch_open_pulls_from_github(
+    repo_root: Path,
+    github_repo: Optional[str] = None,
+    timeout_sec: float = 8.0,
+    urlopen_fn: Optional[Callable[..., Any]] = None,
+) -> List[Dict[str, Any]]:
+    # 設定からリポジトリ名を解決します
+    cfg = load_gui_config(repo_root)
+    # 対象リポジトリIDを決定します
+    target_repo = github_repo or str(cfg.get("daemon", {}).get("github_repo", "N-Y-Public/marp-slide-mcp"))
+    # GitHub Pulls API エンドポイントを構築します
+    api_url = f"https://api.github.com/repos/{target_repo}/pulls?state=open&per_page=100"
+    # リクエストヘッダ辞書を構築します
+    headers: Dict[str, str] = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "marp-slide-mcp-autonomous-gui",
+    }
+    # 利用可能な認証トークンを取得します
+    token = _resolve_github_token(repo_root)
+    # トークンが存在する場合のみ認証ヘッダを付与します
+    if token:
+        # Bearerトークンヘッダを設定します
+        headers["Authorization"] = f"Bearer {token}"
+
+    # HTTPリクエストオブジェクトを生成します
+    req = urllib.request.Request(api_url, headers=headers, method="GET")
+    # 使用するurlopen関数を決定します
+    opener = urlopen_fn or urllib.request.urlopen
+    # 通信失敗時はGUIを止めないため空リストを返却します
+    try:
+        # APIレスポンスを取得してパースします
+        with opener(req, timeout=timeout_sec) as resp:
+            # JSON配列へデコードします
+            raw_items = json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        # オフライン時は空配列を返却します
+        return []
+
+    # 配列でない場合は空配列を返却します
+    if not isinstance(raw_items, list):
+        # 空配列を返却します
+        return []
+
+    # 抽出したPR要約一覧を構築します
+    pulls_list: List[Dict[str, Any]] = []
+    # 各PR要素を走査します
+    for item in raw_items:
+        # 辞書型のみを処理します
+        if not isinstance(item, dict) or "number" not in item:
+            # スキップします
+            continue
+        # PR番号を取得します
+        pr_num = int(item["number"])
+        # タイトルを取得します
+        pr_title = str(item.get("title", ""))
+        # 本文を取得します
+        pr_body = str(item.get("body") or "")
+        # ブランチ名を取得します
+        head_ref = str((item.get("head") or {}).get("ref", ""))
+        # タイトル・本文・ブランチ名から関連Issue番号を推定抽出します
+        linked_nums = {
+            int(m)
+            for m in re.findall(r"(?:closes|fixes|resolves|issue[-_\s#]*|#)(\d+)", f"{pr_title} {pr_body} {head_ref}", flags=re.IGNORECASE)
+        }
+        # PR要約エントリを追加します
+        pulls_list.append(
+            {
+                "number": pr_num,
+                "title": pr_title,
+                "state": "draft" if bool(item.get("draft", False)) else str(item.get("state", "open")),
+                "head_ref": head_ref,
+                "linked_issues": sorted(linked_nums),
+            }
+        )
+    # PR一覧を返却します
+    return pulls_list
+
+
+# @spec FN-AUT-044 INT-AUT-042 getCachedGithubItems
+# TTLキャッシュ付きで対象リポジトリのOpen IssueおよびOpen PRを取得する補助関数です
+def _get_cached_github_items(
+    kind: str,
+    repo_root: Path,
+    repo_id: str,
+    ttl_seconds: int,
+    fetcher_fn: Callable[[], List[Dict[str, Any]]],
+    use_cache: bool = True,
+) -> List[Dict[str, Any]]:
+    # キャッシュキーを構築します
+    cache_key = f"{kind}:{repo_id}"
+    # 現在時刻（単調時計）を取得します
+    now_mono = time.monotonic()
+    # キャッシュ利用が有効な場合は有効期限内エントリを確認します
+    if use_cache and ttl_seconds > 0:
+        # ロックを取得してキャッシュを参照します
+        with _GITHUB_CACHE_LOCK:
+            # キーが存在すれば取得します
+            cached = _GITHUB_CACHE.get(cache_key)
+            # TTL以内であればキャッシュ済み配列を複製して返却します
+            if cached is not None and (now_mono - cached[0]) < ttl_seconds:
+                # 複製したリストを返却します
+                return [dict(x) for x in cached[1]]
+
+    # キャッシュミス時は取得関数を呼び出します
+    items = fetcher_fn()
+    # 取得成功データをキャッシュへ格納します
+    if use_cache and ttl_seconds > 0:
+        # ロックを取得してキャッシュを更新します
+        with _GITHUB_CACHE_LOCK:
+            # タイムスタンプとともに保存します
+            _GITHUB_CACHE[cache_key] = (now_mono, [dict(x) for x in items])
+    # 取得結果を返却します
+    return items
+
+
+# @spec FN-AUT-045 INT-AUT-043 loadStateFile
+# 状態JSONファイルパスを安全に読み込み正規化する補助関数です
+def _load_state_file(state_path: Path) -> Dict[str, Any]:
+    # ファイルが実在する場合はUTF-8 BOM対応で読み込みます
+    if state_path.is_file():
+        # JSONファイルをパースして正規化します
+        try:
+            # パース結果を正規化関数へ渡します
+            return normalize_daemon_state(json.loads(state_path.read_text(encoding="utf-8-sig")))
+        except Exception:
+            # 破損時は既定の初期状態へフォールバックします
+            return normalize_daemon_state({})
+    # ファイル不在時は空の状態を正規化して返却します
+    return normalize_daemon_state({})
+
+
+# @spec FN-AUT-046 INT-AUT-044 computeElapsedSeconds
+# ISO8601 JST日時文字列から基準日時までの経過秒数を安全に算出する補助関数です
+def _compute_elapsed_seconds(started_at_jst: str, now_dt: datetime, fallback_elapsed: Optional[int] = None) -> int:
+    # 既に数値の経過秒数が明示されている場合は非負整数で返却します
+    if fallback_elapsed is not None:
+        # 0以上の整数へ丸めて返却します
+        return max(0, int(fallback_elapsed))
+    # 開始時刻文字列が未設定の場合は0秒を返却します
+    if not started_at_jst:
+        # 0秒を返却します
+        return 0
+    # ISO8601文字列をパースして経過秒数を計算します
+    try:
+        # 開始日時オブジェクトを解析します
+        start_dt = datetime.fromisoformat(started_at_jst)
+        # タイムゾーンなし文字列の場合はJSTを補完します
+        if start_dt.tzinfo is None:
+            # JSTタイムゾーンを付与します
+            start_dt = start_dt.replace(tzinfo=JST)
+        # 差分秒数を計算し0以上で返却します
+        return max(0, int((now_dt - start_dt).total_seconds()))
+    except Exception:
+        # 解析失敗時は安全に0秒を返却します
+        return 0
+
+
+# @spec FN-AUT-047 INT-AUT-045 mapStageToKanban
+# ステージ名から4列カンバン（waiting / design_review / implement_verify / done_pr）と進捗率へ写像する補助関数です
+def _map_stage_to_kanban(current_stage: str, stage_status: str) -> Tuple[str, int]:
+    # 完了またはPR発行済みステージの場合
+    if current_stage in ("completed", "dod_pr"):
+        # 第4列「完了・PR」と高進捗率を返却します
+        return ("done_pr", 100 if current_stage == "completed" else 88)
+    # Stage B（設計・実装・テスト）進行中または検証中の場合
+    if current_stage == "stage_b":
+        # 第3列「実装・検証」と進捗率70%を返却します
+        return ("implement_verify", 70)
+    # Stage A または 独立ゲート審査中の場合
+    if current_stage in ("stage_a", "review_gate"):
+        # 第2列「設計・審査」と進捗率を返却します
+        return ("design_review", 45 if current_stage == "review_gate" else 25)
+    # 保留中または失敗状態でStage B以降の履歴がある場合も確認します
+    if stage_status == "escalated":
+        # 要注意待機として待機列へ配置します
+        return ("waiting", 15)
+    # 上記以外は第1列「待機」と初期進捗率を返却します
+    return ("waiting", 0)
+
+
+# @spec FN-AUT-048 INT-AUT-046 parseReportFile
+# レポートMarkdownファイルのFrontmatter簡易解析および要約メタデータ抽出を行う補助関数です
+def _parse_report_file(
+    file_path: Path,
+    repo_root: Path,
+    report_type: str,
+    state: Dict[str, Any],
+) -> Dict[str, Any]:
+    # ファイル全文をUTF-8で読み込みます
+    raw_text = file_path.read_text(encoding="utf-8", errors="replace")
+    # Frontmatterブロックを正規表現で抽出します
+    fm_match = re.match(r"^---\r?\n([\s\S]*?)\r?\n---\r?\n", raw_text)
+    # Frontmatter本文を取得します
+    fm_body = fm_match.group(1) if fm_match else ""
+
+    # Frontmatterからキー値を抽出するローカルヘルパーです
+    def _fm_val(key: str, default: str = "") -> str:
+        # キー行に一致するか検索します
+        m = re.search(rf'^{re.escape(key)}:\s*"?([^\r\n"]*)"?', fm_body, re.MULTILINE)
+        # 一致時は前後空白除去して返却します
+        return m.group(1).strip() if m else default
+
+    # レポートIDを決定します（Frontmatter不在時はファイル名から補完）
+    report_id = _fm_val("report_id")
+    # FrontmatterからIDが取れなかった場合はファイル名から導出します
+    if not report_id:
+        # 日報ファイル名（YYYY-MM-DD_{morning|midday|evening}.md）の場合
+        name_daily = re.match(r"^(\d{4}-\d{2}-\d{2})_(morning|midday|evening)\.md$", file_path.name)
+        # 週報ファイル名（YYYY-Wnn_weekly_report.md）の場合
+        name_weekly = re.match(r"^(\d{4}-W\d{2})_weekly_report\.md$", file_path.name)
+        # 一致したパターンに応じてIDを組み立てます
+        if name_daily:
+            # スロット名をAM/MD/PMコードへ逆変換します
+            rev_slot = {"morning": "AM", "midday": "MD", "evening": "PM"}[name_daily.group(2)]
+            # 日報IDを生成します
+            report_id = f"DR-{name_daily.group(1).replace('-', '')}-{rev_slot}"
+        elif name_weekly:
+            # 週報IDを生成します
+            report_id = f"WR-{name_weekly.group(1)}"
+        else:
+            # 不明時はファイル名幹を設定します
+            report_id = file_path.stem
+
+    # 対象日付または年週を取得します
+    date_or_week = _fm_val("date") or _fm_val("year_week") or file_path.stem[:10]
+    # 時間枠ラベルを取得します
+    slot_code = _fm_val("slot_code")
+    # 日報スロット表記を解決します
+    if report_type == "daily":
+        # タイムコードが取れなければID末尾から推定します
+        if not slot_code and report_id.startswith("DR-"):
+            # ID末尾コードを取得します
+            slot_code = report_id.rsplit("-", 1)[-1]
+        # 表示用時間枠ラベルを取得します
+        slot_label = DAILY_SLOT_MAP.get(slot_code, ("daily", "日報"))[1]
+    else:
+        # 週報の固定ラベルを設定します
+        slot_label = "週報 水曜 16:00 JST"
+
+    # 本文から未解決のエスカレーション行・仮定マーカー件数を推定します
+    escalation_hits = len(re.findall(r"(?:ESCALATE|承認待ち|要判断|ASM-\d{3})", raw_text))
+    # 「保留事項なし」や「特になし」のみの場合は0件扱いへ補正します
+    if "保留事項なし" in raw_text and "ASM-" not in raw_text and "要判断" not in raw_text:
+        # エスカレーション件数を0とします
+        escalation_hits = 0
+
+    # stateの report_replies 記録またはMarkdown内の返答記載から返答状態を判定します
+    reply_record = state.get("report_replies", {}).get(report_id)
+    # 返答済みか判定します
+    has_gui_reply = isinstance(reply_record, dict) or ("GUI返答" in raw_text)
+    # 【未記入】以外のコメントが記載されているか判定します
+    has_manual_reply = ("【未記入】" not in raw_text) and (
+        "## 5. メンテナーコメント記入欄" in raw_text or "## 6. メンテナー・マネジメントコメント記入欄" in raw_text
+    )
+    # 返答状態文字列を決定します
+    if has_gui_reply or has_manual_reply:
+        # 返答済みとします
+        reply_status = "replied"
+    elif escalation_hits > 0:
+        # 要判断あり・未返答のため判断待ちとします
+        reply_status = "pending_decision"
+    else:
+        # 日報の場合は未確認・未返答でも閲覧確認用に acknowledged へ分類します
+        reply_status = "pending_decision" if "ASM-" in raw_text else "acknowledged"
+
+    # 相対パスをPOSIX形式で取得します
+    rel_path = file_path.relative_to(repo_root).as_posix()
+    # サニタイズ済みレポートオブジェクトを返却します
+    return sanitize_payload(
+        {
+            "report_id": report_id,
+            "report_type": report_type,
+            "date_or_week": date_or_week,
+            "slot_label": slot_label,
+            "file_rel_path": rel_path,
+            "reply_status": reply_status,
+            "escalation_count": escalation_hits,
+            "reply_record": reply_record if isinstance(reply_record, dict) else None,
+            "markdown_body": raw_text,
+        }
+    )
+
+
+# @spec FN-AUT-049 INT-AUT-047 listAllReports
+# docs/reports/{daily,weekly}/ 配下の全レポート一覧を新しい順で収集する補助関数です
+def list_all_reports(
+    repo_root: Path,
+    state: Dict[str, Any],
+    report_type_filter: str = "all",
+    include_body: bool = True,
+) -> List[Dict[str, Any]]:
+    # 収集結果リストを初期化します
+    collected: List[Dict[str, Any]] = []
+    # 走査対象種別リストを決定します
+    targets = ["daily", "weekly"] if report_type_filter == "all" else [report_type_filter]
+    # 各種別ディレクトリを走査します
+    for r_type in targets:
+        # 許可されていない種別は無視します
+        if r_type not in ("daily", "weekly"):
+            # スキップします
+            continue
+        # ディレクトリパスを構築します
+        r_dir = repo_root / "docs" / "reports" / r_type
+        # ディレクトリが存在しない場合は次へ進みます
+        if not r_dir.is_dir():
+            # スキップします
+            continue
+        # ファイル名降順でソートして走査します（最新レポートが先頭）
+        for md_file in sorted(r_dir.glob("*.md"), reverse=True):
+            # レポートファイルを解析します
+            parsed = _parse_report_file(md_file, repo_root, r_type, state)
+            # 本文不要の場合は帯域節約のため空文字にします
+            if not include_body:
+                # 本文を省略します
+                parsed["markdown_body"] = ""
+            # リストへ追加します
+            collected.append(parsed)
+    # 日付/週表記の降順で整列します
+    collected.sort(key=lambda item: (str(item.get("date_or_week", "")), str(item.get("report_id", ""))), reverse=True)
+    # 収集リストを返却します
+    return collected
+
+
+# @spec FN-AUT-008 INT-AUT-004 buildDashboardSnapshot
+# マルチリポジトリ・Issue/PR工程・エージェント・経過時間・日報・環境健全性を集約する関数です
+def build_dashboard_snapshot(
+    repo_root: Path,
+    selected_repo_id: str = "ALL",
+    state_json_path: Optional[Path] = None,
+    fetch_github: bool = True,
+    now_jst: Optional[datetime] = None,
+    github_issues_fetcher: Optional[Callable[[str], List[Dict[str, Any]]]] = None,
+    github_prs_fetcher: Optional[Callable[[str], List[Dict[str, Any]]]] = None,
+) -> Dict[str, Any]:
+    # 基準となるJST現在時刻を決定します
+    current_dt = now_jst or datetime.now(JST)
+    # 統合設定を読み込みます
+    cfg = load_gui_config(repo_root)
+    # GUI設定辞書を取得します
+    gui_cfg = cfg["gui_server"]
+    # 環境監視ポリシー辞書を取得します
+    sandbox_policy = cfg["sandbox_monitor"]
+    # GitHubキャッシュ有効期限秒数を取得します
+    ttl_sec = int(gui_cfg.get("github_cache_ttl_seconds", 30))
+    # 登録済み全リポジトリ配列を取得します
+    repo_entries: List[Dict[str, Any]] = cfg["repositories"]
+
+    # PRドラフトディレクトリから既存の生成済みPRドラフトを走査します
+    pr_draft_issues: Set[int] = set()
+    # PRドラフトディレクトリパスを取得します
+    pr_drafts_dir = repo_root / str(cfg.get("daemon", {}).get("pr_drafts_dir", "docs/reports/pr_drafts"))
+    # ディレクトリが存在する場合のみ番号を収集します
+    if pr_drafts_dir.is_dir():
+        # 各ドラフトファイル名からIssue番号を抽出します
+        for draft_file in pr_drafts_dir.glob("PR_issue_*.md"):
+            # ファイル名からIssue番号を抽出します
+            m = re.match(r"^PR_issue_(\d+)_", draft_file.name)
+            # 一致した場合は集合へ追加します
+            if m:
+                # 整数化して登録します
+                pr_draft_issues.add(int(m.group(1)))
+
+    # 集計用配列・カウンタを初期化します
+    repo_summaries: List[Dict[str, Any]] = []
+    # 全Issue工程カード配列を初期化します
+    issue_cards: List[Dict[str, Any]] = []
+    # 全環境ステータス配列を初期化します
+    env_statuses: List[Dict[str, Any]] = []
+    # 集計KPIカウンタを初期化します
+    open_issues_total = 0
+    # 稼働中ワーカー総数を初期化します
+    active_workers_total = 0
+    # 最大並行総数を初期化します
+    max_concurrent_total = 0
+    # Open PR総数を初期化します
+    open_prs_total = 0
+    # 最新状態（代表レポート読込用）を初期化します
+    primary_state: Dict[str, Any] = normalize_daemon_state({})
+    # 最大サイクル番号と最終更新時刻を初期化します
+    max_cycle_no = 0
+    # 最終更新時刻を初期化します
+    latest_updated_at = ""
+
+    # 登録された各リポジトリを走査して集約します
+    for idx, repo_entry in enumerate(repo_entries):
+        # リポジトリIDを取得します
+        repo_id = str(repo_entry["repo_id"])
+        # 有効フラグを取得します
+        enabled = bool(repo_entry.get("enabled", True))
+        # ローカル状態JSONパスを解決します
+        if idx == 0 and state_json_path is not None:
+            # 明示指定された状態ファイルパスを優先使用します
+            repo_state_path = state_json_path
+        else:
+            # 設定相対パスから解決します
+            cand_rel = Path(str(repo_entry.get("state_file_path", "docs/reports/daemon_state.json")))
+            # リポジトリルート配下であることを保証して解決します
+            repo_state_path = (repo_root / cand_rel).resolve()
+        # 状態JSONを読み込んで正規化します
+        repo_state = _load_state_file(repo_state_path)
+        # 1件目のリポジトリ状態をプライマリとして保持します
+        if idx == 0:
+            # 代表状態を更新します
+            primary_state = repo_state
+
+        # サイクル番号と最終更新時刻の最大値を更新します
+        if int(repo_state.get("last_cycle_number", 0)) >= max_cycle_no:
+            # 最大サイクル番号を更新します
+            max_cycle_no = int(repo_state.get("last_cycle_number", 0))
+            # 最終更新時刻があれば更新します
+            if repo_state.get("last_updated_at_jst"):
+                # 最終更新時刻を更新します
+                latest_updated_at = str(repo_state["last_updated_at_jst"])
+
+        # フィルタ対象リポジトリかどうか判定します
+        is_selected = selected_repo_id in ("ALL", "", repo_id)
+
+        # GitHub Open Issue および Open PR を取得します
+        if github_issues_fetcher is not None:
+            # テスト等で注入されたカスタムIssue取得関数を使用します
+            gh_issues = list(github_issues_fetcher(repo_id))
+        elif fetch_github and enabled:
+            # TTLキャッシュ付きでGitHub REST APIからOpen Issueを取得します
+            gh_issues = _get_cached_github_items(
+                kind="issues",
+                repo_root=repo_root,
+                repo_id=repo_id,
+                ttl_seconds=ttl_sec,
+                fetcher_fn=lambda rid=repo_id: fetch_open_issues_from_github(repo_root=repo_root, github_repo=rid),
+            )
+        else:
+            # 取得無効時は空リストとします
+            gh_issues = []
+
+        # Open PR一覧を取得します
+        if github_prs_fetcher is not None:
+            # テスト等で注入されたカスタムPR取得関数を使用します
+            gh_pulls = list(github_prs_fetcher(repo_id))
+        elif fetch_github and enabled:
+            # TTLキャッシュ付きでGitHub REST APIからOpen PRを取得します
+            gh_pulls = _get_cached_github_items(
+                kind="pulls",
+                repo_root=repo_root,
+                repo_id=repo_id,
+                ttl_seconds=ttl_sec,
+                fetcher_fn=lambda rid=repo_id: fetch_open_pulls_from_github(repo_root=repo_root, github_repo=rid),
+            )
+        else:
+            # 取得無効時は空リストとします
+            gh_pulls = []
+
+        # Issue番号別の関連PRマップを構築します
+        pr_by_issue: Dict[int, Dict[str, Any]] = {}
+        # 各Open PRを走査します
+        for pr_obj in gh_pulls:
+            # 関連Issue番号ごとにマップへ格納します
+            for linked_no in pr_obj.get("linked_issues", []):
+                # 最初のPRを紐付けます
+                pr_by_issue.setdefault(int(linked_no), pr_obj)
+
+        # 状態管理内の完了・進行・保留Issue集合を取得します
+        completed_set = {int(x) for x in repo_state.get("completed_issues", [])}
+        # 進行中Issue集合を取得します
+        in_progress_set = {int(x) for x in repo_state.get("in_progress_issues", [])}
+        # 保留Issue集合を取得します
+        escalated_set = {int(x) for x in repo_state.get("escalated_issues", [])}
+        # ワーカー履歴をIssue番号別に索引化します
+        history_by_issue: Dict[int, List[Dict[str, Any]]] = {}
+        # 全履歴エントリを走査します
+        for hist in repo_state.get("worker_history", []):
+            # Issue番号を含む辞書のみ索引化します
+            if isinstance(hist, dict) and "issue_number" in hist:
+                # 当該リポジトリの履歴のみ採用します
+                hist_repo = str(hist.get("repo_id", repo_id))
+                # リポジトリIDが一致する場合のみ追加します
+                if hist_repo == repo_id:
+                    # 履歴リストへ追記します
+                    history_by_issue.setdefault(int(hist["issue_number"]), []).append(hist)
+
+        # active_sessions をIssue番号別に索引化し環境ステータス評価を実行します
+        active_by_issue: Dict[int, Dict[str, Any]] = {}
+        # 記録済みセッションから環境状態を評価します
+        for sess in repo_state.get("active_sessions", []):
+            # セッション辞書でない場合はスキップします
+            if not isinstance(sess, dict):
+                # スキップします
+                continue
+            # リポジトリIDを解決します
+            s_repo = str(sess.get("repo_id", repo_id))
+            # 別リポジトリのセッションはこの周回ではスキップします
+            if s_repo != repo_id:
+                # スキップします
+                continue
+            # Issue番号を取得します
+            s_issue = int(sess.get("issue_number", 0))
+            # アクティブ辞書へ保持します
+            active_by_issue[s_issue] = sess
+            # セッションIDと役割情報を組み立てます
+            s_id = str(sess.get("session_id", f"sess-{repo_id}-{s_issue}"))
+            # 稼働状態文字列を取得します
+            s_runtime = str(sess.get("runtime_state", "RUNNING"))
+            # 既に隔離済みのセッションは隔離状態を維持して記録します
+            if bool(sess.get("quarantined", False)) or s_runtime == "QUARANTINED":
+                # 境界検査結果を含む隔離オブジェクトを構築します
+                inspected = inspect_worker_environment(
+                    session_id=s_id,
+                    repo_root=repo_root,
+                    repo_id=repo_id,
+                    issue_number=s_issue,
+                    agent_and_model=f"{sess.get('agent_role', 'ROLE-DEV')} · {sess.get('model_name', repo_entry['model_name'])}",
+                    policy=sandbox_policy,
+                    env_override=str(sess.get("env_type", repo_entry.get("env_policy", "local-vm"))),
+                    now_jst=current_dt,
+                    runtime_state="QUARANTINED",
+                )
+                # 強制的に隔離・異常ステータスへ設定します
+                inspected["runtime_state"] = "QUARANTINED"
+                # 健全性ステータスを脱獄検知へ設定します
+                inspected["health_status"] = "ESCAPE_DETECTED"
+                # 隔離フラグをTrueにします
+                inspected["quarantined"] = True
+            else:
+                # 4層境界検査を即時実行します
+                inspected = inspect_worker_environment(
+                    session_id=s_id,
+                    repo_root=repo_root,
+                    repo_id=repo_id,
+                    issue_number=s_issue,
+                    agent_and_model=f"{sess.get('agent_role', 'ROLE-DEV')} · {sess.get('model_name', repo_entry['model_name'])}",
+                    working_dir=(repo_root / str(sess["worktree_rel_path"])) if sess.get("worktree_rel_path") else repo_root,
+                    referenced_paths=list(sess.get("referenced_paths", [])),
+                    executed_commands=list(sess.get("executed_commands", [])),
+                    policy=sandbox_policy,
+                    env_override=str(sess.get("env_type", repo_entry.get("env_policy", "local-vm"))),
+                    now_jst=current_dt,
+                    runtime_state=s_runtime,
+                )
+            # フィルタ対象リポジトリであれば環境一覧へ追加します
+            if is_selected:
+                # 環境ステータス配列へ追加します
+                env_statuses.append(inspected)
+
+        # Open Issue と状態ファイルのみに存在するIssue番号の和集合を組み立てます
+        issues_map: Dict[int, Dict[str, Any]] = {}
+        # GitHubから取得したOpen Issueを格納します
+        for gh_it in gh_issues:
+            # 番号をキーに格納します
+            issues_map[int(gh_it["number"])] = dict(gh_it)
+        # 進行中・保留・直近完了（Open PR紐付または最新3件）もカードへ補完します
+        recent_completed = sorted(completed_set)[-3:] if completed_set else []
+        # 状態由来Issue番号を走査します
+        for st_no in sorted(in_progress_set | escalated_set | set(recent_completed) | set(active_by_issue.keys())):
+            # GitHub一覧に無い場合のみローカル補完オブジェクトを追加します
+            if st_no not in issues_map:
+                # ローカル状態ベースの基本Issue情報を作成します
+                issues_map[st_no] = {
+                    "number": st_no,
+                    "title": f"Issue #{st_no}",
+                    "state": "closed" if st_no in completed_set else "open",
+                    "labels": [],
+                }
+
+        # リポジトリ別環境健全性（初期OK）を判定します
+        repo_envs = [e for e in env_statuses if e.get("repo_id") == repo_id]
+        # 脱獄検知があれば ESCAPE_DETECTED、注意があれば WARNING、なければ OK とします
+        if any(e.get("health_status") == "ESCAPE_DETECTED" for e in repo_envs):
+            # 脱獄検知状態とします
+            repo_health = "ESCAPE_DETECTED"
+        elif any(e.get("health_status") == "WARNING" for e in repo_envs):
+            # 注意状態とします
+            repo_health = "WARNING"
+        else:
+            # 正常状態とします
+            repo_health = "OK"
+
+        # フィルタ対象であればリポジトリ単位KPIを加算しカードを生成します
+        repo_open_count = len([it for it in gh_issues]) if gh_issues else len([no for no in issues_map if no not in completed_set])
+        # リポジトリ要約オブジェクトを構築します
+        repo_summaries.append(
+            {
+                "repo_id": repo_id,
+                "enabled": enabled,
+                "max_concurrent_issues": int(repo_entry["max_concurrent_issues"]),
+                "in_progress_count": len(in_progress_set),
+                "open_issues_count": repo_open_count,
+                "open_prs_count": len(gh_pulls),
+                "active_agent_provider": repo_entry["active_agent_provider"],
+                "model_name": repo_entry["model_name"],
+                "env_policy": repo_entry["env_policy"],
+                "health_status": repo_health,
+            }
+        )
+
+        # リポジトリが選択フィルタに一致しない場合はカードとKPI合算をスキップします
+        if not is_selected:
+            # 次のリポジトリへ進みます
+            continue
+
+        # 集計KPIカウンタを加算します
+        open_issues_total += repo_open_count
+        # 稼働中ワーカー数を加算します
+        active_workers_total += len(in_progress_set)
+        # 並行上限を加算します（有効リポジトリのみ）
+        if enabled:
+            # リポジトリの並行上限を加算します
+            max_concurrent_total += int(repo_entry["max_concurrent_issues"])
+        # Open PR数を加算します
+        open_prs_total += len(gh_pulls)
+
+        # 当該リポジトリの各Issueについてカンバンカードを構築します
+        for issue_no in sorted(issues_map.keys()):
+            # Issue基本情報を取得します
+            issue_obj = issues_map[issue_no]
+            # 紐付くPR情報を取得します
+            linked_pr = pr_by_issue.get(issue_no)
+            # 履歴エントリ一覧を取得します
+            hist_list = history_by_issue.get(issue_no, [])
+            # 最新履歴エントリを取得します
+            latest_hist = hist_list[-1] if hist_list else {}
+            # 稼働中セッションエントリを取得します
+            active_sess = active_by_issue.get(issue_no)
+
+            # 現在工程とステータスを決定します
+            if issue_no in escalated_set:
+                # 保留・隔離状態です
+                curr_stage = "escalated"
+                # ステータスをescalatedに設定します
+                stage_status = "escalated"
+            elif issue_no in completed_set:
+                # PRまたは完了状態です
+                curr_stage = "dod_pr" if (linked_pr or issue_no in pr_draft_issues) else "completed"
+                # ステータスをpassedに設定します
+                stage_status = "passed"
+            elif active_sess is not None:
+                # アクティブセッションから工程とステータスを取得します
+                curr_stage = str(active_sess.get("current_stage", "stage_b"))
+                # ステータスを取得します
+                stage_status = "escalated" if active_sess.get("quarantined") else str(active_sess.get("stage_status", "running"))
+            elif issue_no in in_progress_set:
+                # 進行中かつ最新履歴があればその工程、なければstage_aとします
+                curr_stage = str(latest_hist.get("stage", "stage_a"))
+                # ステータスをreviewingまたはrunningに設定します
+                stage_status = "reviewing" if curr_stage == "review_gate" else "running"
+            elif linked_pr or issue_no in pr_draft_issues:
+                # 関連PRが存在する場合はPR段階とします
+                curr_stage = "dod_pr"
+                # ステータスをpassedに設定します
+                stage_status = "passed"
+            else:
+                # Openキュー待機中とします
+                curr_stage = "open_queue"
+                # ステータスをwaitingに設定します
+                stage_status = "waiting"
+
+            # カンバン列と進捗率を算出します
+            kanban_col, progress_pct = _map_stage_to_kanban(curr_stage, stage_status)
+            # PR番号とPR状態を決定します
+            pr_number = int(linked_pr["number"]) if linked_pr else None
+            # PR状態を決定します
+            pr_state = str(linked_pr["state"]) if linked_pr else ("draft" if issue_no in pr_draft_issues else "none")
+            # 担当ロール・プロバイダ・モデル・開始時刻・経過時間・環境区分を解決します
+            src_meta = active_sess if active_sess is not None else latest_hist
+            # 担当エージェントロールを取得します
+            agent_role = str(src_meta.get("agent_role", ""))
+            # 使用プロバイダを取得します
+            agent_provider = str(src_meta.get("agent_provider", repo_entry["active_agent_provider"] if stage_status in ("running", "reviewing") else ""))
+            # 使用モデル名を取得します
+            model_name = str(src_meta.get("model_name", repo_entry["model_name"] if stage_status in ("running", "reviewing") else ""))
+            # 開始日時（JST）を取得します
+            started_at = str(src_meta.get("started_at_jst", ""))
+            # 経過秒数を算出します
+            elapsed_sec = _compute_elapsed_seconds(
+                started_at,
+                current_dt,
+                fallback_elapsed=src_meta.get("elapsed_seconds") if isinstance(src_meta.get("elapsed_seconds"), int) else None,
+            )
+            # 実行環境区分を取得します
+            env_type = str(src_meta.get("env_type", repo_entry.get("env_policy", "local-vm")))
+
+            # Issueカード辞書を組み立てます
+            issue_cards.append(
+                {
+                    "repo_id": repo_id,
+                    "issue_number": issue_no,
+                    "title": str(issue_obj.get("title", f"Issue #{issue_no}")),
+                    "labels": [str(l) for l in issue_obj.get("labels", [])],
+                    "pr_number": pr_number,
+                    "pr_state": pr_state,
+                    "current_stage": curr_stage,
+                    "stage_status": stage_status,
+                    "kanban_column": kanban_col,
+                    "progress_percent": progress_pct,
+                    "agent_role": agent_role,
+                    "agent_provider": agent_provider,
+                    "model_name": model_name,
+                    "env_type": env_type,
+                    "started_at_jst": started_at,
+                    "elapsed_seconds": elapsed_sec,
+                    "started_at_jst_and_elapsed": {
+                        "started_at_jst": started_at,
+                        "elapsed_seconds": elapsed_sec,
+                    },
+                }
+            )
+
+    # 稼働中セッションが明示記録されていない場合もローカルホストコンテナ状態を代表表示します
+    if not env_statuses:
+        # 既定の代表環境ステータスを検査します
+        default_env_status = inspect_worker_environment(
+            session_id="daemon-control-plane",
+            repo_root=repo_root,
+            repo_id=repo_summaries[0]["repo_id"] if repo_summaries else "N-Y-Public/marp-slide-mcp",
+            issue_number=0,
+            agent_and_model="Control Plane · Python 3",
+            working_dir=repo_root,
+            policy=sandbox_policy,
+            env_override=classify_execution_environment(),
+            now_jst=current_dt,
+            runtime_state="IDLE",
+        )
+        # 一覧へ追加します
+        env_statuses.append(default_env_status)
+
+    # 監査ログ上の直近イベントでESC検知が残っているか確認します
+    recent_sandbox_events = list(primary_state.get("sandbox_events", []))
+    # 環境ステータスごとの健全性件数を集計します
+    ok_count = sum(1 for e in env_statuses if e.get("health_status") == "OK")
+    # 注意件数を集計します
+    warning_count = sum(1 for e in env_statuses if e.get("health_status") == "WARNING")
+    # 脱獄検知件数を集計します
+    escape_count = sum(1 for e in env_statuses if e.get("health_status") == "ESCAPE_DETECTED")
+    # 環境区分別の稼働件数を集計します
+    by_env_type = {
+        "local": sum(1 for e in env_statuses if e.get("env_type") == "local"),
+        "local_vm": sum(1 for e in env_statuses if e.get("env_type") == "local-vm"),
+        "cloud": sum(1 for e in env_statuses if e.get("env_type") == "cloud"),
+    }
+
+    # レポートディレクトリから未返答・要判断レポートを抽出します
+    all_reports = list_all_reports(repo_root=repo_root, state=primary_state, report_type_filter="all", include_body=False)
+    # 返答待ちまたは要確認事項が残るレポートを絞り込みます
+    pending_reports = [
+        {
+            "report_id": r["report_id"],
+            "report_type": r["report_type"],
+            "date_or_week": r["date_or_week"],
+            "slot_label": r["slot_label"],
+            "escalation_count": r["escalation_count"],
+            "reply_status": r["reply_status"],
+        }
+        for r in all_reports
+        if r.get("reply_status") == "pending_decision"
+    ]
+    # 最新の未返答レポートがない場合でも最新1件をクイックリンク用に取得しておきます
+    latest_report_summary = all_reports[0] if all_reports else None
+
+    # 総合信号レベル（3段階: ESCAPE_ALERT / ACTION_REQUIRED / ALL_CLEAR）を判定します
+    if escape_count > 0:
+        # 脱獄検知時は最優先の赤警告とします
+        global_signal_level = "ESCAPE_ALERT"
+    elif pending_reports:
+        # 要確認レポート存在時はアンバー表示とします
+        global_signal_level = "ACTION_REQUIRED"
+    else:
+        # 問題なし時は緑静穏表示とします
+        global_signal_level = "ALL_CLEAR"
+
+    # DAT-TYP-012 準拠の統合スナップショット辞書を組み立ててサニタイズ返却します
+    snapshot: Dict[str, Any] = {
+        "selected_repo_id": selected_repo_id or "ALL",
+        "global_signal_level": global_signal_level,
+        "daemon_status": {
+            "running": True,
+            "cycle_number": max_cycle_no,
+            "poll_interval_seconds": int(cfg.get("daemon", {}).get("poll_interval_seconds", 30)),
+            "last_updated_at_jst": latest_updated_at or current_dt.isoformat(timespec="seconds"),
+            "now_jst": current_dt.isoformat(timespec="seconds"),
+        },
+        "kpi_summary": {
+            "open_issues_count": open_issues_total,
+            "active_workers_count": active_workers_total,
+            "max_concurrent_total": max(1, max_concurrent_total),
+            "open_prs_count": open_prs_total,
+            "pending_decisions_count": len(pending_reports),
+            "escape_detected_count": escape_count,
+        },
+        "repositories": repo_summaries,
+        "issue_cards": issue_cards,
+        "pending_reports_inbox": pending_reports,
+        "latest_report": latest_report_summary,
+        "sandbox_summary": {
+            "ok_count": ok_count,
+            "warning_count": warning_count,
+            "escape_detected_count": escape_count,
+            "by_env_type": by_env_type,
+            "recent_events_count": len(recent_sandbox_events),
+        },
+    }
+    # ホスト固有パス・認証情報をすべてマスクして返却します
+    return sanitize_payload(snapshot)
+
+
+# @spec FN-AUT-050 INT-AUT-048 resolveReportFilePath
+# report_id の書式検証と許可ディレクトリ配下の実ファイルパス解決を行う補助関数です
+def _resolve_report_file_path(repo_root: Path, report_id: str) -> Path:
+    # 前後空白を除去してID文字列を取得します
+    clean_id = str(report_id or "").strip()
+    # ID正規表現に合致しない場合はパストラバーサルまたは不正入力として ERR-VAL-006 を送出します
+    m = REPORT_ID_RE.match(clean_id)
+    # 不正IDの場合は例外送出します
+    if not m:
+        # 入力検証エラーを送出します
+        raise ValueError(f"[ERR-VAL-006] 不正なレポートID形式です: {clean_id}")
+
+    # 許可ルートディレクトリ（docs/reports）の実パスを取得します
+    reports_root = (repo_root / "docs" / "reports").resolve()
+    # 日報ID（DR-YYYYMMDD-AM|MD|PM）の場合
+    if m.group(1):
+        # 年月日文字列を構築します
+        date_str = f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+        # スロット文字列を取得します
+        slot_name = DAILY_SLOT_MAP[m.group(4)][0]
+        # 想定日報ファイルパスを構築します
+        cand = (reports_root / "daily" / f"{date_str}_{slot_name}.md").resolve()
+        # 許可ディレクトリ配下であることを保証します
+        if not cand.is_relative_to(reports_root):
+            # パス逸脱エラーを送出します
+            raise ValueError("[ERR-VAL-006] レポート参照パスが許可ディレクトリ外です。")
+        # 実在すれば返却します
+        if cand.is_file():
+            # 日報ファイルパスを返却します
+            return cand
+        # ファイル名一致が無い場合も daily 配下の Frontmatter 走査で補完探索します
+        daily_dir = reports_root / "daily"
+        # dailyディレクトリが存在する場合
+        if daily_dir.is_dir():
+            # 各Markdownファイルを走査します
+            for f_item in sorted(daily_dir.glob("*.md")):
+                # Frontmatter内の report_id 一致を確認します
+                if f'report_id: "{clean_id}"' in f_item.read_text(encoding="utf-8", errors="replace"):
+                    # 一致ファイルを返却します
+                    return f_item.resolve()
+        # 見つからない場合はリソース不在エラーを送出します
+        raise FileNotFoundError(f"[ERR-NOT-002] 指定された日報ファイルが見つかりません: {clean_id}")
+
+    # 週報ID（WR-YYYY-Wnn）の場合
+    year_week = m.group(5)
+    # 想定週報ファイルパスを構築します
+    cand = (reports_root / "weekly" / f"{year_week}_weekly_report.md").resolve()
+    # 許可ディレクトリ配下であることを保証します
+    if not cand.is_relative_to(reports_root):
+        # パス逸脱エラーを送出します
+        raise ValueError("[ERR-VAL-006] レポート参照パスが許可ディレクトリ外です。")
+    # 実在すれば返却します
+    if cand.is_file():
+        # 週報ファイルパスを返却します
+        return cand
+    # Frontmatter走査による補完探索を実行します
+    weekly_dir = reports_root / "weekly"
+    # weeklyディレクトリが存在する場合
+    if weekly_dir.is_dir():
+        # 各Markdownファイルを走査します
+        for f_item in sorted(weekly_dir.glob("*.md")):
+            # Frontmatter内の report_id 一致を確認します
+            if f'report_id: "{clean_id}"' in f_item.read_text(encoding="utf-8", errors="replace"):
+                # 一致ファイルを返却します
+                return f_item.resolve()
+    # 見つからない場合はリソース不在エラーを送出します
+    raise FileNotFoundError(f"[ERR-NOT-002] 指定された週報ファイルが見つかりません: {clean_id}")
+
+
+# @spec FN-AUT-051 INT-AUT-049 atomicWriteText
+# Markdownファイルを一時ファイル置換で原子的にUTF-8保存する補助関数です
+def _atomic_write_text(target_path: Path, text: str) -> None:
+    # 親ディレクトリを作成します
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    # 一時ファイルを同一ディレクトリへ作成します
+    fd, tmp_name = tempfile.mkstemp(prefix=".tmp_", suffix=".md", dir=str(target_path.parent))
+    # Pathオブジェクトを生成します
+    tmp_path = Path(tmp_name)
+    # 安全に書き込み・置換を実行します
+    try:
+        # テキストをUTF-8で書き込みます
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            # 本文を出力します
+            handle.write(text)
+        # 一時ファイルを対象パスへ置換します
+        os.replace(str(tmp_path), str(target_path))
+    except Exception:
+        # 例外発生時は一時ファイルを除去します
+        if tmp_path.exists():
+            # ファイルを削除します
+            tmp_path.unlink(missing_ok=True)
+        # 例外を呼び出し元へ伝播します
+        raise
+
+
+# @spec FN-AUT-009 INT-AUT-005 appendReportReplyAndSyncState
+# 日報・週報Markdownのコメント欄へGUI返答を追記保存しdaemon_state.jsonへ即時同期する関数です
+def append_report_reply_and_sync_state(
+    repo_root: Path,
+    report_id: str,
+    comment_text: str,
+    state_json_path: Optional[Path] = None,
+    author: str = "ROLE-MAINTAINER",
+    now_jst: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    # 入力テキストを正規化しマスク処理を適用します
+    clean_comment = mask_sensitive_text(str(comment_text or "")).strip()
+    # 空コメントは入力検証違反（ERR-VAL-006）として拒否します
+    if not clean_comment:
+        # 入力検証エラーを送出します
+        raise ValueError("[ERR-VAL-006] 返答コメント本文が空です。")
+
+    # 対象レポートファイルパスを厳格検証付きで解決します
+    report_path = _resolve_report_file_path(repo_root=repo_root, report_id=report_id)
+    # レポート種別（日報 / 週報）を判定します
+    r_type = "daily" if report_path.parent.name == "daily" else "weekly"
+
+    # 基準JST現在時刻と時刻表示文字列を構築します
+    current_dt = now_jst or datetime.now(JST)
+    # 日本語タイムスタンプ文字列を生成します
+    ts_disp = current_dt.strftime("%Y-%m-%d %H:%M JST")
+    # ISO8601タイムスタンプ文字列を生成します
+    ts_iso = current_dt.isoformat(timespec="seconds")
+    # コメント内の改行を単一行表記へ整えます
+    single_line_comment = " / ".join(line.strip() for line in clean_comment.splitlines() if line.strip())
+    # 追記するMarkdown行を構築します
+    reply_line = f"- **[{ts_disp} | GUI返答 ({mask_sensitive_text(author)})]:** {single_line_comment}"
+
+    # 現在のレポートMarkdown本文を読み込みます
+    original_md = report_path.read_text(encoding="utf-8")
+    # 改行を取り除いた最新Markdown文字列を構築します
+    updated_md = original_md.rstrip()
+    # 初期未記入プレースホルダ行が存在するか確認します
+    unfilled_marker = "- **返答・指示メモ:** 【未記入】"
+    # 未記入マーカーが残っていれば最初の返答行で置換または直下へ追記します
+    if unfilled_marker in updated_md:
+        # 未記入マーカーの直下にGUI返答行を挿入し、未記入を「記録済み」へ更新します
+        updated_md = updated_md.replace(
+            unfilled_marker,
+            f"- **返答・指示メモ:** GUI経由で記録済み\n{reply_line}",
+            1,
+        )
+    elif "## 5. メンテナーコメント記入欄" in updated_md or "## 6. メンテナー・マネジメントコメント記入欄" in updated_md:
+        # コメントセクションが既に存在する場合は末尾へ返答行を追記します
+        updated_md = f"{updated_md}\n{reply_line}"
+    else:
+        # 既存テンプレート等でセクションが無い場合は第6節を追加して書き込みます
+        section_title = "## 5. メンテナーコメント記入欄 (Maintainer Feedback)" if r_type == "daily" else "## 6. メンテナー・マネジメントコメント記入欄 (Maintainer Feedback)"
+        # セクション見出しと返答行を末尾へ追加します
+        updated_md = f"{updated_md}\n\n{section_title}\n{reply_line}"
+    # 末尾改行を保証します
+    updated_md = updated_md + "\n"
+    # 対象Markdownファイルへ原子的に書き戻します
+    _atomic_write_text(report_path, updated_md)
+
+    # daemon_state.json パスを解決します
+    cfg = load_gui_config(repo_root)
+    # 状態ファイルパスを決定します
+    resolved_state_path = state_json_path or (repo_root / str(cfg.get("daemon", {}).get("state_file_path", "docs/reports/daemon_state.json")))
+    # 既存状態を読み込みます
+    curr_state = _load_state_file(resolved_state_path)
+
+    # 返答本文に [APPROVE: ...] / [REJECT: ...] / [PRIORITY: ...] タグが含まれるか抽出します
+    directives = DIRECTIVE_TAG_RE.findall(clean_comment)
+    # 指示タグが含まれる場合のみ状態管理配列（approved_ids / rejected_ids / priority_order）を更新します
+    if directives:
+        # 既存のフィードバック解析ロジックを適用します
+        curr_state = apply_maintainer_feedback(clean_comment, curr_state)
+        # 再正規化します
+        curr_state = normalize_daemon_state(curr_state)
+
+    # レポート返答メタデータを report_replies へ記録します
+    curr_state["report_replies"][report_id] = {
+        "reply_status": "replied",
+        "replied_at_jst": ts_iso,
+        "author": mask_sensitive_text(author),
+        "comment_text": clean_comment,
+        "directives": directives,
+    }
+    # 最終更新JST時刻を更新します
+    curr_state["last_updated_at_jst"] = ts_iso
+    # 更新後の状態を原子的に永続化します
+    _atomic_write_json(resolved_state_path, sanitize_payload(curr_state))
+
+    # SSE購読者へ状態変更を即時通知します
+    notify_sse_subscribers()
+
+    # 解析済みレポート詳細を構築して返却します
+    parsed_after = _parse_report_file(report_path, repo_root, r_type, curr_state)
+    # reply_payload 情報を補完して返却します
+    parsed_after["reply_payload"] = {
+        "comment_text": clean_comment,
+        "directives": directives,
+        "directives_applied": bool(directives),
+        "synced_state": {
+            "approved_ids": curr_state["approved_ids"],
+            "rejected_ids": curr_state["rejected_ids"],
+            "priority_order": curr_state["priority_order"],
+        },
+    }
+    # サニタイズ済み結果を返却します
+    return sanitize_payload(parsed_after)
+
+
+# @spec FN-AUT-052 INT-AUT-050 jsonResponse
+# JSONエラーレスポンスバイト列とステータスを構築する補助関数です
+def _json_response(status_code: int, payload: Any) -> Tuple[int, str, bytes, Dict[str, str]]:
+    # ペイロード全体をサニタイズしてUTF-8 JSONバイト列へ変換します
+    body = json.dumps(sanitize_payload(payload), ensure_ascii=False, indent=2).encode("utf-8")
+    # 標準セキュリティヘッダを付与して返却します
+    return (
+        status_code,
+        "application/json; charset=utf-8",
+        body,
+        {
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "X-Frame-Options": "DENY",
+        },
+    )
+
+
+# @spec FN-AUT-053 INT-AUT-051 updateRepositoriesConfig
+# リポジトリ設定配列（PUT /api/v1/config/repositories）を検証・保存する補助関数です
+def _update_repositories_config(repo_root: Path, body_obj: Any) -> Dict[str, Any]:
+    # ペイロードが辞書でないか repositories リストを含まない場合は検証エラーとします
+    if not isinstance(body_obj, dict) or not isinstance(body_obj.get("repositories"), list) or not body_obj["repositories"]:
+        # ERR-VAL-006 エラーを送出します
+        raise ValueError("[ERR-VAL-006] repositories 配列は1件以上のオブジェクト配列である必要があります。")
+
+    # 正規化済みリポジトリ設定配列を初期化します
+    normalized_repos: List[Dict[str, Any]] = []
+    # 入力リポジトリ各要素を検証します
+    for item in body_obj["repositories"]:
+        # 辞書型かつ必須の repo_id を持つか検査します
+        if not isinstance(item, dict):
+            # 不正エントリを拒否します
+            raise ValueError("[ERR-VAL-006] リポジトリ設定エントリの形式が不正です。")
+        # repo_id 文字列を取得します
+        repo_id = str(item.get("repo_id", "")).strip()
+        # owner/repo 書式に一致するか検証します
+        if not REPO_ID_RE.match(repo_id):
+            # 書式違反エラーを送出します
+            raise ValueError(f"[ERR-VAL-006] リポジトリIDは owner/repo 形式で指定してください: {repo_id}")
+        # ローカルパスと状態ファイルパスにトラバーサルやホスト絶対パスが含まれないか検証します
+        local_rel = str(item.get("local_rel_path", ".")).strip() or "."
+        # 状態ファイル相対パスを取得します
+        state_rel = str(item.get("state_file_path", "docs/reports/daemon_state.json")).strip() or "docs/reports/daemon_state.json"
+        # 絶対パスや親ディレクトリ遡上を禁止します
+        for rel_val in (local_rel, state_rel):
+            # .. 遡上またはドライブ・先頭スラッシュを検知した場合は拒否します
+            if ".." in Path(rel_val).parts or Path(rel_val).is_absolute():
+                # セキュリティ違反エラーを送出します
+                raise ValueError(f"[ERR-VAL-006] 設定パスに絶対パスや親ディレクトリ参照は指定できません: {mask_sensitive_text(rel_val)}")
+        # 並行上限を整数として検証します
+        max_conc = int(item.get("max_concurrent_issues", 1))
+        # 1未満の値は拒否します
+        if max_conc < 1 or max_conc > 20:
+            # 範囲違反エラーを送出します
+            raise ValueError("[ERR-VAL-006] max_concurrent_issues は 1〜20 の整数で指定してください。")
+        # 検証通過済みエントリを追加します
+        normalized_repos.append(
+            {
+                "repo_id": repo_id,
+                "enabled": bool(item.get("enabled", True)),
+                "local_rel_path": local_rel,
+                "max_concurrent_issues": max_conc,
+                "active_agent_provider": str(item.get("active_agent_provider", "antigravity")).strip() or "antigravity",
+                "model_name": str(item.get("model_name", "Gemini 3.8")).strip() or "Gemini 3.8",
+                "env_policy": str(item.get("env_policy", "local-vm")).strip() if item.get("env_policy") in ("local", "local-vm", "cloud") else "local-vm",
+                "state_file_path": state_rel,
+            }
+        )
+
+    # 既存設定ファイル全体を読み込みます
+    cfg_path = repo_root / "scripts" / "autonomous_config.json"
+    # 最新設定を取得します
+    full_cfg = load_gui_config(repo_root)
+    # repositories 配列を更新します
+    full_cfg["repositories"] = normalized_repos
+    # 先頭リポジトリの並行上限やターゲットも後方互換のため daemon セクションへ同期します
+    first_repo = normalized_repos[0]
+    # 既定リポジトリ名を同期します
+    full_cfg["daemon"]["github_repo"] = first_repo["repo_id"]
+    # 既定並行上限を同期します
+    full_cfg["daemon"]["max_concurrent_issues"] = first_repo["max_concurrent_issues"]
+    # 任意で sandbox_monitor 設定の更新があれば反映します
+    if isinstance(body_obj.get("sandbox_monitor"), dict):
+        # 許可キーのみ更新します
+        for key in ("require_docker_isolation", "allow_host_local_mode", "auto_quarantine_on_escape"):
+            # キーが含まれている場合のみ反映します
+            if key in body_obj["sandbox_monitor"]:
+                # 真偽値へ変換して保存します
+                full_cfg["sandbox_monitor"][key] = bool(body_obj["sandbox_monitor"][key])
+
+    # 設定JSONファイルを原子的に永続化します
+    _atomic_write_json(cfg_path, full_cfg)
+    # SSE購読者へ設定変更を通知します
+    notify_sse_subscribers()
+    # サニタイズ済み設定サマリーを返却します
+    return sanitize_payload({"repositories": normalized_repos, "sandbox_monitor": full_cfg["sandbox_monitor"]})
+
+
+# @spec FN-AUT-010 INT-AUT-055 handleGuiHttpRequest
+# GUIのHTTP/SSEリクエストを受け取り認証・Origin・パス検証後に各処理へルーティングする関数です
+def handle_gui_http_request(
+    method: str,
+    raw_path: str,
+    headers: Optional[Dict[str, str]],
+    body_bytes: bytes,
+    repo_root: Path,
+    state_json_path: Optional[Path] = None,
+    fetch_github: bool = True,
+    now_jst: Optional[datetime] = None,
+    github_issues_fetcher: Optional[Callable[[str], List[Dict[str, Any]]]] = None,
+    github_prs_fetcher: Optional[Callable[[str], List[Dict[str, Any]]]] = None,
+) -> Tuple[int, str, bytes, Dict[str, str]]:
+    # 統合設定を読み込みます
+    cfg = load_gui_config(repo_root)
+    # GUI設定を取得します
+    gui_cfg = cfg["gui_server"]
+    # ヘッダキーを小文字へ正規化した辞書を作成します
+    hdrs = {str(k).lower(): str(v) for k, v in (headers or {}).items()}
+    # 状態JSONファイルパスを決定します
+    resolved_state_path = state_json_path or (repo_root / str(cfg.get("daemon", {}).get("state_file_path", "docs/reports/daemon_state.json")))
+
+    # 1. 認証トークン検証（AUTONOMOUS_GUI_TOKEN 環境変数が設定されている場合のみ強制）
+    token_env_name = str(gui_cfg.get("token_env_var", "AUTONOMOUS_GUI_TOKEN"))
+    # 環境変数から期待トークン値を取得します
+    expected_token = (os.environ.get(token_env_name) or "").strip()
+    # トークンが設定されている場合はAPI通信にBearer認証を必須とします
+    if expected_token and raw_path.startswith("/api/"):
+        # Authorizationヘッダを取得します
+        auth_val = hdrs.get("authorization", "").strip()
+        # Bearerプレフィックスを外してトークン比較を行います
+        provided_token = auth_val[7:].strip() if auth_val.startswith("Bearer ") else ""
+        # 定数時間比較で一致しない場合は401を返却します
+        if not hmac.compare_digest(provided_token, expected_token):
+            # 認証エラー（ERR-VAL-006）を返却します
+            return _json_response(
+                401,
+                {"error_code": "ERR-VAL-006", "message": "GUI認証トークンが無効または未指定です。"},
+            )
+
+    # 2. 変更系リクエスト（POST / PUT / DELETE）に対する Origin / CSRF 検証
+    upper_method = str(method or "GET").upper()
+    # 変更系メソッドの場合のみOriginまたはReferer検証を実行します
+    if upper_method in ("POST", "PUT", "DELETE"):
+        # 設定済みの許可Originリストを取得します
+        allowed_origins = set(str(x).rstrip("/") for x in gui_cfg.get("allowed_origins", []))
+        # 動的ループバックテストポートにも対応するため現在Hostヘッダのhttpオリジンを許可集合へ追加します
+        host_hdr = hdrs.get("host", "").strip()
+        # ホストヘッダが127.0.0.1またはlocalhostの場合はそのオリジンを許可します
+        if host_hdr.startswith(("127.0.0.1", "localhost")):
+            # 同一オリジンを追加します
+            allowed_origins.add(f"http://{host_hdr}")
+        # OriginヘッダまたはRefererヘッダを取得します
+        origin_hdr = hdrs.get("origin", "").strip().rstrip("/")
+        # Originが空の場合はRefererからスキーム+ホストを抽出します
+        if not origin_hdr and hdrs.get("referer"):
+            # URLパースを実行します
+            ref_parsed = urllib.parse.urlparse(hdrs["referer"])
+            # スキームとネットロケーションが揃っていればオリジン文字列を構築します
+            if ref_parsed.scheme and ref_parsed.netloc:
+                # Referer由来オリジンを設定します
+                origin_hdr = f"{ref_parsed.scheme}://{ref_parsed.netloc}".rstrip("/")
+        # Originが指定されており許可集合外の場合はCSRF疑いとしてHTTP 403で拒否します
+        if origin_hdr and origin_hdr not in allowed_origins:
+            # Origin不一致エラー（ERR-VAL-006）を返却します
+            return _json_response(
+                403,
+                {"error_code": "ERR-VAL-006", "message": f"許可されていないOriginからの操作が拒否されました: {origin_hdr}"},
+            )
+
+    # 3. リクエストパスおよびクエリパラメータを解析します
+    parsed_url = urllib.parse.urlparse(raw_path)
+    # クエリを除いたパス文字列を取得します
+    req_path = urllib.parse.unquote(parsed_url.path or "/")
+    # クエリパラメータ辞書を取得します
+    query = urllib.parse.parse_qs(parsed_url.query)
+
+    # 4. REST API エンドポイントへのルーティングを実行します
+    try:
+        # GET /api/v1/overview (EXT-AUT-001)
+        if upper_method == "GET" and req_path == "/api/v1/overview":
+            # 対象リポジトリフィルタを取得します
+            repo_filter = str((query.get("repo") or ["ALL"])[0])
+            # スナップショットを生成します
+            snapshot = build_dashboard_snapshot(
+                repo_root=repo_root,
+                selected_repo_id=repo_filter,
+                state_json_path=resolved_state_path,
+                fetch_github=fetch_github,
+                now_jst=now_jst,
+                github_issues_fetcher=github_issues_fetcher,
+                github_prs_fetcher=github_prs_fetcher,
+            )
+            # 200 JSONレスポンスを返却します
+            return _json_response(200, snapshot)
+
+        # GET /api/v1/reports (EXT-AUT-002)
+        if upper_method == "GET" and req_path == "/api/v1/reports":
+            # 種別フィルタ（all / daily / weekly）を取得します
+            type_filter = str((query.get("type") or ["all"])[0])
+            # 現在の状態ファイルを読み込みます
+            curr_state = _load_state_file(resolved_state_path)
+            # レポート一覧を取得します
+            reports = list_all_reports(
+                repo_root=repo_root,
+                state=curr_state,
+                report_type_filter=type_filter,
+                include_body=True,
+            )
+            # 200 JSONレスポンスを返却します
+            return _json_response(
+                200,
+                {
+                    "reports": reports,
+                    "synced_state": {
+                        "approved_ids": curr_state["approved_ids"],
+                        "rejected_ids": curr_state["rejected_ids"],
+                        "priority_order": curr_state["priority_order"],
+                    },
+                },
+            )
+
+        # POST /api/v1/reports/{report_id}/reply (EXT-AUT-002)
+        reply_match = re.match(r"^/api/v1/reports/([^/]+)/reply$", req_path)
+        if upper_method == "POST" and reply_match:
+            # パス内のレポートIDを取得します
+            rep_id = reply_match.group(1)
+            # JSONリクエストボディをデコードします
+            try:
+                # UTF-8でJSONパースします
+                body_obj = json.loads(body_bytes.decode("utf-8") or "{}")
+            except Exception:
+                # 不正JSON時は ERR-VAL-006 を返却します
+                return _json_response(400, {"error_code": "ERR-VAL-006", "message": "リクエストボディのJSON解析に失敗しました。"})
+            # コメント本文および作成者を取得します
+            comment_val = body_obj.get("comment_text", "") if isinstance(body_obj, dict) else ""
+            # 作成者ロールを取得します
+            author_val = str(body_obj.get("author", "ROLE-MAINTAINER")) if isinstance(body_obj, dict) else "ROLE-MAINTAINER"
+            # レポート返答追記・状態同期関数を実行します
+            res_obj = append_report_reply_and_sync_state(
+                repo_root=repo_root,
+                report_id=rep_id,
+                comment_text=str(comment_val),
+                state_json_path=resolved_state_path,
+                author=author_val,
+                now_jst=now_jst,
+            )
+            # 200 JSONレスポンスを返却します
+            return _json_response(200, res_obj)
+
+        # GET /api/v1/environments (EXT-AUT-003)
+        if upper_method == "GET" and req_path == "/api/v1/environments":
+            # 環境区分フィルタおよび健全性フィルタを取得します
+            env_filter = str((query.get("env") or ["all"])[0])
+            # 健全性フィルタを取得します
+            health_filter = str((query.get("health") or ["all"])[0])
+            # 現在の状態ファイルを読み込みます
+            curr_state = _load_state_file(resolved_state_path)
+            # 登録設定を取得します
+            sandbox_policy = cfg["sandbox_monitor"]
+            # スナップショット計算と同じロジックで環境詳細を構築します
+            sessions_out: List[Dict[str, Any]] = []
+            # 記録済みセッションを走査します
+            for sess in curr_state.get("active_sessions", []):
+                # 辞書のみを対象とします
+                if not isinstance(sess, dict):
+                    # スキップします
+                    continue
+                # 環境検査を実行します
+                inspected = inspect_worker_environment(
+                    session_id=str(sess.get("session_id", "unknown-session")),
+                    repo_root=repo_root,
+                    repo_id=str(sess.get("repo_id", cfg["repositories"][0]["repo_id"])),
+                    issue_number=int(sess.get("issue_number", 0)),
+                    agent_and_model=f"{sess.get('agent_role', 'ROLE-DEV')} · {sess.get('model_name', 'Gemini 3.8')}",
+                    working_dir=(repo_root / str(sess["worktree_rel_path"])) if sess.get("worktree_rel_path") else repo_root,
+                    referenced_paths=list(sess.get("referenced_paths", [])),
+                    executed_commands=list(sess.get("executed_commands", [])),
+                    policy=sandbox_policy,
+                    env_override=str(sess.get("env_type", cfg["repositories"][0]["env_policy"])),
+                    now_jst=now_jst,
+                    runtime_state=str(sess.get("runtime_state", "RUNNING")),
+                )
+                # 既に手動または自動隔離されている場合は隔離フラグ・ステータスを反映します
+                if bool(sess.get("quarantined", False)) or sess.get("runtime_state") == "QUARANTINED":
+                    # 稼働状態を隔離済みへ設定します
+                    inspected["runtime_state"] = "QUARANTINED"
+                    # 健全性をESCAPE_DETECTEDへ設定します
+                    inspected["health_status"] = "ESCAPE_DETECTED"
+                    # 隔離フラグをTrueへ設定します
+                    inspected["quarantined"] = True
+                # セッション一覧へ追加します
+                sessions_out.append(inspected)
+
+            # セッションが0件の場合はコントロールプレーンの稼働状態を1件追加します
+            if not sessions_out:
+                # コントロールプレーン自身の環境検査を追加します
+                sessions_out.append(
+                    inspect_worker_environment(
+                        session_id="daemon-control-plane",
+                        repo_root=repo_root,
+                        repo_id=cfg["repositories"][0]["repo_id"],
+                        issue_number=0,
+                        agent_and_model="Control Plane · Python 3",
+                        working_dir=repo_root,
+                        policy=sandbox_policy,
+                        env_override=classify_execution_environment(),
+                        now_jst=now_jst,
+                        runtime_state="IDLE",
+                    )
+                )
+
+            # フィルタ適用後のセッション一覧を絞り込みます
+            filtered = [
+                s
+                for s in sessions_out
+                if (env_filter == "all" or s.get("env_type") == env_filter)
+                and (health_filter == "all" or s.get("health_status") == health_filter)
+            ]
+            # 200 JSONレスポンスを返却します
+            return _json_response(
+                200,
+                {
+                    "environments": filtered,
+                    "summary": {
+                        "total_count": len(sessions_out),
+                        "ok_count": sum(1 for s in sessions_out if s.get("health_status") == "OK"),
+                        "warning_count": sum(1 for s in sessions_out if s.get("health_status") == "WARNING"),
+                        "escape_detected_count": sum(1 for s in sessions_out if s.get("health_status") == "ESCAPE_DETECTED"),
+                        "by_env_type": {
+                            "local": sum(1 for s in sessions_out if s.get("env_type") == "local"),
+                            "local_vm": sum(1 for s in sessions_out if s.get("env_type") == "local-vm"),
+                            "cloud": sum(1 for s in sessions_out if s.get("env_type") == "cloud"),
+                        },
+                    },
+                    "audit_events": list(reversed(curr_state.get("sandbox_events", []))),
+                    "policy": sandbox_policy,
+                },
+            )
+
+        # POST /api/v1/environments/{session_id}/quarantine (EXT-AUT-003)
+        quar_match = re.match(r"^/api/v1/environments/([^/]+)/quarantine$", req_path)
+        if upper_method == "POST" and quar_match:
+            # パスからセッションIDを取得します
+            sess_id = quar_match.group(1)
+            # セッションIDに危険文字が含まれないか検証します
+            if not re.match(r"^[A-Za-z0-9_.-]+$", sess_id):
+                # 不正セッションIDとしてERR-VAL-006を返却します
+                return _json_response(400, {"error_code": "ERR-VAL-006", "message": "不正なセッションIDです。"})
+            # JSONリクエストボディをパースします
+            try:
+                # UTF-8でデコードします
+                body_obj = json.loads(body_bytes.decode("utf-8") or "{}")
+            except Exception:
+                # 空辞書へフォールバックします
+                body_obj = {}
+            # 現在の状態ファイルを読み込みます
+            curr_state = _load_state_file(resolved_state_path)
+            # 操作種別（quarantine または release）を取得します
+            action = str(body_obj.get("action", "quarantine")) if isinstance(body_obj, dict) else "quarantine"
+            # 対象Issue番号を取得します
+            issue_no = int(body_obj.get("issue_number", 0)) if isinstance(body_obj, dict) else 0
+            # 対象リポジトリIDを取得します
+            repo_id = str(body_obj.get("repo_id", cfg["repositories"][0]["repo_id"])) if isinstance(body_obj, dict) else cfg["repositories"][0]["repo_id"]
+            # 理由文を取得します
+            reason = str(body_obj.get("reason", "GUIからの手動隔離・再審査操作")) if isinstance(body_obj, dict) else "GUIからの手動操作"
+            # PIDが状態やリクエストに記録されていれば取得します
+            pid_val = body_obj.get("pid") if isinstance(body_obj, dict) else None
+            # 隔離・解除関数を実行します
+            q_res = quarantine_escaped_worker(
+                session_id=sess_id,
+                issue_number=issue_no,
+                state=curr_state,
+                reason=reason,
+                repo_id=repo_id,
+                pid=int(pid_val) if pid_val is not None else None,
+                state_json_path=resolved_state_path,
+                now_jst=now_jst,
+                release=(action == "release"),
+            )
+            # SSE購読者へ隔離状態変化を即時通知します
+            notify_sse_subscribers()
+            # 200 JSONレスポンスを返却します
+            return _json_response(200, q_res)
+
+        # GET /api/v1/config (EXT-AUT-004)
+        if upper_method == "GET" and req_path == "/api/v1/config":
+            # トークン実値は露出させず設定有無のみを返却します
+            sanitized_cfg = {
+                "gui_server": {
+                    "host": gui_cfg["host"],
+                    "port": gui_cfg["port"],
+                    "allowed_origins": gui_cfg["allowed_origins"],
+                    "token_env_var": token_env_name,
+                    "token_configured": bool(expected_token),
+                    "sse_heartbeat_seconds": gui_cfg["sse_heartbeat_seconds"],
+                    "github_cache_ttl_seconds": gui_cfg["github_cache_ttl_seconds"],
+                },
+                "repositories": cfg["repositories"],
+                "daily_report": {
+                    "schedules_jst": cfg.get("daily_report", {}).get("schedules_jst", ["07:30", "11:50", "18:00"]),
+                    "template_path": cfg.get("daily_report", {}).get("template_path", "docs/templates/tpl_96_daily_report.md"),
+                    "output_dir": cfg.get("daily_report", {}).get("output_dir", "docs/reports/daily"),
+                },
+                "weekly_report": {
+                    "day_of_week": cfg.get("weekly_report", {}).get("day_of_week", "WED"),
+                    "time_jst": cfg.get("weekly_report", {}).get("time_jst", "16:00"),
+                    "template_path": cfg.get("weekly_report", {}).get("template_path", "docs/templates/tpl_97_weekly_report.md"),
+                    "output_dir": cfg.get("weekly_report", {}).get("output_dir", "docs/reports/weekly"),
+                },
+                "sandbox_monitor": cfg["sandbox_monitor"],
+                "identity_gate": cfg.get("identity_gate", {"expected_github_login": "N-Y-Public", "expected_github_id": 330902043}),
+            }
+            # 200 JSONレスポンスを返却します
+            return _json_response(200, sanitized_cfg)
+
+        # PUT /api/v1/config/repositories (EXT-AUT-004)
+        if upper_method == "PUT" and req_path == "/api/v1/config/repositories":
+            # JSONリクエストボディをパースします
+            try:
+                # UTF-8でJSONパースします
+                body_obj = json.loads(body_bytes.decode("utf-8") or "{}")
+            except Exception:
+                # 不正JSON時は ERR-VAL-006 を返却します
+                return _json_response(400, {"error_code": "ERR-VAL-006", "message": "設定更新JSONの構文が不正です。"})
+            # リポジトリ設定検証・保存関数を実行します
+            updated_cfg = _update_repositories_config(repo_root=repo_root, body_obj=body_obj)
+            # 200 JSONレスポンスを返却します
+            return _json_response(200, updated_cfg)
+
+    except ValueError as exc:
+        # 入力検証違反・パストラバーサル（ERR-VAL-006）は400/403で返却します
+        msg = mask_sensitive_text(str(exc))
+        # ERR-VAL-006 のパス逸脱は403、その他は400とします
+        code = 403 if "許可ディレクトリ外" in msg or "絶対パス" in msg else 400
+        # 構造化エラーJSONを返却します
+        return _json_response(code, {"error_code": "ERR-VAL-006", "message": msg})
+    except FileNotFoundError as exc:
+        # 対象リソース不在（ERR-NOT-002）は404で返却します
+        return _json_response(404, {"error_code": "ERR-NOT-002", "message": mask_sensitive_text(str(exc))})
+    except Exception as exc:
+        # 未定義エラー（ERR-SYS-999）はプロセスを落とさず500構造化エラーで返却します
+        return _json_response(500, {"error_code": "ERR-SYS-999", "message": f"内部エラーが発生しました: {mask_sensitive_text(str(exc))}"})
+
+    # 未知のAPIエンドポイントは404を返却します
+    if req_path.startswith("/api/"):
+        # API未定義パスエラーを返却します
+        return _json_response(404, {"error_code": "ERR-NOT-002", "message": f"指定されたAPIエンドポイントが存在しません: {req_path}"})
+
+    # 5. 静的Web SPA資産（gui/ 配下）を配信します
+    if upper_method in ("GET", "HEAD"):
+        # guiルートディレクトリを実パスへ解決します
+        gui_dir = (repo_root / "gui").resolve()
+        # 生のパス文字列に '..' トラバーサル表現が含まれる場合は即座に403拒否します
+        if ".." in parsed_url.path or "\\" in parsed_url.path:
+            # パストラバーサル防御エラーを返却します
+            return _json_response(403, {"error_code": "ERR-VAL-006", "message": "不正な静的ファイルパスが拒否されました。"})
+        # ルート '/' へのアクセスは index.html へ割り当てます
+        rel_asset = "index.html" if req_path in ("/", "") else req_path.lstrip("/")
+        # 許可拡張子とファイルパスを解決します
+        target_asset = (gui_dir / rel_asset).resolve()
+        # guiディレクトリ配下であることを厳格検査します
+        if not target_asset.is_relative_to(gui_dir):
+            # ディレクトリ外アクセス拒否エラーを返却します
+            return _json_response(403, {"error_code": "ERR-VAL-006", "message": "静的ファイルディレクトリ外へのアクセスは禁止されています。"})
+        # ファイルが存在しない場合は404を返却します
+        if not target_asset.is_file():
+            # リソース不在エラーを返却します
+            return _json_response(404, {"error_code": "ERR-NOT-002", "message": "指定された画面アセットが見つかりません。"})
+        # 拡張子に応じたContent-Typeを決定します
+        mime_map = {
+            ".html": "text/html; charset=utf-8",
+            ".css": "text/css; charset=utf-8",
+            ".js": "application/javascript; charset=utf-8",
+            ".svg": "image/svg+xml",
+            ".png": "image/png",
+            ".json": "application/json; charset=utf-8",
+        }
+        # 既定のMIMEタイプを取得します
+        content_type = mime_map.get(target_asset.suffix.lower(), "application/octet-stream")
+        # アセットバイト列を読み込みます
+        asset_bytes = b"" if upper_method == "HEAD" else target_asset.read_bytes()
+        # 200レスポンスを返却します
+        return (
+            200,
+            content_type,
+            asset_bytes,
+            {
+                "Cache-Control": "no-cache",
+                "X-Content-Type-Options": "nosniff",
+                "X-Frame-Options": "DENY",
+            },
+        )
+
+    # 非対応HTTPメソッドは405相当または400で返却します
+    return _json_response(400, {"error_code": "ERR-VAL-006", "message": f"許可されていないHTTPメソッドです: {upper_method}"})
+
+
+# @spec FN-AUT-054 INT-AUT-052 createGuiHttpServer
+# スレッド対応GUI HTTP/SSEサーバーを生成するファクトリ関数です
+def create_gui_http_server(
+    repo_root: Path,
+    host: str = "127.0.0.1",
+    port: int = 8787,
+    state_json_path: Optional[Path] = None,
+    fetch_github: bool = True,
+    github_issues_fetcher: Optional[Callable[[str], List[Dict[str, Any]]]] = None,
+    github_prs_fetcher: Optional[Callable[[str], List[Dict[str, Any]]]] = None,
+) -> ThreadingHTTPServer:
+    # 解決済みリポジトリルートを保持します
+    resolved_root = repo_root.resolve()
+
+    # リクエストを処理するHTTPハンドラクラスを定義します
+    class AutonomousGuiRequestHandler(BaseHTTPRequestHandler):
+        # HTTPログの標準出力汚染を抑えるためデフォルトログを無音化します
+        def log_message(self, format: str, *args: Any) -> None:
+            # サーバー運用ログは必要に応じて別出力とするためここでは抑止します
+            return
+
+        # 指定メソッドを共通ルーターへ委譲する内部メソッドです
+        def _dispatch(self, method: str) -> None:
+            # リクエストURLを解析しSSEストリーム接続か判定します
+            parsed = urllib.parse.urlparse(self.path)
+            # クエリパラメータを解析します
+            q_map = urllib.parse.parse_qs(parsed.query)
+            # SSEエンドポイント（GET /api/v1/events）の場合
+            if method == "GET" and parsed.path == "/api/v1/events":
+                # トークン認証が有効な場合は事前にヘッダ検証します
+                cfg = load_gui_config(resolved_root)
+                # 環境変数から期待トークンを取得します
+                token_env = str(cfg["gui_server"].get("token_env_var", "AUTONOMOUS_GUI_TOKEN"))
+                # トークン値を確認します
+                exp_tok = (os.environ.get(token_env) or "").strip()
+                # トークン設定時はヘッダまたはクエリトークンを検査します
+                if exp_tok:
+                    # Authorizationヘッダを取得します
+                    auth_h = str(self.headers.get("Authorization", "")).strip()
+                    # Bearer値を抽出します
+                    prov = auth_h[7:].strip() if auth_h.startswith("Bearer ") else str((q_map.get("token") or [""])[0])
+                    # 定数時間比較で不一致なら401を返却します
+                    if not hmac.compare_digest(prov, exp_tok):
+                        # 401エラーを送信します
+                        st, ct, body, extra = _json_response(401, {"error_code": "ERR-VAL-006", "message": "SSE認証トークンが無効です。"})
+                        # ステータス送信します
+                        self.send_response(st)
+                        # ヘッダ設定します
+                        self.send_header("Content-Type", ct)
+                        # 長さ設定します
+                        self.send_header("Content-Length", str(len(body)))
+                        # セキュリティヘッダ設定します
+                        for hk, hv in extra.items():
+                            # ヘッダを出力します
+                            self.send_header(hk, hv)
+                        # ヘッダ終了します
+                        self.end_headers()
+                        # ボディを書き込みます
+                        self.wfile.write(body)
+                        # 終了します
+                        return
+
+                # 対象リポジトリフィルタを取得します
+                repo_filter = str((q_map.get("repo") or ["ALL"])[0])
+                # 1イベントのみ送信して終了するテスト用フラグを確認します
+                once_only = str((q_map.get("once") or ["0"])[0]) in ("1", "true", "True")
+                # ハートビート秒数を取得します
+                hb_sec = max(1, int(cfg["gui_server"].get("sse_heartbeat_seconds", 15)))
+
+                # SSEレスポンスヘッダを送信します
+                self.send_response(200)
+                # SSEコンテンツタイプを設定します
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                # キャッシュ無効化ヘッダを設定します
+                self.send_header("Cache-Control", "no-cache")
+                # 単発取得モード時は即時切断ヘッダ、通常購読時は接続維持ヘッダを設定します
+                self.send_header("Connection", "close" if once_only else "keep-alive")
+                # 単発取得モード時はハンドラ側でも接続終了を明示します
+                if once_only:
+                    # 接続クローズフラグを立てます
+                    self.close_connection = True
+                # MIMEスニッフィング防止ヘッダを設定します
+                self.send_header("X-Content-Type-Options", "nosniff")
+                # ヘッダ送信を完了します
+                self.end_headers()
+
+                # 初回接続時に最新スナップショットを即座に送信します
+                last_seen_ver = _SSE_STATE["version"]
+                # 接続切断まで更新またはハートビートを送信し続けます
+                try:
+                    # 初期スナップショットを生成します
+                    snap = build_dashboard_snapshot(
+                        repo_root=resolved_root,
+                        selected_repo_id=repo_filter,
+                        state_json_path=state_json_path,
+                        fetch_github=fetch_github,
+                        github_issues_fetcher=github_issues_fetcher,
+                        github_prs_fetcher=github_prs_fetcher,
+                    )
+                    # SSEフレーム文字列を構築します
+                    frame = f"event: snapshot\ndata: {json.dumps(snap, ensure_ascii=False)}\n\n".encode("utf-8")
+                    # ストリームへ書き込み即時フラッシュします
+                    self.wfile.write(frame)
+                    # フラッシュします
+                    self.wfile.flush()
+                    # once=1 指定時は1フレーム返却後に終了します
+                    if once_only:
+                        # 正常終了します
+                        return
+
+                    # 継続購読ループを実行します
+                    while True:
+                        # 更新通知またはハートビート間隔まで待機します
+                        with _SSE_COND:
+                            # バージョン変化を待機します
+                            changed = _SSE_COND.wait_for(lambda: _SSE_STATE["version"] != last_seen_ver, timeout=hb_sec)
+                            # 現在バージョンを更新します
+                            last_seen_ver = _SSE_STATE["version"]
+                        # 変更通知があった場合は最新スナップショットを送信します
+                        if changed:
+                            # スナップショットを再構築します
+                            snap = build_dashboard_snapshot(
+                                repo_root=resolved_root,
+                                selected_repo_id=repo_filter,
+                                state_json_path=state_json_path,
+                                fetch_github=fetch_github,
+                                github_issues_fetcher=github_issues_fetcher,
+                                github_prs_fetcher=github_prs_fetcher,
+                            )
+                            # スナップショットイベントを送出します
+                            self.wfile.write(f"event: snapshot\ndata: {json.dumps(snap, ensure_ascii=False)}\n\n".encode("utf-8"))
+                        else:
+                            # タイムアウト時はkeep-aliveコメントを送出します
+                            self.wfile.write(b": heartbeat\n\n")
+                        # 出力を即時フラッシュします
+                        self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    # クライアント切断時は静かに終了します
+                    return
+
+            # 通常HTTPリクエストの場合はContent-Length分だけボディを読み取ります
+            content_len = int(self.headers.get("Content-Length", "0") or "0")
+            # 最大ペイロードサイズ（2MB）を超過しない範囲で読み取ります
+            body_bytes = self.rfile.read(min(content_len, 2 * 1024 * 1024)) if content_len > 0 else b""
+            # ヘッダ辞書を抽出します
+            hdr_dict = {k: v for k, v in self.headers.items()}
+            # 共通リクエストハンドラ関数を呼び出します
+            status_code, content_type, resp_bytes, extra_headers = handle_gui_http_request(
+                method=method,
+                raw_path=self.path,
+                headers=hdr_dict,
+                body_bytes=body_bytes,
+                repo_root=resolved_root,
+                state_json_path=state_json_path,
+                fetch_github=fetch_github,
+                github_issues_fetcher=github_issues_fetcher,
+                github_prs_fetcher=github_prs_fetcher,
+            )
+            # ステータスコードを送信します
+            self.send_response(status_code)
+            # コンテンツタイプを設定します
+            self.send_header("Content-Type", content_type)
+            # コンテンツ長を設定します
+            self.send_header("Content-Length", str(len(resp_bytes)))
+            # 追加セキュリティヘッダを設定します
+            for h_key, h_val in extra_headers.items():
+                # 各ヘッダを書き込みます
+                self.send_header(h_key, h_val)
+            # ヘッダブロックを終了します
+            self.end_headers()
+            # レスポンスボディが存在すれば書き込みます
+            if resp_bytes:
+                # バイト列を出力します
+                self.wfile.write(resp_bytes)
+
+        # GETメソッドハンドラです
+        def do_GET(self) -> None:
+            # 共通ディスパッチャを呼び出します
+            self._dispatch("GET")
+
+        # HEADメソッドハンドラです
+        def do_HEAD(self) -> None:
+            # 共通ディスパッチャを呼び出します
+            self._dispatch("HEAD")
+
+        # POSTメソッドハンドラです
+        def do_POST(self) -> None:
+            # 共通ディスパッチャを呼び出します
+            self._dispatch("POST")
+
+        # PUTメソッドハンドラです
+        def do_PUT(self) -> None:
+            # 共通ディスパッチャを呼び出します
+            self._dispatch("PUT")
+
+    # アドレス再利用を許可してThreadingHTTPServerを生成します
+    ThreadingHTTPServer.allow_reuse_address = True
+    # サーバーインスタンスを生成して返却します
+    return ThreadingHTTPServer((host, int(port)), AutonomousGuiRequestHandler)
+
+
+# @spec FN-AUT-055 INT-AUT-053 serveGui
+# GUIサーバーを起動し終了まで待機する公開エントリー関数です
+def serve_gui(
+    repo_root: Path,
+    host: str = "127.0.0.1",
+    port: int = 8787,
+    state_json_path: Optional[Path] = None,
+    fetch_github: bool = True,
+) -> int:
+    # サーバーを起動します
+    server = create_gui_http_server(
+        repo_root=repo_root,
+        host=host,
+        port=port,
+        state_json_path=state_json_path,
+        fetch_github=fetch_github,
+    )
+    # 実際のバインドアドレスとポートを取得します
+    bound_host, bound_port = server.server_address[:2]
+    # 設定および認証有効化状態を検査します
+    cfg = load_gui_config(repo_root)
+    # トークン環境変数名を取得します
+    token_env = str(cfg["gui_server"].get("token_env_var", "AUTONOMOUS_GUI_TOKEN"))
+    # トークン設定有無を確認します
+    tok_enabled = bool((os.environ.get(token_env) or "").strip())
+    # 登録リポジトリID一覧を文字列化します
+    repo_ids = [str(r.get("repo_id", "")) for r in cfg["repositories"]]
+    # 起動情報を標準エラーへ出力します
+    print(
+        json.dumps(
+            {
+                "status": "GUI_SERVER_STARTED",
+                "url": f"http://{bound_host}:{bound_port}/",
+                "token_auth_enabled": tok_enabled,
+                "repositories": repo_ids,
+            },
+            ensure_ascii=False,
+        ),
+        file=sys.stderr,
+        flush=True,
+    )
+    # 割り込みシグナル受信までリクエスト待受を継続します
+    try:
+        # 無限待受ループを開始します
+        server.serve_forever(poll_interval=0.5)
+    except KeyboardInterrupt:
+        # キーボード割り込み時はグレースフル停止します
+        pass
+    finally:
+        # サーバーソケットを解放します
+        server.server_close()
+    # 正常終了コード0を返却します
+    return 0
+
+
+# @spec FN-AUT-056 INT-AUT-054 autonomousGuiServerMain
+# CLIエントリポイント関数です
+def main(argv: Optional[List[str]] = None) -> int:
+    # 引数パーサーを初期化します
+    parser = argparse.ArgumentParser(description="24H365D自律開発運用監視Web GUIダッシュボードサーバー")
+    # リポジトリルートパス引数を追加します
+    parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[1], help="リポジトリルートパス")
+    # バインドホスト引数を追加します（既定: 127.0.0.1）
+    parser.add_argument("--host", type=str, default="127.0.0.1", help="リッスンホスト (既定: 127.0.0.1)")
+    # バインドポート引数を追加します（既定: 8787）
+    parser.add_argument("--port", type=int, default=8787, help="リッスンポート (既定: 8787)")
+    # 状態JSONファイルパス引数を追加します
+    parser.add_argument("--state-json", type=Path, default=None, help="状態JSONファイルパス")
+    # GitHub自動取得を無効化するフラグ引数を追加します
+    parser.add_argument("--no-github-fetch", action="store_true", help="GitHub REST APIからの自動取得を無効化します")
+    # 引数を解析します
+    args = parser.parse_args(argv)
+    # GUIサーバーを起動します
+    return serve_gui(
+        repo_root=args.repo_root.resolve(),
+        host=args.host,
+        port=args.port,
+        state_json_path=args.state_json,
+        fetch_github=not args.no_github_fetch,
+    )
+
+
+# スクリプト直接実行時のエントリポイントです
+if __name__ == "__main__":
+    # メイン関数を実行して終了コードを返却します
+    sys.exit(main())

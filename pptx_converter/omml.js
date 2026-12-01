@@ -6,6 +6,7 @@ import path from 'path';
 // 標準の暗号化・ハッシュ生成モジュールを読み込みます
 import crypto from 'crypto';
 
+// @spec FN-PPT-028 INT-PPT-028 escapeXml
 // XML特殊文字（&, <, >, ", '）を安全にエスケープする補助関数です
 function escapeXml(str) {
     // 入力が文字列でない場合は空文字列に変換します
@@ -30,6 +31,7 @@ const NARY_OPERATORS = new Set(['∫', '∬', '∭', '∮', '∑', '∏', '∐',
 // 上付きバーやアクセント記号として判定する文字セットです
 const ACCENT_CHARS = new Set(['¯', '‾', '−', '-', 'ˆ', '^', '˜', '~', '→', '⟶', '←', '↔', '˙', '¨']);
 
+// @spec FN-PPT-029 INT-PPT-029 convertMmlNodesToOmmlXml
 // 構造化MathMLノード配列をOffice MathML（OMML）XML文字列へ再帰的に変換する関数です
 function convertMmlNodesToOmmlXml(nodes) {
     // ノード配列が空または不正な場合は空文字列を返します
@@ -110,6 +112,7 @@ function convertMmlNodesToOmmlXml(nodes) {
     return parts.join('');
 }
 
+// @spec FN-PPT-030 INT-PPT-030 convertMmlNodeToOmmlXml
 // 単一の構造化MathMLノードをOffice MathML（OMML）XML文字列へ変換する関数です
 export function convertMmlNodeToOmmlXml(node) {
     // ノードが空の場合は空文字列を返します
@@ -319,6 +322,7 @@ export function convertMmlNodeToOmmlXml(node) {
     return '';
 }
 
+// @spec FN-PPT-031 INT-PPT-031 buildOfficeMathXml
 // 構造化MathMLオブジェクトまたはフォールバックTeX文字列から完全な <a14:m> ブロックXMLを生成する関数です
 export function buildOfficeMathXml(mathEntry) {
     // OMML内部のボディ文字列を初期化します
@@ -339,7 +343,7 @@ export function buildOfficeMathXml(mathEntry) {
     return `<a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main"><m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">${ommlBody}</m:oMath></m:oMathPara></a14:m>`;
 }
 
-// @spec FN-PPT-002 injectOfficeMath
+// @spec FN-PPT-002 INT-PPT-002 injectOfficeMath
 // 生成されたPPTX（ZIP）ファイルを開き、数式プレースホルダー（__OMATH_N__）をネイティブOffice MathMLへ置換する関数です
 export async function injectOfficeMathIntoPptx(pptxPath, mathMap) {
     // 変換対象の数式が存在しない場合は何もしないで終了します

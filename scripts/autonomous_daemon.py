@@ -62,11 +62,18 @@ from autonomous_dev_loop import (  # noqa: E402
 )
 # テンプレート駆動の日報・週報生成関数をインポートします
 from generate_reports import generate_daily_and_weekly_reports  # noqa: E402
+# 実行環境区分判定および境界隔離監視関数をインポートします
+from sandbox_monitor import (  # noqa: E402
+    classify_execution_environment,
+    inspect_worker_environment,
+    quarantine_escaped_worker,
+)
 
 # 日本標準時（JST: UTC+9）タイムゾーン定数を定義します
 JST = timezone(timedelta(hours=9))
 
 
+# @spec FN-AUT-020 INT-AUT-016 emitDaemonLog
 # コンソール（PowerShell等）へリアルタイム進捗ログを即時フラッシュ出力する補助関数です
 def _emit_daemon_log(
     message: str,
@@ -85,6 +92,7 @@ def _emit_daemon_log(
     print(f"[{ts_str}] {message}", file=sys.stderr, flush=True)
 
 
+# @spec FN-AUT-021 INT-AUT-017 isRunningInContainer
 # 現在のプロセスがDockerコンテナ内部で実行されているかを判定する補助関数です
 def is_running_in_container() -> bool:
     # ルート直下の /.dockerenv ファイルが存在する場合はコンテナ内と判定します
@@ -99,6 +107,7 @@ def is_running_in_container() -> bool:
     return False
 
 
+# @spec FN-AUT-022 INT-AUT-018 normalizeDaemonState
 # デーモン状態辞書を初期値付きで正規化する補助関数です
 def normalize_daemon_state(raw_state: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     # 入力辞書または空辞書を複製します
@@ -123,10 +132,23 @@ def normalize_daemon_state(raw_state: Optional[Dict[str, Any]] = None) -> Dict[s
     base["in_progress_issues"] = sorted({int(x) for x in base.get("in_progress_issues", [])})
     # 1度に並行して取り組む最大Issue数を1以上の整数として正規化します（デフォルト: 1）
     base["max_concurrent_issues"] = max(1, int(base.get("max_concurrent_issues", 1)))
+    # 現在稼働中のワーカーセッション配列を正規化します
+    base["active_sessions"] = [dict(x) for x in base.get("active_sessions", []) if isinstance(x, dict)]
+    # 実行環境・脱獄境界監視の監査イベント配列を正規化します
+    base["sandbox_events"] = [dict(x) for x in base.get("sandbox_events", []) if isinstance(x, dict)]
+    # GUIレポート返答ステータス・コメント記録辞書を正規化します
+    base["report_replies"] = dict(base.get("report_replies", {})) if isinstance(base.get("report_replies"), dict) else {}
+    # マルチリポジトリ別進捗状態マップを正規化します
+    base["repositories_state"] = dict(base.get("repositories_state", {})) if isinstance(base.get("repositories_state"), dict) else {}
+    # 最終実行サイクル番号を整数として正規化します
+    base["last_cycle_number"] = int(base.get("last_cycle_number", 0))
+    # 最終更新JST時刻文字列を保持します
+    base["last_updated_at_jst"] = str(base.get("last_updated_at_jst", ""))
     # 正規化した状態辞書を返却します
     return base
 
 
+# @spec FN-AUT-023 INT-AUT-019 getDefaultAgentProviders
 # 組み込みのCLIエージェントプロバイダ定義辞書を返す補助関数です
 def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
     # 標準サポートする複数CLIエージェントのプロファイル定義を返却します
@@ -190,6 +212,7 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
     }
 
 
+# @spec FN-AUT-024 INT-AUT-020 loadAutonomousConfig
 # 自律開発設定ファイル（autonomous_config.json）を読み込む補助関数です
 def load_autonomous_config(repo_root: Path) -> Dict[str, Any]:
     # 設定ファイルのパスを構築します
@@ -247,9 +270,39 @@ def load_autonomous_config(repo_root: Path) -> Dict[str, Any]:
                 "python3 .agents/skills/ipa-traceability-validator/scripts/verify_rtm.py",
             ],
         },
+        # GUIサーバー設定の既定値です
+        "gui_server": {
+            "host": "127.0.0.1",
+            "port": 8787,
+            "allowed_origins": ["http://127.0.0.1:8787", "http://localhost:8787"],
+            "token_env_var": "AUTONOMOUS_GUI_TOKEN",
+            "sse_heartbeat_seconds": 15,
+            "github_cache_ttl_seconds": 30,
+        },
+        # 監視リポジトリ配列の既定値です（単一リポジトリ構成）
+        "repositories": [
+            {
+                "repo_id": "N-Y-Public/marp-slide-mcp",
+                "enabled": True,
+                "local_rel_path": ".",
+                "max_concurrent_issues": 1,
+                "active_agent_provider": "antigravity",
+                "model_name": "Gemini 3.8",
+                "env_policy": "local-vm",
+                "state_file_path": "docs/reports/daemon_state.json",
+            }
+        ],
+        # 実行環境境界監視設定の既定値です
+        "sandbox_monitor": {
+            "require_docker_isolation": True,
+            "allow_host_local_mode": False,
+            "auto_quarantine_on_escape": True,
+            "max_audit_events": 200,
+        },
     }
 
 
+# @spec FN-AUT-025 INT-AUT-021 getOsStandardCliPaths
 # OS別の標準インストールディレクトリから指定プロバイダのCLI実行ファイルを探索する内部補助関数です
 def _get_os_standard_cli_paths(provider_name: str) -> List[Path]:
     # 探索パス候補リストを初期化します
@@ -300,6 +353,7 @@ def _get_os_standard_cli_paths(provider_name: str) -> List[Path]:
     return paths
 
 
+# @spec FN-AUT-026 INT-AUT-022 resolveAgentCliExecutable
 # 指定されたCLIエージェントプロバイダの実行バイナリパスを解決・検証する関数です
 def resolve_agent_cli_executable(
     repo_root: Path,
@@ -443,6 +497,7 @@ def resolve_agent_cli_executable(
     }
 
 
+# @spec FN-AUT-027 INT-AUT-023 resolveAgyExecutable
 # 後方互換およびAntigravity特化呼び出し用のエイリアス補助関数です
 def resolve_agy_executable(
     repo_root: Path,
@@ -452,6 +507,7 @@ def resolve_agy_executable(
     return resolve_agent_cli_executable(repo_root=repo_root, agent_provider="antigravity", which_fn=which_fn)
 
 
+# @spec FN-AUT-028 INT-AUT-024 resolveWorkerCommandTemplates
 # 設定ファイルと選択されたプロバイダから各ステージのワーカーコマンドテンプレート辞書を解決する関数です
 def resolve_worker_command_templates(
     repo_root: Path,
@@ -520,6 +576,7 @@ def resolve_worker_command_templates(
     return combined
 
 
+# @spec FN-AUT-029 INT-AUT-025 pbiMatchesIssue
 # PBIファイルが指定されたIssue番号に対応しているか判定する内部補助関数です
 def _pbi_matches_issue(pbi_file: Path, issue_number: Optional[int]) -> bool:
     # Issue番号が未指定の場合は常にTrueを返します
@@ -546,6 +603,7 @@ def _pbi_matches_issue(pbi_file: Path, issue_number: Optional[int]) -> bool:
     return True
 
 
+# @spec FN-AUT-030 INT-AUT-026 discoverGeneratedPbiPath
 # Stage A/B ワーカー実行後にリポジトリ内（todo / in_progress / done）に生成されたPBIファイルを探索する補助関数です
 def discover_generated_pbi_path(
     repo_root: Path,
@@ -585,6 +643,7 @@ def discover_generated_pbi_path(
     return None
 
 
+# @spec FN-AUT-031 INT-AUT-027 decodeSubprocessOutput
 # サブプロセスの標準出力・標準エラー出力バイト列をUTF-8およびシステムロケール（CP932等）に対応して安全に文字列化する補助関数です
 def _decode_subprocess_output(raw_bytes: Optional[bytes]) -> str:
     # バイト列がNoneまたは空の場合は空文字列を返します
@@ -611,6 +670,7 @@ def _decode_subprocess_output(raw_bytes: Optional[bytes]) -> str:
     return raw_bytes.decode("utf-8", errors="replace")
 
 
+# @spec FN-AUT-032 INT-AUT-028 runConfiguredDodCommands
 # 設定ファイル（autonomous_config.json）の dod_commands を順次実行してDoD合否を判定する関数です
 def run_configured_dod_commands(
     repo_root: Path,
@@ -698,6 +758,7 @@ def run_configured_dod_commands(
     return True, f"All {len(commands)} DoD commands passed"
 
 
+# @spec FN-AUT-033 INT-AUT-029 resolveGithubToken
 # 環境変数または .env ファイルからGitHub認証トークンを解決する内部補助関数です
 def _resolve_github_token(repo_root: Path) -> str:
     # 環境変数からトークン候補を取得します
@@ -732,6 +793,7 @@ def _resolve_github_token(repo_root: Path) -> str:
     return ""
 
 
+# @spec FN-AUT-034 INT-AUT-030 parseBlockedByFromBody
 # Issue本文からブロック元Issue番号（Blocked by #xx / Depends on #xx）を抽出する補助関数です
 def parse_blocked_by_from_body(body_text: str) -> List[int]:
     # 本文が空の場合は空リストを返します
@@ -744,6 +806,7 @@ def parse_blocked_by_from_body(body_text: str) -> List[int]:
     return sorted({int(m) for m in matches})
 
 
+# @spec FN-AUT-035 INT-AUT-031 fetchOpenIssuesFromGithub
 # GitHub REST API から対象リポジトリの Open Issue 一覧を自動取得する関数です
 def fetch_open_issues_from_github(
     repo_root: Path,
@@ -835,7 +898,7 @@ def fetch_open_issues_from_github(
     return issues_list
 
 
-# @spec FN-AUT-005 checkAndEmitScheduledReports
+# @spec FN-AUT-005 INT-AUT-036 checkAndEmitScheduledReports
 # 時計監視（JST）により定時レポート（日報3回・水曜週報）の到来を判定して直接生成する関数です
 def check_and_emit_scheduled_reports(
     repo_root: Path,
@@ -926,26 +989,30 @@ def check_and_emit_scheduled_reports(
     }
 
 
-# 日報ディレクトリ配下のメンテナー指示コメントを定期スキャンして状態へ反映する補助関数です
+# @spec FN-AUT-036 INT-AUT-032 scanAndApplyDailyFeedbacks
+# 日報および週報ディレクトリ配下のメンテナー指示コメントを定期スキャンして状態へ反映する補助関数です
 def scan_and_apply_daily_feedbacks(repo_root: Path, state: Dict[str, Any]) -> Dict[str, Any]:
     # 状態辞書を正規化します
     updated_state = normalize_daemon_state(state)
-    # 日報出力ディレクトリのパスを取得します
-    daily_dir = repo_root / "docs" / "reports" / "daily"
-    # ディレクトリが存在しない場合はそのまま返します
-    if not daily_dir.is_dir():
-        # 状態を返却します
-        return updated_state
-    # 日報Markdownファイルを日付・名前昇順で走査します
-    for report_file in sorted(daily_dir.glob("*.md")):
-        # レポート全文をUTF-8で読み込みます
-        report_text = report_file.read_text(encoding="utf-8")
-        # メンテナーフィードバック解析関数を適用して状態を更新します
-        updated_state = apply_maintainer_feedback(report_text, updated_state)
+    # 走査対象ディレクトリ（日報および週報）を順番に処理します
+    for sub_name in ("daily", "weekly"):
+        # レポート出力ディレクトリのパスを取得します
+        report_dir = repo_root / "docs" / "reports" / sub_name
+        # ディレクトリが存在しない場合は次のディレクトリへ進みます
+        if not report_dir.is_dir():
+            # 処理をスキップします
+            continue
+        # レポートMarkdownファイルを日付・週番号昇順で走査します
+        for report_file in sorted(report_dir.glob("*.md")):
+            # レポート全文をUTF-8で読み込みます
+            report_text = report_file.read_text(encoding="utf-8")
+            # メンテナーフィードバック解析関数を適用して状態を更新します
+            updated_state = apply_maintainer_feedback(report_text, updated_state)
     # 再正規化した状態辞書を返却します
     return normalize_daemon_state(updated_state)
 
 
+# @spec FN-AUT-037 INT-AUT-033 defaultStageADrafter
 # シミュレーション・テスト明示指定時（allow_builtin_fallback=True）のみ使用するStage A起票補助関数です
 def _default_stage_a_drafter(repo_root: Path, issue_info: Dict[str, Any], pbi_id: str) -> Path:
     # Issue番号を取得します
@@ -1008,7 +1075,7 @@ related_test_ids: ["TEST-UT-008"]
     return pbi_path
 
 
-# @spec FN-AUT-006 executeStatelessWorkerStage
+# @spec FN-AUT-006 INT-AUT-037 executeStatelessWorkerStage
 # 1工程（stage_a / review_gate / stage_b）ごとに独立したステートレスワーカーを実行・破棄する関数です
 def execute_stateless_worker_stage(
     stage_name: str,
@@ -1305,6 +1372,7 @@ def execute_stateless_worker_stage(
     }
 
 
+# @spec FN-AUT-038 INT-AUT-034 generatePrDraftFile
 # PRテンプレート（.github/pull_request_template.md）準拠のPRドラフトMarkdownを生成する補助関数です
 def generate_pr_draft_file(
     repo_root: Path,
@@ -1353,6 +1421,7 @@ def generate_pr_draft_file(
     return pr_path.relative_to(repo_root).as_posix()
 
 
+# @spec FN-AUT-039 INT-AUT-003 executeMasterDaemonCycle
 # 常駐オーケストレーターの1サイクル（時計監視レポート・フィードバック反映・1Issue自律実行）を処理する関数です
 def execute_master_daemon_cycle(
     repo_root: Path,
@@ -1389,12 +1458,31 @@ def execute_master_daemon_cycle(
         now_jst=now_jst,
     )
 
-    # 2. 日報ディレクトリからのメンテナー非同期指示スキャンを実行します
+    # 2. 日報・週報ディレクトリからのメンテナー非同期指示スキャンを実行します
     curr_state = scan_and_apply_daily_feedbacks(repo_root=repo_root, state=curr_state)
     # 同時並行Issue数の上限値（1以上、デフォルト1）を正規化して状態へ保存します
     max_concurrent = max(1, int(max_concurrent_issues))
     # 状態辞書に最大同時並行数を記録します
     curr_state["max_concurrent_issues"] = max_concurrent
+    # 最終サイクル番号とJST更新時刻を状態へ記録します
+    cycle_dt = now_jst or datetime.now(JST)
+    # サイクル番号を記録します
+    curr_state["last_cycle_number"] = int(cycle_number)
+    # 最終更新JST時刻を記録します
+    curr_state["last_updated_at_jst"] = cycle_dt.isoformat(timespec="seconds")
+    # 設定から監視リポジトリID・プロバイダ・モデル名・実行環境区分を解決します
+    daemon_cfg = load_autonomous_config(repo_root)
+    # 対象リポジトリIDを決定します
+    telemetry_repo_id = str(daemon_cfg.get("daemon", {}).get("github_repo", "N-Y-Public/marp-slide-mcp"))
+    # アクティブプロバイダ名を決定します
+    telemetry_provider = agent_provider or str(daemon_cfg.get("daemon", {}).get("active_agent_provider", "antigravity"))
+    # モデル名を解決します
+    telemetry_model = next(
+        (str(r.get("model_name", "")) for r in daemon_cfg.get("repositories", []) if isinstance(r, dict) and r.get("repo_id") == telemetry_repo_id),
+        "Gemini 3.8",
+    )
+    # 現在の実行環境区分を判定します
+    telemetry_env_type = classify_execution_environment()
     # 日報指示スキャン結果をコンソールへリアルタイム出力します
     _emit_daemon_log(
         f"[Cycle #{cycle_number}] [Step 3/9: 日報指示スキャン] 承認済み={curr_state['approved_ids']}, 差戻し={curr_state['rejected_ids']}, 優先順序={curr_state['priority_order']}",
@@ -1515,6 +1603,10 @@ def execute_master_daemon_cycle(
             verbose=verbose,
             now_jst=now_jst,
         )
+        # Stage A 開始日時（JST）および経過計測タイマーを記録します
+        stage_a_started_dt = now_jst or datetime.now(JST)
+        # 経過秒数計測用の単調時計を取得します
+        stage_a_t0 = time.monotonic()
         # Stage A ステートレスワーカーを独立セッションで起動・破棄します
         stage_a_res = execute_stateless_worker_stage(
             stage_name="stage_a",
@@ -1529,13 +1621,24 @@ def execute_master_daemon_cycle(
             allow_builtin_fallback=allow_builtin_fallback,
             which_fn=which_fn,
         )
-        # ワーカー実行履歴へ追加します
+        # Stage A 完了日時（JST）と経過秒数を算出します
+        stage_a_elapsed = max(0, int(round(time.monotonic() - stage_a_t0)))
+        # 完了JST時刻を算出します
+        stage_a_finished_dt = stage_a_started_dt + timedelta(seconds=stage_a_elapsed)
+        # ワーカー実行履歴へテレメトリ付きで追加します
         curr_state["worker_history"].append(
             {
+                "repo_id": telemetry_repo_id,
                 "issue_number": issue_num,
                 "stage": "stage_a",
                 "attempt": attempt,
                 "agent_role": drafter_role,
+                "agent_provider": telemetry_provider,
+                "model_name": telemetry_model,
+                "env_type": telemetry_env_type,
+                "started_at_jst": stage_a_started_dt.isoformat(timespec="seconds"),
+                "finished_at_jst": stage_a_finished_dt.isoformat(timespec="seconds"),
+                "elapsed_seconds": stage_a_elapsed,
                 "returncode": stage_a_res.get("returncode", 0),
                 "session_id": stage_a_res["session_id"],
                 "session_destroyed": stage_a_res["session_destroyed"],
@@ -1591,13 +1694,22 @@ def execute_master_daemon_cycle(
             now_jst=now_jst,
         )
 
+        # Stage A→B ゲート審査開始日時（JST）を記録します
+        gate_started_dt = now_jst or datetime.now(JST)
         # Stage A→B ゲート審査を別セッション・別ロール（reviewer_role）として実行します
         curr_state["worker_history"].append(
             {
+                "repo_id": telemetry_repo_id,
                 "issue_number": issue_num,
                 "stage": "review_gate",
                 "attempt": attempt,
                 "agent_role": reviewer_role,
+                "agent_provider": telemetry_provider,
+                "model_name": telemetry_model,
+                "env_type": telemetry_env_type,
+                "started_at_jst": gate_started_dt.isoformat(timespec="seconds"),
+                "finished_at_jst": gate_started_dt.isoformat(timespec="seconds"),
+                "elapsed_seconds": 0,
                 "session_id": f"stateless-review_gate-issue-{issue_num}-{reviewer_role}",
                 "session_destroyed": True,
             }
@@ -1693,6 +1805,10 @@ def execute_master_daemon_cycle(
         verbose=verbose,
         now_jst=now_jst,
     )
+    # Stage B 開始日時（JST）と経過計測タイマーを記録します
+    stage_b_started_dt = now_jst or datetime.now(JST)
+    # 経過秒数計測用の単調時計を取得します
+    stage_b_t0 = time.monotonic()
     # Stage B ステートレスワーカーを実行します
     stage_b_res = execute_stateless_worker_stage(
         stage_name="stage_b",
@@ -1707,13 +1823,24 @@ def execute_master_daemon_cycle(
         allow_builtin_fallback=allow_builtin_fallback,
         which_fn=which_fn,
     )
-    # Stage B ワーカー履歴を記録します
+    # Stage B 経過秒数を算出します
+    stage_b_elapsed = max(0, int(round(time.monotonic() - stage_b_t0)))
+    # Stage B 完了JST時刻を算出します
+    stage_b_finished_dt = stage_b_started_dt + timedelta(seconds=stage_b_elapsed)
+    # Stage B ワーカー履歴を拡張テレメトリ付きで記録します
     curr_state["worker_history"].append(
         {
+            "repo_id": telemetry_repo_id,
             "issue_number": issue_num,
             "stage": "stage_b",
             "attempt": 1,
             "agent_role": developer_role,
+            "agent_provider": telemetry_provider,
+            "model_name": telemetry_model,
+            "env_type": telemetry_env_type,
+            "started_at_jst": stage_b_started_dt.isoformat(timespec="seconds"),
+            "finished_at_jst": stage_b_finished_dt.isoformat(timespec="seconds"),
+            "elapsed_seconds": stage_b_elapsed,
             "returncode": stage_b_res.get("returncode", 0),
             "session_id": stage_b_res["session_id"],
             "session_destroyed": stage_b_res["session_destroyed"],
@@ -1863,7 +1990,7 @@ def execute_master_daemon_cycle(
     }
 
 
-# @spec FN-AUT-007 runMasterOrchestratorDaemon
+# @spec FN-AUT-007 INT-AUT-038 runMasterOrchestratorDaemon
 # 常駐Pythonオーケストレーターデーモンのメインループを実行する関数です
 def run_master_orchestrator_daemon(
     repo_root: Path,
@@ -2107,6 +2234,7 @@ def run_master_orchestrator_daemon(
     }
 
 
+# @spec FN-AUT-040 INT-AUT-035 autonomousDaemonMain
 # CLIエントリポイント関数です
 def main(argv: Optional[List[str]] = None) -> int:
     # コマンドライン引数パーサーを初期化します

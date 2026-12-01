@@ -2,9 +2,9 @@
 id: DOC-BD-002
 title: 機能仕様書
 doc_type: basic_design
-version: 1.8.0
+version: 1.11.0
 status: Approved
-date: 2026-11-29
+date: 2026-11-30
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -38,6 +38,9 @@ tags:
 | 1.6.0 | 2026-11-26 | PBI-024 | FNC-008へのAntigravityプラグイン形式およびClaude Code `.mcp.json` 併用Docker MCP起動構成の反映 |
 | 1.7.0 | 2026-11-27 | PBI-025 | FNC-009への手動開発モードStage A独立セッション補助レビューおよび人間承認ゲート強制・24H365D工程対比の反映 |
 | 1.8.0 | 2026-11-29 | PBI-026 | FNC-007への聴衆疑問駆動型（全体結論起点SCQA展開およびページ間Q&A連鎖）ナラティブ章立て設計手順の反映 |
+| 1.9.0 | 2026-11-29 | PBI-027 | 24H365D自律開発運用GUI監視・レポート返答・環境隔離監視機能（FNC-014）の追加（Approved） |
+| 1.10.0 | 2026-11-30 | PBI-027 | FNC-014 のフルHD常時監視コックピット＋スライドオーバードロワーUX刷新反映（Approved） |
+| 1.11.0 | 2026-11-30 | PBI-027 | FNC-014 のApple/Linear風ミニマル計器盤カンバン（3信号計器＋4列カンバン）UX反映（Approved） |
 
 # 2 機能仕様
 
@@ -183,6 +186,17 @@ Antigravity向けプラグイン（`.agents/plugins/marp-slide-mcp-tools/`）お
 
 ### 2.13.1 振る舞い
 常駐Pythonデーモン（`scripts/autonomous_daemon.py` および `scripts/autonomous_dev_loop.py run-daemon`）がメインループを継続実行する。各サイクルにおいてJST現在時刻を監視し、日報スケジュール（`07:30`, `11:50`, `18:00`）および週報スケジュール（水曜 `16:00`）の到来時に未発行であればAIを介さず直接レポートを生成して発行済みスロットを記録する。次に `docs/reports/daily/` 配下の日報ファイルからメンテナー指示タグをスキャンして状態管理データへ反映する。`--issues-json` が未指定（デフォルト）の場合は GitHub REST API から対象リポジトリ（`N-Y-Public/marp-slide-mcp`）の Open Issue 一覧を自動取得し、1度に並行して取り組むIssue数の上限（デフォルト `max_concurrent_issues = 1`）に従って未着手Issueから最優先タスクを1件選定する。選定されたIssueに対して、`scripts/autonomous_config.json` の `agent_providers`（`antigravity`, `claude-code`, `github-copilot`, `local-llm`, `custom`）または `worker_commands` からCLIエージェント実行パスおよびコマンドテンプレートを解決し、Stage A（PBI起票）、Stage A→B独立ゲート審査（`ROLE-PM` とは異なる `ROLE-ARCH` による審査）、Stage B（設計・実装・テスト）をそれぞれ独立したステートレスAIワーカープロセスとして起動・破棄する。本番モードにおいてCLIバイナリが未導入（終了コード `127`）またはワーカーが非ゼロ終了した場合、空の成功（`returncode: 0`）へ暗黙フォールバックせず導入案内メッセージとともに対象Issueを `escalated_issues` に隔離する。Stage B完了後に設定済みの `dod_commands`（ビルド・自動テスト・`verify_rtm.py`）および事前アカウント検証ゲートを実行し、合格時は `.github/pull_request_template.md` 準拠のPRドラフトを生成して当該Issueを完了記録し、停止せず次の未対応Issueへ自動遷移する。インターフェース詳細は [[03_external_interface_specification#2.13 EXT-CLI-005 autonomous_daemon|EXT-CLI-005]] を参照する。
+
+## 2.14 FNC-014 24H365D自律開発運用GUI監視・レポート返答・環境隔離監視機能
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `REQ-FNC-014` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 概要 | 24H365D自律開発デーモンの稼働状況、GitHub Issue・PR、工程・エージェント・モデル・所要時間、日報・週報閲覧およびコメント返答、実行環境3区分と4層脱獄・境界逸脱監視、ならびにマルチリポジトリ・並行設定を一元管理するWeb GUIコントロールプレーン機能 |
+
+### 2.14.1 振る舞い
+ローカルループバック（既定 `127.0.0.1:8787`）で起動するGUIサーバー（[[03_external_interface_specification#2.14 EXT-CLI-006 autonomous_gui_server|EXT-CLI-006]]）がWeb SPA画面（[[07_screen_specification#3.8 SCR-008 フルHD常時監視コックピット（計器盤カンバン）|SCR-008]]〜[[07_screen_specification#3.11 SCR-011 マルチリポジトリ・並行度・運用設定ドロワー|SCR-011]]）とREST・SSE API（[[03_external_interface_specification#2.15 EXT-AUT-001 get_ops_overview_api|EXT-AUT-001]]〜[[03_external_interface_specification#2.18 EXT-AUT-004 realtime_events_and_config_api|EXT-AUT-004]]）を提供する。フルHD（`1920×1080`）常時表示画面（`SCR-008`）では左サイドバーと端末ログ表示を排したApple・Linear風のミニマル計器盤カンバン構成を採用し、ミニマルヘッダー（4要素のみ）、上段の3信号計器カード（①要対応・日報主役計器、②稼働パイプライン進捗計器、③実行環境・隔離安全ランプ計器）、および下段の4列ミニマルカンバン（最大3行カード＋進捗バー）を1画面で静穏に表示する。メンテナーは確認事項や異常が発生した時のみ1クリックでスライドオーバードロワー（`SCR-009`〜`SCR-011`）を開き、操作完了後または `Esc` キーで即座に計器盤カンバンへ復帰する。レポート返答ドロワーでは `docs/reports/daily/` および `docs/reports/weekly/` のMarkdown本文を表示し、自由記述コメントおよび指示タグ（`[APPROVE: ...]`, `[REJECT: ...]`, `[PRIORITY: #xx]`）を対象Markdownファイルのコメント欄へ追記保存し、指示タグが含まれる場合は `apply_maintainer_feedback` 経由で `daemon_state.json` へ即時反映する（確定済み仕様: ASM-004）。環境監視機能は実行環境を `local`・`local-vm`・`cloud` に分類し、4層境界検査（Worktree外パス操作、Docker隔離整合性、危険コマンド、アカウント検証違反）を実行して、境界逸脱を検知したワーカーを `ESCAPE_DETECTED` 状態として停止・隔離し、計器ランプおよび詳細ドロワーへ即時警告表示する。
 
 # 3 業務フローおよび状態遷移
 

@@ -1,0 +1,1547 @@
+/* 24H365D自律開発運用監視GUI Liquid Glass スタイルシート (SCR-008〜SCR-011) */
+
+/* Liquid Glassトークンと商用利用可能なSIL OFL 1.1フォント定義を宣言します */
+:root {
+  /* キャンバス基本文字色（深いスレートインク）です */
+  --ink-primary: #0f172a;
+  /* 補助ラベル・メタ情報文字色です */
+  --ink-secondary: #475569;
+  /* 微細ラベル・時刻補助文字色です */
+  --ink-muted: #64748b;
+  /* カード用の高透明Liquid Glass背景色です */
+  --glass-card-bg: rgba(255, 255, 255, 0.72);
+  /* カンバンレーン用の薄透明ガラス背景色です */
+  --glass-lane-bg: rgba(255, 255, 255, 0.38);
+  /* ドロワー用のすりガラス背景色です */
+  --glass-drawer-bg: rgba(255, 255, 255, 0.84);
+  /* コントロールボタン用の軽量ガラス背景色です */
+  --glass-control-bg: rgba(255, 255, 255, 0.62);
+  /* ガラス外枠の微細な光沢ボーダー色です */
+  --glass-border: rgba(255, 255, 255, 0.78);
+  /* 上辺のスペキュラハイライト影です */
+  --glass-specular: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  /* ガラス浮遊時の柔らかな立体影です */
+  --glass-shadow: 0 14px 36px -12px rgba(15, 23, 42, 0.12), 0 4px 12px -4px rgba(15, 23, 42, 0.06);
+  /* 標準ぼかしと彩度ブーストのbackdrop-filter値です */
+  --glass-blur-card: blur(24px) saturate(180%);
+  /* ドロワー用の高密度ぼかし値です */
+  --glass-blur-drawer: blur(32px) saturate(190%);
+  /* 信号LED正常色（エメラルド）です */
+  --led-ok: #10b981;
+  /* 信号LED進行中色（コバルトブルー）です */
+  --led-running: #3b82f6;
+  /* 信号LED要対応・注意色（アンバー）です */
+  --led-warn: #f59e0b;
+  /* 信号LED脱獄検知色（レッド）です */
+  --led-escape: #ef4444;
+  /* 商用利用可能日本語本文フォントスタックです */
+  --font-sans: "IBM Plex Sans JP", "Zen Kaku Gothic New", "Hiragino Sans", sans-serif;
+  /* 数値・時刻・ID用の等幅フォントスタックです */
+  --font-mono: "IBM Plex Mono", monospace;
+}
+
+/* 全要素のボックスサイズ算定をborder-boxへ統一します */
+*,
+*::before,
+*::after {
+  /* パディングとボーダーを幅高さへ含めます */
+  box-sizing: border-box;
+}
+
+/* ページ全体の基本背景・フォント・余白を設定します */
+html,
+body {
+  /* 外側余白をゼロに初期化します */
+  margin: 0;
+  /* 内側余白をゼロに初期化します */
+  padding: 0;
+  /* フルHD高さを基準とした最小高さを確保します */
+  min-height: 100vh;
+  /* パール・オーロラのベース背景色を設定します */
+  background-color: #f8fafc;
+  /* 基本文字色を設定します */
+  color: var(--ink-primary);
+  /* 商用利用可能なSIL OFL 1.1日本語フォントを適用します */
+  font-family: var(--font-sans);
+  /* アンチエイリアスを有効にして文字視認性を高めます */
+  -webkit-font-smoothing: antialiased;
+  /* 予期しない横スクロールを防止します */
+  overflow-x: hidden;
+}
+
+/* スクリーンリーダー専用の視覚的非表示クラスを定義します */
+.sr-only {
+  /* 絶対配置でレイアウトから切り離します */
+  position: absolute;
+  /* 1px四方へ縮小します */
+  width: 1px;
+  /* 高さを1pxへ縮小します */
+  height: 1px;
+  /* 溢れ部分を切り取ります */
+  overflow: hidden;
+  /* クリップ領域を0にします */
+  clip: rect(0, 0, 0, 0);
+  /* 折り返しを抑止します */
+  white-space: nowrap;
+}
+
+/* 背面パール・オーロラ拡散グラデーションキャンバスの配置を定義します */
+.aurora-canvas {
+  /* 画面全体に固定配置します */
+  position: fixed;
+  /* 上下左右の端へぴったり配置します */
+  inset: 0;
+  /* コンテンツ背面に配置します */
+  z-index: 0;
+  /* ポインターイベントを透過させます */
+  pointer-events: none;
+  /* ベースとなる淡い斜めグラデーションを描画します */
+  background: linear-gradient(135deg, #f8fafc 0%, #eff6ff 45%, #f5f3ff 100%);
+}
+
+/* オーロラ発光ブロブの共通スタイルを定義します */
+.aurora-blob {
+  /* 絶対配置で位置を制御します */
+  position: absolute;
+  /* 真円形状にします */
+  border-radius: 9999px;
+  /* 大きくぼかして透け感のあるグラデーションを作ります */
+  filter: blur(110px);
+  /* 半透明に調整します */
+  opacity: 0.72;
+}
+
+/* 青系オーロラ光斑を左上へ配置します */
+.aurora-blob-blue {
+  /* 横幅を指定します */
+  width: 580px;
+  /* 高さを指定します */
+  height: 580px;
+  /* 上端オフセットを設定します */
+  top: -140px;
+  /* 左端オフセットを設定します */
+  left: -80px;
+  /* スカイブルーの淡色を設定します */
+  background: #dbeafe;
+}
+
+/* 紫系オーロラ光斑を右上へ配置します */
+.aurora-blob-indigo {
+  /* 横幅を指定します */
+  width: 620px;
+  /* 高さを指定します */
+  height: 620px;
+  /* 上端オフセットを設定します */
+  top: -120px;
+  /* 右端オフセットを設定します */
+  right: -100px;
+  /* ラベンダーの淡色を設定します */
+  background: #ede9fe;
+}
+
+/* シアン系オーロラ光斑を下部中央へ配置します */
+.aurora-blob-cyan {
+  /* 横幅を指定します */
+  width: 660px;
+  /* 高さを指定します */
+  height: 460px;
+  /* 下端オフセットを設定します */
+  bottom: -140px;
+  /* 中央寄り配置を設定します */
+  left: 30%;
+  /* シアンの淡色を設定します */
+  background: #cffafe;
+}
+
+/* フルHDコックピット全体のコンテナレイアウトを定義します */
+.cockpit-shell {
+  /* 背面オーロラより前面へ配置します */
+  position: relative;
+  /* 積層順を1にします */
+  z-index: 1;
+  /* フルHD最大幅に合わせて全体に広げます */
+  max-width: 1920px;
+  /* 左右中央に配置します */
+  margin: 0 auto;
+  /* 上下左右にゆとりの余白を確保します */
+  padding: 20px 32px 28px;
+  /* 画面高さを最小100vhとします */
+  min-height: 100vh;
+  /* 縦並びフレックスレイアウトを適用します */
+  display: flex;
+  /* 縦方向へ並べます */
+  flex-direction: column;
+  /* 要素間の垂直ギャップを設定します */
+  gap: 20px;
+}
+
+/* SCR-008-C01 ミニマルLiquid Glassヘッダー帯のスタイルを定義します */
+.glass-header {
+  /* 高さを56pxに固定します */
+  height: 56px;
+  /* 左右余白を設定します */
+  padding: 0 20px;
+  /* 半透明ガラス背景を適用します */
+  background: var(--glass-card-bg);
+  /* すりガラスぼかしを適用します */
+  backdrop-filter: var(--glass-blur-card);
+  /* WebKitプレフィックス付きのぼかしを併用します */
+  -webkit-backdrop-filter: var(--glass-blur-card);
+  /* ガラス外枠と上辺スペキュラ反射を設定します */
+  border: 1px solid var(--glass-border);
+  /* 上辺の反射ハイライトと外影を組み合わせます */
+  box-shadow: var(--glass-specular), var(--glass-shadow);
+  /* 角丸ピル風バー形状にします */
+  border-radius: 16px;
+  /* 左右両端配置のフレックスを指定します */
+  display: flex;
+  /* 垂直中央揃えにします */
+  align-items: center;
+  /* 両端揃えにします */
+  justify-content: space-between;
+}
+
+/* ヘッダー左右グループの配置を設定します */
+.header-left,
+.header-right {
+  /* フレックス並びを適用します */
+  display: flex;
+  /* 垂直中央揃えにします */
+  align-items: center;
+  /* 要素間ギャップを設定します */
+  gap: 12px;
+}
+
+/* ブランドタイトル表示を定義します */
+.brand-name {
+  /* 中程度の太さを指定します */
+  font-weight: 600;
+  /* フォントサイズを設定します */
+  font-size: 16px;
+  /* 文字間隔を僅かに詰めます */
+  letter-spacing: -0.01em;
+}
+
+/* ヘッダー区切りスラッシュを薄色で表示します */
+.header-divider {
+  /* 補助色を設定します */
+  color: var(--ink-muted);
+}
+
+/* 等幅・等幅数字設定クラスを定義します */
+.mono-num,
+.mono-clock,
+.mono-pre {
+  /* 等幅フォントを適用します */
+  font-family: var(--font-mono);
+  /* 数字幅を揃えてリアルタイム計測値のガタつきを防ぎます */
+  font-variant-numeric: tabular-nums;
+}
+
+/* ヘッダー時刻表示スタイルを定義します */
+.mono-clock {
+  /* サイズを設定します */
+  font-size: 13px;
+  /* 補助文字色を設定します */
+  color: var(--ink-secondary);
+  /* 太さを中程度にします */
+  font-weight: 500;
+}
+
+/* 共通ガラスプルダウンとガラス入力欄のスタイルを定義します */
+.glass-select,
+.glass-input,
+.glass-textarea {
+  /* 半透明ガラス背景を指定します */
+  background: rgba(255, 255, 255, 0.78);
+  /* 微細な境界線を設定します */
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  /* 角丸を設定します */
+  border-radius: 10px;
+  /* 文字色を設定します */
+  color: var(--ink-primary);
+  /* フォントを継承します */
+  font-family: var(--font-sans);
+  /* 標準文字サイズを設定します */
+  font-size: 13px;
+  /* 内側余白を設定します */
+  padding: 6px 12px;
+  /* フォーカスリング用アウトラインを準備します */
+  outline: none;
+}
+
+/* フォーカス時の視認性リングを設定します */
+.glass-select:focus,
+.glass-input:focus,
+.glass-textarea:focus {
+  /* ブルー系ボーダーに変化させます */
+  border-color: #3b82f6;
+  /* 淡いフォーカスリングを付与します */
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
+}
+
+/* ギアボタン等アイコン用ガラスボタンを定義します */
+.icon-glass-btn {
+  /* 正方形サイズを指定します */
+  width: 36px;
+  /* 高さを指定します */
+  height: 36px;
+  /* 丸型に近くします */
+  border-radius: 10px;
+  /* ガラス背景を適用します */
+  background: var(--glass-control-bg);
+  /* 外枠を設定します */
+  border: 1px solid var(--glass-border);
+  /* 文字色を指定します */
+  color: var(--ink-primary);
+  /* アイコンサイズを指定します */
+  font-size: 16px;
+  /* カーソルを指アイコンにします */
+  cursor: pointer;
+  /* 中央揃えにします */
+  display: inline-flex;
+  /* 垂直中央です */
+  align-items: center;
+  /* 水平中央です */
+  justify-content: center;
+  /* ホバー時のトランジションを設定します */
+  transition: transform 0.15s ease, background-color 0.15s ease;
+}
+
+/* アイコンボタンのホバー演出を設定します */
+.icon-glass-btn:hover {
+  /* 少し明るくします */
+  background: rgba(255, 255, 255, 0.92);
+  /* 僅かに浮かせます */
+  transform: translateY(-1px);
+}
+
+/* 信号LEDドットの共通スタイルを定義します */
+.led-dot {
+  /* 横幅を設定します */
+  width: 9px;
+  /* 高さを設定します */
+  height: 9px;
+  /* 真円にします */
+  border-radius: 9999px;
+  /* インラインブロックで文字横に並べます */
+  display: inline-block;
+  /* 縮小を防ぎます */
+  flex-shrink: 0;
+  /* 既定色は正常緑です */
+  background-color: var(--led-ok);
+  /* 柔らかい発光グロウを付与します */
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.45);
+}
+
+/* 稼働中ブルーLEDを設定します */
+.led-dot.is-running {
+  /* コバルトブルーを設定します */
+  background-color: var(--led-running);
+  /* 青色グロウを設定します */
+  box-shadow: 0 0 8px rgba(59, 130, 246, 0.5);
+}
+
+/* 要対応アンバーLEDを設定します */
+.led-dot.is-pending,
+.led-dot.is-warn {
+  /* アンバー色を設定します */
+  background-color: var(--led-warn);
+  /* アンバーグロウを設定します */
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.5);
+}
+
+/* 脱獄検知レッドLEDを設定します */
+.led-dot.is-escape {
+  /* 警告レッドを設定します */
+  background-color: var(--led-escape);
+  /* 赤色グロウを設定します */
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.65);
+}
+
+/* 状態ピルバッジのスタイルを定義します */
+.status-pill {
+  /* 横並び中央揃えを指定します */
+  display: inline-flex;
+  /* 垂直中央揃えです */
+  align-items: center;
+  /* LEDとの間隔を設定します */
+  gap: 6px;
+  /* 内側余白を設定します */
+  padding: 4px 10px;
+  /* ピル型角丸を設定します */
+  border-radius: 9999px;
+  /* 半透明ガラス背景を指定します */
+  background: rgba(255, 255, 255, 0.72);
+  /* 微細枠線を指定します */
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  /* 文字サイズを指定します */
+  font-size: 12px;
+  /* 太さを中程度にします */
+  font-weight: 500;
+}
+
+/* ピル内のLED色をピルステータスに連動させます */
+.status-pill.is-pending .led-dot {
+  /* アンバー色へ切り替えます */
+  background-color: var(--led-warn);
+  /* アンバーグロウを適用します */
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.5);
+}
+
+/* 脱獄警告ピルのLED色を連動させます */
+.status-pill.is-escape .led-dot {
+  /* 警告レッドへ切り替えます */
+  background-color: var(--led-escape);
+  /* 赤色グロウを適用します */
+  box-shadow: 0 0 8px rgba(239, 68, 68, 0.6);
+}
+
+/* 上段 3列計器ストリップのグリッド配置を定義します */
+.instrument-strip {
+  /* 3列均等グリッドを指定します */
+  display: grid;
+  /* 各列を均等配分します */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* カード間の水平ギャップを設定します */
+  gap: 24px;
+}
+
+/* 共通Liquid Glassカードスタイルを定義します */
+.glass-card {
+  /* 半透明ホワイトガラス背景を適用します */
+  background: var(--glass-card-bg);
+  /* ぼかしと彩度ブーストを適用します */
+  backdrop-filter: var(--glass-blur-card);
+  /* WebKit用ぼかしを適用します */
+  -webkit-backdrop-filter: var(--glass-blur-card);
+  /* 半透明白縁ボーダーを設定します */
+  border: 1px solid var(--glass-border);
+  /* 上辺反射光と柔らかなドロップシャドウを設定します */
+  box-shadow: var(--glass-specular), var(--glass-shadow);
+  /* 角丸を20pxに設定します */
+  border-radius: 20px;
+}
+
+/* 計器カードの内部余白と配置を定義します */
+.gauge-card {
+  /* カード内パディングを設定します */
+  padding: 18px 22px;
+  /* 縦並びフレックスに設定します */
+  display: flex;
+  /* 縦方向へ並べます */
+  flex-direction: column;
+  /* 上下余白を均等配分します */
+  justify-content: space-between;
+  /* 要素間ギャップを設定します */
+  gap: 10px;
+  /* 高さを均一に保ちます */
+  min-height: 142px;
+}
+
+/* 要対応計器がアクション待ち状態の強調縁を定義します */
+.gauge-card.has-action {
+  /* 柔らかいアンバー外枠を添えます */
+  border-color: rgba(245, 158, 11, 0.55);
+}
+
+/* 脱獄検知時の計器カード赤強調縁を定義します */
+.gauge-card.has-escape {
+  /* 警告レッド外枠を添えます */
+  border-color: rgba(239, 68, 68, 0.65);
+  /* 淡い赤背景へ変化させます */
+  background: rgba(254, 242, 242, 0.78);
+}
+
+/* クリック可能な環境計器カードのホバー効果です */
+.gauge-interactive {
+  /* ポインターカーソルを指定します */
+  cursor: pointer;
+  /* ホバー遷移を設定します */
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+/* 環境計器カードのホバー時浮き上がり演出です */
+.gauge-interactive:hover {
+  /* 僅かに上へ移動します */
+  transform: translateY(-2px);
+}
+
+/* 計器カード上段の横並びレイアウトです */
+.gauge-top {
+  /* フレックス横並びを指定します */
+  display: flex;
+  /* ベースライン揃えにします */
+  align-items: center;
+  /* 両端揃えにします */
+  justify-content: space-between;
+}
+
+/* 計器タイトルとLEDの並びです */
+.gauge-label-row {
+  /* 横並びにします */
+  display: flex;
+  /* 垂直中央にします */
+  align-items: center;
+  /* 間隔を設定します */
+  gap: 8px;
+}
+
+/* 計器見出しタイトルです */
+.gauge-title {
+  /* サイズを設定します */
+  font-size: 13px;
+  /* 太さを中程度にします */
+  font-weight: 500;
+  /* 補助文字色を設定します */
+  color: var(--ink-secondary);
+}
+
+/* 計器主要数値表示です */
+.gauge-metric {
+  /* 大きい見出しサイズにします */
+  font-size: 22px;
+  /* 半太字にします */
+  font-weight: 600;
+  /* 主インク色にします */
+  color: var(--ink-primary);
+}
+
+/* 実行環境ステータス文字列表示です */
+.gauge-metric-status {
+  /* 見やすい強調サイズにします */
+  font-size: 18px;
+  /* 半太字にします */
+  font-weight: 600;
+}
+
+/* 計器カードの1行要約テキストです */
+.gauge-summary {
+  /* 余白をリセットします */
+  margin: 0;
+  /* サイズを設定します */
+  font-size: 13px;
+  /* 行間を設定します */
+  line-height: 1.5;
+  /* 補助インク色を設定します */
+  color: var(--ink-secondary);
+}
+
+/* 計器カード下段行の配置です */
+.gauge-footer {
+  /* 両端揃えのフレックスを設定します */
+  display: flex;
+  /* 垂直中央揃えです */
+  align-items: center;
+  /* 両端配置です */
+  justify-content: space-between;
+  /* ギャップを設定します */
+  gap: 8px;
+}
+
+/* 補助メタ文字の共通スタイルです */
+.mono-sub {
+  /* サイズを12pxに設定します */
+  font-size: 12px;
+  /* 薄色に設定します */
+  color: var(--ink-muted);
+  /* 余白をリセットします */
+  margin: 0;
+}
+
+/* 微細ピル表示です */
+.micro-pill {
+  /* フォントを等幅にします */
+  font-family: var(--font-mono);
+  /* 文字サイズを指定します */
+  font-size: 11px;
+  /* 内側余白を設定します */
+  padding: 3px 8px;
+  /* 角丸を設定します */
+  border-radius: 9999px;
+  /* 薄いガラス面を指定します */
+  background: rgba(15, 23, 42, 0.06);
+  /* 文字色を設定します */
+  color: var(--ink-secondary);
+}
+
+/* 計器カード内の1クリック主CTAボタンです */
+.primary-glass-cta {
+  /* 深いスレート色を指定します */
+  background: var(--ink-primary);
+  /* 白文字を設定します */
+  color: #ffffff;
+  /* ボーダーを無くします */
+  border: none;
+  /* 角丸ピル形状にします */
+  border-radius: 10px;
+  /* 余白を設定します */
+  padding: 7px 14px;
+  /* フォントを継承します */
+  font-family: var(--font-sans);
+  /* サイズを設定します */
+  font-size: 12px;
+  /* 太さを中程度にします */
+  font-weight: 500;
+  /* カーソルを指定します */
+  cursor: pointer;
+  /* ホバー遷移を設定します */
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+/* 主CTAボタンのホバー演出です */
+.primary-glass-cta:hover {
+  /* 僅かに透けさせて反応を示します */
+  opacity: 0.9;
+  /* 僅かに浮かせます */
+  transform: translateY(-1px);
+}
+
+/* リンク風ヒント文字列です */
+.link-hint {
+  /* サイズを指定します */
+  font-size: 12px;
+  /* 太さを設定します */
+  font-weight: 500;
+  /* 主インク色にします */
+  color: var(--ink-primary);
+}
+
+/* 細進捗バーのトラック（背景軌道）です */
+.slim-progress-track {
+  /* 幅を100%にします */
+  width: 100%;
+  /* 高さを6pxの細線にします */
+  height: 6px;
+  /* 薄い背景色を設定します */
+  background: rgba(15, 23, 42, 0.08);
+  /* 完全な角丸にします */
+  border-radius: 9999px;
+  /* はみ出しを隠します */
+  overflow: hidden;
+}
+
+/* 細進捗バーの塗り部分です */
+.slim-progress-fill {
+  /* 高さを親に合わせます */
+  height: 100%;
+  /* コバルトブルーの塗り色を設定します */
+  background: linear-gradient(90deg, #3b82f6, #6366f1);
+  /* 角丸を設定します */
+  border-radius: 9999px;
+  /* 幅変化を滑らかにします */
+  transition: width 0.3s ease;
+}
+
+/* SCR-008-C05 4列ミニマルカンバンボードのレイアウトです */
+.kanban-board {
+  /* 残り高さをすべて使います */
+  flex: 1;
+  /* 4列均等グリッドを指定します */
+  display: grid;
+  /* 全列を均等に配分し横スクロールを発生させません */
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  /* 列間ギャップを設定します */
+  gap: 24px;
+  /* 最小高さを確保します */
+  min-height: 520px;
+}
+
+/* 各カンバン列のLiquid Glassコンテナです */
+.kanban-lane {
+  /* 薄透明ガラス背景を適用します */
+  background: var(--glass-lane-bg);
+  /* ぼかしを適用します */
+  backdrop-filter: blur(20px) saturate(170%);
+  /* WebKitぼかしを適用します */
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  /* 微細なガラス外枠を設定します */
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  /* 上辺の反射光を設定します */
+  box-shadow: var(--glass-specular);
+  /* 角丸を設定します */
+  border-radius: 20px;
+  /* 内側余白を設定します */
+  padding: 16px;
+  /* 縦並びフレックスにします */
+  display: flex;
+  /* 縦方向に積みます */
+  flex-direction: column;
+  /* ヘッダーとの間隔を設定します */
+  gap: 14px;
+}
+
+/* カンバン列ヘッダーの横並び配置です */
+.lane-header {
+  /* 横並び両端揃えにします */
+  display: flex;
+  /* 垂直中央揃えにします */
+  align-items: center;
+  /* 両端配置にします */
+  justify-content: space-between;
+  /* 左右微調整余白です */
+  padding: 2px 4px;
+}
+
+/* 列タイトル文字列です */
+.lane-title {
+  /* 文字サイズを設定します */
+  font-size: 13px;
+  /* 半太字にします */
+  font-weight: 600;
+  /* 補助インク色にします */
+  color: var(--ink-secondary);
+}
+
+/* 列件数バッジです */
+.lane-count {
+  /* サイズを設定します */
+  font-size: 12px;
+  /* 薄い背景を指定します */
+  background: rgba(255, 255, 255, 0.72);
+  /* 余白を設定します */
+  padding: 2px 8px;
+  /* 角丸にします */
+  border-radius: 9999px;
+  /* 補助色にします */
+  color: var(--ink-secondary);
+}
+
+/* カンバンカード一覧コンテナです */
+.lane-cards {
+  /* 縦並びフレックスにします */
+  display: flex;
+  /* 縦に積み上げます */
+  flex-direction: column;
+  /* カード間の間隔を設定します */
+  gap: 12px;
+  /* 縦溢れ時はレーン内のみ静かにスクロールします */
+  overflow-y: auto;
+}
+
+/* SCR-008-C06 最大3行ミニマルIssueカードのスタイルです */
+.issue-card {
+  /* 高透明ガラス背景を適用します */
+  background: rgba(255, 255, 255, 0.76);
+  /* ガラス境界線を設定します */
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  /* 反射ハイライトと柔らかな影を設定します */
+  box-shadow: var(--glass-specular), 0 6px 16px -6px rgba(15, 23, 42, 0.08);
+  /* 角丸を設定します */
+  border-radius: 14px;
+  /* 余白を設定します */
+  padding: 14px 16px;
+  /* 3行を均等ギャップで積みます */
+  display: flex;
+  /* 縦並びです */
+  flex-direction: column;
+  /* 行間ギャップです */
+  gap: 8px;
+}
+
+/* カード第1行（状態ドット・#ID・リポジトリ・経過時間）です */
+.issue-card-row1 {
+  /* 横並び両端揃えです */
+  display: flex;
+  /* 垂直中央揃えです */
+  align-items: center;
+  /* 両端配置です */
+  justify-content: space-between;
+  /* ギャップを設定します */
+  gap: 8px;
+}
+
+/* 左側ID・リポジトリラベルグループです */
+.issue-id-group {
+  /* 横並び中央揃えです */
+  display: flex;
+  /* 垂直中央です */
+  align-items: center;
+  /* 間隔を設定します */
+  gap: 6px;
+  /* 縮小許可です */
+  min-width: 0;
+}
+
+/* Issue番号テキストです */
+.issue-num-text {
+  /* 等幅フォントを使用します */
+  font-family: var(--font-mono);
+  /* 文字サイズを設定します */
+  font-size: 12px;
+  /* 太字にします */
+  font-weight: 600;
+}
+
+/* 経過時間テキストです */
+.issue-elapsed {
+  /* 等幅フォントを使用します */
+  font-family: var(--font-mono);
+  /* 文字サイズを設定します */
+  font-size: 11px;
+  /* 薄色に設定します */
+  color: var(--ink-muted);
+  /* 折り返し防止です */
+  white-space: nowrap;
+}
+
+/* カード第2行（見切れないタイトル表示）です */
+.issue-card-title {
+  /* 余白をリセットします */
+  margin: 0;
+  /* 文字サイズを設定します */
+  font-size: 13px;
+  /* 中太字にします */
+  font-weight: 500;
+  /* 行間を確保します */
+  line-height: 1.45;
+  /* 主インク色を設定します */
+  color: var(--ink-primary);
+}
+
+/* カード第3行（細進捗バー＋モデル・ロール・環境ボタン）です */
+.issue-card-row3 {
+  /* 縦方向にバーとメタ行を重ねます */
+  display: flex;
+  /* 縦積みにします */
+  flex-direction: column;
+  /* ギャップを設定します */
+  gap: 6px;
+}
+
+/* カード第3行のメタ行です */
+.issue-meta-line {
+  /* 横並び両端揃えにします */
+  display: flex;
+  /* 垂直中央です */
+  align-items: center;
+  /* 両端配置です */
+  justify-content: space-between;
+  /* サイズを指定します */
+  font-size: 11px;
+  /* 補助文字色にします */
+  color: var(--ink-muted);
+}
+
+/* 環境ピルをクリックしてSCR-010を開くボタンです */
+.env-pill-btn {
+  /* 背景を微細ガラスにします */
+  background: rgba(15, 23, 42, 0.05);
+  /* 枠線を無くします */
+  border: none;
+  /* 角丸にします */
+  border-radius: 9999px;
+  /* 内側余白を設定します */
+  padding: 2px 8px;
+  /* 等幅フォントにします */
+  font-family: var(--font-mono);
+  /* 文字サイズを指定します */
+  font-size: 11px;
+  /* 補助色にします */
+  color: var(--ink-secondary);
+  /* ポインターにします */
+  cursor: pointer;
+}
+
+/* 環境ピルのホバー時表現です */
+.env-pill-btn:hover {
+  /* 背景を少し濃くします */
+  background: rgba(59, 130, 246, 0.14);
+  /* 青系文字色にします */
+  color: #1d4ed8;
+}
+
+/* 空レーンプレースホルダです */
+.lane-empty {
+  /* 中央揃えにします */
+  text-align: center;
+  /* 余白を設定します */
+  padding: 28px 12px;
+  /* 文字サイズを設定します */
+  font-size: 12px;
+  /* 薄色にします */
+  color: var(--ink-muted);
+}
+
+/* ドロワー背面暗転オーバーレイです */
+.drawer-backdrop {
+  /* 画面全体に固定配置します */
+  position: fixed;
+  /* 端まで広げます */
+  inset: 0;
+  /* コックピットより上、ドロワーより下に配置します */
+  z-index: 40;
+  /* 半透明スレート暗転と微細ぼかしを適用します */
+  background: rgba(15, 23, 42, 0.32);
+  /* 背面ぼかしを設定します */
+  backdrop-filter: blur(4px);
+}
+
+/* オンデマンドスライドオーバーLiquid Glassドロワー共通スタイルです */
+.glass-drawer {
+  /* 右端固定配置にします */
+  position: fixed;
+  /* 上端に合わせます */
+  top: 0;
+  /* 右端に合わせます */
+  right: 0;
+  /* 下端に合わせます */
+  bottom: 0;
+  /* 最前面に配置します */
+  z-index: 50;
+  /* すりガラス背景を適用します */
+  background: var(--glass-drawer-bg);
+  /* 高密度すりガラスぼかしを適用します */
+  backdrop-filter: var(--glass-blur-drawer);
+  /* WebKitぼかしを併用します */
+  -webkit-backdrop-filter: var(--glass-blur-drawer);
+  /* 左縁の上品なガラス境界線を設定します */
+  border-left: 1px solid rgba(255, 255, 255, 0.9);
+  /* 左上下のみ大きな角丸を設定します */
+  border-radius: 24px 0 0 24px;
+  /* 左方向の深い立体シャドウを設定します */
+  box-shadow: -24px 0 60px rgba(15, 23, 42, 0.18);
+  /* 縦並びフレックスにしてヘッダー・本文・フッターを整列させます */
+  display: flex;
+  /* 縦方向に並べます */
+  flex-direction: column;
+  /* 最大幅制限を100vwにします */
+  max-width: 100vw;
+}
+
+/* hidden属性付きドロワーを確実に非表示にします */
+.glass-drawer[hidden],
+.drawer-backdrop[hidden],
+.escape-alert-banner[hidden] {
+  /* display:noneを強制します */
+  display: none;
+}
+
+/* SCR-009 用の70%幅定義です */
+.drawer-70 {
+  /* 全画面の70%幅にします */
+  width: 70vw;
+}
+
+/* SCR-010 用の72%幅定義です */
+.drawer-72 {
+  /* 全画面の72%幅にします */
+  width: 72vw;
+}
+
+/* SCR-011 用の66%幅定義です */
+.drawer-66 {
+  /* 全画面の66%幅にします */
+  width: 66vw;
+}
+
+/* ドロワーヘッダー帯のスタイルです */
+.drawer-header {
+  /* 高さを64pxにします */
+  min-height: 64px;
+  /* 左右余白を設定します */
+  padding: 12px 28px;
+  /* 下部区切り線を設定します */
+  border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+  /* 横並び両端揃えにします */
+  display: flex;
+  /* 垂直中央です */
+  align-items: center;
+  /* 両端配置です */
+  justify-content: space-between;
+  /* 間隔を設定します */
+  gap: 16px;
+}
+
+/* ドロワータイトル周囲の並びです */
+.drawer-title-group {
+  /* 横並び中央揃えにします */
+  display: flex;
+  /* 垂直中央です */
+  align-items: center;
+  /* 間隔を設定します */
+  gap: 12px;
+  /* 折り返し許可です */
+  flex-wrap: wrap;
+}
+
+/* ドロワータイトル文字スタイルです */
+.drawer-title {
+  /* 余白をリセットします */
+  margin: 0;
+  /* サイズを設定します */
+  font-size: 17px;
+  /* 太字にします */
+  font-weight: 600;
+}
+
+/* 閉じるボタンのスタイルです */
+.drawer-close-btn {
+  /* 薄いガラス背景を指定します */
+  background: rgba(255, 255, 255, 0.72);
+  /* 境界線を設定します */
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  /* 角丸を設定します */
+  border-radius: 10px;
+  /* 余白を設定します */
+  padding: 6px 12px;
+  /* フォントを継承します */
+  font-family: var(--font-sans);
+  /* 文字サイズを設定します */
+  font-size: 12px;
+  /* 文字色を設定します */
+  color: var(--ink-primary);
+  /* カーソルを指定します */
+  cursor: pointer;
+}
+
+/* Escキーヒントバッジです */
+.kbd-hint {
+  /* 等幅フォントにします */
+  font-family: var(--font-mono);
+  /* 小さめにします */
+  font-size: 10px;
+  /* 背景を添えます */
+  background: rgba(15, 23, 42, 0.08);
+  /* 余白を設定します */
+  padding: 1px 5px;
+  /* 角丸にします */
+  border-radius: 4px;
+  /* 左余白を開けます */
+  margin-left: 4px;
+}
+
+/* ドロワー本文コンテナの共通設定です */
+.drawer-body {
+  /* 残り高さをすべて使います */
+  flex: 1;
+  /* 内側余白を設定します */
+  padding: 24px 28px;
+  /* 縦溢れのみスクロール許可します */
+  overflow-y: auto;
+}
+
+/* SCR-009 左右2分割レイアウト（56% / 44%）です */
+.drawer-split {
+  /* グリッドレイアウトを指定します */
+  display: grid;
+  /* 左56%・右44%で分割します */
+  grid-template-columns: 56fr 44fr;
+  /* カラム間ギャップを設定します */
+  gap: 24px;
+}
+
+/* SCR-010・SCR-011 縦積みレイアウトです */
+.drawer-stack {
+  /* 縦並びフレックスにします */
+  display: flex;
+  /* 縦に積みます */
+  flex-direction: column;
+  /* セクション間隔を設定します */
+  gap: 20px;
+}
+
+/* ペイン小見出しテキストです */
+.pane-caption {
+  /* 文字サイズを設定します */
+  font-size: 12px;
+  /* 中太字にします */
+  font-weight: 600;
+  /* 補助文字色を設定します */
+  color: var(--ink-secondary);
+  /* 下余白を設定します */
+  margin-bottom: 8px;
+}
+
+/* SCR-009-C02 Markdownビューア枠です */
+.report-markdown-view {
+  /* ガラスカード風白地を設定します */
+  background: rgba(255, 255, 255, 0.72);
+  /* 枠線を設定します */
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  /* 角丸を設定します */
+  border-radius: 14px;
+  /* 余白を設定します */
+  padding: 18px 20px;
+  /* スクロール可能高さを設定します */
+  max-height: calc(100vh - 170px);
+  /* 縦スクロールを許可します */
+  overflow-y: auto;
+  /* 行間を設定します */
+  line-height: 1.6;
+  /* 文字サイズを設定します */
+  font-size: 13px;
+}
+
+/* Markdownビューア内の見出し余白を調整します */
+.report-markdown-view h1,
+.report-markdown-view h2,
+.report-markdown-view h3 {
+  /* 上下余白を整えます */
+  margin: 14px 0 6px;
+}
+
+/* Markdownビューア内の表スタイルを整えます */
+.report-markdown-view table {
+  /* 全幅にします */
+  width: 100%;
+  /* 境界線を重ねます */
+  border-collapse: collapse;
+  /* 文字サイズを設定します */
+  font-size: 12px;
+  /* 上下余白を設定します */
+  margin: 10px 0;
+}
+
+/* Markdown表セルの線と余白を設定します */
+.report-markdown-view th,
+.report-markdown-view td {
+  /* 枠線を設定します */
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  /* 余白を設定します */
+  padding: 6px 8px;
+  /* 左揃えにします */
+  text-align: left;
+}
+
+/* 指示チップボタン行です */
+.chip-row {
+  /* 横並び折り返し許可です */
+  display: flex;
+  /* 折り返します */
+  flex-wrap: wrap;
+  /* ギャップを設定します */
+  gap: 8px;
+  /* 下余白を開けます */
+  margin-bottom: 12px;
+}
+
+/* ワンクリック指示チップボタンです */
+.preset-chip {
+  /* 等幅フォントを使用します */
+  font-family: var(--font-mono);
+  /* サイズを設定します */
+  font-size: 11px;
+  /* 背景を設定します */
+  background: rgba(59, 130, 246, 0.1);
+  /* 枠線を設定します */
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  /* 文字色を設定します */
+  color: #1d4ed8;
+  /* ピル型にします */
+  border-radius: 9999px;
+  /* 余白を設定します */
+  padding: 5px 10px;
+  /* ポインターカーソルを指定します */
+  cursor: pointer;
+}
+
+/* 返答フォームの配置です */
+.reply-form {
+  /* 縦並びにします */
+  display: flex;
+  /* 縦方向です */
+  flex-direction: column;
+  /* ギャップを設定します */
+  gap: 10px;
+}
+
+/* フォームラベルです */
+.field-label {
+  /* サイズを設定します */
+  font-size: 12px;
+  /* 中太字にします */
+  font-weight: 500;
+  /* 補助文字色にします */
+  color: var(--ink-secondary);
+}
+
+/* テキストエリアの幅を100%に広げます */
+.glass-textarea {
+  /* 横幅一杯にします */
+  width: 100%;
+  /* 縦のみリサイズ許可します */
+  resize: vertical;
+  /* 行間を設定します */
+  line-height: 1.5;
+}
+
+/* 送信ボタン行です */
+.form-actions {
+  /* 横並び両端揃えにします */
+  display: flex;
+  /* 垂直中央にします */
+  align-items: center;
+  /* 両端揃えにします */
+  justify-content: space-between;
+  /* ギャップを設定します */
+  gap: 12px;
+}
+
+/* 送信結果通知テキストです */
+.submit-feedback {
+  /* サイズを設定します */
+  font-size: 12px;
+  /* 補助色にします */
+  color: #059669;
+  /* 太さを設定します */
+  font-weight: 500;
+}
+
+/* 送信失敗時のエラー通知色です */
+.submit-feedback.is-error {
+  /* 赤色にします */
+  color: #dc2626;
+}
+
+/* 確定系ダークスレートCTAボタンです */
+.solid-cta-btn {
+  /* 深いスレート背景色です */
+  background: var(--ink-primary);
+  /* 白文字です */
+  color: #ffffff;
+  /* ボーダーなしです */
+  border: none;
+  /* 角丸にします */
+  border-radius: 10px;
+  /* 余白を設定します */
+  padding: 9px 18px;
+  /* フォントを継承します */
+  font-family: var(--font-sans);
+  /* サイズを設定します */
+  font-size: 13px;
+  /* 中太字にします */
+  font-weight: 500;
+  /* カーソルを指定します */
+  cursor: pointer;
+}
+
+/* セカンダリガラスボタンです */
+.secondary-glass-btn {
+  /* ガラス背景を設定します */
+  background: rgba(255, 255, 255, 0.78);
+  /* 枠線を設定します */
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  /* 角丸にします */
+  border-radius: 10px;
+  /* 余白を設定します */
+  padding: 7px 14px;
+  /* 文字色を設定します */
+  color: var(--ink-primary);
+  /* フォントを継承します */
+  font-family: var(--font-sans);
+  /* サイズを設定します */
+  font-size: 12px;
+  /* カーソルを指定します */
+  cursor: pointer;
+}
+
+/* 同期プレビュー枠の上余白を確保します */
+.sync-preview-box {
+  /* 上余白を設定します */
+  margin-top: 18px;
+}
+
+/* 等幅JSONコードプレビュー枠です */
+.mono-pre {
+  /* 暗い背景パネルを設定します */
+  background: rgba(15, 23, 42, 0.88);
+  /* 明るい文字色を設定します */
+  color: #e2e8f0;
+  /* 角丸にします */
+  border-radius: 12px;
+  /* 余白を設定します */
+  padding: 12px 14px;
+  /* 文字サイズを設定します */
+  font-size: 11px;
+  /* 行間を設定します */
+  line-height: 1.5;
+  /* 横折り返し許可します */
+  white-space: pre-wrap;
+  /* 上下余白をリセットします */
+  margin: 0;
+}
+
+/* SCR-010-C01 ESCAPE_DETECTED 警告バナーです */
+.escape-alert-banner {
+  /* 淡い赤系すりガラス背景を設定します */
+  background: rgba(254, 226, 226, 0.78);
+  /* 赤枠線を設定します */
+  border: 1px solid #fca5a5;
+  /* 角丸にします */
+  border-radius: 14px;
+  /* 余白を設定します */
+  padding: 14px 18px;
+  /* 横並び配置です */
+  display: flex;
+  /* 垂直中央揃えです */
+  align-items: center;
+  /* ギャップを設定します */
+  gap: 12px;
+}
+
+/* 警告バナー内の文字調整です */
+.escape-alert-text p {
+  /* 上下余白を少しに抑えます */
+  margin: 4px 0 0;
+  /* 文字サイズを設定します */
+  font-size: 12px;
+  /* 濃い赤色に設定します */
+  color: #991b1b;
+}
+
+/* 環境3区分カードの横3列グリッドです */
+.env-tier-grid,
+.info-grid {
+  /* 3列均等グリッドを指定します */
+  display: grid;
+  /* 均等配分です */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* ギャップを設定します */
+  gap: 16px;
+}
+
+/* 環境区分・スケジュール個別カードです */
+.env-tier-card,
+.info-tile {
+  /* 半透明白背景です */
+  background: rgba(255, 255, 255, 0.72);
+  /* 境界線です */
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  /* 角丸です */
+  border-radius: 14px;
+  /* 余白です */
+  padding: 14px 16px;
+  /* 縦並びフレックスです */
+  display: flex;
+  /* 縦方向に並べます */
+  flex-direction: column;
+  /* 間隔を設定します */
+  gap: 6px;
+}
+
+/* 環境区分ラベルです */
+.env-tier-label,
+.info-tile-label {
+  /* 文字サイズを指定します */
+  font-size: 12px;
+  /* 補助色を指定します */
+  color: var(--ink-secondary);
+}
+
+/* 環境区分件数数値です */
+.env-tier-num {
+  /* 大きめ数値表示にします */
+  font-size: 22px;
+  /* 太字にします */
+  font-weight: 600;
+}
+
+/* フィルタバー横並び配置です */
+.filter-bar {
+  /* 横並びにします */
+  display: flex;
+  /* 間隔を開けます */
+  gap: 12px;
+}
+
+/* テーブル外枠の横溢れ対応です */
+.table-wrap {
+  /* 角丸枠に収めます */
+  border-radius: 14px;
+  /* 薄いガラス背景にします */
+  background: rgba(255, 255, 255, 0.72);
+  /* 枠線を設定します */
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  /* 横スクロール対応です */
+  overflow-x: auto;
+}
+
+/* 4層境界テーブルスタイルです */
+.env-table {
+  /* 幅100%にします */
+  width: 100%;
+  /* 境界線を重ねます */
+  border-collapse: collapse;
+  /* フォントサイズを設定します */
+  font-size: 12px;
+}
+
+/* テーブルセル余白・区切り線を設定します */
+.env-table th,
+.env-table td {
+  /* 行高にゆとりを持たせます */
+  padding: 12px 14px;
+  /* 左揃えにします */
+  text-align: left;
+  /* 下区切り線のみ引きます */
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+/* テーブル見出しの背景色を設定します */
+.env-table th {
+  /* 補助文字色にします */
+  color: var(--ink-secondary);
+  /* 中太字にします */
+  font-weight: 600;
+}
+
+/* 折りたたみ監査ログ枠です */
+.audit-details {
+  /* ガラス背景にします */
+  background: rgba(255, 255, 255, 0.65);
+  /* 境界線です */
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  /* 角丸です */
+  border-radius: 14px;
+  /* 内側余白です */
+  padding: 12px 16px;
+}
+
+/* 監査ログ折りたたみ見出しです */
+.audit-summary {
+  /* ポインターカーソルです */
+  cursor: pointer;
+  /* 文字サイズです */
+  font-size: 12px;
+  /* 中太字です */
+  font-weight: 600;
+}
+
+/* 監査ログ等幅パネルです */
+.audit-log-pre {
+  /* 暗い背景です */
+  background: rgba(15, 23, 42, 0.88);
+  /* 明るい文字色です */
+  color: #e2e8f0;
+  /* 等幅フォントです */
+  font-family: var(--font-mono);
+  /* 文字サイズです */
+  font-size: 11px;
+  /* 余白です */
+  padding: 12px;
+  /* 角丸です */
+  border-radius: 10px;
+  /* 最大高さです */
+  max-height: 220px;
+  /* 縦スクロール可能にします */
+  overflow-y: auto;
+  /* 折り返し許可します */
+  white-space: pre-wrap;
+  /* 上余白を開けます */
+  margin: 10px 0 0;
+}
+
+/* 設定セクション見出しと追加ボタン行です */
+.settings-section-head {
+  /* 横並び両端揃えです */
+  display: flex;
+  /* 垂直中央です */
+  align-items: center;
+  /* 両端配置です */
+  justify-content: space-between;
+  /* 下余白を開けます */
+  margin-bottom: 10px;
+}
+
+/* セクション小見出しの標準余白です */
+.settings-section h3 {
+  /* サイズを設定します */
+  font-size: 14px;
+  /* 下余白のみ設定します */
+  margin: 0 0 10px;
+}
+
+/* リポジトリ設定リストコンテナです */
+.repo-settings-list,
+.security-grid {
+  /* 縦並びフレックスです */
+  display: flex;
+  /* 縦方向に並べます */
+  flex-direction: column;
+  /* 間隔を開けます */
+  gap: 10px;
+}
+
+/* 個別リポジトリ設定カード行です */
+.repo-setting-card {
+  /* 半透明白背景です */
+  background: rgba(255, 255, 255, 0.72);
+  /* 枠線です */
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  /* 角丸です */
+  border-radius: 14px;
+  /* 余白です */
+  padding: 12px 14px;
+  /* 横並びグリッドで各項目を整列します */
+  display: grid;
+  /* リポジトリ名・並行数・プロバイダ・環境ポリシー・有効トグルの列構成です */
+  grid-template-columns: 2fr 90px 1fr 1fr auto;
+  /* 列間ギャップです */
+  gap: 10px;
+  /* 垂直中央揃えです */
+  align-items: center;
+}
+
+/* チェックボックス行です */
+.check-row {
+  /* 横並び中央揃えです */
+  display: flex;
+  /* 垂直中央です */
+  align-items: center;
+  /* 間隔を設定します */
+  gap: 8px;
+  /* サイズを設定します */
+  font-size: 13px;
+}
+
+/* トークン入力行です */
+.token-row {
+  /* 縦並びです */
+  display: flex;
+  /* 縦方向です */
+  flex-direction: column;
+  /* 間隔を設定します */
+  gap: 6px;
+}
+
+/* SCR-011-C05 スティッキーフッターです */
+.drawer-footer {
+  /* 高さを64pxにします */
+  min-height: 64px;
+  /* 左右余白を設定します */
+  padding: 12px 28px;
+  /* 上区切り線を設定します */
+  border-top: 1px solid rgba(148, 163, 184, 0.22);
+  /* 横並び両端揃えにします */
+  display: flex;
+  /* 垂直中央です */
+  align-items: center;
+  /* 両端配置です */
+  justify-content: space-between;
+}
+
+/* フッターボタン並びです */
+.footer-buttons {
+  /* 横並びです */
+  display: flex;
+  /* 間隔を開けます */
+  gap: 10px;
+}
+
+/* フルHD未満のウィンドウ幅での安全なレスポンシブ縮退です */
+@media (max-width: 1280px) {
+  /* 計器カードとカンバンを2列折り返しにします */
+  .instrument-strip,
+  .kanban-board {
+    /* 2列にします */
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  /* ドロワーを広げて読みやすさを維持します */
+  .drawer-70,
+  .drawer-72,
+  .drawer-66 {
+    /* 幅92%にします */
+    width: 92vw;
+  }
+}

@@ -39,3 +39,7 @@ generated_by: "report-generator-agent"
 
 ## 5. 上位マネジメントへの相談・エスカレーション事項 (Escalations to Management)
 - **判断・支援依頼事項:** {{MANAGEMENT_ESCALATION}}
+
+## 6. メンテナー・マネジメントコメント記入欄 (Maintainer Feedback)
+> ※GUIダッシュボードまたは直接編集で、承認（`[APPROVE: ASM-001]`）・差し戻し（`[REJECT: PBI-xxx]`）・優先度変更（`[PRIORITY: #xx]`）または自由記述コメントを記入できます。
+- **返答・指示メモ:** {{MAINTAINER_FEEDBACK}}

@@ -2,9 +2,9 @@
 id: DOC-TST-001
 title: テスト仕様書
 doc_type: test
-version: 1.8.0
+version: 1.9.0
 status: Approved
-date: 2026-11-29
+date: 2026-12-01
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -37,6 +37,7 @@ tags:
 | 1.6.0 | 2026-11-26 | PBI-024 | Antigravityプラグイン・Claude `.mcp.json` Docker統合テスト（TEST-IT-007）およびプラグイン構成監査総合テスト（TEST-ST-016）の追加 |
 | 1.7.0 | 2026-11-27 | PBI-025 | 手動開発モードStage A独立補助レビュー・人間承認ゲート強制単体テスト（TEST-UT-010）および24H365D DoD不変・RTM整合総合テスト（TEST-ST-017）の追加 |
 | 1.8.0 | 2026-11-29 | PBI-026 | 聴衆疑問駆動型（全体結論起点SCQA展開・ページ間Q&A連鎖）ナラティブ章立てスキル・プロンプト結合テスト（TEST-IT-008）およびサンプルデッキスキーマ検証総合テスト（TEST-ST-018）の追加 |
+| 1.9.0 | 2026-12-01 | PBI-027 | 24H365D運用監視GUI・4層実行環境隔離監視単体テスト（TEST-UT-011）、HTTP/SSE・Origin検証結合テスト（TEST-IT-009）、およびLiquid Glass UI・Docker統合総合テスト（TEST-ST-019）の追加 |
 
 # 2 テストケース
 
@@ -53,6 +54,7 @@ tags:
 | `TEST-UT-008` | [[03_program_specification#2.9.3 FN-AUT-007 runMasterOrchestratorDaemon\|FN-AUT-007]] | 疑似JST時計（07:30, 11:50, 18:00, 水曜16:00）、メンテナーコメント記入日報、GitHub Issues APIレスポンスモック、同一または別エージェント審査設定、並行上限設定が準備されている | `checkAndEmitScheduledReports`、`fetch_open_issues_from_github`、`executeStatelessWorkerStage`、および `executeMasterDaemonCycle` を実行する | 定刻でのみ重複なく日報・週報が生成され、GitHub APIからPRを除いたOpen Issueと依存関係が抽出され、並行上限1件が強制され、自己承認は `ERR-VAL-005` で拒否、上限超過時は `escalated_issues` へ退避される | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC01]] |
 | `TEST-UT-009` | [[03_program_specification#2.9.2 FN-AUT-006 executeStatelessWorkerStage\|FN-AUT-006]] | 複数CLIエージェントプロバイダ設定（`antigravity`, `claude-code`, `github-copilot`, `local-llm`）およびCLI未導入環境モックが準備されている | `resolve_agent_cli_executable`、`resolve_worker_command_templates`、および本番モードでの `executeStatelessWorkerStage` / `executeMasterDaemonCycle` を実行する | 各プロバイダの実行パスとテンプレートが解決され、本番モードでCLI未導入または未設定時は空振り成功（`returncode: 0`）せず終了コード `127` と導入案内メッセージを返し、空PRを作らず `escalated_issues` に隔離される | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC06]] |
 | `TEST-UT-010` | [[03_program_specification#2.5 PRG-SKL-001 GitHub運用支援スキル\|PRG-SKL-001]] | `AGENTS.md`、`GEMINI.md`、`.agents/rules/ipa-process-gate.md`、`.agents/skills/ipa-pbi-orchestrator/SKILL.md`、および `IPA_FRAMEWORK_SETUP.md` が配置されている | 手動開発時の独立セッション補助レビュー・Stage A人間承認ゲート強制文言、モード分岐、`AGENTS.md` と `GEMINI.md` の同期、および24,000バイト上限を検証する | 全統制文書に手動人間ゲートと24H365D分岐・`main` マージ境界が明記され、`AGENTS.md` と `GEMINI.md` が完全一致し、`ipa-process-gate.md` が24,000バイト以下であること | [[01_requirements_specification#3.9 REQ-FNC-009 業界標準GitHub運用・エージェント支援機能\|REQ-FNC-009-AC03]] |
+| `TEST-UT-011` | [[03_program_specification#2.11.1 FN-AUT-011 inspectWorkerEnvironment\|FN-AUT-011]] | `local`・`local-vm`・`cloud` の環境指標、境界外パス、許可有無のローカル設定、危険コマンド、不正アカウント、複数リポジトリ設定、および日週報ファイルが準備されている | `classify_execution_environment`、`inspect_worker_environment`、`quarantine_escaped_worker`、`build_dashboard_snapshot`、および `append_report_reply_and_sync_state` を実行する | 3区分分類と4層境界検査で脱獄時 `ERR-ENV-005`（ホスト許可時のみ `WARNING`）が判定され、ホストパスとトークンがマスクされ、日週報コメント保存・指示タグ同期および不正ID拒否（`ERR-VAL-006`）が行われること | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014-AC03]] |
 
 ## 2.2 結合テスト
 | テストID | 対象ID | 前提（Given） | 手順（When） | 期待結果（Then） | 上位ID |
@@ -65,6 +67,7 @@ tags:
 | `TEST-IT-006` | [[01_software_structure_design#2.2 MOD-ENG-001 カスタムMarpエンジン\|MOD-ENG-001]] | Dockerコンテナ実行環境が準備されている | 非対話環境でスライドPDFビルドおよびPPTXビルドを実行する | stdin入力待ちデッドロックが発生せず30秒以内に終了コード0で完了する | [[01_requirements_specification#4.1 REQ-NFR-001 可用性・信頼性\|REQ-NFR-001]] |
 | `TEST-IT-007` | [[01_software_structure_design#2.5 MOD-INF-001 GitHub MCP連携インフラ\|MOD-INF-001]] | `.agents/plugins/marp-slide-mcp-tools/` と `.mcp.json` および `.agents/mcp_config.json` が配置されている | 各設定JSONの `mcpServers` とコンテナ内環境変数注入を検証する | `marp-slide-mcp` と `github-mcp-server` の双方が `docker compose run --rm -T` 定義であり `env` に `${env:...}` 混入がなくコンテナへトークンが渡ること | [[01_requirements_specification#3.8 REQ-FNC-008 GitHub MCP連携・PAT分離機能\|REQ-FNC-008-AC02]] |
 | `TEST-IT-008` | [[01_software_structure_design#2.6 MOD-SKL-001 GitHub運用支援スキル体系\|MOD-SKL-001]] | `.agents/skills/marp-slides/SKILL.md`、`.agents/skills/marp-slides/references/slide_patterns.md`、および `prompts/mcp_slide_generator.md` が配置されている | スライド構成手順（Step 1: Analyze & Outline および `# Steps`）とページ間論理展開ルールを検査する | 冒頭で全体結論（Governing Thought）を提示し聴衆の大局的疑問（Why / What / How / Impact）に沿って章立てを展開するマクロ・ナラティブ規則、前ページの疑問に対する回答を次ページの `claim` とするミクロQ&A連鎖規則、および書き手目線（Bad例）対聴衆疑問駆動（Good例）の対比リファレンスが定義されている | [[01_requirements_specification#3.7 REQ-FNC-007 AI協調プロンプト資産\|REQ-FNC-007-AC02]] |
+| `TEST-IT-009` | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | 一時リポジトリ、生成済み日報・週報、およびループバック起動した `create_gui_http_server` が準備されている | `GET /`、静的トラバーサル、`GET /api/v1/overview`、`POST /api/v1/reports/{id}/reply`（正常Originと不正Origin）、`POST /quarantine`、`PUT /config/repositories`、`GET /api/v1/events?once=1`、トークン認証、およびデーモン拡張テレメトリを実行する | トラバーサル・不正OriginがHTTP 403、トークン不一致がHTTP 401で拒否され、正常系APIとSSEおよびデーモンテレメトリ（モデル名・開始時刻・環境区分）が正常動作すること | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014-AC01]] |
 
 ## 2.3 総合テスト
 | テストID | 対象ID | 前提（Given） | 手順（When） | 期待結果（Then） | 上位ID |
@@ -87,6 +90,7 @@ tags:
 | `TEST-ST-016` | [[01_software_structure_design#2.7 MOD-DOC-001 設計図書規約・構文検査モジュール\|MOD-DOC-001]] | Antigravityプラグイン構成、`.mcp.json`、および設計図書一式が配置されている | `verify_antigravity_configs`（`${env:...}` 罠検査を含む）および `verify_rtm.py` をDocker内で実行する | 実リポジトリでエラー0件かつ終了コード0となり、意図的な `${env:...}` 罠を含む一時構成では `[AGY-PLUGIN-ENV]` が検出されること | [[01_requirements_specification#4.5 REQ-NFR-005 セキュリティ・プライバシー\|REQ-NFR-005]] |
 | `TEST-ST-017` | [[01_software_structure_design#2.6 MOD-SKL-001 GitHub運用支援スキル体系\|MOD-SKL-001]] | `scripts/autonomous_config.json`、`PBI-025`、および設計図書・スキル・ルール一式が配置されている | `dod_commands` の不変性、`evaluate_stage_a_to_b_gate` の自己承認拒否（`ERR-VAL-005`）と独立審査合格（`PASS`）、および `verify_rtm.py` をDocker内で実行する | 24H365Dの `dod_commands` が現状不変であり、自己承認は `REJECT`、独立審査は `PASS` となり、RTM断絶0件・構文違反0件で終了コード0となること | [[01_requirements_specification#4.8 REQ-NFR-008 マルチエージェント相互牽制・生成と検証の分離統制\|REQ-NFR-008]] |
 | `TEST-ST-018` | [[01_software_structure_design#2.1 MOD-SRV-001 MCPサービスモジュール\|MOD-SRV-001]] | `.agents/skills/marp-slides/examples/sample_deck_payload.json` が配置されている | JSON構文、各スライドのQ&A連鎖展開順序、およびMCPサーバーのMarp Markdown生成処理との互換性を検証する | 冒頭スライドの全体結論から後続スライド（Why / What / Why This Option / How & Impact）の各 `claim` までが聴衆の疑問と回答の連鎖として構成され、スキーマエラー0件でMarp Markdownが正常生成される | [[01_requirements_specification#3.7 REQ-FNC-007 AI協調プロンプト資産\|REQ-FNC-007-AC03]] |
+| `TEST-ST-019` | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | `gui/` 配下のSPA資産、`docker-compose.yml`、`scripts/autonomous_config.json`、`tpl_97_weekly_report.md`、および運用取扱説明書スライド一式が配置されている | Liquid Glass CSS・SIL OFL 1.1商用利用可能日本語フォント（`IBM Plex Sans JP`・`IBM Plex Mono`）、4画面（`SCR-008`〜`SCR-011`）、ホスト絶対パス/PIIゼロ、既定単一リポジトリ後方互換性、およびDocker起動定義を検査する | 画面資産・Docker定義・設定・取扱説明書が要件を満たし、商用制限フォントおよびホスト絶対パス・異文字混入が0件であること | [[01_requirements_specification#4.9 REQ-NFR-009 GUI運用監視セキュリティ・隔離境界統制・商用OSS適合性\|REQ-NFR-009]] |
 
 # 3 実行手順
 

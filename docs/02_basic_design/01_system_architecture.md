@@ -2,9 +2,9 @@
 id: DOC-BD-001
 title: システム方式設計書
 doc_type: basic_design
-version: 1.3.0
+version: 1.7.0
 status: Approved
-date: 2026-11-26
+date: 2026-12-01
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -34,6 +34,10 @@ tags:
 | 1.1.0 | 2026-11-07 | PBI-019 | 24H365Dマルチエージェント自律開発・2階層レポーティング方式（ADR-005）の追加 |
 | 1.2.0 | 2026-11-09 | PBI-022 | 常駐Pythonオーケストレーター主導・ステートレスAIワーカー呼び出し方式（ADR-006）の追加 |
 | 1.3.0 | 2026-11-26 | PBI-024 | Antigravityプラグイン形式とClaude Code設定ファイル併設によるDocker MCP統一方式（ADR-007）の追加 |
+| 1.4.0 | 2026-11-29 | PBI-027 | 24H365D運用監視GUIコントロールプレーン構成および方式判断記録（ADR-008, ADR-009）の追加（Approved） |
+| 1.5.0 | 2026-11-30 | PBI-027 | ADR-008へのフルHD常時表示コックピット＋オンデマンドドロワーUX方式の追記（Approved） |
+| 1.6.0 | 2026-11-30 | PBI-027 | ADR-008へのApple/Linear風ミニマル計器盤カンバンUX方式の反映（Approved） |
+| 1.7.0 | 2026-12-01 | PBI-027 | ADR-008へのLiquid Glassデザイン言語およびSIL OFL 1.1商用利用可能日本語フォント（`IBM Plex Sans JP` / `IBM Plex Mono`）選定追記（Approved） |
 
 # 2 システム構成
 
@@ -78,6 +82,41 @@ flowchart TB
     MARP_CLI --> MARP_CORE --> TOC_PLUG --> THEME_CSS
     PUPPETEER --> MARP_CORE
     PUPPETEER --> PPTX_GEN --> SLIDE_FS
+```
+
+また、24H365D自律開発運用監視コントロールプレーン（`PBI-027`）は次の構成をとる。
+
+```mermaid
+flowchart TB
+    subgraph OPS_USER ["メンテナー操作層 (ブラウザ)"]
+        GUI_UI["運用監視GUI SPA (SCR-008〜SCR-011)"]
+    end
+
+    subgraph OPS_CTL ["コントロールプレーン層 (MOD-AUT-002)"]
+        GUI_SRV["GUI HTTP/SSE サーバー (PRG-AUT-004)"]
+        SBX_MON["実行環境・脱獄境界監視 (PRG-AUT-005)"]
+    end
+
+    subgraph OPS_DAEMON ["自律開発オーケストレーター層 (MOD-AUT-001)"]
+        DAEMON["常駐Pythonデーモン (PRG-AUT-003)"]
+        REPORT_GEN["日報・週報生成器 (PRG-AUT-002)"]
+    end
+
+    subgraph OPS_DATA ["永続状態・外部API"]
+        STATE_JSON[("daemon_state.json / autonomous_config.json")]
+        REPORTS_FS[("docs/reports/daily, weekly")]
+        GH_API["GitHub REST API (Issues / PRs)"]
+    end
+
+    GUI_UI <-->|"HTTP JSON / SSE (127.0.0.1:8787)"| GUI_SRV
+    GUI_SRV --> STATE_JSON
+    GUI_SRV --> REPORTS_FS
+    GUI_SRV --> GH_API
+    GUI_SRV <--> SBX_MON
+    DAEMON --> STATE_JSON
+    DAEMON --> REPORT_GEN --> REPORTS_FS
+    DAEMON --> GH_API
+    DAEMON --> SBX_MON
 ```
 
 ## 2.2 実行環境
@@ -167,3 +206,25 @@ flowchart TB
 | 判断 | Antigravity向けに `.agents/plugins/marp-slide-mcp-tools/`（`plugin.json` と `mcp_config.json`）を配置し、Claude Code向けにリポジトリ直下へ `.mcp.json` を併設した上で、双方とも `env` の `${env:...}` を排し `docker compose run --rm -T` でホスト環境変数を直接継承する方式を採用する |
 | 代替案 | グローバル設定 `~/.gemini/config/mcp_config.json` への固定パス登録 |
 | 影響 | AntigravityとClaude Codeの双方がリポジトリごとの `docker-compose.yml` を介してPAT分離とDocker統一実行を自動適用できる |
+
+## 3.8 ADR-008 商用利用可能OSS設計思想の採用によるDocker完結型24H365D運用監視GUIコントロールプレーン方式
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `REQ-FNC-014` `REQ-NFR-009` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 背景 | 24H365D自律開発デーモンの稼働状況・日報週報返答・実行環境隔離監視をGUI化する必要があり、商用利用可能な既存OSSの活用可否と既存Pythonデーモンとの統合方式を選定する必要があった |
+| 判断 | 確定済み仕様: ASM-001 許容型ライセンス（MIT / Apache-2.0）で商用利用可能なOSS群（`builderz-labs/mission-control` [MIT]、`BloopAI/vibe-kanban` [Apache-2.0]、`paperclipai/paperclip` [MIT]、`generalaction/emdash` [Apache-2.0]、`All-Hands-AI/OpenHands` [MITコア]）を比較評価した上で、外部DBや重量級ランタイムを追加せず Docker コンテナ内で完結する方式Aを採用する。具体的には `mission-control` のゲートウェイ型コントロールプレーン設計と `vibe-kanban` のマルチリポジトリ・並行Issueカンバン要素を統合しつつ、フルHD（`1920×1080`）常時監視に適した「Apple Liquid Glass質感のミニマル計器盤カンバン（`SCR-008`：3信号計器＋4列カンバン＋最大3行カード）＋必要時1クリック起動のスライドオーバードロワー（`SCR-009`〜`SCR-011`）」UXを採用し、Python 3標準ライブラリ（`http.server` / `threading` / `json`）バックエンドとゼロビルドWeb SPA（`gui/`）で `autonomous_daemon.py`・`daemon_state.json`・`docs/reports/` へネイティブ統合する。またUIフォントにはSIL Open Font License 1.1で商用利用・自己ホスティング可能な日本語フォント `'IBM Plex Sans JP'`（代替 `'Zen Kaku Gothic New'`）および `'IBM Plex Mono'` を採用し、オフライン環境下でもDockerイメージ内ローカルアセットまたはシステムフォールバックで描画できるよう構成する（新規依存パッケージ審査基準に適合） |
+| 代替案 | 方式B: 既存OSS本体（`mission-control` や `vibe-kanban`）をForkし別コンテナおよびPostgreSQL/SQLite同期アダプタとして連携する方式（保守二重化とデータモデル乖離が大きいため不採用） |
+| 影響 | 外部DB・有償SaaS・商用制限ライセンス（AGPL・SSPL）への依存ゼロで、単一Dockerイメージのままマルチリポジトリ対応GUIを提供できる |
+
+## 3.9 ADR-009 ローカルループバック既定・4層境界監視によるエージェント実行環境脱獄検知方式
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `REQ-FNC-014` `REQ-NFR-009` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 背景 | GUIサーバーの無防備なネットワーク露出を防ぎつつ、エージェントワーカーが `local`・`local-vm`・`cloud` のどの環境で稼働しているか、および環境外への脱獄・境界逸脱を起こしていないかを監視・遮断する仕組みが必要であった |
+| 判断 | 確定済み仕様: ASM-002 / ASM-003 GUIサーバーは `127.0.0.1:8787` へのループバックバインド・Origin/CSRF検証・任意環境変数トークン（`AUTONOMOUS_GUI_TOKEN`）を標準とする。また実行環境監視モジュール（`PRG-AUT-005`）で環境3区分を識別した上で4層境界検査（1. Worktree外パス参照検知、2. Docker隔離整合性検知、3. 危険コマンド・権限昇格パターン検知、4. 事前アカウント検証ゲート違反検知）を実施し、意図的な `local` 検証モード設定時を除き逸脱時は `ESCAPE_DETECTED` として該当ワーカーを即時停止・隔離する |
+| 代替案 | コンテナ外ホストOSプローブによる特権監視または無認証 `0.0.0.0` 全開放バインド |
+| 影響 | ホスト権限や特権コンテナを要求せずにDockerサンドボックス内の境界逸脱を可視化・自動遮断し、正当な `local` テスト実行時の誤検知隔離も防止できる |

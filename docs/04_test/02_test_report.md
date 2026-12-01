@@ -2,9 +2,9 @@
 id: DOC-TST-002
 title: テスト成績書
 doc_type: test
-version: 1.8.0
+version: 1.9.0
 status: Approved
-date: 2026-11-29
+date: 2026-12-01
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -37,14 +37,15 @@ tags:
 | 1.6.0 | 2026-11-26 | PBI-024 | TEST-IT-007およびTEST-ST-016の実行結果（TRS-IT-007-R01, TRS-ST-016-R01）追加 |
 | 1.7.0 | 2026-11-27 | PBI-025 | TEST-UT-010およびTEST-ST-017の実行結果（TRS-UT-010-R01, TRS-ST-017-R01）追加 |
 | 1.8.0 | 2026-11-29 | PBI-026 | TEST-IT-008およびTEST-ST-018の実行結果（TRS-IT-008-R01, TRS-ST-018-R01）追加 |
+| 1.9.0 | 2026-12-01 | PBI-027 | TEST-UT-011、TEST-IT-009およびTEST-ST-019の実行結果（TRS-UT-011-R01, TRS-IT-009-R01, TRS-ST-019-R01）追加 |
 
 # 2 数値サマリー
 
 ## 2.1 サマリー表
 | 指標 | 計画値 | 実測値 | 判定 |
 | :--- | :--- | :--- | :--- |
-| 総テストケース数 | 36 | 36 | 合格（PASS） |
-| 合格件数 | 36 | 36 | 合格（PASS） |
+| 総テストケース数 | 39 | 39 | 合格（PASS） |
+| 合格件数 | 39 | 39 | 合格（PASS） |
 | 不合格件数 | 0 | 0 | 合格（PASS） |
 | トレーサビリティ断絶件数 | 0 | 0 | 合格（PASS） |
 
@@ -63,6 +64,7 @@ tags:
 | `TRS-UT-008-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-008]] | 2026-11-09 | PASS | 疑似時計定刻判定・重複防止・コメント解析・自己承認拒否・リトライ上限退避正常終了 | なし |
 | `TRS-UT-009-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-009]] | 2026-11-10 | PASS | 複数CLIエージェントプロバイダ解決・未導入時フェイルファスト（returncode=127）・空PR生成防止正常終了 | なし |
 | `TRS-UT-010-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-010]] | 2026-11-27 | PASS | 手動Stage A独立セッション補助レビュー・人間承認ゲート強制・AGENTS/GEMINI完全同期・24KB上限内正常終了 | なし |
+| `TRS-UT-011-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-011]] | 2026-12-01 | PASS | 3環境区分判定・4層脱獄境界検査（`ERR-ENV-005`/ホスト許可時`WARNING`）・ワーカー隔離解除・マルチリポジトリスナップショット・日週報コメント追記同期（`ERR-VAL-006`/`ERR-NOT-002`防御含む）正常終了 | なし |
 | `TRS-IT-001-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-001]] | 2026-11-04 | PASS | MCPツール連携正常終了 | なし |
 | `TRS-IT-002-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-002]] | 2026-11-04 | PASS | エラーコード全網羅・プロセス正常維持 | なし |
 | `TRS-IT-003-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-003]] | 2026-11-04 | PASS | Issueテンプレート構文検証正常終了 | なし |
@@ -71,6 +73,7 @@ tags:
 | `TRS-IT-006-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-006]] | 2026-11-04 | PASS | 非対話ビルド正常終了（デッドロック0件） | なし |
 | `TRS-IT-007-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-007]] | 2026-11-26 | PASS | プラグイン・`.mcp.json` Docker定義統一および`${env:...}`罠0件正常終了 | なし |
 | `TRS-IT-008-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-008]] | 2026-11-29 | PASS | マクロ・ナラティブ章立て規則およびミクロQ&A連鎖・Bad/Good対比表定義検証正常終了 | なし |
+| `TRS-IT-009-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-009]] | 2026-12-01 | PASS | ループバックHTTP/SSEサーバー全API（静的配信・パストラバーサル403・不正Origin403・Bearer認証401/200・日週報返答同期・手動隔離・リポジトリ設定PUT・SSEフレーミング）およびデーモン拡張テレメトリ正常終了 | なし |
 | `TRS-ST-001-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-001]] | 2026-11-04 | PASS | TypeScriptビルドおよびPDF出力正常終了 | なし |
 | `TRS-ST-002-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-002]] | 2026-11-04 | PASS | PPTX変換正常終了（60秒以内） | なし |
 | `TRS-ST-003-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-003]] | 2026-11-04 | PASS | コメント規約・PII・RTM断絶0件 | なし |
@@ -89,6 +92,7 @@ tags:
 | `TRS-ST-016-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-016]] | 2026-11-26 | PASS | プラグイン構成検査・`${env:...}`罠検知・RTM監査0件・グローバル設定整理正常終了 | なし |
 | `TRS-ST-017-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-017]] | 2026-11-27 | PASS | 24H365D DoD不変確認・`review-gate`自己承認拒否および独立審査PASS・RTM断絶0件正常終了 | なし |
 | `TRS-ST-018-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-018]] | 2026-11-29 | PASS | サンプルデッキのQ&A連鎖ナラティブ構成および`generate_slide_deck`スキーマ適合検証正常終了 | なし |
+| `TRS-ST-019-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-019]] | 2026-12-01 | PASS | Liquid Glass CSS・SIL OFL 1.1商用利用可能日本語フォント・全4画面(`SCR-008`〜`SCR-011`)・ホスト絶対パス/PII混入0件・Docker構成・既定単一リポジトリ後方互換性および運用取扱説明書PDF整合正常終了 | なし |
 
 # 4 不具合記録
 
