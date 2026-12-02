@@ -1545,3 +1545,181 @@ body {
     width: 92vw;
   }
 }
+
+/* ヘッダー内デーモン状態ピルボタンのクリック可能スタイルです */
+.daemon-pill-btn {
+  /* ポインターカーソルを設定します */
+  cursor: pointer;
+  /* 滑らかなトランジションを設定します */
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+/* デーモン状態ピルホバー時の浮き上がり効果です */
+.daemon-pill-btn:hover {
+  /* わずかに上に移動します */
+  transform: translateY(-1px);
+  /* 微細な影を追加します */
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.1);
+}
+
+/* 稼働パイプライン計器内デーモン制御ミニボタンです */
+.daemon-cta-sm {
+  /* 小型ボタン用パディングを設定します */
+  padding: 5px 10px;
+  /* フォントサイズを12pxに調整します */
+  font-size: 12px;
+  /* 角丸を設定します */
+  border-radius: 10px;
+}
+
+/* SCR-012 プリフライト安心チェックの3列グリッドです */
+.preflight-grid {
+  /* グリッドレイアウトを使用します */
+  display: grid;
+  /* 3列均等配置にします */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* カード間のギャップを設定します */
+  gap: 12px;
+}
+
+/* 安全上限強調テキストスタイルです */
+.preflight-safe-text {
+  /* 視認性の高い緑系スレート色を設定します */
+  color: #047857;
+  /* やや太字で強調します */
+  font-weight: 600;
+  /* フォントサイズを設定します */
+  font-size: 12px;
+}
+
+/* CLI未検出や環境ガイドを表示するインラインバナーです */
+.guidance-banner {
+  /* 上余白を設定します */
+  margin-top: 10px;
+  /* 内側余白を設定します */
+  padding: 10px 14px;
+  /* 角丸を設定します */
+  border-radius: 12px;
+  /* 半透明青ガラス背景を設定します */
+  background: rgba(239, 246, 255, 0.85);
+  /* 細枠線を設定します */
+  border: 1px solid rgba(59, 130, 246, 0.25);
+  /* フォントサイズを設定します */
+  font-size: 12px;
+  /* 行間を設定します */
+  line-height: 1.5;
+  /* インク色を設定します */
+  color: var(--ink-primary);
+}
+
+/* SCR-012 起動設定フォームグリッドです */
+.daemon-options-grid {
+  /* グリッドレイアウトを使用します */
+  display: grid;
+  /* 3列均等配置にします */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* 列間・行間ギャップを設定します */
+  gap: 12px;
+  /* 下端揃えでフォームを整列します */
+  align-items: end;
+}
+
+/* SCR-012 1クリック制御ボタン帯コンテナです */
+.daemon-action-bar {
+  /* 縦並びフレックスにします */
+  display: flex;
+  /* 縦方向に配置します */
+  flex-direction: column;
+  /* 要素間隔を設定します */
+  gap: 8px;
+}
+
+/* デーモン開始・終了ボタン並びコンテナです */
+.daemon-action-buttons {
+  /* 横並びフレックスにします */
+  display: flex;
+  /* 折り返し許可にします */
+  flex-wrap: wrap;
+  /* 垂直中央揃えにします */
+  align-items: center;
+  /* ボタン間隔を設定します */
+  gap: 10px;
+}
+
+/* 安全終了ボタン用のアンバーガラスボタンスタイルです */
+.warn-glass-btn {
+  /* 淡いアンバー背景を設定します */
+  background: rgba(254, 243, 199, 0.88);
+  /* 濃いアンバー文字色を設定します */
+  color: #92400e;
+  /* ボーダーを設定します */
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  /* 角丸を設定します */
+  border-radius: 12px;
+  /* パディングを設定します */
+  padding: 10px 16px;
+  /* フォントサイズを設定します */
+  font-size: 13px;
+  /* 太字にします */
+  font-weight: 600;
+  /* カーソルを設定します */
+  cursor: pointer;
+}
+
+/* 無効状態時の半透明表示です */
+.warn-glass-btn:disabled,
+.danger-glass-btn:disabled,
+.solid-cta-btn:disabled {
+  /* 透明度を下げて非活性を明示します */
+  opacity: 0.45;
+  /* 無効カーソルを表示します */
+  cursor: not-allowed;
+}
+
+/* 強制終了ボタン用のレッドガラスボタンスタイルです */
+.danger-glass-btn {
+  /* 淡いレッド背景を設定します */
+  background: rgba(254, 226, 226, 0.9);
+  /* 濃いレッド文字色を設定します */
+  color: #b91c1c;
+  /* 赤系ボーダーを設定します */
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  /* 角丸を設定します */
+  border-radius: 12px;
+  /* パディングを設定します */
+  padding: 10px 16px;
+  /* フォントサイズを設定します */
+  font-size: 13px;
+  /* 太字にします */
+  font-weight: 600;
+  /* カーソルを設定します */
+  cursor: pointer;
+}
+
+/* バックグラウンド継続稼働案内バナーです */
+.bg-persist-banner {
+  /* 淡いエメラルドガラス背景を設定します */
+  background: rgba(236, 253, 245, 0.82);
+  /* 緑系ボーダーを設定します */
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  /* 角丸を設定します */
+  border-radius: 12px;
+  /* パディングを設定します */
+  padding: 10px 14px;
+  /* フォントサイズを設定します */
+  font-size: 12px;
+  /* 行間を設定します */
+  line-height: 1.5;
+  /* 文字色を設定します */
+  color: #065f46;
+}
+
+/* ログ更新ミニボタンの右寄せ配置です */
+.log-refresh-btn {
+  /* 左余白を自動確保して右端へ寄せます */
+  margin-left: 12px;
+  /* 小型パディングを設定します */
+  padding: 4px 10px;
+  /* フォントサイズを設定します */
+  font-size: 11px;
+}

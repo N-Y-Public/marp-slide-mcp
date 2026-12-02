@@ -2,9 +2,9 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.11.0
+version: 1.12.0
 status: Approved
-date: 2026-12-01
+date: 2026-12-02
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -43,6 +43,7 @@ tags:
 | 1.9.0 | 2026-11-29 | PBI-026 | PRG-SKL-001への聴衆疑問駆動型（全体結論起点SCQA展開・ページ間Q&A連鎖）ナラティブ章立て構成論理の追加 |
 | 1.10.0 | 2026-11-29 | PBI-027 | 24H365D運用監視GUIサーバー（PRG-AUT-004, FN-AUT-008〜FN-AUT-010）および実行環境隔離監視モジュール（PRG-AUT-005, FN-AUT-011〜FN-AUT-012）の追加（Approved） |
 | 1.11.0 | 2026-12-01 | PBI-027 | リポジトリ全関数のプログラム仕様全量列挙（PRG-AUT-006および全補助関数FN-SRV/FN-ENG/FN-PPT/FN-DOC/FN-AUT）を追記 |
+| 1.12.0 | 2026-12-02 | PBI-028 | デーモンライフサイクル管理モジュール（PRG-AUT-007, FN-AUT-087〜092）、デスクトップランチャー（PRG-AUT-008, FN-AUT-093〜098）、およびSPA制御関数（FN-AUT-099〜102）を追加（Approved） |
 
 # 2 プログラム
 
@@ -4474,3 +4475,441 @@ tags:
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | 設定カードDOM収集異常時 | `ERR-VAL-001` | 例外送出または異常ステータス返却により呼び出し元へ通知する |
+
+### 2.12.25 FN-AUT-099 renderDaemonControlStatus
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.12 PRG-AUT-006 24H365D運用監視GUIフロントエンドSPA|PRG-AUT-006]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.12.25.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-099-IN01` | daemonStatusパラメータ | 入力パラメータ `daemonStatus` | 任意 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
+
+#### 2.12.25.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-099-OUT01` | 実行結果 | DOM状態表示の更新結果 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.12.25.3 処理論理
+1. `daemonStatus` の `state`（`RUNNING` / `STOPPING` / `STOPPED`）に応じてヘッダー状態ピルおよび稼働パイプライン計器のラベル・LED色を更新する。
+2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.172 INT-AUT-099 renderDaemonControlStatus|INT-AUT-099]] の仕様に沿って呼び出し元へ返却する。
+
+#### 2.12.25.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 対象DOM要素未存在時 | `ERR-NOT-002` | 安全に処理を終了し例外送出を防止する |
+
+### 2.12.26 FN-AUT-100 loadAndRenderDaemonDrawer
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.12 PRG-AUT-006 24H365D運用監視GUIフロントエンドSPA|PRG-AUT-006]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.12.26.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| なし | - | 引数なし | - | - |
+
+#### 2.12.26.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-100-OUT01` | 実行結果 | SCR-012 ドロワー描画結果 | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
+
+#### 2.12.26.3 処理論理
+1. `GET /api/v1/daemon/status` を呼び出し、プリフライト診断カード、起動設定フォーム、ボタン活性状態、およびマスク済み最新ログ（最大200行）を描画する。
+2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.173 INT-AUT-100 loadAndRenderDaemonDrawer|INT-AUT-100]] の仕様に沿って呼び出し元へ返却する。
+
+#### 2.12.26.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 状態取得API通信失敗時 | `ERR-SYS-999` | エラーメッセージを表示領域へ通知する |
+
+### 2.12.27 FN-AUT-101 handleDaemonStartSubmit
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.12 PRG-AUT-006 24H365D運用監視GUIフロントエンドSPA|PRG-AUT-006]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.12.27.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-101-IN01` | submitEventパラメータ | フォーム送信イベント `evt` | 任意 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
+
+#### 2.12.27.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-101-OUT01` | 実行結果 | デーモン起動結果および画面更新 | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
+
+#### 2.12.27.3 処理論理
+1. SCR-012 の起動パラメータフォームからプロバイダ・ポーリング間隔・並行上限・シミュレーション設定を収集し、`POST /api/v1/daemon/start` へ送信してドロワーとコックピットを再描画する。
+2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.174 INT-AUT-101 handleDaemonStartSubmit|INT-AUT-101]] の仕様に沿って呼び出し元へ返却する。
+
+#### 2.12.27.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 入力検証失敗または二重起動時 | `ERR-VAL-007` | エラーメッセージをフィードバック領域へ赤表示する |
+
+### 2.12.28 FN-AUT-102 handleDaemonStopClick
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.12 PRG-AUT-006 24H365D運用監視GUIフロントエンドSPA|PRG-AUT-006]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.12.28.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-102-IN01` | forceFlagパラメータ | 強制終了フラグ `force` | 必須 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018-F06]] |
+
+#### 2.12.28.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-102-OUT01` | 実行結果 | 停止処理結果および画面更新 | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
+
+#### 2.12.28.3 処理論理
+1. 強制停止時は確認チェック状態を検証した上で `POST /api/v1/daemon/stop` を呼び出し、結果に応じて `SCR-012` と `SCR-008` を再描画する。
+2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.175 INT-AUT-102 handleDaemonStopClick|INT-AUT-102]] の仕様に沿って呼び出し元へ返却する。
+
+#### 2.12.28.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 未確認強制停止またはAPI通信失敗時 | `ERR-VAL-006` | エラーメッセージをフィードバック領域へ赤表示する |
+
+## 2.13 PRG-AUT-007 デーモンプロセスライフサイクル管理モジュール
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール|MOD-AUT-002]] |
+| 状態 | Approved |
+| 後継ID | なし |
+| 実装ファイル | `scripts/daemon_process_manager.py` |
+| 所属モジュール | `MOD-AUT-002` |
+
+### 2.13.1 FN-AUT-087 validateDaemonStartParams
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.13 PRG-AUT-007 デーモンプロセスライフサイクル管理モジュール|PRG-AUT-007]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.13.1.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-087-IN01` | repoRootパラメータ | リポジトリルートディレクトリ | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-AUT-087-IN02` | rawParamsパラメータ | 未検証の起動パラメータ辞書 | 任意 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
+
+#### 2.13.1.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-087-OUT01` | 検証済みパラメータ | ホワイトリスト通過後の正規化辞書 | 必須 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
+
+#### 2.13.1.3 処理論理
+1. 設定ファイルの登録プロバイダ、数値範囲（`poll_interval_seconds`: 5〜3600、`max_concurrent_issues`: 1〜10）、リポジトリ書式、およびシェルメタ文字非混入を検証する。
+2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.160 INT-AUT-087 validateDaemonStartParams|INT-AUT-087]] の仕様に沿って呼び出し元へ返却する。
+
+#### 2.13.1.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 不正キー・範囲外数値・シェルメタ文字混入時 | `ERR-VAL-006` | `ValueError` を送出して呼び出し元へ通知する |
+
+### 2.13.2 FN-AUT-088 buildDaemonPreflightReport
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.13 PRG-AUT-007 デーモンプロセスライフサイクル管理モジュール|PRG-AUT-007]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.13.2.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-088-IN01` | repoRootパラメータ | リポジトリルートディレクトリ | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-AUT-088-IN02` | agentProviderパラメータ | 診断対象CLIプロバイダ名 | 任意 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018-F01]] |
+
+#### 2.13.2.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-088-OUT01` | プリフライト診断辞書 | 実行環境・CLI検出・安全上限サマリー | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017-F08]] |
+
+#### 2.13.2.3 処理論理
+1. 実行環境区分（ハイブリッドホスト・Docker隔離・クラウド）、CLIバイナリ検出、アカウント検証ゲート、Docker DoD利用可否、および安全上限を検査しサニタイズする。
+2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.161 INT-AUT-088 buildDaemonPreflightReport|INT-AUT-088]] の仕様に沿って呼び出し元へ返却する。
+
+#### 2.13.2.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 診断処理例外時 | `ERR-SYS-999` | 例外送出または異常ステータス返却により呼び出し元へ通知する |
+
+### 2.13.3 FN-AUT-089 getDaemonRuntimeStatus
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.13 PRG-AUT-007 デーモンプロセスライフサイクル管理モジュール|PRG-AUT-007]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.13.3.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-089-IN01` | repoRootパラメータ | リポジトリルートディレクトリ | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.13.3.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-089-OUT01` | デーモン状態辞書 | 稼働状態・PID・ログ配列（最大200行） | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
+
+#### 2.13.3.3 処理論理
+1. 管理中プロセスと `daemon.pid.json` の生存確認を行い、古いロックを自動回収した上で最新状態・プリフライト診断・マスク済みログを返却する。
+2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.162 INT-AUT-089 getDaemonRuntimeStatus|INT-AUT-089]] の仕様に沿って呼び出し元へ返却する。
+
+#### 2.13.3.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 状態読込失敗時 | `ERR-SYS-999` | 例外送出または異常ステータス返却により呼び出し元へ通知する |
+
+### 2.13.4 FN-AUT-090 startManagedDaemon
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.13 PRG-AUT-007 デーモンプロセスライフサイクル管理モジュール|PRG-AUT-007]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.13.4.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-090-IN01` | repoRootパラメータ | リポジトリルートディレクトリ | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-AUT-090-IN02` | rawParamsパラメータ | 起動パラメータ辞書 | 任意 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
+
+#### 2.13.4.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-090-OUT01` | 起動後状態辞書 | `RUNNING` 状態およびPID情報 | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
+
+#### 2.13.4.3 処理論理
+1. 排他ロックで二重起動を拒否し、`validateDaemonStartParams` 通過後の配列引数を `shell=False` で起動し、PIDロック保存と標準出力ログ収集スレッドを開始する。
+2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.163 INT-AUT-090 startManagedDaemon|INT-AUT-090]] の仕様に沿って呼び出し元へ返却する。
+
+#### 2.13.4.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 稼働中の二重起動要求時 | `ERR-VAL-007` | `RuntimeError` を送出しHTTP `409` で拒否する |
+
+### 2.13.5 FN-AUT-091 stopManagedDaemon
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.13 PRG-AUT-007 デーモンプロセスライフサイクル管理モジュール|PRG-AUT-007]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.13.5.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-091-IN01` | repoRootパラメータ | リポジトリルートディレクトリ | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-AUT-091-IN02` | forceConfirmedパラメータ | 強制終了および明示確認フラグ | 任意 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018-F06]] |
+
+#### 2.13.5.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-091-OUT01` | 停止処理状態辞書 | `STOPPING` または `STOPPED` 状態情報 | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
+
+#### 2.13.5.3 処理論理
+1. 停止シグナルファイル作成とOSグレースフル停止シグナル送信を行い、15秒タイムアウト超過かつ `confirmed=True` の場合のみ強制終了を許可する。
+2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.164 INT-AUT-091 stopManagedDaemon|INT-AUT-091]] の仕様に沿って呼び出し元へ返却する。
+
+#### 2.13.5.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| タイムアウト未超過または未確認の強制終了要求時 | `ERR-VAL-006` | `ValueError` を送出しHTTP `400` で拒否する |
+
+### 2.13.6 FN-AUT-092 appendDaemonLogLine
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.13 PRG-AUT-007 デーモンプロセスライフサイクル管理モジュール|PRG-AUT-007]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.13.6.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-092-IN01` | rawLineパラメータ | デーモン標準出力の1行文字列 | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017-F09]] |
+
+#### 2.13.6.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-092-OUT01` | マスク済みログ行 | サニタイズ済み文字列 | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017-F09]] |
+
+#### 2.13.6.3 処理論理
+1. 入力行へ `mask_sensitive_text` を適用し、最大200行のリングバッファへスレッドセーフに追記する。
+2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.165 INT-AUT-092 appendDaemonLogLine|INT-AUT-092]] の仕様に沿って呼び出し元へ返却する。
+
+#### 2.13.6.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| バッファ操作例外時 | `ERR-SYS-999` | 例外送出または異常ステータス返却により呼び出し元へ通知する |
+
+## 2.14 PRG-AUT-008 デスクトップアプリ風GUIランチャー・ショートカット導入モジュール
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール|MOD-AUT-002]] |
+| 状態 | Approved |
+| 後継ID | なし |
+| 実装ファイル | `scripts/gui_desktop_launcher.py` |
+| 所属モジュール | `MOD-AUT-002` |
+
+### 2.14.1 FN-AUT-093 checkGuiServerHealth
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.14 PRG-AUT-008 デスクトップアプリ風GUIランチャー・ショートカット導入モジュール|PRG-AUT-008]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.14.1.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-093-IN01` | hostPortパラメータ | 対象ホストおよびポート番号 | 任意 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
+
+#### 2.14.1.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-093-OUT01` | 疎通判定結果 | 正常応答時に `true` | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.14.1.3 処理論理
+1. `GET /healthz` へHTTPリクエストを送信し、ステータス200かつ `status === "ok"` であれば `True`、接続失敗時は `False` を返す。
+2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.166 INT-AUT-093 checkGuiServerHealth|INT-AUT-093]] の仕様に沿って呼び出し元へ返却する。
+
+#### 2.14.1.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 接続拒否・タイムアウト時 | `ERR-ENV-004` | 安全に `False` を返却し未起動扱いとする |
+
+### 2.14.2 FN-AUT-094 ensureGuiServerRunning
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.14 PRG-AUT-008 デスクトップアプリ風GUIランチャー・ショートカット導入モジュール|PRG-AUT-008]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.14.2.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-094-IN01` | repoRootModeパラメータ | リポジトリルート、起動モード、待機秒数 | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
+
+#### 2.14.2.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-094-OUT01` | サーバー確保情報 | URLと新規起動フラグ辞書 | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
+
+#### 2.14.2.3 処理論理
+1. 既起動時は二重起動せず即座に返し、未起動時は `host` または `docker` モードでGUIサーバーをデタッチ起動してヘルスチェック通過まで最大30秒待機する。
+2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.167 INT-AUT-094 ensureGuiServerRunning|INT-AUT-094]] の仕様に沿って呼び出し元へ返却する。
+
+#### 2.14.2.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 待機時間内にサーバーが応答しない場合 | `ERR-ENV-004` | `RuntimeError` を送出する |
+
+### 2.14.3 FN-AUT-095 detectAppModeBrowser
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.14 PRG-AUT-008 デスクトップアプリ風GUIランチャー・ショートカット導入モジュール|PRG-AUT-008]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.14.3.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-095-IN01` | urlPlatformパラメータ | 接続URLおよびOS名 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.14.3.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-095-OUT01` | ブラウザコマンド情報 | `--app` 起動コマンド配列またはフォールバック指示 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.14.3.3 処理論理
+1. ChromeおよびEdgeの標準パス・PATHを検索し、検出時は `--app=<url>` コマンドを返し、未導入時は既定ブラウザ起動フォールバックを返す。
+2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.168 INT-AUT-095 detectAppModeBrowser|INT-AUT-095]] の仕様に沿って呼び出し元へ返却する。
+
+#### 2.14.3.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| ブラウザバイナリ未検出時 | `ERR-ENV-004` | 既定ブラウザフォールバック指定を返却する |
+
+### 2.14.4 FN-AUT-096 launchGuiDesktopApp
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.14 PRG-AUT-008 デスクトップアプリ風GUIランチャー・ショートカット導入モジュール|PRG-AUT-008]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.14.4.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-096-IN01` | launchOptionsパラメータ | 起動モード・ホスト・ポート設定 | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
+
+#### 2.14.4.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-096-OUT01` | 起動サマリー辞書 | 接続URL・ブラウザ方式・新規起動フラグ | 必須 | [[05_file_format_specification#2.8 DAT-FIL-008 GuiWebAppManifestFile|DAT-FIL-008]] |
+
+#### 2.14.4.3 処理論理
+1. `ensureGuiServerRunning` でサーバー準備完了を確認後、`detectAppModeBrowser` で決定したアプリウィンドウを起動する。
+2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.169 INT-AUT-096 launchGuiDesktopApp|INT-AUT-096]] の仕様に沿って呼び出し元へ返却する。
+
+#### 2.14.4.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| サーバー待機失敗またはウィンドウ起動失敗時 | `ERR-ENV-004` | `RuntimeError` を送出する |
+
+### 2.14.5 FN-AUT-097 buildShortcutDefinition
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.14 PRG-AUT-008 デスクトップアプリ風GUIランチャー・ショートカット導入モジュール|PRG-AUT-008]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.14.5.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-097-IN01` | repoRootPlatformパラメータ | リポジトリルート、OS名、アプリ名 | 必須 | [[05_file_format_specification#2.8 DAT-FIL-008 GuiWebAppManifestFile|DAT-FIL-008]] |
+
+#### 2.14.5.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-097-OUT01` | ショートカット定義辞書 | OS別ショートカットファイル内容およびアイコン相対パス | 必須 | [[05_file_format_specification#2.8 DAT-FIL-008 GuiWebAppManifestFile|DAT-FIL-008]] |
+
+#### 2.14.5.3 処理論理
+1. Windows向け `.lnk` 引数構成、macOS向け `.command` 内容、Linux向け `.desktop` 内容を構築する。
+2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.170 INT-AUT-097 buildShortcutDefinition|INT-AUT-097]] の仕様に沿って呼び出し元へ返却する。
+
+#### 2.14.5.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 非対応OS指定時 | `ERR-VAL-006` | `ValueError` を送出する |
+
+### 2.14.6 FN-AUT-098 guiDesktopLauncherMain
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.14 PRG-AUT-008 デスクトップアプリ風GUIランチャー・ショートカット導入モジュール|PRG-AUT-008]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.14.6.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-098-IN01` | argvパラメータ | コマンドライン引数配列 | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.14.6.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-098-OUT01` | 終了コード | 正常時 `0`、異常時 `1` | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.14.6.3 処理論理
+1. `launch`・`health`・`install-shortcut` サブコマンドを解析・実行し、結果をJSON形式で標準出力へ返却する。
+2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.171 INT-AUT-098 guiDesktopLauncherMain|INT-AUT-098]] の仕様に沿って呼び出し元へ返却する。
+
+#### 2.14.6.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| ランチャー処理失敗時 | `ERR-ENV-004` | エラー詳細を標準エラー出力へ出し終了コード `1` を返す |

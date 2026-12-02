@@ -2,9 +2,9 @@
 id: DOC-BD-002
 title: 機能仕様書
 doc_type: basic_design
-version: 1.11.0
+version: 1.12.0
 status: Approved
-date: 2026-11-30
+date: 2026-12-02
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -41,6 +41,7 @@ tags:
 | 1.9.0 | 2026-11-29 | PBI-027 | 24H365D自律開発運用GUI監視・レポート返答・環境隔離監視機能（FNC-014）の追加（Approved） |
 | 1.10.0 | 2026-11-30 | PBI-027 | FNC-014 のフルHD常時監視コックピット＋スライドオーバードロワーUX刷新反映（Approved） |
 | 1.11.0 | 2026-11-30 | PBI-027 | FNC-014 のApple/Linear風ミニマル計器盤カンバン（3信号計器＋4列カンバン）UX反映（Approved） |
+| 1.12.0 | 2026-12-02 | PBI-028 | 監視GUIデスクトップワンクリック起動およびデーモン起動・終了制御機能（FNC-015）の追加（Approved） |
 
 # 2 機能仕様
 
@@ -197,6 +198,17 @@ Antigravity向けプラグイン（`.agents/plugins/marp-slide-mcp-tools/`）お
 
 ### 2.14.1 振る舞い
 ローカルループバック（既定 `127.0.0.1:8787`）で起動するGUIサーバー（[[03_external_interface_specification#2.14 EXT-CLI-006 autonomous_gui_server|EXT-CLI-006]]）がWeb SPA画面（[[07_screen_specification#3.8 SCR-008 フルHD常時監視コックピット（計器盤カンバン）|SCR-008]]〜[[07_screen_specification#3.11 SCR-011 マルチリポジトリ・並行度・運用設定ドロワー|SCR-011]]）とREST・SSE API（[[03_external_interface_specification#2.15 EXT-AUT-001 get_ops_overview_api|EXT-AUT-001]]〜[[03_external_interface_specification#2.18 EXT-AUT-004 realtime_events_and_config_api|EXT-AUT-004]]）を提供する。フルHD（`1920×1080`）常時表示画面（`SCR-008`）では左サイドバーと端末ログ表示を排したApple・Linear風のミニマル計器盤カンバン構成を採用し、ミニマルヘッダー（4要素のみ）、上段の3信号計器カード（①要対応・日報主役計器、②稼働パイプライン進捗計器、③実行環境・隔離安全ランプ計器）、および下段の4列ミニマルカンバン（最大3行カード＋進捗バー）を1画面で静穏に表示する。メンテナーは確認事項や異常が発生した時のみ1クリックでスライドオーバードロワー（`SCR-009`〜`SCR-011`）を開き、操作完了後または `Esc` キーで即座に計器盤カンバンへ復帰する。レポート返答ドロワーでは `docs/reports/daily/` および `docs/reports/weekly/` のMarkdown本文を表示し、自由記述コメントおよび指示タグ（`[APPROVE: ...]`, `[REJECT: ...]`, `[PRIORITY: #xx]`）を対象Markdownファイルのコメント欄へ追記保存し、指示タグが含まれる場合は `apply_maintainer_feedback` 経由で `daemon_state.json` へ即時反映する（確定済み仕様: ASM-004）。環境監視機能は実行環境を `local`・`local-vm`・`cloud` に分類し、4層境界検査（Worktree外パス操作、Docker隔離整合性、危険コマンド、アカウント検証違反）を実行して、境界逸脱を検知したワーカーを `ESCAPE_DETECTED` 状態として停止・隔離し、計器ランプおよび詳細ドロワーへ即時警告表示する。
+
+## 2.15 FNC-015 監視GUIデスクトップワンクリック起動およびデーモン起動・終了制御機能
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `REQ-FNC-015` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 概要 | デスクトップアイコン1クリックでの監視GUI自動起動・アプリウィンドウ接続、およびGUI上のプリフライト確認を介した24H365D自律開発デーモンの開始・安全終了・マスク済みリアルタイムログ閲覧を提供する機能 |
+
+### 2.15.1 振る舞い
+デスクトップショートカット作成スクリプトによりOSデスクトップへ配置された起動アイコンをクリックすると、クロスプラットフォームランチャー（[[03_external_interface_specification#2.19 EXT-CLI-007 gui_desktop_launcher_and_shortcut|EXT-CLI-007]]）が `GET /healthz` によりGUIサーバーの稼働状態を確認する。未起動の場合はバックグラウンドでGUIサーバーを自動起動して最大30秒間ヘルスチェックを待機し、既に起動済みの場合は二重起動を行わずそのまま接続する。起動後はWeb App Manifest（`gui/manifest.json`）対応のChromeまたはEdgeの `--app` モードウィンドウ（未導入時は既定ブラウザ）で `http://127.0.0.1:8787/` を表示する。監視GUI上のヘッダー状態ピルまたは稼働パイプライン計器カードからデーモン制御ドロワー（[[07_screen_specification#3.12 SCR-012 デーモン起動前プリフライト確認・制御・リアルタイムログドロワー|SCR-012]]）を開くと、事前アカウント検証ゲート状態、実行環境モード（ハイブリッドホスト・Docker隔離・クラウド）、CLIプロバイダ検出結果、および安全上限（PR作成まで・`main` 自動マージなし）がプリフライト診断として提示される。メンテナーが開始ボタンを押下すると `POST /api/v1/daemon/start`（[[03_external_interface_specification#2.20 EXT-AUT-005 daemon_lifecycle_control_api|EXT-AUT-005]]）がホワイトリスト検証済みパラメータのみを用いて `shell=False` でデーモンプロセスを起動し、PID排他ロック（`docs/reports/daemon.pid.json`）を取得してSSEリアルタイム通知とマスク済み最新ログ（最大200行）を更新する。終了ボタン押下時は `POST /api/v1/daemon/stop` が停止シグナルファイルとグレースフル停止シグナルを送信し、進行中処理を破損させず安全終了させる（タイムアウト15秒超過時のみ明示確認付き強制終了を許可する）。また、GUIウィンドウを閉じた場合もバックグラウンドデーモンは稼働を継続し、再度デスクトップアイコンをクリックすることで稼働中ダッシュボードへ即座に再接続できる。
 
 # 3 業務フローおよび状態遷移
 

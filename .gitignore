@@ -65,3 +65,7 @@ __pycache__/
 # Docker local data (if any mounts write to host)
 .docker/
 docker-data/
+
+# Autonomous GUI daemon runtime lock and stop signal files
+docs/reports/daemon.pid.json
+docs/reports/daemon.stop.signal

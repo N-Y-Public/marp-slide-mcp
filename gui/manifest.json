@@ -1,0 +1,24 @@
+{
+  "name": "marp-slide-mcp 24H365D 自律開発コックピット",
+  "short_name": "24H365D GUI",
+  "description": "24時間365日自律開発デーモンの稼働監視・起動終了制御・日報週報返答コックピット",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "/icons/app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/app-icon.png",
+      "sizes": "64x64",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

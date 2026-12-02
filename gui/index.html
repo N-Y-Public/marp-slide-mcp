@@ -4,6 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>marp-slide-mcp | 24H365D 自律開発コックピット</title>
+  <!-- Web App Manifest およびアプリモード用アイコンを登録します -->
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/icons/app-icon.svg" />
+  <link rel="icon" type="image/png" href="/icons/app-icon.png" />
+  <meta name="theme-color" content="#0f172a" />
   <!-- 商用利用可能なSIL Open Font License 1.1日本語フォントおよび等幅フォントを読み込みます -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -34,6 +39,10 @@
         </select>
       </div>
       <div class="header-right">
+        <button id="btn-open-daemon-control" type="button" class="status-pill is-pending daemon-pill-btn" title="24H365D デーモンの開始・終了とプリフライト確認 (SCR-012)">
+          <span id="daemon-status-led" class="led-dot is-pending" aria-hidden="true"></span>
+          <span id="daemon-status-text">デーモン停止中</span>
+        </button>
         <span id="sse-status-pill" class="status-pill is-ok" title="SSEリアルタイム同期状態">
           <span class="led-dot" aria-hidden="true"></span>
           <span id="sse-status-text">稼働中</span>
@@ -80,6 +89,9 @@
         <div class="gauge-footer mono-sub">
           <span id="gauge-open-issues">残存 Issue: 0 件</span>
           <span id="gauge-open-prs">Open PR: 0 件</span>
+          <button id="btn-pipeline-daemon-control" type="button" class="secondary-glass-btn daemon-cta-sm">
+            デーモン開始・管理 →
+          </button>
         </div>
       </article>
 
@@ -335,6 +347,116 @@
         <button type="button" id="btn-save-config" class="solid-cta-btn">保存して反映</button>
       </div>
     </footer>
+  </aside>
+
+  <!-- SCR-012: デーモン起動前プリフライト確認・制御・リアルタイムログドロワー -->
+  <aside id="scr-012" class="glass-drawer drawer-66" data-screen-id="SCR-012" aria-labelledby="scr-012-title" hidden>
+    <header id="scr-012-c01" class="drawer-header">
+      <div class="drawer-title-group">
+        <h2 id="scr-012-title" class="drawer-title">24H365D デーモン起動・終了管理</h2>
+        <span id="daemon-drawer-state-pill" class="status-pill is-pending">
+          <span id="daemon-drawer-state-led" class="led-dot is-pending" aria-hidden="true"></span>
+          <span id="daemon-drawer-state-label">STOPPED</span>
+        </span>
+        <span id="daemon-drawer-pid-badge" class="micro-pill mono-num">PID: -</span>
+      </div>
+      <button type="button" class="drawer-close-btn" data-close-drawer aria-label="閉じる">✕ 閉じる <span class="kbd-hint">Esc</span></button>
+    </header>
+
+    <div class="drawer-body drawer-stack">
+      <!-- SCR-012-C02: 起動前プリフライト安心診断群 -->
+      <section id="scr-012-c02" class="settings-section">
+        <h3>起動前プリフライト安心チェック</h3>
+        <div class="preflight-grid">
+          <div class="info-tile">
+            <span class="info-tile-label">実行環境モード</span>
+            <span id="preflight-exec-mode" class="mono-num">-</span>
+          </div>
+          <div class="info-tile">
+            <span class="info-tile-label">事前アカウント検証ゲート</span>
+            <span id="preflight-identity-gate" class="mono-num">N-Y-Public</span>
+          </div>
+          <div class="info-tile">
+            <span class="info-tile-label">CLIプロバイダ検出状態</span>
+            <span id="preflight-cli-status" class="mono-num">-</span>
+          </div>
+          <div class="info-tile">
+            <span class="info-tile-label">Docker DoD ブリッジ</span>
+            <span id="preflight-docker-status" class="mono-num">-</span>
+          </div>
+          <div class="info-tile">
+            <span class="info-tile-label">GitHub API トークン</span>
+            <span id="preflight-token-status" class="mono-num">-</span>
+          </div>
+          <div class="info-tile">
+            <span class="info-tile-label">自律作業の安全上限</span>
+            <span id="preflight-safety-limit" class="preflight-safe-text">PR作成まで（main自動マージなし）</span>
+          </div>
+        </div>
+        <div id="preflight-guidance-banner" class="guidance-banner"></div>
+      </section>
+
+      <!-- SCR-012-C03: 起動パラメータ設定フォーム -->
+      <section id="scr-012-c03" class="settings-section">
+        <h3>起動設定（ホワイトリスト検証済みパラメータのみ受付）</h3>
+        <form id="daemon-start-form" class="daemon-options-grid">
+          <label class="token-row">
+            <span class="field-label">CLIエージェントプロバイダ</span>
+            <select id="daemon-opt-provider" class="glass-select">
+              <option value="antigravity">Google Antigravity CLI (agy)</option>
+              <option value="claude-code">Anthropic Claude Code CLI (claude)</option>
+              <option value="github-copilot">GitHub Copilot CLI (gh)</option>
+              <option value="local-llm">Local LLM CLI (ollama / aider)</option>
+              <option value="custom">Custom CLI</option>
+            </select>
+          </label>
+          <label class="token-row">
+            <span class="field-label">ポーリング間隔 (5〜3600秒)</span>
+            <input type="number" id="daemon-opt-poll" class="glass-input mono-num" min="5" max="3600" value="30" />
+          </label>
+          <label class="token-row">
+            <span class="field-label">最大同時並行Issue数 (1〜10)</span>
+            <input type="number" id="daemon-opt-conc" class="glass-input mono-num" min="1" max="10" value="1" />
+          </label>
+          <label class="check-row">
+            <input type="checkbox" id="daemon-opt-simulate" />
+            <span>シミュレーション試験モード（外部AI CLIを呼ばず安全に動作確認）</span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" id="daemon-opt-fetch-github" checked />
+            <span>GitHub Open Issue 自動監視を有効にする</span>
+          </label>
+        </form>
+      </section>
+
+      <!-- SCR-012-C04: 1クリック制御ボタン帯 -->
+      <section id="scr-012-c04" class="daemon-action-bar">
+        <div class="daemon-action-buttons">
+          <button type="button" id="btn-daemon-start" class="solid-cta-btn">▶ 24H365D デーモンを開始</button>
+          <button type="button" id="btn-daemon-stop" class="warn-glass-btn" disabled>■ 安全に終了（グレースフル停止）</button>
+          <label id="daemon-force-confirm-wrap" class="check-row" hidden>
+            <input type="checkbox" id="chk-daemon-force-confirm" />
+            <span>15秒超過を確認し強制終了する</span>
+          </label>
+          <button type="button" id="btn-daemon-force-stop" class="danger-glass-btn" hidden disabled>強制終了を実行</button>
+        </div>
+        <span id="daemon-control-feedback" class="submit-feedback"></span>
+      </section>
+
+      <!-- SCR-012-C05: バックグラウンド継続稼働の安心案内バナー -->
+      <section id="scr-012-c05" class="bg-persist-banner">
+        <strong>バックグラウンド継続稼働:</strong> このアプリウィンドウを閉じても起動中の 24H365D デーモンは停止しません。デスクトップアイコンを再度クリックすると稼働中のダッシュボードへ即座に再接続します。
+      </section>
+
+      <!-- SCR-012-C06: 折りたたみ式マスク済みリアルタイムデーモンログ -->
+      <details id="scr-012-c06" class="audit-details">
+        <summary class="audit-summary">
+          リアルタイムデーモンログ（ホストパス・認証情報マスク済み / 最新最大200行）
+          <button type="button" id="btn-daemon-refresh-logs" class="secondary-glass-btn log-refresh-btn">ログ更新</button>
+        </summary>
+        <pre id="daemon-logs-pre" class="audit-log-pre">デーモンのログはまだありません。</pre>
+      </details>
+    </div>
   </aside>
 
   <script src="/app.js"></script>

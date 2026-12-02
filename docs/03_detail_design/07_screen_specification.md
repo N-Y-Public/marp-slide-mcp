@@ -2,9 +2,9 @@
 id: DOC-DD-007
 title: 画面仕様書
 doc_type: detail_design
-version: 1.4.0
+version: 1.5.0
 status: Approved
-date: 2026-12-01
+date: 2026-12-02
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -33,6 +33,7 @@ tags:
 | 1.2.0 | 2026-11-30 | PBI-027 | フルHD（1920×1080）常時表示コックピット（SCR-008）＋オンデマンドスライドオーバードロワー（SCR-009〜SCR-011）へのUX刷新（Approved） |
 | 1.3.0 | 2026-11-30 | PBI-027 | Apple/Linear風ミニマル計器盤カンバン（3信号計器＋4列カンバン＋最大3行カード）へのv3 UX刷新反映（Approved） |
 | 1.4.0 | 2026-12-01 | PBI-027 | Liquid Glassマテリアルおよび商用利用可能日本語フォント（`IBM Plex Sans JP` / `IBM Plex Mono`, SIL OFL 1.1）採用反映（Approved） |
+| 1.5.0 | 2026-12-02 | PBI-028 | デーモン起動前プリフライト確認・制御・リアルタイムログドロワー（SCR-012）および画面遷移（TRN-013〜TRN-015）の追加（Approved） |
 
 # 2 画面遷移
 
@@ -57,6 +58,9 @@ stateDiagram-v2
         SCR_010_環境脱獄監視ドロワー --> SCR_010_環境脱獄監視ドロワー : 手動隔離・再審査実行後の即時更新
         SCR_008_計器盤カンバン --> SCR_011_運用設定ドロワー : ミニマルヘッダー右端設定ギア押下
         SCR_011_運用設定ドロワー --> SCR_008_計器盤カンバン : 保存反映または閉じる・Esc
+        SCR_008_計器盤カンバン --> SCR_012_デーモン制御ドロワー : ヘッダー状態ピルまたは稼働パイプライン制御ボタン押下
+        SCR_012_デーモン制御ドロワー --> SCR_008_計器盤カンバン : 閉じる・Esc
+        SCR_012_デーモン制御ドロワー --> SCR_012_デーモン制御ドロワー : デーモン開始・安全終了・強制終了後の即時状態更新
     }
 ```
 
@@ -75,6 +79,9 @@ stateDiagram-v2
 | `TRN-010` | `SCR-008` | `SCR-011` | ミニマルヘッダー帯（`SCR-008-C01`）右端の「設定」ギアアイコン押下 | GUIサーバー稼働時 | `FNC-014` |
 | `TRN-011` | `SCR-011` | `SCR-008` | 設定保存・反映成功、閉じるボタン押下、または `Esc` キー押下 | ドロワー表示中 | `FNC-014` |
 | `TRN-012` | `SCR-008` | `SCR-008` | SSEリアルタイムイベント受信による信号ランプ・進捗バー・経過時間の自動更新 | SSE接続確立中 | `FNC-014` |
+| `TRN-013` | `SCR-008` | `SCR-012` | ヘッダーデーモン状態ピルまたは稼働パイプライン計器（`SCR-008-C03`）の制御ボタン押下 | GUIサーバー稼働時 | `FNC-015` |
+| `TRN-014` | `SCR-012` | `SCR-008` | 閉じるボタン押下または `Esc` キー押下 | ドロワー表示中 | `FNC-015` |
+| `TRN-015` | `SCR-012` | `SCR-012` | デーモン開始・安全終了・強制終了またはログ手動更新後の状態再描画 | ドロワー表示中 | `FNC-015` |
 
 # 3 画面仕様
 
@@ -396,9 +403,9 @@ flowchart TB
 ### 3.8.2 画面部品
 | 部品ID | 名称 | 種別 | 表示内容の意味 | 形式参照 | 配置 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `SCR-008-C01` | ミニマルヘッダー帯 | ヘッダー帯 | ブランド名、リポジトリ切替プルダウン、稼働ランプ（`● 稼働中`）、JST時刻、設定ギアの4要素のみ | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012-F01]] | 画面最上部全幅（高さ `56px`） |
+| `SCR-008-C01` | ミニマルヘッダー帯 | ヘッダー帯 | ブランド名、リポジトリ切替プルダウン、実デーモン連動制御ピル（`● デーモン稼働中` / `○ デーモン停止中`）、JST時刻、設定ギア | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012-F01]] | 画面最上部全幅（高さ `56px`） |
 | `SCR-008-C02` | 要対応・日報計器カード | 計器カード | メンテナー対応要否の主役ゲージ（信号ドット、未対応件数、1行要約、「確認して返答 →」ボタン） | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012-F08]] | 上段計器ストリップ左（3列均等） |
-| `SCR-008-C03` | 稼働パイプライン計器カード | 計器カード | 稼働ワーカー数/並行上限、細進捗バー、残存Issue数とOpen PR数 | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012-F03]] | 上段計器ストリップ中央（3列均等） |
+| `SCR-008-C03` | 稼働パイプライン計器カード | 計器カード | 稼働ワーカー数/並行上限、細進捗バー、残存Issue数、Open PR数、および1クリック「デーモン開始・終了」起動ボタン | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012-F03]] | 上段計器ストリップ中央（3列均等） |
 | `SCR-008-C04` | 実行環境・隔離計器カード | 計器カード | 隔離安全ランプ（`● すべて安全` または `● 脱獄検知`）と `Local` / `Docker` / `Cloud` 稼働件数 | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015-F08]] | 上段計器ストリップ右（3列均等） |
 | `SCR-008-C05` | 4列ミニマルカンバン | カンバンボード | `待機`・`設計・審査`・`実装・検証`・`完了・PR` の4列と各列件数バッジ | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012-F05]] | 下段メイン領域（4列均等・横スクロールなし） |
 | `SCR-008-C06` | ミニマルIssueカード | カード | 1行目:状態ドット+Issue番号+リポジトリ名+経過時間 / 2行目:タイトル / 3行目:進捗バー+モデル・ロール・環境（最大3行） | [[06_data_structure_specification#2.13 DAT-TYP-013 IssuePipelineCard|DAT-TYP-013]] | 各カンバン列内縦並び（角丸 `12px`, 余白 `16px`） |
@@ -551,3 +558,52 @@ flowchart TB
 | :--- | :--- | :--- |
 | 単一リポジトリ既定構成 | `repositories[]` が `N-Y-Public/marp-slide-mcp` の1件かつ `max_concurrent_issues = 1` | 既定行に「既定リポジトリ」ピルを表示 |
 | マルチリポジトリ構成 | `repositories[]` が2件以上または `max_concurrent_issues >= 2` | 全リポジトリ行の並行上限合計値を表示 |
+
+## 3.12 SCR-012 デーモン起動前プリフライト確認・制御・リアルタイムログドロワー
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `FNC-015` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 心理的ハードルを下げて安全に24H365Dデーモンを起動・終了できるよう、起動前のプリフライト安全確認（アカウント検証・CLI検出可否・実行モード・安全上限）、1クリック開始・安全終了、ウィンドウ閉鎖時のバックグラウンド継続説明、および折りたたみ式マスク済みリアルタイムログを提供する |
+| 表示条件 | `SCR-008-C01` ヘッダー状態ピルまたは `SCR-008-C03` 稼働パイプライン計器の制御ボタン押下時 |
+
+### 3.12.1 画面の見た目
+
+#### 3.12.1.1 寸法と余白
+| 項目 | 値 |
+| :--- | :--- |
+| 画面サイズ | フルHD `1920px × 1080px` 上の右スライドオーバードロワー（幅 `66%` [`1267px`]、左 `34%` は暗転背景 `SCR-008`） |
+| 余白 | ドロワー内周余白 `32px`、ヘッダー高さ `56px`、プリフライトカード3列間隔 `14px`、折りたたみログ最大高さ `220px` |
+| 配色・フォント | Liquid Glassドロワー仕様: 半透明すりガラス面 `rgba(255,255,255,0.84)`（`backdrop-filter: blur(32px) saturate(190%)`、左角丸 `24px`）、開始CTA `#0f172a`、安全終了ボタン `#fef3c7`/`#92400e`、強制終了ボタン `#fee2e2`/`#b91c1c`、ログパネル `rgba(15,23,42,0.90)`＋`'IBM Plex Mono', monospace`、本文 `'IBM Plex Sans JP', 'Zen Kaku Gothic New', sans-serif` |
+
+#### 3.12.1.2 配置図
+```mermaid
+flowchart TB
+    subgraph S12 ["SCR-012 デーモン起動前プリフライト確認・制御ドロワー (右66%幅)"]
+        HDR12["SCR-012-C01 ドロワーヘッダー (実状態バッジ / 閉じるEsc)"]
+        PRE12["SCR-012-C02 起動前プリフライト安心チェックカード (CLI検出・アカウント検証・安全上限)"]
+        OPT12["SCR-012-C03 起動パラメータ設定フォーム (プロバイダ・間隔・並行数・シミュレーション)"]
+        ACT12["SCR-012-C04 1クリック制御ボタン帯 (開始 / 安全終了 / タイムアウト時確認付き強制終了)"]
+        INF12["SCR-012-C05 バックグラウンド継続稼働案内バナー"]
+        LOG12["SCR-012-C06 折りたたみ式マスク済みリアルタイムデーモンログ (最大200行)"]
+    end
+```
+
+### 3.12.2 画面部品
+| 部品ID | 名称 | 種別 | 表示内容の意味 | 形式参照 | 配置 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `SCR-012-C01` | ドロワー操作ヘッダー | ヘッダー | タイトル「24H365D デーモン起動・終了管理」、実稼働状態バッジ、`✕ 閉じる Esc` ボタン | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017-F02]] | ドロワー最上部（高さ `56px`） |
+| `SCR-012-C02` | プリフライト安心診断群 | カードグリッド | 実行環境モード、事前アカウント検証ゲート状態、CLIプロバイダ検出状態・未導入ガイド、Docker DoDブリッジ、安全上限表示 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017-F08]] | 第1セクション |
+| `SCR-012-C03` | 起動パラメータフォーム | フォーム | CLIプロバイダ選択、ポーリング間隔秒数、最大並行Issue数、シミュレーション試験モード切替、GitHub監視有無 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] | 第2セクション |
+| `SCR-012-C04` | 制御アクション帯 | ボタン群 | 「24H365D デーモンを開始」「安全に終了（グレースフル停止）」「強制終了（15秒超過確認後）」 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017-F01]] | 第3セクション |
+| `SCR-012-C05` | バックグラウンド継続案内 | 情報バナー | GUIウィンドウを閉じてもバックグラウンドデーモンが稼働継続し、アイコン再クリックで再接続できる旨の案内 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017-F04]] | 第4セクション |
+| `SCR-012-C06` | 折りたたみログパネル | ログ枠 | ホスト絶対パス・トークンをマスク済みの最新デーモンログ（最大200行）と更新ボタン | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017-F09]] | ドロワー下部 |
+
+### 3.12.3 表示状態
+| 状態 | 表示条件 | 見た目の差分 |
+| :--- | :--- | :--- |
+| 停止中 (`STOPPED`) | `state === 'STOPPED'` | 開始ボタンを有効、安全終了ボタンを無効とし、プリフライト確認結果と安全上限を強調表示 |
+| 稼働中 (`RUNNING`) | `state === 'RUNNING'` | PID・起動時刻・選択オプションを表示し、開始ボタンを無効、安全終了ボタンを有効化 |
+| 停止処理中 (`STOPPING`) | `state === 'STOPPING'` | 進行中サイクル完了待機中を表示し、15秒超過時（`can_force_stop === true`）のみ確認チェック付き強制終了ボタンを有効化 |
+| CLI未検出・Docker/Cloud環境 | `preflight.cli_available === false` | CLI未検出理由と導入案内を表示し、シミュレーション試験モードへのワンクリック切替を強調表示 |

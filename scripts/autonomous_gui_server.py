@@ -55,6 +55,12 @@ from autonomous_daemon import (  # noqa: E402
 )
 # メンテナー指示フィードバック解析関数をインポートします
 from autonomous_dev_loop import apply_maintainer_feedback  # noqa: E402
+# デーモンプロセスライフサイクル管理関数群をインポートします
+from daemon_process_manager import (  # noqa: E402
+    get_daemon_runtime_status,
+    start_managed_daemon,
+    stop_managed_daemon,
+)
 # 環境監視・隔離・サニタイズ関数群をインポートします
 from sandbox_monitor import (  # noqa: E402
     _atomic_write_json,
@@ -918,6 +924,12 @@ def build_dashboard_snapshot(
 
     # 稼働中セッションが明示記録されていない場合もローカルホストコンテナ状態を代表表示します
     if not env_statuses:
+        # ハイブリッドホスト起動ランチャー経由時はコントロールプレーン自身のホスト稼働を許可扱いとします
+        ctrl_policy = dict(sandbox_policy)
+        # ホストハイブリッドブリッジ環境変数が有効な場合
+        if os.environ.get("AUTONOMOUS_HOST_HYBRID_BRIDGE") == "1":
+            # コントロールプレーン表示のみホスト許可稼働とします
+            ctrl_policy["allow_host_local_mode"] = True
         # 既定の代表環境ステータスを検査します
         default_env_status = inspect_worker_environment(
             session_id="daemon-control-plane",
@@ -926,7 +938,7 @@ def build_dashboard_snapshot(
             issue_number=0,
             agent_and_model="Control Plane · Python 3",
             working_dir=repo_root,
-            policy=sandbox_policy,
+            policy=ctrl_policy,
             env_override=classify_execution_environment(),
             now_jst=current_dt,
             runtime_state="IDLE",
@@ -978,12 +990,26 @@ def build_dashboard_snapshot(
         # 問題なし時は緑静穏表示とします
         global_signal_level = "ALL_CLEAR"
 
+    # GUI管理下の実デーモン稼働状態を取得します
+    runtime_daemon = get_daemon_runtime_status(
+        repo_root=repo_root,
+        state_json_path=state_json_path,
+        now_jst=current_dt,
+    )
+
     # DAT-TYP-012 準拠の統合スナップショット辞書を組み立ててサニタイズ返却します
     snapshot: Dict[str, Any] = {
         "selected_repo_id": selected_repo_id or "ALL",
         "global_signal_level": global_signal_level,
         "daemon_status": {
-            "running": True,
+            "running": bool(runtime_daemon.get("running", False)),
+            "state": str(runtime_daemon.get("state", "STOPPED")),
+            "pid": runtime_daemon.get("pid"),
+            "managed_by_gui": bool(runtime_daemon.get("managed_by_gui", False)),
+            "execution_mode": str(runtime_daemon.get("execution_mode", "host-hybrid")),
+            "started_at_jst": str(runtime_daemon.get("started_at_jst", "")),
+            "can_force_stop": bool(runtime_daemon.get("can_force_stop", False)),
+            "preflight": runtime_daemon.get("preflight", {}),
             "cycle_number": max_cycle_no,
             "poll_interval_seconds": int(cfg.get("daemon", {}).get("poll_interval_seconds", 30)),
             "last_updated_at_jst": latest_updated_at or current_dt.isoformat(timespec="seconds"),
@@ -1396,6 +1422,78 @@ def handle_gui_http_request(
 
     # 4. REST API エンドポイントへのルーティングを実行します
     try:
+        # GET /healthz (EXT-AUT-005 認証不要の軽量ヘルスチェック)
+        if upper_method == "GET" and req_path == "/healthz":
+            # 起動確認用の最小ステータスJSONを返却します
+            return _json_response(
+                200,
+                {
+                    "status": "ok",
+                    "service": "autonomous-gui",
+                    "token_auth_enabled": bool(expected_token),
+                },
+            )
+
+        # GET /api/v1/daemon/status (EXT-AUT-005)
+        if upper_method == "GET" and req_path == "/api/v1/daemon/status":
+            # デーモンの現在稼働状態・プリフライト診断・マスク済み最新ログを返却します
+            daemon_stat = get_daemon_runtime_status(
+                repo_root=repo_root,
+                state_json_path=resolved_state_path,
+                now_jst=now_jst,
+            )
+            # 200 JSONレスポンスを返却します
+            return _json_response(200, daemon_stat)
+
+        # POST /api/v1/daemon/start (EXT-AUT-005)
+        if upper_method == "POST" and req_path == "/api/v1/daemon/start":
+            # リクエストボディJSONをパースします
+            try:
+                # UTF-8でJSONパースします
+                body_obj = json.loads(body_bytes.decode("utf-8") or "{}")
+            except Exception:
+                # 不正JSON時は ERR-VAL-006 を返却します
+                return _json_response(400, {"error_code": "ERR-VAL-006", "message": "起動リクエストJSONの解析に失敗しました。"})
+            # デーモンプロセスを安全に起動します
+            started_stat = start_managed_daemon(
+                repo_root=repo_root,
+                raw_params=body_obj,
+                state_json_path=resolved_state_path,
+                on_state_change=notify_sse_subscribers,
+                now_jst=now_jst,
+            )
+            # 200 JSONレスポンスを返却します
+            return _json_response(200, started_stat)
+
+        # POST /api/v1/daemon/stop (EXT-AUT-005)
+        if upper_method == "POST" and req_path == "/api/v1/daemon/stop":
+            # リクエストボディJSONをパースします
+            try:
+                # UTF-8でJSONパースします
+                body_obj = json.loads(body_bytes.decode("utf-8") or "{}")
+            except Exception:
+                # 不正JSON時は ERR-VAL-006 を返却します
+                return _json_response(400, {"error_code": "ERR-VAL-006", "message": "停止リクエストJSONの解析に失敗しました。"})
+            # 辞書型でない場合は入力エラーとします
+            if not isinstance(body_obj, dict):
+                # 不正構造エラーを返却します
+                return _json_response(400, {"error_code": "ERR-VAL-006", "message": "停止リクエストはJSONオブジェクトで指定してください。"})
+            # 強制終了および明示確認フラグを厳格検証します
+            force_val = bool(body_obj.get("force", False))
+            # 確認フラグを取得します
+            confirmed_val = bool(body_obj.get("confirmed", False))
+            # デーモンプロセスをグレースフル停止または確認付き強制終了します
+            stopped_stat = stop_managed_daemon(
+                repo_root=repo_root,
+                state_json_path=resolved_state_path,
+                force=force_val,
+                confirmed=confirmed_val,
+                on_state_change=notify_sse_subscribers,
+                now_jst=now_jst,
+            )
+            # 200 JSONレスポンスを返却します
+            return _json_response(200, stopped_stat)
+
         # GET /api/v1/overview (EXT-AUT-001)
         if upper_method == "GET" and req_path == "/api/v1/overview":
             # 対象リポジトリフィルタを取得します
@@ -1513,6 +1611,12 @@ def handle_gui_http_request(
 
             # セッションが0件の場合はコントロールプレーンの稼働状態を1件追加します
             if not sessions_out:
+                # ハイブリッドホスト起動時はコントロールプレーンのホスト表示を許可します
+                ctrl_policy = dict(sandbox_policy)
+                # ホストハイブリッドブリッジ環境変数が有効な場合
+                if os.environ.get("AUTONOMOUS_HOST_HYBRID_BRIDGE") == "1":
+                    # ホスト表示許可フラグを設定します
+                    ctrl_policy["allow_host_local_mode"] = True
                 # コントロールプレーン自身の環境検査を追加します
                 sessions_out.append(
                     inspect_worker_environment(
@@ -1522,7 +1626,7 @@ def handle_gui_http_request(
                         issue_number=0,
                         agent_and_model="Control Plane · Python 3",
                         working_dir=repo_root,
-                        policy=sandbox_policy,
+                        policy=ctrl_policy,
                         env_override=classify_execution_environment(),
                         now_jst=now_jst,
                         runtime_state="IDLE",
@@ -1647,6 +1751,9 @@ def handle_gui_http_request(
             # 200 JSONレスポンスを返却します
             return _json_response(200, updated_cfg)
 
+    except RuntimeError as exc:
+        # デーモン二重起動・状態競合（ERR-VAL-007）は409 Conflictで返却します
+        return _json_response(409, {"error_code": "ERR-VAL-007", "message": mask_sensitive_text(str(exc))})
     except ValueError as exc:
         # 入力検証違反・パストラバーサル（ERR-VAL-006）は400/403で返却します
         msg = mask_sensitive_text(str(exc))
@@ -1693,7 +1800,9 @@ def handle_gui_http_request(
             ".js": "application/javascript; charset=utf-8",
             ".svg": "image/svg+xml",
             ".png": "image/png",
+            ".ico": "image/x-icon",
             ".json": "application/json; charset=utf-8",
+            ".webmanifest": "application/manifest+json; charset=utf-8",
         }
         # 既定のMIMEタイプを取得します
         content_type = mime_map.get(target_asset.suffix.lower(), "application/octet-stream")

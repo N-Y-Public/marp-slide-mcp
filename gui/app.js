@@ -264,6 +264,9 @@ function renderDashboardOverview(snapshot) {
 
   // 4. SCR-008-C05 4列ミニマルカンバンを描画します
   renderKanbanLanes(snapshot.issue_cards || []);
+
+  // 5. ヘッダーおよび計器のデーモン稼働状態表示を最新化します
+  renderDaemonControlStatus(snapshot.daemon_status || {});
 }
 
 // @spec FN-AUT-070 INT-AUT-070 renderRepoFilterOptions
@@ -852,6 +855,9 @@ async function openDrawer(drawerId) {
   } else if (drawerId === "scr-011") {
     // 運用設定を読み込みます
     await loadAndRenderSettingsDrawer();
+  } else if (drawerId === "scr-012") {
+    // デーモン起動前プリフライト診断と制御パネルを読み込みます
+    await loadAndRenderDaemonDrawer();
   }
 }
 
@@ -972,6 +978,55 @@ function initAutonomousOpsGui() {
     // 設定ドロワーを開きます
     openDrawer("scr-011").catch(() => {});
   });
+  // ヘッダーのデーモン状態ピルでSCR-012ドロワーを開きます
+  const hdrDaemonBtn = document.getElementById("btn-open-daemon-control");
+  // ボタンが存在する場合のみイベント登録します
+  if (hdrDaemonBtn) {
+    // クリック時にデーモン制御ドロワーを開きます
+    hdrDaemonBtn.addEventListener("click", () => openDrawer("scr-012").catch(() => {}));
+  }
+  // 稼働パイプライン計器カードのデーモン制御ボタンでSCR-012ドロワーを開きます
+  const pipeDaemonBtn = document.getElementById("btn-pipeline-daemon-control");
+  // ボタンが存在する場合のみイベント登録します
+  if (pipeDaemonBtn) {
+    // クリック時にデーモン制御ドロワーを開きます
+    pipeDaemonBtn.addEventListener("click", () => openDrawer("scr-012").catch(() => {}));
+  }
+  // SCR-012 デーモン開始ボタンへ起動ハンドラを登録します
+  const startDaemonBtn = document.getElementById("btn-daemon-start");
+  // ボタンが存在する場合のみイベント登録します
+  if (startDaemonBtn) {
+    // クリック時にデーモン起動処理を実行します
+    startDaemonBtn.addEventListener("click", (evt) => handleDaemonStartSubmit(evt).catch(() => {}));
+  }
+  // SCR-012 デーモン安全終了ボタンへ停止ハンドラを登録します
+  const stopDaemonBtn = document.getElementById("btn-daemon-stop");
+  // ボタンが存在する場合のみイベント登録します
+  if (stopDaemonBtn) {
+    // クリック時にグレースフル停止処理を実行します
+    stopDaemonBtn.addEventListener("click", () => handleDaemonStopClick(false).catch(() => {}));
+  }
+  // SCR-012 デーモン強制終了ボタンへ強制停止ハンドラを登録します
+  const forceStopBtn = document.getElementById("btn-daemon-force-stop");
+  // ボタンが存在する場合のみイベント登録します
+  if (forceStopBtn) {
+    // クリック時に確認付き強制終了を実行します
+    forceStopBtn.addEventListener("click", () => handleDaemonStopClick(true).catch(() => {}));
+  }
+  // SCR-012 ログ更新ボタンで最新ログを再読込します
+  const refreshLogsBtn = document.getElementById("btn-daemon-refresh-logs");
+  // ボタンが存在する場合のみイベント登録します
+  if (refreshLogsBtn) {
+    // クリック時にイベント伝播を止めてデーモン状態を再取得します
+    refreshLogsBtn.addEventListener("click", (evt) => {
+      // summaryの折りたたみトグルを誤作動させないよう伝播を抑止します
+      evt.preventDefault();
+      // 伝播を停止します
+      evt.stopPropagation();
+      // ドロワーデータを再取得します
+      loadAndRenderDaemonDrawer().catch(() => {});
+    });
+  }
 
   // ドロワー閉じるボタンおよび背景クリック・Escキーで閉じます
   document.getElementById("drawer-backdrop").addEventListener("click", closeAllDrawers);
@@ -1154,6 +1209,253 @@ function collectRepoSettingsFromDom() {
     env_policy: card.querySelector(".cfg-repo-env").value,
     enabled: card.querySelector(".cfg-repo-enabled").checked,
   }));
+}
+
+// @spec FN-AUT-099 INT-AUT-099 renderDaemonControlStatus
+// SCR-008ヘッダーのデーモン状態ピルと計器ボタン表示を実稼働状態で更新する関数です
+function renderDaemonControlStatus(daemonStatus) {
+  // 入力状態オブジェクトを正規化します
+  const st = daemonStatus || {};
+  // 状態文字列（RUNNING / STOPPING / STOPPED）を解決します
+  const stateCode = String(st.state || (st.running ? "RUNNING" : "STOPPED"));
+  // ヘッダーピル要素群を取得します
+  const pillEl = document.getElementById("btn-open-daemon-control");
+  // LED要素を取得します
+  const ledEl = document.getElementById("daemon-status-led");
+  // テキストラベル要素を取得します
+  const textEl = document.getElementById("daemon-status-text");
+  // 計器内ボタン要素を取得します
+  const pipeBtn = document.getElementById("btn-pipeline-daemon-control");
+
+  // ヘッダー要素が存在する場合に表示を切り替えます
+  if (pillEl && ledEl && textEl) {
+    // 状態コードに応じて表示色と文言を決定します
+    if (stateCode === "RUNNING") {
+      // 稼働中ピルスタイルを設定します
+      pillEl.className = "status-pill is-ok daemon-pill-btn";
+      // 緑色LEDを設定します
+      ledEl.className = "led-dot is-ok";
+      // 稼働中テキストを表示します
+      textEl.textContent = st.pid ? `デーモン稼働中 (PID:${st.pid})` : "デーモン稼働中";
+    } else if (stateCode === "STOPPING") {
+      // 停止処理中ピルスタイルを設定します
+      pillEl.className = "status-pill is-pending daemon-pill-btn";
+      // 青色LEDを設定します
+      ledEl.className = "led-dot is-running";
+      // 停止待機中テキストを表示します
+      textEl.textContent = "デーモン停止中…";
+    } else {
+      // 停止中ピルスタイルを設定します
+      pillEl.className = "status-pill is-pending daemon-pill-btn";
+      // アンバーLEDを設定します
+      ledEl.className = "led-dot is-pending";
+      // 停止中テキストを表示します
+      textEl.textContent = "デーモン停止中";
+    }
+  }
+
+  // 稼働パイプライン計器のボタン文言も実状態へ連動させます
+  if (pipeBtn) {
+    // 稼働中なら管理・終了、停止中なら開始・管理と表示します
+    pipeBtn.textContent = stateCode === "RUNNING" ? "デーモン管理・終了 →" : "デーモン開始・管理 →";
+  }
+}
+
+// @spec FN-AUT-100 INT-AUT-100 loadAndRenderDaemonDrawer
+// SCR-012 デーモン起動前プリフライト診断・制御フォーム・マスク済みログを描画する関数です
+async function loadAndRenderDaemonDrawer() {
+  // デーモン制御ステータスAPIから最新状態を取得します
+  const data = await apiFetchJson("/api/v1/daemon/status");
+  // 状態コードを取得します
+  const stateCode = String(data.state || "STOPPED");
+  // ヘッダーピルと計器ボタン表示も同期更新します
+  renderDaemonControlStatus(data);
+
+  // ドロワーヘッダー内の状態バッジを更新します
+  const dPill = document.getElementById("daemon-drawer-state-pill");
+  // LED要素を取得します
+  const dLed = document.getElementById("daemon-drawer-state-led");
+  // 状態文字要素を取得します
+  const dLabel = document.getElementById("daemon-drawer-state-label");
+  // PIDバッジ要素を取得します
+  const pidBadge = document.getElementById("daemon-drawer-pid-badge");
+  // 状態文字を設定します
+  dLabel.textContent = stateCode;
+  // PID表示を更新します
+  pidBadge.textContent = data.pid ? `PID: ${data.pid}` : "PID: -";
+  // 状態別にバッジ色を切り替えます
+  if (stateCode === "RUNNING") {
+    // 稼働中色を設定します
+    dPill.className = "status-pill is-ok";
+    // 緑LEDを設定します
+    dLed.className = "led-dot is-ok";
+  } else if (stateCode === "STOPPING") {
+    // 停止処理中色を設定します
+    dPill.className = "status-pill is-pending";
+    // 青LEDを設定します
+    dLed.className = "led-dot is-running";
+  } else {
+    // 停止中色を設定します
+    dPill.className = "status-pill is-pending";
+    // アンバーLEDを設定します
+    dLed.className = "led-dot is-pending";
+  }
+
+  // プリフライト診断カード群を描画します
+  const pre = data.preflight || {};
+  // 実行モードを表示します
+  document.getElementById("preflight-exec-mode").textContent = String(pre.execution_mode || "host-hybrid");
+  // 事前アカウント検証期待アカウントを表示します
+  const idGate = pre.identity_gate || {};
+  // ログイン名を表示します
+  document.getElementById("preflight-identity-gate").textContent = String(idGate.expected_github_login || "N-Y-Public");
+  // CLI検出状態を表示します
+  document.getElementById("preflight-cli-status").textContent = pre.cli_available
+    ? `検出済み (${pre.agent_provider})`
+    : `未検出 (${pre.agent_provider})`;
+  // Docker DoD利用可否を表示します
+  document.getElementById("preflight-docker-status").textContent = pre.docker_dod_available ? "利用可能" : "未検出";
+  // GitHubトークン設定状態を表示します
+  document.getElementById("preflight-token-status").textContent = pre.github_token_configured ? "設定済み" : "未設定";
+  // 安全上限文言を表示します
+  document.getElementById("preflight-safety-limit").textContent = String(pre.safety_boundary || "PR作成まで（main自動マージなし）");
+  // プリフライトガイダンスを表示します
+  document.getElementById("preflight-guidance-banner").textContent = String(pre.cli_guidance || "");
+
+  // 開始・安全終了・強制終了ボタンの活性状態を制御します
+  const startBtn = document.getElementById("btn-daemon-start");
+  // 安全終了ボタンを取得します
+  const stopBtn = document.getElementById("btn-daemon-stop");
+  // 強制終了確認チェックボックスラッパーを取得します
+  const forceWrap = document.getElementById("daemon-force-confirm-wrap");
+  // 強制終了ボタンを取得します
+  const forceBtn = document.getElementById("btn-daemon-force-stop");
+  // 稼働中は開始ボタンを無効化し終了ボタンを有効化します
+  startBtn.disabled = Boolean(data.running);
+  // 停止中は終了ボタンを無効化します
+  stopBtn.disabled = !Boolean(data.running);
+  // 15秒タイムアウト超過時のみ強制終了UIを露出させます
+  const canForce = Boolean(data.can_force_stop);
+  // 確認ラッパーの表示を切り替えます
+  forceWrap.hidden = !canForce;
+  // 強制終了ボタンの表示を切り替えます
+  forceBtn.hidden = !canForce;
+  // 強制終了ボタンを活性化します
+  forceBtn.disabled = !canForce;
+
+  // 起動中オプションまたは推奨シミュレーション値をフォームへ反映します
+  const opts = data.started_options || {};
+  // 既存オプションにプロバイダがあれば選択します
+  if (opts.agent_provider) {
+    // プロバイダ選択値を更新します
+    document.getElementById("daemon-opt-provider").value = String(opts.agent_provider);
+  } else if (pre.agent_provider) {
+    // プリフライト側のプロバイダを設定します
+    document.getElementById("daemon-opt-provider").value = String(pre.agent_provider);
+  }
+  // ポーリング間隔が設定されていれば反映します
+  if (opts.poll_interval_seconds) {
+    // 間隔値を反映します
+    document.getElementById("daemon-opt-poll").value = String(opts.poll_interval_seconds);
+  }
+  // 最大並行数が設定されていれば反映します
+  if (opts.max_concurrent_issues) {
+    // 並行上限値を反映します
+    document.getElementById("daemon-opt-conc").value = String(opts.max_concurrent_issues);
+  }
+  // 停止中かつCLI未検出の場合はシミュレーション試験モードを推奨選択します
+  if (!data.running && typeof opts.simulate_workers !== "boolean" && pre.simulate_recommended) {
+    // シミュレーションモードをオンにします
+    document.getElementById("daemon-opt-simulate").checked = true;
+  } else if (typeof opts.simulate_workers === "boolean") {
+    // 起動中オプションを反映します
+    document.getElementById("daemon-opt-simulate").checked = Boolean(opts.simulate_workers);
+  }
+
+  // マスク済みリアルタイムログ（最大200行）を表示します
+  const logPre = document.getElementById("daemon-logs-pre");
+  // ログ配列を取得します
+  const logs = Array.isArray(data.recent_logs) ? data.recent_logs : [];
+  // ログ行の有無に応じてテキストを更新します
+  logPre.textContent = logs.length > 0 ? logs.join("\n") : "デーモンのログはまだありません。";
+}
+
+// @spec FN-AUT-101 INT-AUT-101 handleDaemonStartSubmit
+// SCR-012からホワイトリスト起動パラメータを送信しデーモンを開始する関数です
+async function handleDaemonStartSubmit(evt) {
+  // デフォルトのフォーム送信を抑止します
+  if (evt && typeof evt.preventDefault === "function") {
+    // イベントキャンセルします
+    evt.preventDefault();
+  }
+  // フィードバック表示要素を取得します
+  const fbEl = document.getElementById("daemon-control-feedback");
+  // フォーム入力値を収集します
+  const payload = {
+    agent_provider: document.getElementById("daemon-opt-provider").value,
+    poll_interval_seconds: Number(document.getElementById("daemon-opt-poll").value || "30"),
+    max_concurrent_issues: Number(document.getElementById("daemon-opt-conc").value || "1"),
+    simulate_workers: document.getElementById("daemon-opt-simulate").checked,
+    fetch_github: document.getElementById("daemon-opt-fetch-github").checked,
+  };
+  // デーモン起動APIを呼び出します
+  try {
+    // POST /api/v1/daemon/start を送信します
+    const res = await apiFetchJson("/api/v1/daemon/start", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    // 正常フィードバック色を設定します
+    fbEl.className = "submit-feedback";
+    // 起動成功メッセージを表示します
+    fbEl.textContent = `24H365D デーモンを起動しました (PID: ${res.pid || "-"})`;
+    // ドロワーおよびコックピット表示を更新します
+    await Promise.all([loadAndRenderDaemonDrawer(), refreshOverview()]);
+  } catch (err) {
+    // エラー色を設定します
+    fbEl.className = "submit-feedback is-error";
+    // エラー詳細を表示します
+    fbEl.textContent = err.message || "デーモン起動に失敗しました";
+  }
+}
+
+// @spec FN-AUT-102 INT-AUT-102 handleDaemonStopClick
+// SCR-012からグレースフル停止または確認付き強制終了を実行する関数です
+async function handleDaemonStopClick(forceFlag) {
+  // フィードバック表示要素を取得します
+  const fbEl = document.getElementById("daemon-control-feedback");
+  // 強制終了時は確認チェックボックスのチェックを必須検証します
+  const confirmed = forceFlag ? document.getElementById("chk-daemon-force-confirm").checked : false;
+  // 強制終了なのに未チェックの場合は送信せず案内を表示します
+  if (forceFlag && !confirmed) {
+    // エラー色を設定します
+    fbEl.className = "submit-feedback is-error";
+    // 確認チェック要求メッセージを表示します
+    fbEl.textContent = "強制終了を実行するには確認チェックボックスをオンにしてください。";
+    // 処理を終了します
+    return;
+  }
+  // デーモン停止APIを呼び出します
+  try {
+    // POST /api/v1/daemon/stop を送信します
+    const res = await apiFetchJson("/api/v1/daemon/stop", {
+      method: "POST",
+      body: JSON.stringify({ force: Boolean(forceFlag), confirmed: Boolean(confirmed) }),
+    });
+    // 正常フィードバック色を設定します
+    fbEl.className = "submit-feedback";
+    // 停止結果メッセージを表示します
+    fbEl.textContent = res.state === "STOPPED" ? "デーモンを安全に終了しました。" : "グレースフル停止を要求しました（完了待機中）。";
+    // 強制確認チェックをリセットします
+    document.getElementById("chk-daemon-force-confirm").checked = false;
+    // ドロワーおよびコックピット表示を更新します
+    await Promise.all([loadAndRenderDaemonDrawer(), refreshOverview()]);
+  } catch (err) {
+    // エラー色を設定します
+    fbEl.className = "submit-feedback is-error";
+    // エラー詳細を表示します
+    fbEl.textContent = err.message || "デーモン停止に失敗しました";
+  }
 }
 
 // DOM構築完了後にGUIアプリケーションを初期化します

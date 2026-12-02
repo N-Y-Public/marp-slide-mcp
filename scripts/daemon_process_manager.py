@@ -1,0 +1,988 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+# @spec PRG-AUT-007
+"""24H365D自律開発デーモンのGUI制御用プロセスライフサイクル管理モジュール (PRG-AUT-007)。
+
+機能概要:
+  1. FN-AUT-087 validateDaemonStartParams: ホワイトリスト方式による起動パラメータ検証とコマンドインジェクション防御
+  2. FN-AUT-088 buildDaemonPreflightReport: 実行環境モード・CLI検出・Docker DoD・アカウント検証・安全上限のプリフライト診断
+  3. FN-AUT-089 getDaemonRuntimeStatus: PID排他ロックとプロセス生存確認に基づく稼働状態・マスク済みログ取得
+  4. FN-AUT-090 startManagedDaemon: 二重起動排他防止および shell=False サブプロセス起動・ログ収集スレッド開始
+  5. FN-AUT-091 stopManagedDaemon: 停止シグナル・OSグレースフル停止および15秒タイムアウト超過後の確認付き強制終了
+  6. FN-AUT-092 appendDaemonLogLine: ホストパス・トークンをマスクした最大200行リングバッファへのログ記録
+"""
+
+# ---------------------------------------------------------------------------
+# 標準ライブラリのインポート
+# ---------------------------------------------------------------------------
+# 最大200行のリングバッファ管理用dequeをインポートします
+from collections import deque
+# Windows環境でのプロセス生存・終了制御用ctypesをインポートします
+import ctypes
+# 日時およびタイムゾーン計算用モジュールをインポートします
+from datetime import datetime, timedelta, timezone
+# JSON入出力モジュールをインポートします
+import json
+# OS環境変数・シグナル・プロセス制御モジュールをインポートします
+import os
+# 正規表現マッチングモジュールをインポートします
+import re
+# 実行バイナリ検索用モジュールをインポートします
+import shutil
+# OSシグナル定数モジュールをインポートします
+import signal
+# サブプロセス起動モジュールをインポートします
+import subprocess
+# システムパス・インタプリタ解決モジュールをインポートします
+import sys
+# スレッド排他制御・バックグラウンドログ読取モジュールをインポートします
+import threading
+# 待機処理用タイムモジュールをインポートします
+import time
+# ファイルパス操作用Pathクラスをインポートします
+from pathlib import Path
+# 型ヒント定義用のコレクション型をインポートします
+from typing import Any, Callable, Deque, Dict, List, Optional
+
+# 同一スクリプトディレクトリをモジュール検索パスへ追加します
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+# 既存デーモンの設定読込・CLI検出・トークン解決関数をインポートします
+from autonomous_daemon import (  # noqa: E402
+    _resolve_github_token,
+    is_running_in_container,
+    load_autonomous_config,
+    resolve_agent_cli_executable,
+)
+# 既存環境監視・サニタイズ・原子的JSON書込関数をインポートします
+from sandbox_monitor import (  # noqa: E402
+    _atomic_write_json,
+    classify_execution_environment,
+    mask_sensitive_text,
+    sanitize_payload,
+)
+
+# 日本標準時（JST: UTC+9）タイムゾーン定数を定義します
+JST = timezone(timedelta(hours=9))
+
+# 許可されるGitHubリポジトリ識別子（owner/repo）の正規表現です
+REPO_ID_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+
+# 文字列パラメータ内の危険なシェルメタ文字およびパストラバーサルを検出する正規表現です
+UNSAFE_SHELL_RE = re.compile(r"[;|&$`<>\r\n]|\.\.")
+
+
+# GUI管理下のデーモンプロセス状態とログリングバッファを保持する内部管理クラスです
+class _DaemonProcessRegistry:
+    # インスタンス初期化メソッドです
+    def __init__(self) -> None:
+        # スレッド間の競合を防ぐミューテックスロックを生成します
+        self.lock = threading.RLock()
+        # 現在管理中のサブプロセスハンドルを保持します
+        self.process: Optional[Any] = None
+        # 管理プロセス起動時のリポジトリルートを保持します
+        self.repo_root: Optional[Path] = None
+        # 起動時の検証済みオプション辞書を保持します
+        self.options: Dict[str, Any] = {}
+        # 起動時の実行環境モード文字列を保持します
+        self.execution_mode: str = "host-hybrid"
+        # 起動日時（JST ISO8601）文字列を保持します
+        self.started_at_jst: str = ""
+        # グレースフル停止要求を送信した単調時計時刻を保持します
+        self.stop_requested_monotonic: Optional[float] = None
+        # グレースフル停止要求を送信したJST ISO8601時刻を保持します
+        self.stop_requested_at_jst: str = ""
+        # 最大200行を保持するマスク済みログリングバッファです
+        self.log_buffer: Deque[str] = deque(maxlen=200)
+
+    # 状態ファイルの親ディレクトリにあるPIDロックファイルパスを解決するメソッドです
+    def pid_lock_path(self, repo_root: Path, state_json_path: Optional[Path] = None) -> Path:
+        # 状態ファイルパスが明示されている場合はその親ディレクトリを使用します
+        if state_json_path is not None:
+            # 同一ディレクトリ内のPIDロックファイルパスを返却します
+            return state_json_path.parent / "daemon.pid.json"
+        # 設定ファイルから既定状態ファイル相対パスを取得します
+        cfg = load_autonomous_config(repo_root)
+        # 相対パスをPathオブジェクトへ変換します
+        rel_state = Path(str(cfg.get("daemon", {}).get("state_file_path", "docs/reports/daemon_state.json")))
+        # 親ディレクトリにPIDロックファイルを配置するパスを返却します
+        return (repo_root / rel_state).parent / "daemon.pid.json"
+
+    # 停止シグナルファイルパスを解決するメソッドです
+    def stop_signal_path(self, repo_root: Path, state_json_path: Optional[Path] = None) -> Path:
+        # PIDロックファイルと同じディレクトリに停止シグナルファイルを配置します
+        return self.pid_lock_path(repo_root, state_json_path).parent / "daemon.stop.signal"
+
+    # 指定PIDのOSプロセスが生存しているか判定するメソッドです
+    def is_pid_alive(self, pid: int) -> bool:
+        # 1未満のPIDは生存していないものとして扱います
+        if pid <= 0:
+            # Falseを返却します
+            return False
+        # Windows環境ではWin32 APIで終了コードを安全に確認します
+        if os.name == "nt":
+            # 読み取り専用のプロセス情報照会権限フラグです
+            access_flag = 0x1000
+            # プロセスハンドルを取得します
+            handle = ctypes.windll.kernel32.OpenProcess(access_flag, False, int(pid))
+            # ハンドル取得失敗時はプロセス不在とみなします
+            if not handle:
+                # Falseを返却します
+                return False
+            # ハンドルを確実に解放するためtryブロックで囲みます
+            try:
+                # 終了コード格納用DWORD変数を初期化します
+                exit_code = ctypes.c_ulong()
+                # 終了コード取得に失敗した場合はFalseを返却します
+                if not ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+                    # Falseを返却します
+                    return False
+                # STILL_ACTIVE (259) の場合のみ生存中と判定します
+                return int(exit_code.value) == 259
+            finally:
+                # 開いたカーネルハンドルを閉じます
+                ctypes.windll.kernel32.CloseHandle(handle)
+        # POSIX環境ではシグナル0送信でプロセス生存を確認します
+        try:
+            # シグナル0で存在チェックを行います
+            os.kill(int(pid), 0)
+            # 例外が出なければ生存中と判定します
+            return True
+        except ProcessLookupError:
+            # プロセスが存在しない場合はFalseを返却します
+            return False
+        except PermissionError:
+            # 別ユーザー権限等で存在する場合はTrueを返却します
+            return True
+        except OSError:
+            # その他のOSエラー時は不在扱いとします
+            return False
+
+    # PIDロックファイルを安全に読み込むメソッドです
+    def read_pid_lock(self, lock_path: Path) -> Optional[Dict[str, Any]]:
+        # ロックファイルが存在しない場合はNoneを返却します
+        if not lock_path.is_file():
+            # Noneを返却します
+            return None
+        # JSON読込に失敗した場合は破損ロックとみなしてNoneを返却します
+        try:
+            # UTF-8でJSONを読み込みます
+            raw = json.loads(lock_path.read_text(encoding="utf-8"))
+            # 辞書型かつ整数PIDを持つ場合のみ返却します
+            if isinstance(raw, dict) and isinstance(raw.get("pid"), int):
+                # 読み込んだロック辞書を返却します
+                return raw
+        except Exception:
+            # パース失敗時はNoneへフォールバックします
+            return None
+        # 無効構造の場合はNoneを返却します
+        return None
+
+    # 古くなったPIDロックと停止シグナルファイルを安全に掃除するメソッドです
+    def cleanup_stale_files(self, lock_path: Path, sig_path: Path) -> None:
+        # PIDロックファイルが存在すれば削除します
+        if lock_path.is_file():
+            # ロックファイルを削除します
+            lock_path.unlink(missing_ok=True)
+        # 停止シグナルファイルが存在すれば削除します
+        if sig_path.is_file():
+            # シグナルファイルを削除します
+            sig_path.unlink(missing_ok=True)
+
+
+# モジュール全体で共有するプロセス管理レジストリインスタンスです
+_REGISTRY = _DaemonProcessRegistry()
+
+
+# @spec FN-AUT-087 INT-AUT-087 validateDaemonStartParams
+# デーモン起動リクエストの入力パラメータをホワイトリスト検証する関数です
+def validate_daemon_start_params(
+    repo_root: Path,
+    raw_params: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    # 入力辞書がNoneの場合は空辞書として扱います
+    params = {} if raw_params is None else raw_params
+    # 辞書型以外の入力は入力検証エラー（ERR-VAL-006）で拒否します
+    if not isinstance(params, dict):
+        # 構造違反を送出します
+        raise ValueError("[ERR-VAL-006] デーモン起動パラメータはJSONオブジェクトで指定してください。")
+
+    # 許可されるトップレベルキーのホワイトリスト集合を定義します
+    allowed_keys = {
+        "agent_provider",
+        "poll_interval_seconds",
+        "max_concurrent_issues",
+        "simulate_workers",
+        "fetch_github",
+        "github_repo",
+    }
+    # 未知のキーが含まれている場合は拒否します
+    unknown_keys = sorted(set(params.keys()) - allowed_keys)
+    # 未許可キーが1件でも存在する場合はエラーを送出します
+    if unknown_keys:
+        # 未許可キー拒否を送出します
+        raise ValueError(f"[ERR-VAL-006] 許可されていない起動パラメータが含まれています: {', '.join(unknown_keys)}")
+
+    # 設定ファイルを読み込んで登録済みプロバイダと既定値を取得します
+    cfg = load_autonomous_config(repo_root)
+    # デーモン設定セクションを取得します
+    daemon_cfg = cfg.get("daemon", {})
+    # 登録済みCLIエージェントプロバイダ集合を取得します
+    providers_map = daemon_cfg.get("agent_providers", {})
+    # 登録済みプロバイダ名集合を構築します
+    valid_providers = set(providers_map.keys()) if isinstance(providers_map, dict) and providers_map else {
+        "antigravity",
+        "claude-code",
+        "github-copilot",
+        "local-llm",
+        "custom",
+    }
+
+    # プロバイダ名を取得して前後空白除去します
+    raw_provider = params.get("agent_provider", daemon_cfg.get("active_agent_provider", "antigravity"))
+    # 文字列でない場合はエラーとします
+    if not isinstance(raw_provider, str):
+        # 型違反エラーを送出します
+        raise ValueError("[ERR-VAL-006] agent_provider は文字列で指定してください。")
+    # 空白除去後のプロバイダ名を取得します
+    provider = raw_provider.strip()
+    # シェルメタ文字または未登録プロバイダ名の場合は拒否します
+    if not provider or UNSAFE_SHELL_RE.search(provider) or provider not in valid_providers:
+        # プロバイダ検証エラーを送出します
+        raise ValueError(f"[ERR-VAL-006] 未登録または不正な agent_provider です: {mask_sensitive_text(provider)}")
+
+    # ポーリング間隔秒数を取得して範囲検査（5〜3600秒）を行います
+    raw_poll = params.get("poll_interval_seconds", daemon_cfg.get("poll_interval_seconds", 30))
+    # 真偽値はintサブクラスのため明示的に除外します
+    if isinstance(raw_poll, bool):
+        # 型違反エラーを送出します
+        raise ValueError("[ERR-VAL-006] poll_interval_seconds は数値で指定してください。")
+    # 浮動小数または整数へ変換します
+    try:
+        # 数値へパースします
+        poll_sec = float(raw_poll)
+    except (TypeError, ValueError):
+        # 変換失敗時は入力検証エラーを送出します
+        raise ValueError("[ERR-VAL-006] poll_interval_seconds は 5〜3600 の数値で指定してください。")
+    # 許容範囲（5〜3600秒）を検証します
+    if poll_sec < 5.0 or poll_sec > 3600.0:
+        # 範囲外エラーを送出します
+        raise ValueError("[ERR-VAL-006] poll_interval_seconds は 5〜3600 秒の範囲で指定してください。")
+
+    # 最大並行Issue数を取得して範囲検査（1〜10件）を行います
+    raw_conc = params.get("max_concurrent_issues", daemon_cfg.get("max_concurrent_issues", 1))
+    # 真偽値または小数を除外し整数へ変換します
+    if isinstance(raw_conc, bool) or isinstance(raw_conc, float):
+        # 型違反エラーを送出します
+        raise ValueError("[ERR-VAL-006] max_concurrent_issues は 1〜10 の整数で指定してください。")
+    # 整数変換を試行します
+    try:
+        # 整数値へパースします
+        max_conc = int(raw_conc)
+    except (TypeError, ValueError):
+        # 変換失敗時はエラーを送出します
+        raise ValueError("[ERR-VAL-006] max_concurrent_issues は 1〜10 の整数で指定してください。")
+    # 許容範囲（1〜10）を検証します
+    if max_conc < 1 or max_conc > 10:
+        # 範囲外エラーを送出します
+        raise ValueError("[ERR-VAL-006] max_concurrent_issues は 1〜10 の範囲で指定してください。")
+
+    # シミュレーションモードおよびGitHub自動監視フラグを取得します
+    raw_sim = params.get("simulate_workers", False)
+    # GitHub監視フラグを取得します
+    raw_fetch = params.get("fetch_github", True)
+    # 真偽値型であることを検証します
+    if not isinstance(raw_sim, bool) or not isinstance(raw_fetch, bool):
+        # 型違反エラーを送出します
+        raise ValueError("[ERR-VAL-006] simulate_workers および fetch_github は真偽値で指定してください。")
+
+    # 任意のリポジトリ指定がある場合は owner/repo 書式とメタ文字非混入を検証します
+    raw_repo = params.get("github_repo", daemon_cfg.get("github_repo", "N-Y-Public/marp-slide-mcp"))
+    # 文字列型であることを確認します
+    if not isinstance(raw_repo, str):
+        # 型違反エラーを送出します
+        raise ValueError("[ERR-VAL-006] github_repo は文字列で指定してください。")
+    # 空白除去後のリポジトリIDを取得します
+    github_repo = raw_repo.strip()
+    # owner/repo 書式とシェルメタ文字非混入を検証します
+    if UNSAFE_SHELL_RE.search(github_repo) or not REPO_ID_RE.match(github_repo):
+        # リポジトリ書式違反エラーを送出します
+        raise ValueError(f"[ERR-VAL-006] github_repo の形式が不正です: {mask_sensitive_text(github_repo)}")
+
+    # ホワイトリスト検証通過済みの正規化オプション辞書を返却します
+    return {
+        "agent_provider": provider,
+        "poll_interval_seconds": int(poll_sec) if poll_sec.is_integer() else round(poll_sec, 1),
+        "max_concurrent_issues": max_conc,
+        "simulate_workers": raw_sim,
+        "fetch_github": raw_fetch,
+        "github_repo": github_repo,
+    }
+
+
+# @spec FN-AUT-088 INT-AUT-088 buildDaemonPreflightReport
+# デーモン起動前の実行環境・CLI検出・安全上限プリフライト診断を構築する関数です
+def build_daemon_preflight_report(
+    repo_root: Path,
+    agent_provider: Optional[str] = None,
+    which_fn: Optional[Callable[[str], Optional[str]]] = None,
+) -> Dict[str, Any]:
+    # 設定ファイルを読み込みます
+    cfg = load_autonomous_config(repo_root)
+    # デーモン設定セクションを取得します
+    daemon_cfg = cfg.get("daemon", {})
+    # アカウント検証ゲート設定を取得します
+    id_gate = cfg.get("identity_gate", {"expected_github_login": "N-Y-Public", "expected_github_id": 330902043})
+    # 対象プロバイダを決定します
+    target_provider = str(agent_provider or daemon_cfg.get("active_agent_provider", "antigravity"))
+    # CLIバイナリの存在を検査します
+    cli_info = resolve_agent_cli_executable(repo_root=repo_root, agent_provider=target_provider, which_fn=which_fn)
+    # 現在の実行環境区分（local / local-vm / cloud）を判定します
+    env_tier = classify_execution_environment()
+    # ハイブリッド実行モード名（ASM-006 案1）を決定します
+    if env_tier == "cloud":
+        # クラウド環境モードを設定します
+        exec_mode = "cloud"
+    elif env_tier == "local-vm" or is_running_in_container():
+        # Dockerコンテナ隔離環境モードを設定します
+        exec_mode = "docker-isolated"
+    else:
+        # ホストGUIコントロールプレーン＋Docker DoDブリッジモードを設定します
+        exec_mode = "host-hybrid"
+
+    # GitHubトークンの設定有無（真偽値のみ、秘密値は返却禁止）を確認します
+    github_token_configured = bool(_resolve_github_token(repo_root))
+    # Docker DoDブリッジの利用可否を確認します
+    docker_finder = which_fn or shutil.which
+    # コンテナ内実行中またはホスト上にdockerコマンドが存在すれば利用可能とします
+    docker_dod_available = is_running_in_container() or bool(docker_finder("docker"))
+
+    # CLI未導入かつコンテナまたはクラウド環境の場合はシミュレーションモード案内を設定します
+    cli_available = bool(cli_info.get("available", False))
+    # CLI未導入時の運用ガイド文言を構築します
+    if cli_available:
+        # 検出済みメッセージを組み立てます
+        cli_guidance = f"CLI ({cli_info.get('provider')}) を検出しました。本番自律開発またはシミュレーション実行が可能です。"
+    elif exec_mode in ("docker-isolated", "cloud"):
+        # Docker/クラウド環境でホスト専用CLIが不在の場合の案内を構築します
+        cli_guidance = (
+            f"現在の実行環境 ({exec_mode}) 内に '{cli_info.get('provider')}' CLIバイナリが存在しません。"
+            "シミュレーション試験モード（simulate_workers=true）を有効にして動作確認するか、"
+            "ホストデスクトップランチャー経由で起動してください。"
+        )
+    else:
+        # ホスト環境でCLI未導入の場合の導入案内を設定します
+        cli_guidance = str(cli_info.get("message", "CLIバイナリが見つかりません。シミュレーションモードで動作確認できます。"))
+
+    # サニタイズ済みプリフライト診断辞書を返却します
+    return sanitize_payload(
+        {
+            "execution_mode": exec_mode,
+            "env_tier": env_tier,
+            "agent_provider": str(cli_info.get("provider", target_provider)),
+            "provider_display_name": str(cli_info.get("display_name", target_provider)),
+            "cli_available": cli_available,
+            "cli_guidance": cli_guidance,
+            "simulate_recommended": not cli_available,
+            "docker_dod_available": docker_dod_available,
+            "github_token_configured": github_token_configured,
+            "github_repo": str(daemon_cfg.get("github_repo", "N-Y-Public/marp-slide-mcp")),
+            "identity_gate": {
+                "expected_github_login": str(id_gate.get("expected_github_login", "N-Y-Public")),
+                "expected_github_id": int(id_gate.get("expected_github_id", 330902043)),
+            },
+            "safety_boundary": "PRドラフト・PR作成まで自動実行（mainブランチへの自動マージ・Force Pushは行いません）",
+        }
+    )
+
+
+# @spec FN-AUT-092 INT-AUT-092 appendDaemonLogLine
+# デーモン出力行から機密情報をマスクして最大200行のリングバッファへ追記する関数です
+def append_daemon_log_line(
+    raw_line: str,
+    now_jst: Optional[datetime] = None,
+) -> str:
+    # 文字列へ正規化して末尾改行を除去します
+    cleaned = str(raw_line or "").rstrip("\r\n")
+    # ホスト固有絶対パスと認証トークンを完全にマスクします
+    masked = mask_sensitive_text(cleaned)
+    # タイムスタンプが付与されていない行にはJST時刻プレフィックスを補います
+    if masked and not masked.startswith("[20"):
+        # JST現在時刻文字列を生成します
+        ts_str = (now_jst or datetime.now(JST)).strftime("%Y-%m-%d %H:%M:%S JST")
+        # タイムスタンプ付き行へ整形します
+        formatted = f"[{ts_str}] {masked}"
+    else:
+        # 既存タイムスタンプ付き行をそのまま使用します
+        formatted = masked
+    # スレッドロックを取得してリングバッファへ追加します
+    with _REGISTRY.lock:
+        # 空行でなければリングバッファへ記録します
+        if formatted:
+            # deque(maxlen=200) へ追加します
+            _REGISTRY.log_buffer.append(formatted)
+    # マスク・整形済み文字列を返却します
+    return formatted
+
+
+# @spec FN-AUT-089 INT-AUT-089 getDaemonRuntimeStatus
+# デーモンの現在稼働状態・PID・プリフライト診断・マスク済み最新ログを返す関数です
+def get_daemon_runtime_status(
+    repo_root: Path,
+    state_json_path: Optional[Path] = None,
+    which_fn: Optional[Callable[[str], Optional[str]]] = None,
+    now_jst: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    # 基準となる現在JST日時を決定します
+    current_dt = now_jst or datetime.now(JST)
+    # PIDロックファイルおよび停止シグナルファイルのパスを取得します
+    lock_path = _REGISTRY.pid_lock_path(repo_root, state_json_path)
+    # 停止シグナルファイルパスを取得します
+    sig_path = _REGISTRY.stop_signal_path(repo_root, state_json_path)
+
+    # ロックを取得して管理中プロセスとPIDロックファイルの整合性を確認します
+    with _REGISTRY.lock:
+        # 稼働中フラグを初期化します
+        running = False
+        # 状態コードを初期化します
+        state_code = "STOPPED"
+        # PID値を初期化します
+        pid_val: Optional[int] = None
+        # GUI管理フラグを初期化します
+        managed_by_gui = False
+        # 起動オプションを初期化します
+        started_opts: Dict[str, Any] = {}
+        # 起動時刻文字列を初期化します
+        started_at = ""
+        # 停止要求時刻文字列を初期化します
+        stop_req_at = ""
+        # 強制終了許可フラグを初期化します
+        can_force_stop = False
+
+        # 1. メモリ上のサブプロセスハンドルが同一リポジトリで生きているか確認します
+        proc = _REGISTRY.process
+        # ハンドルが存在しリポジトリルートが一致する場合
+        if proc is not None and _REGISTRY.repo_root == repo_root.resolve():
+            # プロセスがまだ終了していないか確認します
+            if proc.poll() is None:
+                # 稼働中と判定します
+                running = True
+                # プロセスIDを取得します
+                pid_val = int(proc.pid)
+                # GUI管理フラグを設定します
+                managed_by_gui = True
+                # 起動オプションを取得します
+                started_opts = dict(_REGISTRY.options)
+                # 起動時刻を取得します
+                started_at = _REGISTRY.started_at_jst
+                # 停止要求が発行済みか確認します
+                if _REGISTRY.stop_requested_monotonic is not None:
+                    # 状態コードを停止処理中へ設定します
+                    state_code = "STOPPING"
+                    # 停止要求時刻を設定します
+                    stop_req_at = _REGISTRY.stop_requested_at_jst
+                    # 15秒経過しているか判定します
+                    can_force_stop = (time.monotonic() - _REGISTRY.stop_requested_monotonic) >= 15.0
+                else:
+                    # 通常稼働中を設定します
+                    state_code = "RUNNING"
+            else:
+                # 既に終了していた場合はハンドルをクリアし古いロックファイルを掃除します
+                _REGISTRY.process = None
+                # 停止要求時刻をリセットします
+                _REGISTRY.stop_requested_monotonic = None
+                # 停止要求JST文字列をリセットします
+                _REGISTRY.stop_requested_at_jst = ""
+                # 古いロックファイルを削除します
+                _REGISTRY.cleanup_stale_files(lock_path, sig_path)
+
+        # 2. メモリ上ハンドルがない場合はPIDロックファイルから別プロセス・再起動後の稼働を復元確認します
+        if not running:
+            # PIDロックファイルを読み込みます
+            lock_data = _REGISTRY.read_pid_lock(lock_path)
+            # ロック情報が存在する場合
+            if lock_data is not None:
+                # PID整数値を取得します
+                cand_pid = int(lock_data["pid"])
+                # OS上にプロセスが実際に生存しているか確認します
+                if _REGISTRY.is_pid_alive(cand_pid):
+                    # 稼働中と判定します
+                    running = True
+                    # PIDを設定します
+                    pid_val = cand_pid
+                    # GUI管理フラグを復元します
+                    managed_by_gui = bool(lock_data.get("managed_by_gui", True))
+                    # 起動オプションを復元します
+                    started_opts = dict(lock_data.get("options", {}))
+                    # 起動時刻を復元します
+                    started_at = str(lock_data.get("started_at_jst", ""))
+                    # 停止要求時刻を復元します
+                    stop_req_at = str(lock_data.get("stop_requested_at_jst", ""))
+                    # 停止シグナルまたは停止要求時刻があればSTOPPING状態とします
+                    if stop_req_at or sig_path.is_file():
+                        # 停止処理中を設定します
+                        state_code = "STOPPING"
+                        # ISO8601時刻差分から15秒経過を判定します
+                        if stop_req_at:
+                            # 経過秒数計算を試みます
+                            try:
+                                # 停止要求日時をパースします
+                                req_dt = datetime.fromisoformat(stop_req_at)
+                                # 15秒以上経過していれば強制終了許可とします
+                                can_force_stop = (current_dt - req_dt).total_seconds() >= 15.0
+                            except Exception:
+                                # パース不能時は安全側でFalseとします
+                                can_force_stop = False
+                    else:
+                        # 稼働中を設定します
+                        state_code = "RUNNING"
+                else:
+                    # 死んだプロセスの古いロックファイルを自動掃除します
+                    _REGISTRY.cleanup_stale_files(lock_path, sig_path)
+
+        # 現在のログバッファのスナップショットを取得します
+        logs_copy = list(_REGISTRY.log_buffer)
+
+    # 選択中プロバイダに対するプリフライト診断を構築します
+    selected_provider = started_opts.get("agent_provider") if started_opts else None
+    # プリフライト診断レポートを生成します
+    preflight = build_daemon_preflight_report(
+        repo_root=repo_root,
+        agent_provider=selected_provider,
+        which_fn=which_fn,
+    )
+    # 実行モードを確定します
+    exec_mode = str(preflight.get("execution_mode", "host-hybrid"))
+
+    # サニタイズ済みステータス辞書を返却します
+    return sanitize_payload(
+        {
+            "running": running,
+            "state": state_code,
+            "pid": pid_val,
+            "managed_by_gui": managed_by_gui,
+            "execution_mode": exec_mode,
+            "started_at_jst": started_at,
+            "started_options": started_opts,
+            "stop_requested_at_jst": stop_req_at,
+            "can_force_stop": can_force_stop,
+            "background_persists_on_window_close": True,
+            "preflight": preflight,
+            "recent_logs": logs_copy,
+        }
+    )
+
+
+# @spec FN-AUT-090 INT-AUT-090 startManagedDaemon
+# GUIから検証済みパラメータで24H365Dデーモンを安全起動する関数です
+def start_managed_daemon(
+    repo_root: Path,
+    raw_params: Optional[Dict[str, Any]] = None,
+    state_json_path: Optional[Path] = None,
+    popen_fn: Optional[Callable[..., Any]] = None,
+    on_state_change: Optional[Callable[[], None]] = None,
+    now_jst: Optional[datetime] = None,
+    which_fn: Optional[Callable[[str], Optional[str]]] = None,
+) -> Dict[str, Any]:
+    # パラメータをホワイトリスト検証します（違反時は ValueError [ERR-VAL-006]）
+    validated = validate_daemon_start_params(repo_root=repo_root, raw_params=raw_params)
+    # リポジトリルートを正規化します
+    resolved_root = repo_root.resolve()
+    # PIDロックファイルと停止シグナルファイルのパスを取得します
+    lock_path = _REGISTRY.pid_lock_path(resolved_root, state_json_path)
+    # 停止シグナルファイルパスを取得します
+    sig_path = _REGISTRY.stop_signal_path(resolved_root, state_json_path)
+    # 起動JST時刻を決定します
+    started_dt = now_jst or datetime.now(JST)
+
+    # ロックを取得して二重起動防止およびプロセス起動を原子的に実行します
+    with _REGISTRY.lock:
+        # 現在の稼働状態を確認します
+        curr = get_daemon_runtime_status(
+            repo_root=resolved_root,
+            state_json_path=state_json_path,
+            which_fn=which_fn,
+            now_jst=started_dt,
+        )
+        # 既に稼働中または停止処理中の場合は二重起動を拒否します
+        if curr["running"]:
+            # 競合エラー（ERR-VAL-007）を送出します
+            raise RuntimeError("[ERR-VAL-007] デーモンは既に稼働中です。二重起動は許可されていません。")
+
+        # 残存している停止シグナルファイルを事前に削除します
+        if sig_path.is_file():
+            # 停止シグナルファイルを除去します
+            sig_path.unlink(missing_ok=True)
+
+        # shell=False で実行する安全な引数リストを組み立てます
+        daemon_script = resolved_root / "scripts" / "autonomous_daemon.py"
+        # 基本引数を設定します
+        cmd_args: List[str] = [
+            sys.executable,
+            str(daemon_script),
+            "--poll-interval",
+            str(validated["poll_interval_seconds"]),
+            "--max-concurrent-issues",
+            str(validated["max_concurrent_issues"]),
+            "--agent-provider",
+            str(validated["agent_provider"]),
+            "--github-repo",
+            str(validated["github_repo"]),
+        ]
+        # シミュレーション試験モードが有効な場合はフラグを追加します
+        if validated["simulate_workers"]:
+            # シミュレーションフラグを追加します
+            cmd_args.append("--simulate-workers")
+        # GitHub監視無効時はフラグを追加します
+        if not validated["fetch_github"]:
+            # GitHub取得無効フラグを追加します
+            cmd_args.append("--no-github-fetch")
+        # 状態JSONパスが明示されている場合は引数を追加します
+        if state_json_path is not None:
+            # 状態JSONパス引数を追加します
+            cmd_args.extend(["--state-json", str(state_json_path)])
+
+        # 子プロセス用環境変数を複製してUTF-8入出力を強制します
+        sub_env = dict(os.environ)
+        # Pythonの標準出力エンコーディングをUTF-8固定にします
+        sub_env["PYTHONIOENCODING"] = "utf-8"
+        # Python UTF-8モードを有効化します
+        sub_env["PYTHONUTF8"] = "1"
+
+        # プラットフォーム別のバックグラウンドプロセス分離オプションを構築します
+        popen_kwargs: Dict[str, Any] = {
+            "cwd": str(resolved_root),
+            "stdin": subprocess.DEVNULL,
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.STDOUT,
+            "shell": False,
+            "env": sub_env,
+        }
+        # Windows環境では新規プロセスグループを作成しウィンドウ非表示とします
+        if os.name == "nt":
+            # 新規プロセスグループフラグ（CTRL_BREAK_EVENT送信用）を取得します
+            create_group = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+            # コンソールウィンドウ非表示フラグを取得します
+            no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+            # 作成フラグを設定します
+            popen_kwargs["creationflags"] = create_group | no_window
+        else:
+            # POSIX環境では新しいセッションへ分離しGUI終了後も独立稼働させます
+            popen_kwargs["start_new_session"] = True
+
+        # 使用するPopen関数を決定します
+        spawner = popen_fn or subprocess.Popen
+        # サブプロセスを起動します
+        proc = spawner(cmd_args, **popen_kwargs)
+
+        # レジストリ状態へ新規起動プロセスを登録します
+        _REGISTRY.process = proc
+        # リポジトリルートを記録します
+        _REGISTRY.repo_root = resolved_root
+        # 起動オプションを記録します
+        _REGISTRY.options = dict(validated)
+        # 実行モードを取得します
+        preflight = build_daemon_preflight_report(
+            repo_root=resolved_root,
+            agent_provider=validated["agent_provider"],
+            which_fn=which_fn,
+        )
+        # 実行環境モードを記録します
+        _REGISTRY.execution_mode = str(preflight.get("execution_mode", "host-hybrid"))
+        # 起動日時（JST ISO8601）を記録します
+        _REGISTRY.started_at_jst = started_dt.isoformat(timespec="seconds")
+        # 停止要求状態をクリアします
+        _REGISTRY.stop_requested_monotonic = None
+        # 停止要求JST時刻をクリアします
+        _REGISTRY.stop_requested_at_jst = ""
+
+        # PID排他ロックファイルを原子的に永続化します（ホスト絶対パスは含めません）
+        _atomic_write_json(
+            lock_path,
+            {
+                "pid": int(proc.pid),
+                "started_at_jst": _REGISTRY.started_at_jst,
+                "managed_by_gui": True,
+                "execution_mode": _REGISTRY.execution_mode,
+                "options": dict(validated),
+                "stop_requested_at_jst": "",
+            },
+        )
+        # GUI起点の起動ログをリングバッファへ記録します
+        append_daemon_log_line(
+            f"[GUI-DAEMON] デーモンを起動しました (pid={int(proc.pid)}, provider={validated['agent_provider']}, mode={_REGISTRY.execution_mode}, simulate={validated['simulate_workers']})",
+            now_jst=started_dt,
+        )
+
+        # 子プロセスの標準出力を行単位で吸い上げてリングバッファへ記録するバックグラウンドスレッドを定義します
+        def _drain_stdout_worker(target_proc: Any) -> None:
+            # stdoutストリームが存在する場合のみ読み取ります
+            stdout_stream = getattr(target_proc, "stdout", None)
+            # ストリームが読取り可能な場合
+            if stdout_stream is not None:
+                # 1行ずつ終端まで読み込みます
+                try:
+                    # 終端に達するまで行単位で読み取ります
+                    while True:
+                        # 次の1行を読み込みます
+                        raw_chunk = stdout_stream.readline()
+                        # EOF（空文字または空バイト列）の場合はループを抜けます
+                        if not raw_chunk:
+                            # 読取ループを終了します
+                            break
+                        # バイト列の場合はUTF-8で安全にデコードします
+                        if isinstance(raw_chunk, bytes):
+                            # 置換文字付きでデコードします
+                            line_str = raw_chunk.decode("utf-8", errors="replace")
+                        else:
+                            # 文字列をそのまま使用します
+                            line_str = str(raw_chunk)
+                        # マスク済みリングバッファへ追記します
+                        append_daemon_log_line(line_str)
+                        # 状態変更通知コールバックがあれば呼び出します
+                        if on_state_change is not None:
+                            # SSE更新を送出します
+                            on_state_change()
+                except Exception:
+                    # ストリームクローズ時の例外は静かに終了します
+                    pass
+                finally:
+                    # stdoutストリームを閉じます
+                    try:
+                        # クローズを呼び出します
+                        stdout_stream.close()
+                    except Exception:
+                        # 無視します
+                        pass
+            # プロセス終了完了を待機します
+            try:
+                # リターンコードを取得します
+                rc = target_proc.wait()
+            except Exception:
+                # 取得失敗時は-1とします
+                rc = -1
+            # 終了ログを記録してロック状態を掃除します
+            append_daemon_log_line(f"[GUI-DAEMON] デーモンプロセス (pid={int(target_proc.pid)}) が終了しました (rc={rc})")
+            # ロック取得下で自身の登録情報を解放します
+            with _REGISTRY.lock:
+                # 自身が現在の管理対象と一致する場合のみクリアします
+                if _REGISTRY.process is target_proc:
+                    # プロセスハンドルをクリアします
+                    _REGISTRY.process = None
+                    # 停止要求時刻をクリアします
+                    _REGISTRY.stop_requested_monotonic = None
+                    # 停止要求JST時刻をクリアします
+                    _REGISTRY.stop_requested_at_jst = ""
+                    # PIDロックとシグナルファイルを削除します
+                    _REGISTRY.cleanup_stale_files(lock_path, sig_path)
+            # SSE購読者へ終了を通知します
+            if on_state_change is not None:
+                # 更新通知を送出します
+                on_state_change()
+
+        # デーモンスレッドとして起動しログ収集と終了監視を行います
+        reader_thread = threading.Thread(target=_drain_stdout_worker, args=(proc,), daemon=True)
+        # スレッドを開始します
+        reader_thread.start()
+
+    # SSE購読者へ起動状態を即時通知します
+    if on_state_change is not None:
+        # 通知コールバックを呼び出します
+        on_state_change()
+
+    # 最新ステータスを返却します
+    return get_daemon_runtime_status(
+        repo_root=resolved_root,
+        state_json_path=state_json_path,
+        which_fn=which_fn,
+        now_jst=started_dt,
+    )
+
+
+# @spec FN-AUT-091 INT-AUT-091 stopManagedDaemon
+# GUIから稼働中デーモンへグレースフル停止または確認付き強制終了を実行する関数です
+def stop_managed_daemon(
+    repo_root: Path,
+    state_json_path: Optional[Path] = None,
+    force: bool = False,
+    confirmed: bool = False,
+    graceful_timeout_seconds: float = 15.0,
+    on_state_change: Optional[Callable[[], None]] = None,
+    now_jst: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    # リポジトリルートを正規化します
+    resolved_root = repo_root.resolve()
+    # 基準となる現在JST日時を決定します
+    current_dt = now_jst or datetime.now(JST)
+    # PIDロックファイルと停止シグナルファイルのパスを取得します
+    lock_path = _REGISTRY.pid_lock_path(resolved_root, state_json_path)
+    # 停止シグナルファイルパスを取得します
+    sig_path = _REGISTRY.stop_signal_path(resolved_root, state_json_path)
+
+    # 強制終了要求時は明示的確認フラグを必須検査します
+    if force and not confirmed:
+        # 未確認の強制終了要求を拒否します
+        raise ValueError("[ERR-VAL-006] 強制終了を実行するには確認フラグ（confirmed=true）が必須です。")
+
+    # ロックを取得して停止処理を実行します
+    with _REGISTRY.lock:
+        # 現在の稼働状態を確認します
+        curr = get_daemon_runtime_status(
+            repo_root=resolved_root,
+            state_json_path=state_json_path,
+            now_jst=current_dt,
+        )
+        # 既に停止済みの場合はロック掃除後にSTOPPEDを冪等返却します
+        if not curr["running"]:
+            # 念のため残存ファイルを掃除します
+            _REGISTRY.cleanup_stale_files(lock_path, sig_path)
+            # STOPPED状態を返却します
+            return get_daemon_runtime_status(
+                repo_root=resolved_root,
+                state_json_path=state_json_path,
+                now_jst=current_dt,
+            )
+
+        # 対象PIDおよびメモリ上プロセスハンドルを取得します
+        target_pid = int(curr["pid"])
+        # 管理中ハンドルを取得します
+        proc = _REGISTRY.process if (_REGISTRY.process is not None and _REGISTRY.repo_root == resolved_root) else None
+
+        # 強制終了要求時のタイムアウト超過検証を行います
+        if force:
+            # これまでに停止要求が発行済みか、またはテスト用の0秒タイムアウト指定か確認します
+            elapsed_since_req = (
+                (time.monotonic() - _REGISTRY.stop_requested_monotonic)
+                if _REGISTRY.stop_requested_monotonic is not None
+                else 0.0
+            )
+            # タイムアウト秒数を超過していない場合は強制終了を拒否します
+            if graceful_timeout_seconds > 0 and (_REGISTRY.stop_requested_monotonic is None or elapsed_since_req < graceful_timeout_seconds):
+                # タイムアウト未超過エラーを送出します
+                raise ValueError("[ERR-VAL-006] 強制終了はグレースフル停止タイムアウト（15秒）超過後のみ実行できます。")
+            # 強制終了を実行します
+            if proc is not None:
+                # サブプロセスを強制終了します
+                proc.kill()
+                # 短時間終了を待ちます
+                try:
+                    # 終了回収します
+                    proc.wait(timeout=2.0)
+                except Exception:
+                    # 無視します
+                    pass
+            else:
+                # 外部PIDの場合はOSシグナルで強制終了します
+                try:
+                    # POSIXならSIGKILL、WindowsならSIGTERMを送出します
+                    kill_sig = getattr(signal, "SIGKILL", signal.SIGTERM)
+                    # シグナル送信を実行します
+                    os.kill(target_pid, kill_sig)
+                except OSError:
+                    # 既に終了済みの場合は無視します
+                    pass
+            # 強制終了ログを記録します
+            append_daemon_log_line(f"[GUI-DAEMON] タイムアウト超過後の確認によりデーモン (pid={target_pid}) を強制終了しました。", now_jst=current_dt)
+            # 管理情報をリセットします
+            _REGISTRY.process = None
+            # 停止要求時刻をクリアします
+            _REGISTRY.stop_requested_monotonic = None
+            # 停止要求JST時刻をクリアします
+            _REGISTRY.stop_requested_at_jst = ""
+            # PIDロックとシグナルファイルを削除します
+            _REGISTRY.cleanup_stale_files(lock_path, sig_path)
+        else:
+            # 1. グレースフル停止シグナルファイルを親ディレクトリへ作成します
+            sig_path.parent.mkdir(parents=True, exist_ok=True)
+            # 停止理由とJST時刻を書き込みます
+            sig_path.write_text(f"stop_requested_at_jst={current_dt.isoformat(timespec='seconds')}\n", encoding="utf-8")
+
+            # 2. 停止要求時刻を記録します（未記録時のみ）
+            if _REGISTRY.stop_requested_monotonic is None:
+                # 単調時計時刻を記録します
+                _REGISTRY.stop_requested_monotonic = time.monotonic()
+                # JST時刻文字列を記録します
+                _REGISTRY.stop_requested_at_jst = current_dt.isoformat(timespec="seconds")
+                # PIDロックファイルへ停止要求時刻を反映します
+                lock_data = _REGISTRY.read_pid_lock(lock_path)
+                # ロック情報が存在すれば更新保存します
+                if lock_data is not None:
+                    # 停止要求時刻を追記します
+                    lock_data["stop_requested_at_jst"] = _REGISTRY.stop_requested_at_jst
+                    # 原子的に書き戻します
+                    _atomic_write_json(lock_path, lock_data)
+
+            # 3. OSに応じたグレースフル停止シグナルを送信します
+            if proc is not None:
+                # WindowsではCTRL_BREAK_EVENTまたはterminateを送信します
+                if os.name == "nt":
+                    # CTRL_BREAK_EVENTが定義されていれば優先送信します
+                    ctrl_break = getattr(signal, "CTRL_BREAK_EVENT", None)
+                    # イベント送信を試行します
+                    try:
+                        # プロセスグループへCTRL_BREAKを送出します
+                        if ctrl_break is not None:
+                            # シグナル送信します
+                            proc.send_signal(ctrl_break)
+                        else:
+                            # terminateへフォールバックします
+                            proc.terminate()
+                    except Exception:
+                        # 失敗時はterminateを実行します
+                        try:
+                            # 安全終了要求を出します
+                            proc.terminate()
+                        except Exception:
+                            # 既に終了していれば無視します
+                            pass
+                else:
+                    # POSIX環境ではSIGTERMでグレースフル停止させます
+                    try:
+                        # SIGTERM送信します
+                        proc.terminate()
+                    except Exception:
+                        # 既に終了していれば無視します
+                        pass
+            else:
+                # ロックファイルから復元したPIDへSIGTERMを送出します
+                try:
+                    # SIGTERM送信します
+                    os.kill(target_pid, signal.SIGTERM)
+                except OSError:
+                    # 既に終了していれば無視します
+                    pass
+
+            # 停止要求ログを記録します
+            append_daemon_log_line(f"[GUI-DAEMON] デーモン (pid={target_pid}) へグレースフル停止を要求しました。", now_jst=current_dt)
+
+            # 短時間（最大1.5秒）だけ安全終了の完了を待機します
+            wait_sec = min(1.5, max(0.0, float(graceful_timeout_seconds)))
+            # 待機ループを実行します
+            if proc is not None and wait_sec > 0:
+                # 終了待機を試行します
+                try:
+                    # プロセス終了を待ちます
+                    proc.wait(timeout=wait_sec)
+                    # 正常終了した場合は後片付けを行います
+                    _REGISTRY.process = None
+                    # 停止要求時刻をクリアします
+                    _REGISTRY.stop_requested_monotonic = None
+                    # 停止要求JST時刻をクリアします
+                    _REGISTRY.stop_requested_at_jst = ""
+                    # ロックファイルを掃除します
+                    _REGISTRY.cleanup_stale_files(lock_path, sig_path)
+                except Exception:
+                    # まだサイクル処理中の場合はSTOPPINGのまま継続させます
+                    pass
+
+    # SSE購読者へ状態変化を通知します
+    if on_state_change is not None:
+        # 通知コールバックを呼び出します
+        on_state_change()
+
+    # 最新状態を返却します
+    return get_daemon_runtime_status(
+        repo_root=resolved_root,
+        state_json_path=state_json_path,
+        now_jst=current_dt,
+    )

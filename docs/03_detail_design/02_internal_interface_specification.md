@@ -2,9 +2,9 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.5.0
+version: 1.6.0
 status: Approved
-date: 2026-12-01
+date: 2026-12-02
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -35,6 +35,7 @@ tags:
 | 1.3.0 | 2026-11-09 | PBI-022 | 常駐オーケストレーターサイクル実行I/F（INT-AUT-003）の追加 |
 | 1.4.0 | 2026-11-29 | PBI-027 | 運用監視GUIテレメトリ集約（INT-AUT-004）、レポート返答同期（INT-AUT-005）、および環境境界検査（INT-AUT-006）の追加（Approved） |
 | 1.5.0 | 2026-12-01 | PBI-027 | リポジトリ全関数の内部I/F仕様全量列挙および廃止I/F（INT-SRV-003→INT-SRV-009）の整理を実施 |
+| 1.6.0 | 2026-12-02 | PBI-028 | GUIデーモン制御（INT-AUT-087〜092）、デスクトップランチャー（INT-AUT-093〜098）、およびSPA制御（INT-AUT-099〜102）の内部I/Fを追加（Approved） |
 
 # 2 内部インターフェース
 
@@ -4168,3 +4169,407 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | 対象スライドファイル不在時 | `ERR-NOT-001` |
+
+## 2.160 INT-AUT-087 validateDaemonStartParams
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | デーモン起動リクエストの入力パラメータをホワイトリスト方式で厳格検証し、シェルメタ文字や未登録プロバイダを拒否する |
+| 提供元 | `MOD-AUT-002` (`scripts/daemon_process_manager.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.160.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-087-IN01` | repoRootパラメータ | リポジトリルートディレクトリ | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-087-IN02` | rawParamsパラメータ | 起動パラメータ辞書 | 任意 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
+
+### 2.160.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-087-OUT01` | 検証済みパラメータ辞書 | 正規化済み起動オプション辞書 | 必須 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
+
+### 2.160.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 不正パラメータ・未登録プロバイダ・シェルメタ文字混入時 | `ERR-VAL-006` |
+
+## 2.161 INT-AUT-088 buildDaemonPreflightReport
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 実行環境モード、CLIプロバイダ検出可否、事前アカウント検証、Docker DoDブリッジ状態、および安全上限を集約したプリフライト診断を構築する |
+| 提供元 | `MOD-AUT-002` (`scripts/daemon_process_manager.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.161.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-088-IN01` | repoRootパラメータ | リポジトリルートディレクトリ | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-088-IN02` | agentProviderパラメータ | 診断対象のCLIプロバイダ名 | 任意 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018-F01]] |
+
+### 2.161.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-088-OUT01` | プリフライト診断結果 | サニタイズ済みプリフライト診断辞書 | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017-F08]] |
+
+### 2.161.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 診断処理異常時 | `ERR-SYS-999` |
+
+## 2.162 INT-AUT-089 getDaemonRuntimeStatus
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | PID排他ロックファイルおよび管理プロセス生存確認を統合し、現在のデーモン稼働状態とマスク済み最新ログを返却する |
+| 提供元 | `MOD-AUT-002` (`scripts/daemon_process_manager.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.162.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-089-IN01` | repoRootパラメータ | リポジトリルートディレクトリ | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.162.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-089-OUT01` | デーモン状態応答 | 稼働状態および最新ログを含む辞書 | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
+
+### 2.162.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 状態取得失敗時 | `ERR-SYS-999` |
+
+## 2.163 INT-AUT-090 startManagedDaemon
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 二重起動を排他防止した上で検証済み引数によりデーモンを `shell=False` で起動し、PIDロックファイル保存および標準出力ログ収集を開始する |
+| 提供元 | `MOD-AUT-002` (`scripts/daemon_process_manager.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.163.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-090-IN01` | repoRootパラメータ | リポジトリルートディレクトリ | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-090-IN02` | rawParamsパラメータ | 起動パラメータ辞書 | 任意 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
+
+### 2.163.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-090-OUT01` | 起動後状態応答 | 起動されたデーモンの状態辞書 | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
+
+### 2.163.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 稼働中の二重起動要求時 | `ERR-VAL-007` |
+
+## 2.164 INT-AUT-091 stopManagedDaemon
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 停止シグナルファイルとグレースフル停止シグナルを送信し、15秒タイムアウト超過かつ明示確認時のみ強制終了を許可する |
+| 提供元 | `MOD-AUT-002` (`scripts/daemon_process_manager.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.164.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-091-IN01` | repoRootパラメータ | リポジトリルートディレクトリ | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-091-IN02` | forceConfirmedパラメータ | 強制停止および確認フラグ | 任意 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018-F06]] |
+
+### 2.164.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-091-OUT01` | 停止後状態応答 | `STOPPING` または `STOPPED` の状態辞書 | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
+
+### 2.164.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| タイムアウト未超過または未確認での強制終了要求時 | `ERR-VAL-006` |
+
+## 2.165 INT-AUT-092 appendDaemonLogLine
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | デーモン出力行からホスト絶対パスおよび認証トークンをマスクし、最大200行のリングバッファへ追記する |
+| 提供元 | `MOD-AUT-002` (`scripts/daemon_process_manager.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.165.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-092-IN01` | rawLineパラメータ | デーモン出力の生文字列 | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017-F09]] |
+
+### 2.165.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-092-OUT01` | マスク済みログ行 | サニタイズ後のログ文字列 | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017-F09]] |
+
+### 2.165.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| バッファ書込失敗時 | `ERR-SYS-999` |
+
+## 2.166 INT-AUT-093 checkGuiServerHealth
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 指定ホスト・ポートの `/healthz` エンドポイントを照会し、GUIサーバーが応答可能か判定する |
+| 提供元 | `MOD-AUT-002` (`scripts/gui_desktop_launcher.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.166.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-093-IN01` | hostPortパラメータ | 接続先ホストおよびポート番号 | 任意 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
+
+### 2.166.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-093-OUT01` | 疎通判定結果 | 応答正常時に `true` を返す真偽値 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.166.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 接続失敗または応答タイムアウト時 | `ERR-ENV-004` |
+
+## 2.167 INT-AUT-094 ensureGuiServerRunning
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | GUIサーバーが未起動の場合に指定モード（`host` または `docker`）で起動して最大30秒間ヘルスチェックを待機し、既起動時は二重起動せず接続情報を返す |
+| 提供元 | `MOD-AUT-002` (`scripts/gui_desktop_launcher.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.167.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-094-IN01` | repoRootModeパラメータ | リポジトリルート、起動モード、待機タイムアウト秒数 | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
+
+### 2.167.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-094-OUT01` | サーバー確保結果 | URL・新規起動有無・準備完了状態辞書 | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
+
+### 2.167.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 待機時間超過時もヘルスチェック未応答の場合 | `ERR-ENV-004` |
+
+## 2.168 INT-AUT-095 detectAppModeBrowser
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | OS上のChromeまたはEdge実行ファイルを探索して `--app` モード起動コマンドを構築し、未導入時は既定ブラウザフォールバックを返す |
+| 提供元 | `MOD-AUT-002` (`scripts/gui_desktop_launcher.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.168.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-095-IN01` | urlPlatformパラメータ | 起動対象URLおよびOSプラットフォーム識別子 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.168.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-095-OUT01` | ブラウザ起動定義 | ブラウザ種別、コマンド配列、フォールバック種別 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.168.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| ブラウザ探索異常時 | `ERR-ENV-004` |
+
+## 2.169 INT-AUT-096 launchGuiDesktopApp
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | GUIサーバー自動起動・ヘルスチェックとアプリモードウィンドウ表示を一括実行する |
+| 提供元 | `MOD-AUT-002` (`scripts/gui_desktop_launcher.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.169.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-096-IN01` | launchOptionsパラメータ | リポジトリルート、ホスト・ポート、起動モード | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
+
+### 2.169.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-096-OUT01` | アプリ起動サマリー | 接続URL、起動状態、使用ブラウザ方式 | 必須 | [[05_file_format_specification#2.8 DAT-FIL-008 GuiWebAppManifestFile|DAT-FIL-008]] |
+
+### 2.169.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| GUIサーバー起動失敗またはブラウザ起動失敗時 | `ERR-ENV-004` |
+
+## 2.170 INT-AUT-097 buildShortcutDefinition
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 対象OS（Windows / macOS / Linux）に応じたデスクトップショートカット定義（`.lnk` パラメータ、`.command`、`.desktop`）を生成する |
+| 提供元 | `MOD-AUT-002` (`scripts/gui_desktop_launcher.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.170.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-097-IN01` | repoRootPlatformパラメータ | リポジトリルート、OS識別子、表示アプリ名 | 必須 | [[05_file_format_specification#2.8 DAT-FIL-008 GuiWebAppManifestFile|DAT-FIL-008]] |
+
+### 2.170.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-097-OUT01` | ショートカット定義辞書 | ファイル名、内容または引数定義、アイコン相対パス | 必須 | [[05_file_format_specification#2.8 DAT-FIL-008 GuiWebAppManifestFile|DAT-FIL-008]] |
+
+### 2.170.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 非対応プラットフォーム指定時 | `ERR-VAL-006` |
+
+## 2.171 INT-AUT-098 guiDesktopLauncherMain
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | デスクトップランチャーCLIの引数解析とサブコマンド（`launch` / `health` / `install-shortcut`）の振り分けを実行する |
+| 提供元 | `MOD-AUT-002` (`scripts/gui_desktop_launcher.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.171.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-098-IN01` | argvパラメータ | CLIコマンドライン引数配列 | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.171.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-098-OUT01` | 終了コード | 正常時 `0`、異常時非ゼロ整数 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.171.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| コマンド実行失敗時 | `ERR-ENV-004` |
+
+## 2.172 INT-AUT-099 renderDaemonControlStatus
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | SCR-008ヘッダーのデーモン状態ピル、稼働パイプライン計器のボタンラベル、およびSCR-012の状態表示を実稼働情報で更新する |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.172.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-099-IN01` | daemonStatusパラメータ | デーモン稼働状態辞書 | 任意 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
+
+### 2.172.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-099-OUT01` | DOM更新結果 | ヘッダーピルおよび計器カードの更新副作用 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.172.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 対象DOM要素未存在時 | `ERR-NOT-002` |
+
+## 2.173 INT-AUT-100 loadAndRenderDaemonDrawer
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `GET /api/v1/daemon/status` を呼び出し、SCR-012のプリフライト診断、起動フォーム、ボタン活性制御、およびマスク済みログを描画する |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.173.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| なし | - | 引数なし | - | - |
+
+### 2.173.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-100-OUT01` | ドロワー描画結果 | SCR-012 DOM更新副作用 | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
+
+### 2.173.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| API取得失敗時 | `ERR-SYS-999` |
+
+## 2.174 INT-AUT-101 handleDaemonStartSubmit
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | SCR-012のフォーム入力を収集して `POST /api/v1/daemon/start` へ送信し、起動結果とスナップショットを即時反映する |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.174.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-101-IN01` | submitEventパラメータ | フォーム送信イベント | 任意 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
+
+### 2.174.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-101-OUT01` | 起動操作結果 | 画面および状態更新副作用 | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
+
+### 2.174.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 検証違反または二重起動時 | `ERR-VAL-007` |
+
+## 2.175 INT-AUT-102 handleDaemonStopClick
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | SCR-012から `POST /api/v1/daemon/stop` を呼び出してグレースフル停止または確認付き強制終了を実行し、UI状態を最新化する |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.175.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-102-IN01` | forceFlagパラメータ | 強制終了フラグ（`false` で安全終了） | 必須 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018-F06]] |
+
+### 2.175.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-102-OUT01` | 停止操作結果 | 画面および状態更新副作用 | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
+
+### 2.175.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 停止API通信失敗または未確認強制停止要求時 | `ERR-VAL-006` |

@@ -2,9 +2,9 @@
 id: DOC-BD-003
 title: 外部I/F仕様書
 doc_type: basic_design
-version: 1.4.0
+version: 1.5.0
 status: Approved
-date: 2026-11-29
+date: 2026-12-02
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -36,6 +36,7 @@ tags:
 | 1.2.0 | 2026-11-09 | PBI-022 | 常駐PythonオーケストレーターデーモンCLI（EXT-CLI-005）の追加 |
 | 1.3.0 | 2026-11-10 | PBI-023 | EXT-CLI-005へのCLIエージェントプロバイダ指定（`--agent-provider`）およびシミュレーション指定（`--simulate-workers`）の追加 |
 | 1.4.0 | 2026-11-29 | PBI-027 | 24H365D運用監視GUIサーバーCLI（EXT-CLI-006）、HTTP/SSE API（EXT-AUT-001〜EXT-AUT-004）、およびエラーコード（ERR-VAL-006, ERR-ENV-005）の追加（Approved） |
+| 1.5.0 | 2026-12-02 | PBI-028 | GUIデスクトップランチャーCLI（EXT-CLI-007）、デーモン制御API（EXT-AUT-005）、および二重起動競合エラー（ERR-VAL-007）の追加（Approved） |
 
 # 2 外部インターフェース
 
@@ -390,6 +391,45 @@ tags:
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-AUT-004-OUT01` | SSEイベントまたは設定応答 | 差分更新イベントストリームまたは現在の設定JSON | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
 
+## 2.19 EXT-CLI-007 gui_desktop_launcher_and_shortcut
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `FNC-015` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | GUIサーバーのヘルスチェック・未起動時自動起動を経てブラウザアプリモードで監視GUIを開き、OS別デスクトップショートカットを配置する |
+| 前提条件 | Python 3実行環境および `scripts/gui_desktop_launcher.py` が存在すること |
+
+### 2.19.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `EXT-CLI-007-IN01` | ランチャー起動オプション | サブコマンド（`launch` / `health` / `install-shortcut`）、実行モード（`host` / `docker`）、ホスト・ポート（既定 `127.0.0.1:8787`）、および起動待機タイムアウト（既定 `30` 秒） | 任意 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
+
+### 2.19.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `EXT-CLI-007-OUT01` | 起動または導入結果 | GUI接続先URL、使用ブラウザアプリモード種別、およびショートカット配置結果JSON | 必須 | [[05_file_format_specification#2.8 DAT-FIL-008 GuiWebAppManifestFile|DAT-FIL-008]] |
+
+## 2.20 EXT-AUT-005 daemon_lifecycle_control_api
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `FNC-015` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `GET /healthz`、`GET /api/v1/daemon/status`、`POST /api/v1/daemon/start`、および `POST /api/v1/daemon/stop` により監視GUIから24H365Dデーモンのプリフライト診断・起動・安全終了・ログ取得を制御する |
+| 前提条件 | GUIサーバーが稼働しており、変更系APIではOrigin検証および任意トークン認証を通過していること |
+
+### 2.20.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `EXT-AUT-005-IN01` | デーモン起動パラメータ | ホワイトリスト検証対象のCLIプロバイダ名、ポーリング秒数、並行上限、シミュレーションモードフラグ、およびGitHub監視フラグ | 任意 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
+| `EXT-AUT-005-IN02` | デーモン終了パラメータ | 強制停止フラグ（`force`）およびタイムアウト超過後明示確認フラグ（`confirmed`） | 任意 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
+
+### 2.20.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `EXT-AUT-005-OUT01` | デーモン状態・ログ応答 | 稼働状態、PID、実行環境モード、プリフライト診断結果、およびマスク済み最新ログ配列（最大200行） | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
+
 # 3 エラー体系
 
 ## 3.1 エラーコード表
@@ -400,6 +440,7 @@ tags:
 | `ERR-RNG-003` | 範囲外エラー | ページ番号がスライド総数を超過または2未満 | ページ番号が範囲外です | `insert_slide`, `update_slide`, `delete_slide` |
 | `ERR-ENV-004` | 環境実行エラー | Chromiumバイナリの探索失敗 | ブラウザ実行環境が見つかりません | `export_to_pdf`, `EXT-CLI-002` |
 | `ERR-VAL-005` | 自己承認・ゲート審査違反エラー | Stage A起票エージェントとStage A→B審査エージェントが同一、またはPBI審査基準不適合 | 独立レビュアーによるゲート審査要件を満たしていません | `EXT-CLI-003` |
-| `ERR-VAL-006` | GUIアクセス・入力検証違反エラー | 認証トークン不一致、不許可Origin/CSRF検出、またはレポートID・パスへのトラバーサル試行 | アクセスが拒否されました（認証または入力値が不正です） | `EXT-AUT-001`〜`EXT-AUT-004` |
+| `ERR-VAL-006` | GUIアクセス・入力検証違反エラー | 認証トークン不一致、不許可Origin/CSRF検出、またはレポートID・パスへのトラバーサル試行 | アクセスが拒否されました（認証または入力値が不正です） | `EXT-AUT-001`〜`EXT-AUT-005` |
 | `ERR-ENV-005` | 実行環境境界逸脱・脱獄検知エラー | Worktree外パス参照、Docker隔離不整合、危険コマンド検知、またはアカウント検証ゲート違反 | 実行環境の境界逸脱を検知したためワーカーを停止・隔離しました | `EXT-CLI-005`, `EXT-AUT-003` |
+| `ERR-VAL-007` | デーモン二重起動・状態競合エラー | デーモン稼働中または停止処理中に `POST /api/v1/daemon/start` で重複起動が要求された | デーモンは既に稼働中です（二重起動は拒否されました） | `EXT-AUT-005` |
 | `ERR-SYS-999` | 上記以外（未定義エラー） | 上記のいずれにも該当しない想定外の例外 | 内部エラーが発生しました | 全I/F |

@@ -2,9 +2,9 @@
 id: DOC-DD-006
 title: データ構造仕様書
 doc_type: detail_design
-version: 1.5.0
+version: 1.6.0
 status: Approved
-date: 2026-11-30
+date: 2026-12-02
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -34,6 +34,7 @@ tags:
 | 1.3.0 | 2026-11-09 | PBI-022 | 常駐オーケストレーター状態・構成構造体（DAT-TYP-011）の追加 |
 | 1.4.0 | 2026-11-29 | PBI-027 | 24H365D運用監視GUIデータ構造（DAT-TYP-012〜DAT-TYP-016）の追加（Approved） |
 | 1.5.0 | 2026-11-30 | PBI-027 | フルHD常時監視コックピットUX刷新に伴う `DAT-TYP-012-F07`（総合信号レベル）・`DAT-TYP-012-F08`（要対応レポートインボックス）の追加（Approved） |
+| 1.6.0 | 2026-12-02 | PBI-028 | GUIデーモン制御状態（DAT-TYP-017）および起動・停止リクエスト（DAT-TYP-018）の追加（Approved） |
 
 # 2 データ構造
 
@@ -328,3 +329,42 @@ tags:
 | `DAT-TYP-016-F05` | SSEハートビート秒数 | `sse_heartbeat_sec` | `number` | 1〜3 | `5`〜`60` 秒 | `15` | 必須 |
 | `DAT-TYP-016-F06` | 監視対象リポジトリ設定配列 | `repositories` | `object[]` | 1〜50 | `owner/repo`・並行上限・プロバイダ・環境ポリシー一覧 | なし | 必須 |
 | `DAT-TYP-016-F07` | 脱獄自動隔離ポリシー | `sandbox_policy` | `object` | — | `auto_quarantine_on_escape`（既定 `true`）、`allow_host_local_mode`（既定 `false`） | なし | 必須 |
+
+## 2.17 DAT-TYP-017 DaemonControlStatus
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | なし |
+| 状態 | Approved |
+| 後継ID | なし |
+| 実装上の宣言位置 | `scripts/daemon_process_manager.py` |
+
+### 2.17.1 フィールド
+| フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `DAT-TYP-017-F01` | 稼働中フラグ | `running` | `boolean` | 4〜5 | `true` または `false` | `false` | 必須 |
+| `DAT-TYP-017-F02` | デーモン状態コード | `state` | `string` | 7〜8 | `'RUNNING' \| 'STOPPING' \| 'STOPPED'` | `'STOPPED'` | 必須 |
+| `DAT-TYP-017-F03` | プロセスID | `pid` | `number` | 1〜10 | 1以上の整数または `null` | `null` | 任意 |
+| `DAT-TYP-017-F04` | GUI管理フラグ | `managed_by_gui` | `boolean` | 4〜5 | `true` または `false` | `false` | 必須 |
+| `DAT-TYP-017-F05` | 実行環境モード | `execution_mode` | `string` | 5〜20 | `'host-hybrid' \| 'docker-isolated' \| 'cloud'` | `'host-hybrid'` | 必須 |
+| `DAT-TYP-017-F06` | 起動JST時刻 | `started_at_jst` | `string` | 0〜25 | ISO8601 JST文字列または空文字 | `''` | 必須 |
+| `DAT-TYP-017-F07` | 起動オプション記録 | `started_options` | `object` | — | ホワイトリスト検証済みオプション辞書 | `{}` | 必須 |
+| `DAT-TYP-017-F08` | プリフライト診断結果 | `preflight` | `object` | — | CLI検出可否、Docker DoD状態、アカウント検証状態、安全上限説明、強制終了可否フラグ | なし | 必須 |
+| `DAT-TYP-017-F09` | マスク済み最新ログ | `recent_logs` | `string[]` | 0〜200 | ホストパス・PII除去済みログ文字列配列（最大200行） | `[]` | 必須 |
+
+## 2.18 DAT-TYP-018 DaemonControlRequest
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | なし |
+| 状態 | Approved |
+| 後継ID | なし |
+| 実装上の宣言位置 | `scripts/daemon_process_manager.py` |
+
+### 2.18.1 フィールド
+| フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `DAT-TYP-018-F01` | CLIプロバイダ名 | `agent_provider` | `string` | 1〜30 | `'antigravity' \| 'claude-code' \| 'github-copilot' \| 'local-llm' \| 'custom'` | `'antigravity'` | 任意 |
+| `DAT-TYP-018-F02` | ポーリング間隔秒数 | `poll_interval_seconds` | `number` | 1〜4 | `5`〜`3600` 秒 | `30` | 任意 |
+| `DAT-TYP-018-F03` | 最大並行Issue数 | `max_concurrent_issues` | `number` | 1〜2 | `1`〜`10` の整数 | `1` | 任意 |
+| `DAT-TYP-018-F04` | シミュレーション許可 | `simulate_workers` | `boolean` | 4〜5 | `true` または `false` | `false` | 任意 |
+| `DAT-TYP-018-F05` | GitHub監視有効 | `fetch_github` | `boolean` | 4〜5 | `true` または `false` | `true` | 任意 |
+| `DAT-TYP-018-F06` | 強制終了・確認フラグ | `force_and_confirmed` | `object` | — | `force`（真偽値）および `confirmed`（真偽値） | `false` | 任意 |

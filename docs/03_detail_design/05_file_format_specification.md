@@ -2,9 +2,9 @@
 id: DOC-DD-005
 title: ファイル形式仕様書
 doc_type: detail_design
-version: 1.4.0
+version: 1.5.0
 status: Approved
-date: 2026-11-29
+date: 2026-12-02
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -32,6 +32,7 @@ tags:
 | 1.2.0 | 2026-11-09 | PBI-022 | 自律開発設定ファイル（DAT-FIL-005）への常駐デーモン設定フィールド（`DAT-FIL-005-F04`）追加 |
 | 1.3.0 | 2026-11-10 | PBI-023 | `DAT-FIL-005-F04` への汎用CLIエージェントプロバイダ定義（`active_agent_provider`, `agent_providers`）の反映 |
 | 1.4.0 | 2026-11-29 | PBI-027 | `DAT-FIL-005` へのGUI・マルチリポジトリ・環境監視設定追加、`DAT-FIL-006` 週報コメント欄拡張、および `DAT-FIL-007` 追加（Approved） |
+| 1.5.0 | 2026-12-02 | PBI-028 | Web App Manifest（DAT-FIL-008）およびデーモンPID排他ロックファイル（DAT-FIL-009）の追加（Approved） |
 
 # 2 ファイル形式
 
@@ -251,5 +252,88 @@ generated_by: "report-generator-agent"
     }
   },
   "sandbox_events": []
+}
+```
+
+## 2.8 DAT-FIL-008 GuiWebAppManifestFile
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | なし |
+| 状態 | Approved |
+| 後継ID | なし |
+| 拡張子 | `.json` |
+| 文字コード | UTF-8 |
+| 改行コード | LF |
+| 構文 | Web App Manifest (JSON) |
+
+### 2.8.1 キーまたは列
+| フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `DAT-FIL-008-F01` | アプリ正式名称 | `name` | `string` | 1〜80 | 単行文字列 | `'marp-slide-mcp 24H365D 自律開発コックピット'` | 必須 |
+| `DAT-FIL-008-F02` | アプリ短縮名称 | `short_name` | `string` | 1〜30 | 単行文字列 | `'24H365D GUI'` | 必須 |
+| `DAT-FIL-008-F03` | 起動開始URL | `start_url` | `string` | 1〜50 | `'/'` | `'/'` | 必須 |
+| `DAT-FIL-008-F04` | 表示モード | `display` | `string` | 10〜10 | `'standalone'` | `'standalone'` | 必須 |
+| `DAT-FIL-008-F05` | アイコン定義配列 | `icons` | `object[]` | 1〜10 | `src`, `sizes`, `type` を含むオブジェクト配列 | なし | 必須 |
+
+### 2.8.2 記述例
+```json
+{
+  "name": "marp-slide-mcp 24H365D 自律開発コックピット",
+  "short_name": "24H365D GUI",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "/icons/app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "/icons/app-icon.png",
+      "sizes": "64x64",
+      "type": "image/png"
+    }
+  ]
+}
+```
+
+## 2.9 DAT-FIL-009 DaemonPidLockFile
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | なし |
+| 状態 | Approved |
+| 後継ID | なし |
+| 拡張子 | `.json` |
+| 文字コード | UTF-8 |
+| 改行コード | LF |
+| 構文 | JSON |
+
+### 2.9.1 キーまたは列
+| フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `DAT-FIL-009-F01` | プロセスID | `pid` | `number` | 1〜10 | 1以上の整数 | なし | 必須 |
+| `DAT-FIL-009-F02` | 起動JST時刻 | `started_at_jst` | `string` | 25〜25 | ISO8601 JST文字列 | なし | 必須 |
+| `DAT-FIL-009-F03` | GUI管理フラグ | `managed_by_gui` | `boolean` | 4〜5 | `true` または `false` | `true` | 必須 |
+| `DAT-FIL-009-F04` | 実行環境モード | `execution_mode` | `string` | 5〜20 | `'host-hybrid' \| 'docker-isolated' \| 'cloud'` | `'host-hybrid'` | 必須 |
+| `DAT-FIL-009-F05` | 起動パラメータ記録 | `options` | `object` | — | ホワイトリスト検証済み起動オプション辞書 | `{}` | 必須 |
+| `DAT-FIL-009-F06` | 停止要求JST時刻 | `stop_requested_at_jst` | `string` | 0〜25 | ISO8601 JST文字列または空文字 | `''` | 任意 |
+
+### 2.9.2 記述例
+```json
+{
+  "pid": 12345,
+  "started_at_jst": "2026-12-02T09:00:00+09:00",
+  "managed_by_gui": true,
+  "execution_mode": "host-hybrid",
+  "options": {
+    "agent_provider": "antigravity",
+    "poll_interval_seconds": 30,
+    "max_concurrent_issues": 1,
+    "simulate_workers": false,
+    "fetch_github": true
+  },
+  "stop_requested_at_jst": ""
 }
 ```

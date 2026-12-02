@@ -39,6 +39,16 @@ case "$COMMAND" in
         echo "🤖 Starting 24H365D Autonomous Orchestrator Daemon (Host CLI Agent + Docker DoD Bridge)..."
         python3 scripts/autonomous_daemon.py "$@"
         ;;
+    gui-app)
+        # デスクトップアプリ風ワンクリックランチャーで監視GUIを起動します
+        echo "🖥️ Launching 24H365D Autonomous Ops GUI Desktop App..."
+        bash scripts/launch_gui_desktop.sh "$@"
+        ;;
+    install-shortcut)
+        # デスクトップ上に監視GUIショートカットを作成します
+        echo "🔗 Installing 24H365D Autonomous Ops GUI Desktop Shortcut..."
+        bash scripts/install_desktop_shortcut.sh "$@"
+        ;;
     unlock-worktrees)
         echo "🔓 Releasing branch locks on all secondary worktrees (detaching HEAD)..."
         git worktree list --porcelain | grep '^worktree ' | cut -d' ' -f2- | tail -n +2 | while read -r wt; do
@@ -56,6 +66,8 @@ case "$COMMAND" in
         echo "  ./dev.sh npm <args>       - Run npm inside container"
         echo "  ./dev.sh marp <args>      - Run marp inside container"
         echo "  ./dev.sh daemon [args]    - Run 24H365D autonomous orchestrator daemon with host CLI agent"
+        echo "  ./dev.sh gui-app          - Launch 24H365D Ops GUI in desktop app mode"
+        echo "  ./dev.sh install-shortcut - Create desktop shortcut icon for 24H365D Ops GUI"
         echo "  ./dev.sh unlock-worktrees - Release branch locks across worktrees for IDE checkout"
         ;;
 esac

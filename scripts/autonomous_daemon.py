@@ -2020,6 +2020,12 @@ def run_master_orchestrator_daemon(
 ) -> Dict[str, Any]:
     # 停止シグナル受信フラグを保持する辞書を定義します
     stop_flag = {"stop": False}
+    # GUI制御用の停止シグナルファイルパスを決定します
+    stop_signal_path = (
+        state_json_path.parent / "daemon.stop.signal"
+        if state_json_path is not None
+        else (repo_root / "docs" / "reports" / "daemon.stop.signal")
+    )
 
     # SIGINT/SIGTERM 受信時にグレースフル停止させるハンドラ関数です
     def _handle_signal(signum: int, _frame: Any) -> None:
@@ -2086,6 +2092,16 @@ def run_master_orchestrator_daemon(
 
     # 停止要求または最大反復回数に達するまで24H365D常駐ループを回します
     while not stop_flag["stop"]:
+        # 停止シグナルファイルが存在する場合はグレースフル停止へ移行します
+        if stop_signal_path.is_file():
+            # 停止フラグを立てます
+            stop_flag["stop"] = True
+            # 停止シグナルファイルを削除します
+            stop_signal_path.unlink(missing_ok=True)
+            # 停止検知ログを出力します
+            _emit_daemon_log("[DAEMON SIGNAL] 停止シグナルファイルを検知しました。安全に終了します...", verbose=verbose)
+            # ループを抜けます
+            break
         # 最大反復回数が指定されており到達した場合はループを終了します
         if max_iterations is not None and iteration >= max_iterations:
             # ループを抜けます
@@ -2200,8 +2216,26 @@ def run_master_orchestrator_daemon(
                     verbose=verbose,
                     now_jst=cycle_now,
                 )
-                # 指定秒数待機します
-                time.sleep(poll_interval_seconds)
+                # 停止シグナルへ即応するため0.5秒刻みで待機します
+                remaining_wait = float(poll_interval_seconds)
+                # 残り待機時間がある間ループします
+                while remaining_wait > 0 and not stop_flag["stop"]:
+                    # 停止シグナルファイルを検知した場合は直ちに待機を打ち切ります
+                    if stop_signal_path.is_file():
+                        # 停止フラグを立てます
+                        stop_flag["stop"] = True
+                        # シグナルファイルを削除します
+                        stop_signal_path.unlink(missing_ok=True)
+                        # 停止検知ログを出力します
+                        _emit_daemon_log("[DAEMON SIGNAL] 待機中に停止シグナルファイルを検知しました。安全に終了します...", verbose=verbose)
+                        # 待機ループを抜けます
+                        break
+                    # 最大0.5秒ずつスリープします
+                    step_sec = min(0.5, remaining_wait)
+                    # 指定秒数待機します
+                    time.sleep(step_sec)
+                    # 残り待機時間を減算します
+                    remaining_wait -= step_sec
 
     # デーモン終了ログをコンソールへリアルタイム出力します
     _emit_daemon_log(

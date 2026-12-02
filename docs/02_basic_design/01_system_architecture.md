@@ -2,9 +2,9 @@
 id: DOC-BD-001
 title: システム方式設計書
 doc_type: basic_design
-version: 1.7.0
+version: 1.8.0
 status: Approved
-date: 2026-12-01
+date: 2026-12-02
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -38,6 +38,7 @@ tags:
 | 1.5.0 | 2026-11-30 | PBI-027 | ADR-008へのフルHD常時表示コックピット＋オンデマンドドロワーUX方式の追記（Approved） |
 | 1.6.0 | 2026-11-30 | PBI-027 | ADR-008へのApple/Linear風ミニマル計器盤カンバンUX方式の反映（Approved） |
 | 1.7.0 | 2026-12-01 | PBI-027 | ADR-008へのLiquid Glassデザイン言語およびSIL OFL 1.1商用利用可能日本語フォント（`IBM Plex Sans JP` / `IBM Plex Mono`）選定追記（Approved） |
+| 1.8.0 | 2026-12-02 | PBI-028 | Web App Manifest・OS別ワンクリックランチャーおよびハイブリッドGUI管理デーモン制御方式（ADR-010）の追加（Approved） |
 
 # 2 システム構成
 
@@ -228,3 +229,14 @@ flowchart TB
 | 判断 | 確定済み仕様: ASM-002 / ASM-003 GUIサーバーは `127.0.0.1:8787` へのループバックバインド・Origin/CSRF検証・任意環境変数トークン（`AUTONOMOUS_GUI_TOKEN`）を標準とする。また実行環境監視モジュール（`PRG-AUT-005`）で環境3区分を識別した上で4層境界検査（1. Worktree外パス参照検知、2. Docker隔離整合性検知、3. 危険コマンド・権限昇格パターン検知、4. 事前アカウント検証ゲート違反検知）を実施し、意図的な `local` 検証モード設定時を除き逸脱時は `ESCAPE_DETECTED` として該当ワーカーを即時停止・隔離する |
 | 代替案 | コンテナ外ホストOSプローブによる特権監視または無認証 `0.0.0.0` 全開放バインド |
 | 影響 | ホスト権限や特権コンテナを要求せずにDockerサンドボックス内の境界逸脱を可視化・自動遮断し、正当な `local` テスト実行時の誤検知隔離も防止できる |
+
+## 3.10 ADR-010 Web App Manifest・OS別ワンクリックランチャーおよびハイブリッドGUI管理デーモン制御方式
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `REQ-FNC-015` `REQ-NFR-009` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 背景 | 24H365D自律開発デーモンおよび監視GUIをCLI操作なしで心理的ハードル低く使い始めるため、ネイティブアプリ化（Electron/Tauri/PyQt）による端末・クラウド拡張性の喪失を避けつつ、デスクトップアイコン1クリック起動とGUIからのデーモン開始・終了制御を実現する必要があった |
+| 判断 | 確定済み仕様: ASM-005 / ASM-006 / ASM-007 / ASM-008 既存ゼロビルドWeb SPA資産へWeb App Manifest（`gui/manifest.json`）とSVG/PNG/ICOアイコンを統合し、OS別ワンクリックランチャー（Windows `.lnk`・PowerShell/VBS、macOS `.command`、Linux `.desktop`）でGUIサーバーのヘルスチェック・自動起動・Chrome/Edge `--app` モード起動を行う。また実行基盤はハイブリッド方式（案1）を採用し、デスクトップランチャー既定時はホスト側GUIコントロールプレーンがホスト導入済みCLI（`agy`・`claude`・`gh`・`ollama`）を呼び出しつつDoD検証をDockerコンテナ内へ橋渡しし、Dockerコンテナ単体起動や将来クラウド配置時はコンテナ内プロセス管理とプリフライト診断・シミュレーション試験モード切替を案内する。さらにGUIバックエンドはホワイトリスト検証済みオプションのみを `shell=False` で起動・PID排他ロック管理し、GUIウィンドウ閉鎖後もバックグラウンドで24H365D稼働を継続する |
+| 代替案 | Electron/Tauriによるネイティブアプリ化（クラウド・他端末展開の拡張性を放棄するため却下）、またはDockerコンテナ内専用化（ホスト側 `agy` CLI を直接起動できないため不採用） |
+| 影響 | 既存のWeb SPA資産・Docker環境・クラウド配置拡張性を100%保持したまま、デスクトップアイコン1クリック起動とGUI完結のデーモン開始・安全終了を提供できる |
