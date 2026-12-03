@@ -92,21 +92,27 @@ All new feature development (`feature`), enhancements (`enhancement`), and bug f
 
 ```mermaid
 flowchart LR
-    P0["0. PBI起票・解析<br>(docs/backlog/PBI-xxx.md)"] --> P1["1. 要件差分反映<br>(Requirements Diff)"]
-    P1 --> P2["2. 方式設計差分反映<br>(Architecture Diff)"]
-    P2 --> P3["3. 詳細設計差分反映<br>(Detail Design Diff)"]
-    P3 -->|PBI設計差分ゲート| P4["4. 実装<br>(Implementation)"]
-    P4 --> P5["5. テスト・RTM更新<br>(Testing & RTM Audit)"]
-    P5 -.->|PBI↔REQ↔MOD↔TEST検証| P0
+    P0["0. Stage A: PBI起票・解析<br>[A-Plan]"] --> P1["1. 要件定義差分<br>[B1-Req]"]
+    P1 --> P2["2. 方式設計差分<br>[B2-Arch]"]
+    P2 --> P3["3. 詳細設計差分<br>[B3-Detail]"]
+    P3 -->|PBI設計差分ゲート| P4["4. 実装・ビルド<br>[B4-Impl]"]
+    P4 --> P5["5. テスト作成・実行<br>[B5-Test]"]
+    P5 --> P6["6. RTM更新・完了<br>[B6-RTM]"]
+    P6 -.->|PBI↔REQ↔MOD↔TEST検証| P0
 ```
 
 > [!IMPORTANT]
 > **Stage A → Stage B 移行ゲート分岐（手動開発 vs 24H365D自律デーモン）**:
 > - **手動開発モード（対話セッションでの「Issue #xxx に対応せよ」等の依頼時）**:
 >   1. Stage A（ブランチ是正 ＋ `docs/backlog/todo/PBI-xxx_*.md` 起票）を完了したら、**起票セッションとは分離された別コンテキストの独立セッション（`invoke_subagent` 等）および Docker 内 `autonomous_dev_loop.py review-gate` による補助レビュー**を実施する。
->   2. 独立レビュー結果を**人間レビューの補助情報**として添えた上で人間に PBI レビューを依頼し、**必ずツール実行を停止する**。独立レビューが `PASS` であっても、**人間から明示的な承認指示（「問題ない」「Stage Bへ進め」等）を受領するまで Stage B（Step 1〜5）へ絶対に進まないこと**。
+>   2. 独立レビュー結果を**人間レビューの補助情報**として添えた上で人間に PBI レビューを依頼し、**必ずツール実行を停止する**。独立レビューが `PASS` であっても、**人間から明示的な承認指示（「問題ない」「Stage Bへ進め」等）を受領するまで Stage B（フェーズ 1〜6）へ絶対に進まないこと**。
 > - **24H365D自律デーモンモード（`scripts/autonomous_daemon.py` / `run-daemon` 実行時）**:
 >   - 作業工程は手動時と完全に同一としつつ、この場合のみ Stage A→Stage B 移行を独立審査エージェント（`ROLE-ARCH` による `evaluate_stage_a_to_b_gate`）が人間の明示的指示なしで判定・進行する。24H365D時の DoD（`npm run build`, `unittest`, `verify_rtm.py`）は現状のまま不変とし、AIの自律作業上限は **PR作成（またはPRドラフト生成）まで**、最終的な `main` マージは必ず人間の判断とする。
+>
+> **生成AI運用時の7区分コミットタイミング・メッセージ規格 (`.githooks/commit-msg`)**:
+> - **タイミング**: Stage A→B ゲート到達時（`[A-Plan]`）および Stage B 各フェーズ完了時（`[B1-Req]`, `[B2-Arch]`, `[B3-Detail]`, `[B4-Impl]`, `[B5-Test]`, `[B6-RTM]`）に、1フェーズにつき1コミットを実行する。Stage A レビュー指摘の反映時は `git commit --amend` を行わず追加の `[A-Plan]docs: ...` コミットを作成する。
+> - **書式**: 1行目件名を `[{タイミング記号}]{性質記号}: {コミット概要日本語}` とする（性質記号: `feat` / `fix` / `docs` / `refactor` / `test` / `chore`、`]` 直後の空白・スコープ表記なし）。変更がないタイミングでは `[{タイミング記号}]chore: N/A {変更がない理由の説明}` として `git commit --allow-empty` で空コミットを作成する。
+> - **機械検証と2層分離**: `.githooks/commit-msg` が規約適合を検査する（`Merge ` / `Revert ` は自動通過、外部コントリビューターの手動作業時は `SKIP_COMMIT_MSG_CHECK=1` で回避可能、生成AI運用時は回避禁止）。
 >
 > **PBI駆動・実装前設計書差分レビュー強制原則 (PBI Pre-Implementation Design Gate)**:
 > **実装コード（`src/`, `pptx_converter/`, `themes/`, `marp.config.js`）の変更は、対象となる `PBI-xxx.md` が存在し、かつそのPBIに対応する詳細設計書（`docs/03_detail_design/` または `docs/legacy/templates/05_software_design.md`）の差分更新が完了している場合のみ許可する。**
@@ -173,12 +179,12 @@ Antigravity 2.0 はタスクごとに独立した Git Worktree を作成して�
    - ディレクトリパスにおける `/` の制約を考慮し、Worktreeディレクトリ名はブランチ名のスラッシュをアンダースコアに置換した `{作業種別}_{アカウント名またはAI名}_issue-{issue番号}_{作業説明ケバブケース}` をファイルシステム安全な標準形式とする。
 
 ### 5.2 タスク完了プロトコル (Task Completion Protocol) & Worktree 連携統制
-1. **Git コミットの一元化**:
-   - 変更・新規作成したすべてのファイルを適切なコミットメッセージでコミットする。
+1. **Git コミットの一元化（7区分規約遵守）**:
+   - Stage A→B ゲート到達時（`[A-Plan]`）および Stage B 各フェーズ完了時（`[B1-Req]`〜`[B6-RTM]`）に、`[{タイミング記号}]{性質記号}: {コミット概要日本語}` 形式（変更なし時は `chore: N/A {理由}` の `--allow-empty` 空コミット）で各1コミットを作成する。
    - コミットはエージェント側のホスト環境（Worktree）から行い、コンテナ内と二重にコミットを作らない。
 
 2. **Worktree ブランチ排他ロックの即座解放 (最重要)**:
-   - Git の仕様により「1つのブランチは同時に2つ以上の Worktree でチェックアウトできない」ため、コミット完了後、**必ず自身の Worktree の HEAD をデタッチ（`git checkout --detach`）すること**。
+   - Git の仕様により「1つのブランチは同時に2つ以上の Worktree でチェックアウトできない」ため、Stage A 停止中は Worktree をデタッチせず維持し、Stage B 最終フェーズ（`[B6-RTM]`）のコミット完了後、**必ず自身の Worktree の HEAD をデタッチ（`git checkout --detach`）すること**。
    - これにより、ユーザーが Antigravity IDE（メインリポジトリ / DevContainer）側で即座に作業ブランチ（`git checkout <branch>`）をチェックアウトして成果物を確認・検証できるようになる。
    - デタッチ後もコミットやブランチ実体は完全に保持され、一切のデータ損失は発生しない。
 

@@ -2,9 +2,9 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.12.0
+version: 1.13.0
 status: Approved
-date: 2026-12-02
+date: 2026-12-03
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -44,6 +44,7 @@ tags:
 | 1.10.0 | 2026-11-29 | PBI-027 | 24H365D運用監視GUIサーバー（PRG-AUT-004, FN-AUT-008〜FN-AUT-010）および実行環境隔離監視モジュール（PRG-AUT-005, FN-AUT-011〜FN-AUT-012）の追加（Approved） |
 | 1.11.0 | 2026-12-01 | PBI-027 | リポジトリ全関数のプログラム仕様全量列挙（PRG-AUT-006および全補助関数FN-SRV/FN-ENG/FN-PPT/FN-DOC/FN-AUT）を追記 |
 | 1.12.0 | 2026-12-02 | PBI-028 | デーモンライフサイクル管理モジュール（PRG-AUT-007, FN-AUT-087〜092）、デスクトップランチャー（PRG-AUT-008, FN-AUT-093〜098）、およびSPA制御関数（FN-AUT-099〜102）を追加（Approved） |
+| 1.13.0 | 2026-12-03 | PBI-029 | PRG-SKL-001への7区分コミットタイミング・コミットメッセージ規格およびcommit-msgフック検証論理の追加 |
 
 # 2 プログラム
 
@@ -1528,7 +1529,7 @@ tags:
 | 上位ID | [[01_software_structure_design#2.6 MOD-SKL-001 GitHub運用支援スキル体系|MOD-SKL-001]] |
 | 状態 | Approved |
 | 後継ID | なし |
-| 実装ファイル | `.agents/skills/github-workflows/SKILL.md`, `.agents/skills/marp-slides/SKILL.md`, `.agents/skills/marp-slides/references/slide_patterns.md`, `.agents/skills/marp-slides/examples/sample_deck_payload.json`, `prompts/mcp_slide_generator.md` |
+| 実装ファイル | `.agents/skills/github-workflows/SKILL.md`, `.agents/skills/marp-slides/SKILL.md`, `.agents/skills/marp-slides/references/slide_patterns.md`, `.agents/skills/marp-slides/examples/sample_deck_payload.json`, `prompts/mcp_slide_generator.md`, `.githooks/commit-msg`, `.githooks/pre-commit`, `.agents/skills/ipa-pbi-orchestrator/SKILL.md`, `.agents/rules/ipa-process-gate.md`, `AGENTS.md`, `GEMINI.md` |
 | 所属モジュール | `MOD-SKL-001` |
 
 ### 2.5.1 スキル処理手順仕様
@@ -1556,6 +1557,13 @@ tags:
 1. 各スライド内部では「1スライド1主張（One Slide, One Message）」および「本文・図表による主張の補足」を維持する。
 2. 連続するページ $N$ とページ $N+1$ の間において、ページ $N$ の主張（`claim`）と本文（`bodyContent` / `twoColumns` / `imageGrid`）を見た聴衆が次に抱く疑問（Implicit Listener Question）を特定する。
 3. 次ページ（ページ $N+1$）のメッセージ（`claim`）を、特定した前ページの聴衆疑問に対する直接の回答（Answer）として記述し、資料冒頭から最終ページまで「結論 → 聴衆の疑問 → 次ページの回答（主張） → 新たな疑問 → 次ページの回答」という論理的Q&A連鎖（Narrative Flow）を構築する。
+
+#### 2.5.1.6 コミットタイミング・コミットメッセージ規格およびフック検証論理
+1. 生成AIによる作業用ブランチへのコミットタイミングを `[A-Plan]`（Stage A→Bゲート到達時）、`[B1-Req]`（要件定義差分完了時）、`[B2-Arch]`（方式設計差分完了時）、`[B3-Detail]`（詳細設計差分完了時）、`[B4-Impl]`（実装・ビルド検証完了時）、`[B5-Test]`（テスト作成・実行完了時）、`[B6-RTM]`（RTM更新・完了時）の7区分とし、1フェーズにつき1コミットを実行する。
+2. コミットメッセージ1行目件名の正規表現を `^\[(A-Plan|B1-Req|B2-Arch|B3-Detail|B4-Impl|B5-Test|B6-RTM)\](feat|fix|docs|refactor|test|chore): (.+)$` と定義する（`]` 直後に空白を置かず、スコープ表記を省略する。2行目以降のBodyおよびFooterは許容する）。
+3. 変更が存在しないタイミングでは性質記号を `chore` に固定し、概要を `N/A {変更がない理由の説明}`（`^N/A[[:space:]]+[^[:space:]]`）として `git commit --allow-empty` で空コミットを作成する。
+4. `.githooks/commit-msg` は、`SKIP_COMMIT_MSG_CHECK=1`（外部コントリビューター向け回避手段）または `Merge ` / `Revert ` で始まる1行目を終了コード `0` で通過させ、上記正規表現および `N/A` 検証を満たさないメッセージを非ゼロ終了コード（`1`）で拒否する。
+5. Stage Aレビュー指摘反映時は履歴改変（`git commit --amend`）を行わず追加の `[A-Plan]docs: ...` コミットを作成し、Stage A停止中はWorktreeをデタッチせず `[B6-RTM]` コミット後に `git checkout --detach` を実行する。24H365D自律デーモンワーカーのプロンプトテンプレートにも同一の7区分コミット規約を組み込む。
 
 ## 2.6 PRG-DOC-001 設計図書構文検査器
 | 項目 | 内容 |

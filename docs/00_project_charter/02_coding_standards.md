@@ -2,9 +2,9 @@
 id: DOC-GOV-002
 title: コーディング規約
 doc_type: standard
-version: 1.0.0
+version: 1.1.0
 status: Approved
-date: 2026-11-04
+date: 2026-12-03
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -32,6 +32,7 @@ tags:
 | 版 | 日付 | 起因PBI | 変更概要 |
 | :--- | :--- | :--- | :--- |
 | 1.0.0 | 2026-11-04 | PBI-016 | 規約 DOC-GOV-003 準拠への再編 |
+| 1.1.0 | 2026-12-03 | PBI-029 | 2.1 命名規則へ生成AI運用時の7区分コミットメッセージ規約を追記 |
 
 # 2 共通規約
 
@@ -49,6 +50,8 @@ tags:
 | MCPツール名 | `snake_case` | `generate_slide_deck` |
 | Gitブランチ名 | `{種別}/{アカウントまたはAI名}/issue-{番号}/{説明}` | `feat/antigravity-2.0/issue-2/github-standard-templates` |
 | Worktreeディレクトリ名 | `{種別}_{アカウントまたはAI名}_issue-{番号}_{説明}` | `fix_antigravity-2.0_issue-8_worktree-branch-naming-compliance` |
+| コミットメッセージ（生成AI通常） | `[{A-Plan\|B1-Req\|B2-Arch\|B3-Detail\|B4-Impl\|B5-Test\|B6-RTM}]{feat\|fix\|docs\|refactor\|test\|chore}: {概要日本語}` | `[B4-Impl]feat: commit-msgフックを新規実装` |
+| コミットメッセージ（変更なし） | `[{A-Plan\|B1-Req\|B2-Arch\|B3-Detail\|B4-Impl\|B5-Test\|B6-RTM}]chore: N/A {変更がない理由の説明}` | `[B2-Arch]chore: N/A 変更不要のため方式設計の更新なし` |
 
 ## 2.2 コメント規則
 1. **全行直上平易コメント規則**:

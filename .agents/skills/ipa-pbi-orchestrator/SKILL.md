@@ -60,23 +60,24 @@ description: >-
 
 ```mermaid
 flowchart LR
-    subgraph StageA ["Stage A: PBI起票・独立補助レビュー・人間承認ゲート"]
+    subgraph StageA ["Stage A: PBI起票・独立補助レビュー・人間承認ゲート [A-Plan]"]
         U1["ユーザー指示:<br>『Issue #xxx に対応せよ』"] --> P0["PBI作成<br>(todo/PBI-xxx.md)"]
         P0 --> R0["独立セッション補助レビュー<br>(別サブエージェント + review-gate)"]
-        R0 --> U2["人間レビュー依頼 & 強制停止<br>(自動移行禁止)"]
+        R0 --> U2["人間レビュー依頼 & 強制停止<br>(承認後に [A-Plan] コミット)"]
     end
 
-    subgraph StageB ["Stage B: PBIオーケストレーション実行フェーズ"]
+    subgraph StageB ["Stage B: PBIオーケストレーション実行フェーズ [B1-Req]〜[B6-RTM]"]
         U2 -->|『問題ない。設計・実装・テストまで完了させよ』| S0["Input解析 & in_progress移動"]
-        S0 --> S1["Step 1: 要件反映 (REQ-*)"]
-        S1 --> S2["Step 2: 設計差分反映 (MOD-*)"]
-        S2 --> S3["Step 3: 規約準拠実装 & Build"]
-        S3 --> S4["Step 4: テスト作成・実行 (TEST-*)"]
-        S4 --> S5["Step 5: RTM更新・verify_rtm.py・done移動"]
+        S0 --> S1["Phase 1: 要件反映<br>[B1-Req] コミット"]
+        S1 --> S2["Phase 2: 方式設計差分<br>[B2-Arch] コミット"]
+        S2 --> S3["Phase 3: 詳細設計差分<br>[B3-Detail] コミット"]
+        S3 --> S4["Phase 4: 実装 & Build<br>[B4-Impl] コミット"]
+        S4 --> S5["Phase 5: テスト作成・実行<br>[B5-Test] コミット"]
+        S5 --> S6["Phase 6: RTM・done移動<br>[B6-RTM] コミット & detach"]
     end
 ```
 
-### Stage A: Issue・要求からのPBI起票・独立補助レビュー・承認ゲートフェーズ
+### Stage A: Issue・要求からのPBI起票・独立補助レビュー・承認ゲートフェーズ (`[A-Plan]`)
 ユーザーから「Issue #xxx に対応せよ」または機能要望が提示された場合（手動開発モード）、または24H365D自律ループによりIssueが選定された場合：
 0. **タスク開始時プロトコル（ブランチ自動検査・是正）**:
    セッション開始時、必ず現在のブランチ名（`git branch --show-current`）を確認する。Antigravity 2.0 等の自動採番による規約外ブランチ名（`resolve_issue_xxx` 等）の場合、直ちに `git branch -m <compliant_branch_name>`（例: `fix/antigravity-2.0/issue-8/worktree-branch-naming-compliance`）を実行して是正してからPBI起票を行う。
@@ -85,66 +86,68 @@ flowchart LR
 2. **独立セッションによる補助レビュー（手動開発モード時）**:
    手動開発モードでは人間への提示前に、起票セッションとはコンテキストを分離した独立セッション（Antigravity 2.0 では `invoke_subagent` による独立レビュアーサブエージェント）を起動し、さらに Docker 内で `autonomous_dev_loop.py review-gate --pbi docs/backlog/todo/PBI-xxx_*.md --drafter ROLE-PM --reviewer ROLE-ARCH` を実行する。指摘があれば Stage A 内で是正する。
 3. **【強制停止ゲート】人間へのレビュー依頼（手動開発モード時）**:
-   手動開発モードでは、作成した PBI と独立セッションの補助レビュー結果を人間レビューの補助情報として提示し、**ここで必ずツール実行を停止して人間の承認待ちとする**。独立セッションが `PASS` を返した場合であっても、人間から「問題ない。Stage B まで完了させよ」等の明示的な移行許可を受領するまで Stage B（第4章 Step 1〜5）へ絶対に進まない。
+   手動開発モードでは、作成した PBI と独立セッションの補助レビュー結果を人間レビューの補助情報として提示し、**ここで必ずツール実行を停止して人間の承認待ちとする**（Stage A 停止中は Worktree デタッチを行わない）。独立セッションが `PASS` を返した場合であっても、人間から「問題ない。Stage B まで完了させよ」等の明示的な移行許可を受領するまで Stage B（第4章 Phase 1〜6）へ絶対に進まない。また、レビュー指摘で PBI を修正した後に Stage A→B ゲートへ到達した際も、`git commit --amend` は使用せず追加の `[A-Plan]docs: ...` コミットを作成する。
 4. **24H365D自律運用時のマルチエージェントStage A→Stage B移行ゲート審査（例外ルート）**:
-   `scripts/autonomous_daemon.py`（または `autonomous_dev_loop.py run-daemon`）による24H365D自律開発運用時のみ、作業工程は手動時と同一のまま、Stage AからStage Bへの移行ゲートの判断を**起票エージェント（`pbi-drafter-agent` / `ROLE-PM`）とは異なる独立した厳格なレビュアーエージェント（`stage-gate-reviewer-agent` / `ROLE-ARCH`）**が実施し、`PASS` 時のみ人間の明示的指示なしでStage Bへ移行する（自己承認は `ERR-VAL-005` で拒否、未承認 `ASM-NNN` 時は `ESCALATE` として日報へ計上）。なお、24H365D時の DoD（`npm run build`, `unittest`, `verify_rtm.py`）は現状のまま不変とし、AIの自律作業上限は PR（または PR ドラフト）まで、最終的な `main` マージは必ず人間の判断とする。
+   `scripts/autonomous_daemon.py`（または `autonomous_dev_loop.py run-daemon`）による24H365D自律開発運用時のみ、作業工程は手動時と同一のまま、Stage AからStage Bへの移行ゲートの判断を**起票エージェント（`pbi-drafter-agent` / `ROLE-PM`）とは異なる独立した厳格なレビュアーエージェント（`stage-gate-reviewer-agent` / `ROLE-ARCH`）**が実施し、`PASS` 時のみ人間の明示的指示なしで `[A-Plan]` コミット後に Stage B へ移行する（自己承認は `ERR-VAL-005` で拒否、未承認 `ASM-NNN` 時は `ESCALATE` として日報へ計上）。なお、24H365D時の DoD（`npm run build`, `unittest`, `verify_rtm.py`）は現状のまま不変とし、AIの自律作業上限は PR（または PR ドラフト）まで、最終的な `main` マージは必ず人間の判断とする。
 5. **定型テンプレートによる日報（1日3回）・週報（毎週水曜16:00）の発行**:
    - **日報**: 毎日 `07:30`（朝刊）、`11:50`（昼刊）、`18:00`（夕刊）の3回、必ず正本テンプレート `docs/templates/tpl_96_daily_report.md` を用いてメンテナー向けに生成する（`scripts/generate_reports.py`）。
    - **週報**: 毎週水曜日 `16:00` に日報と併せて、必ず正本テンプレート `docs/templates/tpl_97_weekly_report.md` を用いてプロジェクトとりまとめ（メンテナーの上司層）向けに生成する。週報は細かな実装詳細ではなく「何が課題または先週からの宿題で、どのような解決を行って、結果がどうで、新たな宿題事項はいつまでの何なのか」が一目でわかる構成とする。
 
 ### Stage B: 承認後の一気通貫オーケストレーション実行フェーズ
-- **手動開発モード**: ユーザーから「問題ない。設計・実装・テストまで完了させよ」等の**明示的な承認指示を受領した場合のみ**、次節（第4章）の **Input解析およびStep 1〜Step 5** を順序通りに実行する。
-- **24H365D自律デーモンモード**: 独立審査エージェント（`ROLE-ARCH`）が `PASS` と判定した場合のみ、`stage_b` ワーカーを起動して第4章を実行する。
+- **手動開発モード**: ユーザーから「問題ない。設計・実装・テストまで完了させよ」等の**明示的な承認指示を受領した場合のみ**、Stage A の成果物を `[A-Plan]` コミット（`[A-Plan]docs: ...`）として確定した上で、次節（第4章）の **Phase 1〜Phase 6** を順序通りに実行し、各フェーズ完了ごとに1コミットを作成する。
+- **24H365D自律デーモンモード**: 独立審査エージェント（`ROLE-ARCH`）が `PASS` と判定した場合のみ、`[A-Plan]` コミット後に `stage_b` ワーカーを起動して第4章を実行する。
 
 ---
 
-## 4. オーケストレーターの実行フロー定義（必須手順）
+## 4. オーケストレーターの実行フロー定義（必須手順・7区分コミット連動）
+
+> **コミット規約**: すべてのフェーズ完了時に `[{タイミング記号}]{性質記号}: {コミット概要日本語}`（性質記号: `feat` / `fix` / `docs` / `refactor` / `test` / `chore`）で1コミットを作成する。変更が0件のフェーズは `[{タイミング記号}]chore: N/A {変更がない理由の説明}` として `git commit --allow-empty` を実行する。
 
 ### 0. Input解析（着手・ステータス遷移）
 1. 指定された `PBI-xxx.md` を読み込み、YAML Frontmatterの `type`（`feature` / `enhancement` / `bugfix`）、優先度、およびセクション3の「受け入れ基準（AC）」を解析する。
 2. Frontmatterの `status` を `"designing"` に更新し、ファイルを `docs/backlog/todo/` から `docs/backlog/in_progress/` へ移動する。
 
-### Step 1: 要件反映 (`ipa-requirements-analyst` 基準)
+### Phase 1 (`[B1-Req]`): 要件反映 (`ipa-requirements-analyst` 基準)
 1. `type: "feature"` または `"enhancement"` の場合：
    - PBIのユーザーストーリーと受け入れ基準（AC）をマスターの要件定義書（`docs/01_requirements/01_requirements_specification.md`）へ差分追記または更新する。
    - 新規または更新対象の要件ID（`REQ-FNC-*` / `REQ-NFR-*`）を確定する。
 2. `type: "bugfix"` の場合：
    - 修正対象が本来満たすべき既存の要件ID（`REQ-*`）を特定する。
-3. 確定した `REQ-*` IDをPBIファイルのFrontmatter（`related_req_ids`）および「5. 実行ログ・トレーサビリティ記録」に記録する。
+3. 確定した `REQ-*` IDをPBIファイルのFrontmatter（`related_req_ids`）および「5. 実行ログ・トレーサビリティ記録」に記録し、完了時に `[B1-Req]` コミットを作成する。
 
-### Step 2: 設計差分反映 (`ipa-system-architect` & `ipa-detail-designer` 基準)
-1. `type: "feature"` の場合：
-   - 方式設計書（`docs/02_basic_design/`）に外部I/F（`EXT-*`）やエラーコード一覧（末尾の未定義エラー受け皿含む）の差分を追記する。
-   - 詳細設計書（`docs/03_detail_design/`）にデータモデル・モジュール定義（`MOD-*`）・内部関数（`FN-*`）・単体テスト観点の差分を追記する。
-2. `type: "enhancement"` の場合：
-   - 影響を受ける方式設計書・詳細設計書の該当セクションのみ差分を更新し、対象 `MOD-*` IDを特定する。
-3. `type: "bugfix"` の場合：
-   - 原因特定と詳細設計書（`MOD-*`）との乖離確認を実施し、必要に応じて詳細設計書のエッジケース記述を補正する（方式設計はスキップ可）。
-4. 対象モジュールID（`MOD-*`）をPBIファイルのFrontmatter（`related_mod_ids`）および「5. 実行ログ・トレーサビリティ記録」に記録する。
+### Phase 2 (`[B2-Arch]`): 方式設計差分反映 (`ipa-system-architect` 基準)
+1. `type: "feature"` または `"enhancement"`（外部I/Fまたは方式変更あり）の場合：
+   - 方式設計書（`docs/02_basic_design/`）に機能の振る舞い・外部I/F（`EXT-*`）・エラーコード一覧（末尾の未定義エラー受け皿含む）の差分を追記し、`[B2-Arch]` コミットを作成する。
+2. `type: "bugfix"` または方式設計への変更不要時：
+   - 方式設計への変更がないことを確認し、`[B2-Arch]chore: N/A {変更がない理由の説明}` として `git commit --allow-empty` を実行する。
 
-### Step 3: 実装 (`ipa-detail-designer` 実装統制基準)
-1. **PBI駆動ゲート確認**: 対象 `PBI-xxx.md` が存在し、かつStep 2までの詳細設計書の差分更新が完了していることを確認する。
+### Phase 3 (`[B3-Detail]`): 詳細設計差分反映 (`ipa-detail-designer` 基準)
+1. 詳細設計書（`docs/03_detail_design/`）にデータモデル・モジュール定義（`MOD-*`）・内部関数（`FN-*`）・単体テスト観点の差分を追記する（`bugfix` 時は原因特定と詳細設計書の乖離確認・エッジケース補正を実施）。
+2. 対象モジュールID（`MOD-*`）をPBIファイルのFrontmatter（`related_mod_ids`）および「5. 実行ログ・トレーサビリティ記録」に記録し、完了時に `[B3-Detail]` コミットを作成する。
+
+### Phase 4 (`[B4-Impl]`): 実装・ビルド検証 (`ipa-detail-designer` 実装統制基準)
+1. **PBI駆動ゲート確認**: 対象 `PBI-xxx.md` が存在し、かつ Phase 3 までの詳細設計書の差分更新が完了していることを確認する。
 2. PBIファイルのFrontmatterの `status` を `"implementing"` に変更する。
 3. 更新された詳細設計書および `@[docs/00_project_charter/02_coding_standards.md](../../../docs/00_project_charter/02_coding_standards.md)`（**全行直上平易コメント規則**）を100%遵守してソースコードを実装・修正する。
-4. Dockerコンテナ内でビルド検証を実行し、コンパイルエラーが **0件** であることを確認する：
+4. Dockerコンテナ内でビルド検証を実行し、コンパイルエラーが **0件** であることを確認した上で `[B4-Impl]` コミットを作成する：
    ```bash
    docker compose run --rm app npm run build
    ```
 
-### Step 4: テスト・検証 (`ipa-qa-engineer` 基準)
+### Phase 5 (`[B5-Test]`): テスト作成・実行 (`ipa-qa-engineer` 基準)
 1. PBIファイルのFrontmatterの `status` を `"testing"` に変更する。
-2. PBIの「受け入れ基準（AC-1, AC-2, ...）」を100%網羅するテスト仕様（`TEST-UT-*`, `TEST-IT-*`, `TEST-ST-*`）をマスターのテスト仕様書（`docs/04_test/01_test_specification.md` 等）へ差分追記し、テストコードの作成およびDockerコンテナ内での検証を実行する。
-3. テスト仕様書の数値サマリー表（計画/実測/合格件数/消化率100%）を最新の実測値に更新する。
-4. 追加・更新した `TEST-*` IDをPBIファイルのFrontmatter（`related_test_ids`）および「5. 実行ログ・トレーサビリティ記録」に記録し、PBI内の全 `[ ] AC-*` チェックボックスを `[x]` に更新する。
+2. PBIの「受け入れ基準（AC-1, AC-2, ...）」を100%網羅するテスト仕様（`TEST-UT-*`, `TEST-IT-*`, `TEST-ST-*`）をマスターのテスト仕様書（`docs/04_test/01_test_specification.md`）へ差分追記し、テストコードの作成およびDockerコンテナ内での検証を実行する。
+3. テスト成績書（`docs/04_test/02_test_report.md`）の数値サマリー表（計画/実測/合格件数/消化率100%）を最新の実測値に更新する。
+4. 追加・更新した `TEST-*` IDをPBIファイルのFrontmatter（`related_test_ids`）および「5. 実行ログ・トレーサビリティ記録」に記録し、PBI内の全 `[ ] AC-*` チェックボックスを `[x]` に更新した上で `[B5-Test]` コミットを作成する。
 
-### Step 5: RTM更新と完了 (`ipa-traceability-validator` 基準)
+### Phase 6 (`[B6-RTM]`): RTM更新と完了 (`ipa-traceability-validator` 基準)
 1. 要件追跡マトリクス（`docs/05_traceability/01_traceability_matrix.md`）の該当行に `PBI_ID`（`PBI-xxx`）、`REQ-*`, `MOD-*`, `TEST-*` の対応を追記・更新する。
 2. PBIファイルのFrontmatterの `status` を `"done"` に変更し、ファイルを `docs/backlog/in_progress/` から `docs/backlog/done/` へ移動する。
 3. Dockerコンテナ内で自動検証スクリプト `verify_rtm.py` を実行し、`PBI-xxx` ↔ `REQ-xxx` ↔ `MOD-xxx` ↔ `TEST-xxx` の双方向追跡性が完全に取れていること（断絶 **0件**、Exit Code `0`）を確認する：
    ```bash
    docker compose run --rm app python3 .agents/skills/ipa-traceability-validator/scripts/verify_rtm.py
    ```
-4. `.agents/rules/ipa-process-gate.md` 第6章の「工程ゲート判定フォーマット」に従い、完了レポートをユーザーへ出力する。
+4. `[B6-RTM]` コミットを作成した後、`git checkout --detach` で Worktree をデタッチし、`.agents/rules/ipa-process-gate.md` 第6章の「工程ゲート判定フォーマット」に従って完了レポートをユーザーへ出力する。
 
 ---
 

@@ -160,9 +160,9 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
             "binary_candidates": ["agy", "agy.exe", "agy.cmd"],
             "install_guide": "Google Antigravity 2.0 IDE を導入するか、`agy install` を実行するか、環境変数 AGY_CLI_PATH に agy 実行ファイルのパスを指定してください。",
             "worker_commands": {
-                "stage_a": "\"{cli_bin}\" --dangerously-skip-permissions --print \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票のみ) を規約準拠で実行せよ\"",
+                "stage_a": "\"{cli_bin}\" --dangerously-skip-permissions --print \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票と [A-Plan]docs: ... コミット) を規約準拠で実行せよ\"",
                 "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
-                "stage_b": "\"{cli_bin}\" --dangerously-skip-permissions --print \"PBI {pbi_id} ({pbi_path}) に対して Stage B (設計書差分更新・規約準拠実装・テスト作成実行・RTM更新) を完遂せよ\"",
+                "stage_b": "\"{cli_bin}\" --dangerously-skip-permissions --print \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] の各フェーズ1コミット・変更なし時は chore: N/A 理由 の --allow-empty コミットで設計・実装・テスト・RTM更新) を完遂せよ\"",
             },
         },
         # Anthropic Claude Code CLI (claude) のプロファイルです
@@ -172,9 +172,9 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
             "binary_candidates": ["claude", "claude.exe", "claude.cmd"],
             "install_guide": "Claude Code CLI (`npm install -g @anthropic-ai/claude-code`) を導入するか、環境変数 CLAUDE_CLI_PATH に claude 実行ファイルのパスを指定してください。",
             "worker_commands": {
-                "stage_a": "\"{cli_bin}\" --dangerously-skip-permissions -p \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票のみ) を規約準拠で実行せよ\"",
+                "stage_a": "\"{cli_bin}\" --dangerously-skip-permissions -p \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票と [A-Plan]docs: ... コミット) を規約準拠で実行せよ\"",
                 "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
-                "stage_b": "\"{cli_bin}\" --dangerously-skip-permissions -p \"PBI {pbi_id} ({pbi_path}) に対して Stage B (設計書差分更新・規約準拠実装・テスト作成実行・RTM更新) を完遂せよ\"",
+                "stage_b": "\"{cli_bin}\" --dangerously-skip-permissions -p \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] の各フェーズ1コミット・変更なし時は chore: N/A 理由 の --allow-empty コミットで設計・実装・テスト・RTM更新) を完遂せよ\"",
             },
         },
         # GitHub Copilot CLI (gh / copilot) のプロファイルです
@@ -184,9 +184,9 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
             "binary_candidates": ["copilot", "github-copilot-cli", "gh", "gh.exe"],
             "install_guide": "GitHub CLI および Copilot 拡張 (`gh extension install github/gh-copilot`) を導入するか、環境変数 COPILOT_CLI_PATH に実行ファイルのパスを指定してください。",
             "worker_commands": {
-                "stage_a": "\"{cli_bin}\" copilot suggest -t shell \"Issue #{issue_number} ({issue_title}) に対して Stage A ({pbi_id}) を起票せよ\"",
+                "stage_a": "\"{cli_bin}\" copilot suggest -t shell \"Issue #{issue_number} ({issue_title}) に対して Stage A ({pbi_id} 起票と [A-Plan]docs: ... コミット) を実行せよ\"",
                 "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
-                "stage_b": "\"{cli_bin}\" copilot suggest -t shell \"PBI {pbi_id} ({pbi_path}) に対して Stage B (設計・実装・テスト・RTM更新) を完遂せよ\"",
+                "stage_b": "\"{cli_bin}\" copilot suggest -t shell \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] 各フェーズ1コミット・変更なし時は chore: N/A 理由 で設計・実装・テスト・RTM更新) を完遂せよ\"",
             },
         },
         # ローカル生成AI (ollama / llama-cli / aider) のプロファイルです
@@ -196,9 +196,9 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
             "binary_candidates": ["ollama", "ollama.exe", "llama-cli", "aider"],
             "install_guide": "ローカル生成AIランタイム (`ollama` または `aider`) を導入するか、環境変数 LOCAL_LLM_CLI_PATH に実行ファイルのパスを指定してください。",
             "worker_commands": {
-                "stage_a": "\"{cli_bin}\" run codellama \"Issue #{issue_number} ({issue_title}) に対して Stage A ({pbi_id}) を起票せよ\"",
+                "stage_a": "\"{cli_bin}\" run codellama \"Issue #{issue_number} ({issue_title}) に対して Stage A ({pbi_id} 起票と [A-Plan]docs: ... コミット) を実行せよ\"",
                 "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
-                "stage_b": "\"{cli_bin}\" run codellama \"PBI {pbi_id} ({pbi_path}) に対して Stage B (設計・実装・テスト・RTM更新) を完遂せよ\"",
+                "stage_b": "\"{cli_bin}\" run codellama \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] 各フェーズ1コミット・変更なし時は chore: N/A 理由 で設計・実装・テスト・RTM更新) を完遂せよ\"",
             },
         },
         # ユーザー定義カスタムCLIエージェントのプロファイルです

@@ -2,9 +2,9 @@
 id: DOC-REQ-001
 title: 要件定義書
 doc_type: requirements
-version: 1.13.0
+version: 1.14.0
 status: Approved
-date: 2026-12-02
+date: 2026-12-03
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -44,6 +44,7 @@ tags:
 | 1.11.0 | 2026-11-30 | PBI-027 | Apple/Linear風ミニマル計器盤カンバン（3信号計器＋4列カンバン＋最大3行カード）への受入基準精査反映（Approved） |
 | 1.12.0 | 2026-12-01 | PBI-027 | `REQ-NFR-009` への商用利用可能フォントライセンス（`SIL OFL 1.1`）明記（Approved） |
 | 1.13.0 | 2026-12-02 | PBI-028 | 監視GUIデスクトップアプリ風ワンクリック起動およびGUIからのデーモン起動・終了制御要件（REQ-FNC-015）追加およびREQ-NFR-009拡充（Approved） |
+| 1.14.0 | 2026-12-03 | PBI-029 | 生成AI運用時の7区分コミットタイミング・コミットメッセージ規約およびcommit-msgフック検証要件（REQ-FNC-009-AC04〜AC06）の追加（Approved） |
 
 # 2 業務要件
 
@@ -229,6 +230,9 @@ tags:
 | `REQ-FNC-009-AC01` | 規約外ブランチ名でのタスク着手 | タスク開始時プロトコルを実行 | `git branch -m` により規約準拠ブランチ名へ自動是正されること |
 | `REQ-FNC-009-AC02` | 機能要望Issueを作成 | Issue Formを使用 | WhoとWhyが個別項目として分離入力されること |
 | `REQ-FNC-009-AC03` | 手動開発モードでのIssue作業依頼時（`autonomous_daemon.py` 経由以外） | Stage A（PBI起票）を完了 | 起票セッションと分離した独立セッションおよび `review-gate` による補助レビューを実施した上で人間へレビュー依頼を行い、人間の明示的許可を受領するまでStage B（Step 1〜5）へ移行せず停止すること |
+| `REQ-FNC-009-AC04` | 生成AI運用時の統制文書・スキル・ガイド群 | 7区分コミットタイミングおよびメッセージ規約を検査 | 7区分記号（`[A-Plan]`, `[B1-Req]`, `[B2-Arch]`, `[B3-Detail]`, `[B4-Impl]`, `[B5-Test]`, `[B6-RTM]`）ごとの1フェーズ1コミット、`[{タイミング記号}]{性質記号}: {概要日本語}` 書式、および変更なし時の `chore: N/A {理由}` 空コミット規約が全対象文書で矛盾なく明文化されていること |
+| `REQ-FNC-009-AC05` | `.githooks/commit-msg` および `.githooks/pre-commit` フック検証機構 | 規約適合・変更なし空コミット・除外対象・規格違反の各コミットを検査 | 規約準拠メッセージ・`N/A` 空コミット・除外対象（`Merge ` / `Revert `）・`SKIP_COMMIT_MSG_CHECK=1` が終了コード0で通過し、記号欠落・未定義記号・理由欠落の `N/A`・`chore` 以外の `N/A` が非ゼロ終了コードで遮断されること |
+| `REQ-FNC-009-AC06` | Stage A修正時の追加コミット運用・Worktreeデタッチ・24H365D自律デーモン設定 | 関連文書・`scripts/autonomous_daemon.py`・`scripts/autonomous_config.json` を検査 | Stage A指摘修正時の追加コミット（`--amend` 禁止）・`[B6-RTM]` コミット後のWorktreeデタッチ・24H365Dワーカープロンプトへの同一規約適用が反映され、`AGENTS.md` と `GEMINI.md` が完全一致し `.agents/rules/ipa-process-gate.md` が24,000バイト以下であること |
 
 ## 3.10 REQ-FNC-010 設計図書記述規約・構文検査機能
 | 項目 | 内容 |

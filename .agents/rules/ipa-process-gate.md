@@ -15,12 +15,13 @@
 
 | 順序 | 工程名称 | 担当スキル | 必須成果物（差分更新対象テンプレート / 正本配置先） | 次工程移行ゲート条件（Exit Criteria） |
 | :---: | :--- | :--- | :--- | :--- |
-| **0** | **PBI起票・解析**<br>(Backlog Item / Stage A) | `ipa-pbi-orchestrator` | ・`docs/templates/tpl_98_pbi_template.md`<br>（実体: `docs/backlog/todo/PBI-xxx*.md`） | ・タスク開始時プロトコル（Gitブランチ名が規約準拠か検証、違反時は `git branch -m` で是正済み）<br>・Why/WhatおよびGiven-When-Then形式のACが定義済み、PBI種別が確定済み<br>・**手動依頼時**: 起票者と分離した独立セッション（サブエージェント＋`review-gate`）による補助レビューを実施した上で人間へレビュー依頼し、**人間の明示的承認を受領するまでStage B着手禁止（ここで必ず停止）**<br>・**24H365Dデーモン時**: 独立審査エージェント（`ROLE-ARCH`）が `evaluate_stage_a_to_b_gate` で `PASS` 判定済み |
-| **1** | **要件定義（差分）**<br>(Requirements Diff) | `ipa-requirements-analyst` | ・`docs/legacy/templates/01`〜`03_*.md`<br>（実体: `docs/01_requirements/`） | ・対象PBIに対応する `REQ-F-xxx`（または `REQ-FNC-xxx`）が採番・差分追記済み<br>・PBIの `related_req_ids` に記録済み |
-| **2** | **方式設計（差分）**<br>(Architecture Diff) | `ipa-system-architect` | ・`docs/legacy/templates/04_system_architecture.md`<br>（実体: `docs/02_basic_design/`） | ・影響する構成図・外部I/F仕様・エラーコード一覧（最終行「上記以外（未定義エラー）」受け皿含む）の差分更新済み（※`bugfix`時はスキップ可） |
-| **3** | **詳細設計（差分）**<br>(Detail Design Diff) | `ipa-detail-designer` | ・`docs/legacy/templates/05_software_design.md`<br>（実体: `docs/03_detail_design/`） | ・影響するデータモデル・モジュール（`MOD-xxx`）・関数仕様・単体テスト観点の差分更新が完了し、PBIの `related_mod_ids` に記録済み |
-| **4** | **実装・単体検証**<br>(Implementation) | `ipa-detail-designer`<br>（実装フェーズ） | ・`src/`, `pptx_converter/`, `themes/`, `marp.config.js` | ・詳細設計書の差分仕様と100%一致<br>・`docs/00_project_charter/02_coding_standards.md`（**全行直上平易コメント規則**）100%遵守<br>・Dockerコンテナ内ビルド（`npm run build`）エラー0件 |
-| **5** | **テスト・RTM更新**<br>(QA & Traceability) | `ipa-qa-engineer`<br>`ipa-traceability-validator` | ・`docs/legacy/templates/06_test_specification.md`<br>・`docs/legacy/templates/99_traceability_matrix.md`<br>（実体: `docs/README.md` / `docs/backlog/done/`） | ・PBIの全ACを検証する `TEST-*` が差分追記・実行済み<br>・`verify_rtm.py` による `PBI` ↔ `REQ` ↔ `MOD` ↔ `TEST` の双方向断絶 **0件**<br>・PBIステータスが `done` に更新され `done/` へ移動済み |
+| **0** | **PBI起票・解析**<br>(Stage A / `[A-Plan]`) | `ipa-pbi-orchestrator` | ・`docs/templates/tpl_98_pbi_template.md`<br>（実体: `docs/backlog/todo/PBI-xxx*.md`） | ・タスク開始時プロトコル（Gitブランチ名が規約準拠か検証、違反時は `git branch -m` で是正済み）<br>・Why/WhatおよびGiven-When-Then形式のACが定義済み、PBI種別が確定済み<br>・**手動依頼時**: 起票者と分離した独立セッション（サブエージェント＋`review-gate`）による補助レビューを実施した上で人間へレビュー依頼し、**人間の明示的承認を受領するまでStage B着手禁止（ここで必ず停止）**<br>・**24H365Dデーモン時**: 独立審査エージェント（`ROLE-ARCH`）が `evaluate_stage_a_to_b_gate` で `PASS` 判定済み<br>・承認後に `[A-Plan]` コミットを1件作成済み |
+| **1** | **要件定義（差分）**<br>(Stage B-1 / `[B1-Req]`) | `ipa-requirements-analyst` | ・`docs/legacy/templates/01`〜`03_*.md`<br>（実体: `docs/01_requirements/`） | ・対象PBIに対応する `REQ-F-xxx`（または `REQ-FNC-xxx`）が採番・差分追記済み<br>・PBIの `related_req_ids` に記録済み、完了時に `[B1-Req]` コミットを1件作成済み |
+| **2** | **方式設計（差分）**<br>(Stage B-2 / `[B2-Arch]`) | `ipa-system-architect` | ・`docs/legacy/templates/04_system_architecture.md`<br>（実体: `docs/02_basic_design/`） | ・影響する構成図・外部I/F仕様・エラーコード一覧（最終行「上記以外（未定義エラー）」受け皿含む）の差分更新済み（※変更不要時は `chore: N/A {理由}` 空コミット）、完了時に `[B2-Arch]` コミットを1件作成済み |
+| **3** | **詳細設計（差分）**<br>(Stage B-3 / `[B3-Detail]`) | `ipa-detail-designer` | ・`docs/legacy/templates/05_software_design.md`<br>（実体: `docs/03_detail_design/`） | ・影響するデータモデル・モジュール（`MOD-xxx`）・関数仕様・単体テスト観点の差分更新が完了し、PBIの `related_mod_ids` に記録済み、完了時に `[B3-Detail]` コミットを1件作成済み |
+| **4** | **実装・単体検証**<br>(Stage B-4 / `[B4-Impl]`) | `ipa-detail-designer`<br>（実装フェーズ） | ・`src/`, `pptx_converter/`, `themes/`, `marp.config.js` | ・詳細設計書の差分仕様と100%一致<br>・`docs/00_project_charter/02_coding_standards.md`（**全行直上平易コメント規則**）100%遵守<br>・Dockerコンテナ内ビルド（`npm run build`）エラー0件、完了時に `[B4-Impl]` コミットを1件作成済み |
+| **5** | **テスト作成・実行**<br>(Stage B-5 / `[B5-Test]`) | `ipa-qa-engineer` | ・`docs/04_test/01_test_specification.md`<br>・`docs/04_test/02_test_report.md` | ・PBIの全ACを検証する `TEST-*` が差分追記・実行済み、全件合格、完了時に `[B5-Test]` コミットを1件作成済み |
+| **6** | **RTM更新・完了**<br>(Stage B-6 / `[B6-RTM]`) | `ipa-traceability-validator` | ・`docs/05_traceability/01_traceability_matrix.md`<br>・`docs/backlog/done/PBI-xxx*.md` | ・`verify_rtm.py` による `PBI` ↔ `REQ` ↔ `MOD` ↔ `TEST` の双方向断絶 **0件**<br>・PBIステータスが `done` に更新され `done/` へ移動済み、`[B6-RTM]` コミット後に `git checkout --detach` 済み |
 
 ### 1.1 タスク開始時・Worktreeブランチ自動是正ルール (Task Initiation Protocol)
 - Antigravity 2.0 等でWorktreeを作成してセッションを開始した際、自動採番された一時ブランチ名（`resolve_issue_eight` 等のフラットなsnake_case）がリポジトリ規約に違反している場合、エージェントはStep 0（PBI起票）の着手前に必ず `git branch --show-current` を検査すること。
@@ -30,15 +31,21 @@
 
 | 比較軸 | 手動開発モード（対話セッションでの作業依頼時） | 24H365D自律デーモンモード（`autonomous_daemon.py` 実行時） |
 | :--- | :--- | :--- |
-| **作業工程** | Stage A（工程 0）→ 移行ゲート → Stage B（工程 1〜5） | **手動時と完全に同一**（Stage A → 移行ゲート → Stage B 工程 1〜5） |
+| **作業工程** | Stage A（工程 0）→ 移行ゲート → Stage B（工程 1〜6） | **手動時と完全に同一**（Stage A → 移行ゲート → Stage B 工程 1〜6） |
 | **Stage A 独立セッション審査** | 起票セッションと別コンテキストの独立セッション（例: `invoke_subagent`）＋Docker 内 `review-gate` を**人間レビューの補助**として実施 | 独立審査ロール（`ROLE-ARCH`）が `evaluate_stage_a_to_b_gate` により機械審査（自己承認 `ERR-VAL-005` 拒否） |
 | **Stage B 移行許可** | **人間の明示的許可が必須**（独立セッションが `PASS` でも必ず停止し人間確認を待つ） | 人間の明示的指示なしで `PASS` 時に自動移行（未承認 `ASM-NNN` 時は `ESCALATE` 保留し日報経由で人間承認） |
 | **DoD・自律上限** | ビルド・テスト・`verify_rtm.py` 合格後にコミット＆Worktreeデタッチ（PR/マージは人間） | DoD（`npm run build`, `unittest`, `verify_rtm.py`）は現状不変。自律上限は **PR/PRドラフト作成まで**、`main` マージは人間判断 |
 
+### 1.3 生成AI運用時のコミットタイミングおよびコミットメッセージ規格
+- **タイミング**: Stage A→B ゲート到達時（`[A-Plan]`）および Stage B 各フェーズ完了時（`[B1-Req]`, `[B2-Arch]`, `[B3-Detail]`, `[B4-Impl]`, `[B5-Test]`, `[B6-RTM]`）に、1フェーズにつき1コミットを実行する。Stage A 指摘修正時は `git commit --amend` を行わず追加の `[A-Plan]docs: ...` コミットを作成する。
+- **書式**: 1行目件名を `[{タイミング記号}]{性質記号}: {コミット概要日本語}` とする。性質記号は `feat`, `fix`, `docs`, `refactor`, `test`, `chore` の6種別とし、`]` 直後の空白とスコープ `(...)` は付与しない。
+- **変更なし時**: 性質記号を `chore`、概要を `N/A {変更がない理由の説明}` とし、`git commit --allow-empty` で空コミットを作成する。
+- **機械検証と2層分離**: `.githooks/commit-msg` が上記書式を検査する（`Merge ` / `Revert ` は自動通過、外部コントリビューター手動作業時は `SKIP_COMMIT_MSG_CHECK=1` で回避可能、生成AI運用時は回避禁止）。
+
 ### 1.4 PBI種別（`type`）に応じたテーラリング（軽量化ゲート）
-- **`feature`（新機能）**: 全工程（要件追加 → 方式・詳細設計更新 → 実装 → 単体/結合/総合テスト → RTM更新）を実施。
+- **`feature`（新機能）**: 全工程（要件追加 → 方式・詳細設計更新 → 実装 → テスト → RTM更新）を実施。
 - **`enhancement`（改善）**: 影響する設計書の差分更新 → 実装 → テスト → RTM更新を実施。
-- **`bugfix`（バグ修正）**: 原因特定・詳細設計との乖離確認 → 修正実装 → 回帰テスト追加 → RTM更新を実施（方式設計等はスキップ可）。
+- **`bugfix`（バグ修正）**: 原因特定・詳細設計との乖離確認 → 修正実装 → 回帰テスト追加 → RTM更新を実施（方式設計変更なし時は `[B2-Arch]chore: N/A {理由}` 空コミットを記録）。
 
 ---
 

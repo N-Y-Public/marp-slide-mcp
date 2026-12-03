@@ -2,9 +2,9 @@
 id: DOC-BD-002
 title: 機能仕様書
 doc_type: basic_design
-version: 1.12.0
+version: 1.13.0
 status: Approved
-date: 2026-12-02
+date: 2026-12-03
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -42,6 +42,7 @@ tags:
 | 1.10.0 | 2026-11-30 | PBI-027 | FNC-014 のフルHD常時監視コックピット＋スライドオーバードロワーUX刷新反映（Approved） |
 | 1.11.0 | 2026-11-30 | PBI-027 | FNC-014 のApple/Linear風ミニマル計器盤カンバン（3信号計器＋4列カンバン）UX反映（Approved） |
 | 1.12.0 | 2026-12-02 | PBI-028 | 監視GUIデスクトップワンクリック起動およびデーモン起動・終了制御機能（FNC-015）の追加（Approved） |
+| 1.13.0 | 2026-12-03 | PBI-029 | FNC-009への7区分コミットタイミング・メッセージ規格およびcommit-msgフック・24H365D整合の振る舞い反映 |
 
 # 2 機能仕様
 
@@ -143,6 +144,8 @@ Antigravity向けプラグイン（`.agents/plugins/marp-slide-mcp-tools/`）お
 
 ### 2.9.1 振る舞い
 セッション開始時に現在のGitブランチ名を検査し、規約違反を検知した場合は `git branch -m` により自動是正する。手動開発モード（対話セッションでの作業依頼時）では、Stage A（`docs/backlog/todo/PBI-xxx_*.md` 起票）完了後に起票セッションとコンテキストを分離した独立セッション（`invoke_subagent` による独立レビュアーサブエージェント）およびDocker内 `autonomous_dev_loop.py review-gate` による補助レビューを実施し、その結果を添えて人間へレビューを依頼した上で必ずツール実行を停止する。独立セッションが `PASS` を返した場合でも人間から明示的な承認指示を受領するまでStage B（Step 1〜5）へ移行しない。24H365D自律デーモンモードでは手動時と同一の作業工程を辿りつつStage A→B移行のみ独立審査エージェント（`ROLE-ARCH`）が人間の明示的指示なしで判定・進行し、既存のDoD検証（`npm run build`, `unittest`, `verify_rtm.py`）を経てPR（またはPRドラフト）までを自律実施し、最終的な `main` マージは人間が判断する。
+
+生成AI運用時の作業用ブランチへのコミットは、7区分タイミング（`[A-Plan]`、`[B1-Req]`、`[B2-Arch]`、`[B3-Detail]`、`[B4-Impl]`、`[B5-Test]`、`[B6-RTM]`）ごとに1コミットを実行する。コミットメッセージ1行目は `[{タイミング記号}]{性質記号}: {コミット概要日本語}`（性質記号は `feat`, `fix`, `docs`, `refactor`, `test`, `chore` の6種別、`]` 直後に空白を置かない）とし、変更が存在しないタイミングでは `[{タイミング記号}]chore: N/A {変更がない理由の説明}` の形式で `git commit --allow-empty` による空コミットを作成する。Stage A指摘修正時は履歴改変（`--amend`）を行わず追加の `[A-Plan]docs: ...` コミットを作成し、Stage A停止中はWorktreeをデタッチせず `[B6-RTM]` コミット後に `git checkout --detach` を実行する。`.githooks/commit-msg` が1行目件名を機械検証し、`Merge ` / `Revert ` 開始行と `SKIP_COMMIT_MSG_CHECK=1`（外部コントリビューター向け回避手段）を例外通過させ、24H365D自律デーモンワーカープロンプトへも同一規約を適用する。
 
 ## 2.10 FNC-010 設計図書記述規約・構文検査機能
 | 項目 | 内容 |

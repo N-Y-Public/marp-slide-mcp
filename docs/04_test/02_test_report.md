@@ -2,9 +2,9 @@
 id: DOC-TST-002
 title: テスト成績書
 doc_type: test
-version: 1.10.0
+version: 1.11.0
 status: Approved
-date: 2026-12-02
+date: 2026-12-03
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -39,14 +39,15 @@ tags:
 | 1.8.0 | 2026-11-29 | PBI-026 | TEST-IT-008およびTEST-ST-018の実行結果（TRS-IT-008-R01, TRS-ST-018-R01）追加 |
 | 1.9.0 | 2026-12-01 | PBI-027 | TEST-UT-011、TEST-IT-009およびTEST-ST-019の実行結果（TRS-UT-011-R01, TRS-IT-009-R01, TRS-ST-019-R01）追加 |
 | 1.10.0 | 2026-12-02 | PBI-028 | TEST-UT-012、TEST-IT-010およびTEST-ST-020の実行結果（TRS-UT-012-R01, TRS-IT-010-R01, TRS-ST-020-R01）追加 |
+| 1.11.0 | 2026-12-03 | PBI-029 | TEST-UT-013およびTEST-ST-021の実行結果（TRS-UT-013-R01, TRS-ST-021-R01）追加 |
 
 # 2 数値サマリー
 
 ## 2.1 サマリー表
 | 指標 | 計画値 | 実測値 | 判定 |
 | :--- | :--- | :--- | :--- |
-| 総テストケース数 | 42 | 42 | 合格（PASS） |
-| 合格件数 | 42 | 42 | 合格（PASS） |
+| 総テストケース数 | 44 | 44 | 合格（PASS） |
+| 合格件数 | 44 | 44 | 合格（PASS） |
 | 不合格件数 | 0 | 0 | 合格（PASS） |
 | トレーサビリティ断絶件数 | 0 | 0 | 合格（PASS） |
 
@@ -67,6 +68,7 @@ tags:
 | `TRS-UT-010-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-010]] | 2026-11-27 | PASS | 手動Stage A独立セッション補助レビュー・人間承認ゲート強制・AGENTS/GEMINI完全同期・24KB上限内正常終了 | なし |
 | `TRS-UT-011-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-011]] | 2026-12-01 | PASS | 3環境区分判定・4層脱獄境界検査（`ERR-ENV-005`/ホスト許可時`WARNING`）・ワーカー隔離解除・マルチリポジトリスナップショット・日週報コメント追記同期（`ERR-VAL-006`/`ERR-NOT-002`防御含む）正常終了 | なし |
 | `TRS-UT-012-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-012]] | 2026-12-02 | PASS | ホワイトリスト起動パラメータ検証（`ERR-VAL-006`防御）・プリフライト診断・マスク済み200行ログ・`shell=False`起動・二重起動拒否（`ERR-VAL-007`）・タイムアウト後確認付き強制終了・OS別ランチャーおよびショートカット定義生成正常終了 | なし |
+| `TRS-UT-013-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-013]] | 2026-12-03 | PASS | `.githooks/commit-msg` 7区分×6性質・`N/A`・`Merge`/`Revert`・`SKIP_COMMIT_MSG_CHECK=1`通過・規格違反遮断および `--allow-empty` 両フック連携正常終了 | なし |
 | `TRS-IT-001-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-001]] | 2026-11-04 | PASS | MCPツール連携正常終了 | なし |
 | `TRS-IT-002-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-002]] | 2026-11-04 | PASS | エラーコード全網羅・プロセス正常維持 | なし |
 | `TRS-IT-003-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-003]] | 2026-11-04 | PASS | Issueテンプレート構文検証正常終了 | なし |
@@ -97,6 +99,7 @@ tags:
 | `TRS-ST-018-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-018]] | 2026-11-29 | PASS | サンプルデッキのQ&A連鎖ナラティブ構成および`generate_slide_deck`スキーマ適合検証正常終了 | なし |
 | `TRS-ST-019-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-019]] | 2026-12-01 | PASS | Liquid Glass CSS・SIL OFL 1.1商用利用可能日本語フォント・全4画面(`SCR-008`〜`SCR-011`)・ホスト絶対パス/PII混入0件・Docker構成・既定単一リポジトリ後方互換性および運用取扱説明書PDF整合正常終了 | なし |
 | `TRS-ST-020-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-020]] | 2026-12-02 | PASS | PWA Manifest・SVG/PNG/ICOアイコン・`SCR-012`・OS別ランチャー/ショートカット生成スクリプト・`dev.ps1`/`dev.sh`・ホスト絶対パス/PII/ハングル0件および取扱説明書PDF再生成整合正常終了 | なし |
+| `TRS-ST-021-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-021]] | 2026-12-03 | PASS | 8統制文書・24H365Dデーモンプロンプト7区分整合・`AGENTS`/`GEMINI`一致・24KB上限・`dod_commands`不変・Q-09違反0件正常終了 | なし |
 
 # 4 不具合記録
 

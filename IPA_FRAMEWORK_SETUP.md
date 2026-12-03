@@ -164,7 +164,7 @@ Issue #xxx に対応せよ
 ```text
 通常スライドに発表者ノート（speakerNotes）を付与・取得できるようにしたい。PBIを作成して確認を求めよ。
 ```
-- **AIの動作（Stage A）**: `docs/templates/tpl_98_pbi_template.md` に従い、`docs/backlog/todo/PBI-xxx_*.md`（Why / What / Given-When-Then形式のAC）を作成し、起票セッションとは分離された独立セッション（`invoke_subagent` 等）＋ Docker 内 `autonomous_dev_loop.py review-gate` による補助レビューを実施した上で、その結果を添えて人間に内容確認を求め、**人間の明示的許可が出るまで必ず停止**します（独立セッションが `PASS` でも自動進行しません）。
+- **AIの動作（Stage A / `[A-Plan]`）**: `docs/templates/tpl_98_pbi_template.md` に従い、`docs/backlog/todo/PBI-xxx_*.md`（Why / What / Given-When-Then形式のAC）を作成し、起票セッションとは分離された独立セッション（`invoke_subagent` 等）＋ Docker 内 `autonomous_dev_loop.py review-gate` による補助レビューを実施した上で、その結果を添えて人間に内容確認を求め、**人間の明示的許可が出るまで必ず停止**します（独立セッションが `PASS` でも自動進行しません。承認受領後に `[A-Plan]docs: ...` コミットを作成します）。
 
 #### ステップ3: PBI確認後、Antigravity に設計〜実装〜テストの一気通貫実行を指示する
 ```text
@@ -174,31 +174,32 @@ Issue #xxx に対応せよ
 ```text
 docs/backlog/todo/PBI-001_sample.md について、ipa-pbi-orchestrator スキルに従い設計・実装・テスト・RTM更新まで完了させよ。
 ```
-- **AIの動作（Stage B: `ipa-pbi-orchestrator` による自動パイプライン）**:
-  1. **Input解析**: `PBI-xxx.md` のステータスを `designing` に更新し、`docs/backlog/in_progress/` へ移動。
-  2. **Step 1 (要件反映)**: `ipa-requirements-analyst` によりマスター要件定義書を差分更新し、`REQ-*` をPBIに記録。
-  3. **Step 2 (設計差分反映)**: `ipa-system-architect` / `ipa-detail-designer` によりマスター設計書を差分更新し、`MOD-*` をPBIに記録。
-  4. **Step 3 (実装)**: ステータスを `implementing` に更新し、「全行直上平易コメント規則」を遵守してコードを実装、Docker内で `npm run build` を検証。
-  5. **Step 4 (テスト・検証)**: ステータスを `testing` に更新し、`ipa-qa-engineer` により全ACを検証する `TEST-*` を作成・実行。
-  6. **Step 5 (RTM更新と完了)**: `99_traceability_matrix.md` の `PBI_ID` カラムを更新し、Docker内で `verify_rtm.py` を実行して追跡性断絶 `0件` を確認後、ステータスを `done` に変更して `docs/backlog/done/` へ移動。
+- **AIの動作（Stage B: `ipa-pbi-orchestrator` による自動パイプライン / `[B1-Req]`〜`[B6-RTM]`）**:
+  1. **Input解析 & Phase 1 (要件反映 / `[B1-Req]`)**: `PBI-xxx.md` のステータスを `designing` に更新し、`docs/backlog/in_progress/` へ移動。`ipa-requirements-analyst` によりマスター要件定義書を差分更新し、`REQ-*` をPBIに記録して `[B1-Req]` コミットを作成。
+  2. **Phase 2 (方式設計差分 / `[B2-Arch]`)**: `ipa-system-architect` によりマスター基本・方式設計書を差分更新し `[B2-Arch]` コミットを作成（変更なし時は `[B2-Arch]chore: N/A {理由}` の `--allow-empty` 空コミット）。
+  3. **Phase 3 (詳細設計差分 / `[B3-Detail]`)**: `ipa-detail-designer` によりマスター詳細設計書を差分更新し、`MOD-*` をPBIに記録して `[B3-Detail]` コミットを作成。
+  4. **Phase 4 (実装・ビルド検証 / `[B4-Impl]`)**: ステータスを `implementing` に更新し、「全行直上平易コメント規則」を遵守してコードを実装、Docker内で `npm run build` を検証して `[B4-Impl]` コミットを作成。
+  5. **Phase 5 (テスト作成・実行 / `[B5-Test]`)**: ステータスを `testing` に更新し、`ipa-qa-engineer` により全ACを検証する `TEST-*` を作成・実行、テスト成績書を更新して `[B5-Test]` コミットを作成。
+  6. **Phase 6 (RTM更新と完了 / `[B6-RTM]`)**: `01_traceability_matrix.md` の `PBI` カラムを更新し、Docker内で `verify_rtm.py` を実行して追跡性断絶 `0件` を確認後、ステータスを `done` に変更して `docs/backlog/done/` へ移動、`[B6-RTM]` コミット後に `git checkout --detach` を実行。
 
 #### ステップ4: 人間が変更差分（またはプルリクエスト）をレビューする
-- 変更されたマスター設計書の差分、ソースコード、テスト結果、および `docs/backlog/done/PBI-xxx.md` のトレーサビリティ記録を確認します。
+- 変更されたマスター設計書の差分、ソースコード、テスト結果、7区分コミット履歴、および `docs/backlog/done/PBI-xxx.md` のトレーサビリティ記録を確認します。
 
 ### 5.4 手動開発時 vs 24H365D自律デーモン開発時の工程表・合否判定基準
 
-手動開発モードと 24H365D 自律デーモンモード（`scripts/autonomous_daemon.py`）では、**作業工程（Stage A → 移行ゲート → Stage B Step 1〜5 → DoD → PR）は完全に同一**であり、**Stage A→Stage B 移行ゲートの承認主体のみ**が異なります。24H365D 時の DoD 定義は変更せず、最終的な `main` マージは双方とも人間の判断となります。
+手動開発モードと 24H365D 自律デーモンモード（`scripts/autonomous_daemon.py`）では、**作業工程（Stage A `[A-Plan]` → 移行ゲート → Stage B Phase 1〜6 `[B1-Req]`〜`[B6-RTM]` → DoD → PR）は完全に同一**であり、**Stage A→Stage B 移行ゲートの承認主体のみ**が異なります。24H365D 時の DoD 定義は変更せず、最終的な `main` マージは双方とも人間の判断となります。
 
 | 工程 | 実行主体（手動 / 24H365D） | 必須成果物 | 合否判定基準・判定手段 |
 | :--- | :--- | :--- | :--- |
-| **0. Stage A: PBI起票・解析** | 手動: 対話エージェント<br>24H365D: `stage_a` ワーカー（`ROLE-PM`） | `docs/backlog/todo/PBI-xxx_*.md` | ・タスク開始時プロトコル（`git branch -m` によるブランチ規約是正）完了<br>・`tpl_98` 準拠（Frontmatter 8項目、5章、GWT形式AC、禁止曖昧語 0件、Q-09 違反 0件） |
+| **0. Stage A: PBI起票・解析 (`[A-Plan]`)** | 手動: 対話エージェント<br>24H365D: `stage_a` ワーカー（`ROLE-PM`） | `docs/backlog/todo/PBI-xxx_*.md` | ・タスク開始時プロトコル（`git branch -m` によるブランチ規約是正）完了<br>・`tpl_98` 準拠（Frontmatter 8項目、5章、GWT形式AC、禁止曖昧語 0件、Q-09 違反 0件）<br>・レビュー承認後 `[A-Plan]` コミット作成（修正時は `--amend` せず追加コミット） |
 | **0.5 Stage A→B 移行ゲート** | 手動: 独立セッション補助レビュー ＋ **人間承認**<br>24H365D: 独立審査エージェント（`ROLE-ARCH`） | レビュー結果 / ゲート判定 | ・**手動時**: 別コンテキストの独立セッション（`invoke_subagent` 等）＋ Docker 内 `review-gate` を**人間レビューの補助**として実行後、**人間が明示的に移行許可**した場合のみ合格（自動移行禁止）<br>・**24H365D時**: `evaluate_stage_a_to_b_gate` が自己承認（`ERR-VAL-005`）を拒否し `PASS` 判定時のみ移行（`REJECT` は最大2回再起票、`ESCALATE` は日報 `[APPROVE:]` 待ち） |
-| **1. 要件定義（差分）** | `ipa-requirements-analyst` | `docs/01_requirements/01_requirements_specification.md` | ・`REQ-*` と GWT 形式 AC の追記（`bugfix` は既存要件特定）、未確定事項の `【仮定: ASM-NNN】` 化、PBI `related_req_ids` 記録 |
-| **2. 方式設計（差分）** | `ipa-system-architect` | `docs/02_basic_design/*.md` | ・外部I/F（`EXT-*`）・エラーコード一覧（未定義エラー受け皿含む）更新（`bugfix` 時は外部I/F変更なければスキップ可） |
-| **3. 詳細設計（差分）** | `ipa-detail-designer` | `docs/03_detail_design/*.md` | ・影響調査、`MOD-*`/`PRG-*`/`FN-*` 差分更新、PBI `related_mod_ids` 記録（**実装前設計書差分ゲートの通過条件**） |
-| **4. 実装・ビルド検証** | `ipa-detail-designer`（`ROLE-DEV`） | `src/`, `scripts/`, `.agents/`, `docs/` 等 | ・全行直上平易コメント規則・`@spec` タグ遵守<br>・Docker 内 `npm run build` 終了コード `0`（コンパイルエラー 0件） |
-| **5. テスト・RTM・DoD** | `ipa-qa-engineer` + `ipa-traceability-validator`<br>（24H365D時はデーモン本体が `dod_commands` を独立実行） | `docs/04_test/*.md`, `docs/05_traceability/01_traceability_matrix.md`, `docs/backlog/done/PBI-xxx_*.md` | ・全 AC を検証する `TEST-*` 実行・全件合格・数値サマリー記録<br>・24H365D DoD（不変）: `npm run build`, `unittest`, `verify_rtm.py` がすべて終了コード `0`<br>・PBI 全 AC `[x]`、`status: "done"`、`done/` 移動 |
-| **6. PR作成・`main`マージ** | 手動: コミット＆Worktreeデタッチ → 人間PR/マージ<br>24H365D: `verify_github_identity_gate` → PRドラフト生成（**PRまでがAI上限**） | `docs/reports/pr_drafts/PR_*.md` / GitHub PR | ・事前アカウント検証ゲート（`N-Y-Public` / `330902043`）通過<br>・**最終的な `main` ブランチへのマージ判断は人間が実施** |
+| **1. 要件定義（差分 / `[B1-Req]`）** | `ipa-requirements-analyst` | `docs/01_requirements/01_requirements_specification.md` | ・`REQ-*` と GWT 形式 AC の追記（`bugfix` は既存要件特定）、未確定事項の `【仮定: ASM-NNN】` 化、PBI `related_req_ids` 記録、`[B1-Req]` コミット作成 |
+| **2. 方式設計（差分 / `[B2-Arch]`）** | `ipa-system-architect` | `docs/02_basic_design/*.md` | ・機能の振る舞い・外部I/F（`EXT-*`）・エラーコード一覧更新（変更なし時は `[B2-Arch]chore: N/A {理由}` の `--allow-empty` 空コミット作成） |
+| **3. 詳細設計（差分 / `[B3-Detail]`）** | `ipa-detail-designer` | `docs/03_detail_design/*.md` | ・影響調査、`MOD-*`/`PRG-*`/`FN-*` 差分更新、PBI `related_mod_ids` 記録、`[B3-Detail]` コミット作成（**実装前設計書差分ゲートの通過条件**） |
+| **4. 実装・ビルド検証 (`[B4-Impl]`)** | `ipa-detail-designer`（`ROLE-DEV`） | `src/`, `scripts/`, `.agents/`, `docs/` 等 | ・全行直上平易コメント規則・`@spec` タグ遵守<br>・Docker 内 `npm run build` 終了コード `0`（コンパイルエラー 0件）、`[B4-Impl]` コミット作成 |
+| **5. テスト作成・実行 (`[B5-Test]`)** | `ipa-qa-engineer` | `docs/04_test/*.md`, `tests/` | ・全 AC を検証する `TEST-*` 実行・全件合格・テスト成績書数値サマリー更新、`[B5-Test]` コミット作成 |
+| **6. RTM・DoD・完了 (`[B6-RTM]`)** | `ipa-traceability-validator`<br>（24H365D時はデーモン本体が `dod_commands` を独立実行） | `docs/05_traceability/01_traceability_matrix.md`, `docs/backlog/done/PBI-xxx_*.md` | ・24H365D DoD（不変）: `npm run build`, `unittest`, `verify_rtm.py` がすべて終了コード `0`<br>・PBI 全 AC `[x]`、`status: "done"`、`done/` 移動、`[B6-RTM]` コミット＋`git checkout --detach` |
+| **7. PR作成・`main`マージ** | 手動: Worktreeデタッチ → 人間PR/マージ<br>24H365D: `verify_github_identity_gate` → PRドラフト生成（**PRまでがAI上限**） | `docs/reports/pr_drafts/PR_*.md` / GitHub PR | ・事前アカウント検証ゲート（`N-Y-Public` / `330902043`）通過<br>・**最終的な `main` ブランチへのマージ判断は人間が実施** |
 
 ---
 

@@ -2,9 +2,9 @@
 id: DOC-DD-001
 title: ソフトウェア構造設計書
 doc_type: detail_design
-version: 1.8.0
+version: 1.9.0
 status: Approved
-date: 2026-12-02
+date: 2026-12-03
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -39,6 +39,7 @@ tags:
 | 1.6.0 | 2026-11-29 | PBI-026 | 聴衆疑問駆動型ナラティブ章立て・ページ間Q&A連鎖スキルおよびプロンプト資産の拡充に伴う MOD-SKL-001 の責務拡張 |
 | 1.7.0 | 2026-11-29 | PBI-027 | 24H365D自律開発運用GUI監視・環境隔離監視モジュール（MOD-AUT-002）の追加（Approved） |
 | 1.8.0 | 2026-12-02 | PBI-028 | デスクトップアプリ風GUIランチャーおよびGUIデーモン起動・終了制御の追加に伴う MOD-AUT-002 の拡張（Approved） |
+| 1.9.0 | 2026-12-03 | PBI-029 | 7区分コミットタイミング・メッセージ規格およびcommit-msgフック追加に伴う MOD-SKL-001・MOD-AUT-001 の責務拡張 |
 
 # 2 モジュール構成
 
@@ -125,8 +126,8 @@ flowchart LR
 | 上位ID | `FNC-007` `FNC-009` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 主要ファイル | `.agents/skills/github-workflows/SKILL.md`, `.agents/skills/ipa-pbi-orchestrator/SKILL.md`, `.agents/skills/marp-slides/SKILL.md`, `.agents/skills/marp-slides/references/slide_patterns.md`, `.agents/skills/marp-slides/examples/sample_deck_payload.json`, `prompts/mcp_slide_generator.md`, `.agents/rules/ipa-process-gate.md`, `AGENTS.md`, `GEMINI.md`, `.github/` |
-| 責務 | Issue Forms/PRテンプレート、コントリビューション規約、ブランチ運用スキル、手動Stage A独立補助レビュー・人間承認ゲート、工程統制ルール、および聴衆疑問駆動型（全体結論起点SCQA展開・ページ間Q&A連鎖）ナラティブ章立てスライド構築スキルとプロンプト資産 |
+| 主要ファイル | `.agents/skills/github-workflows/SKILL.md`, `.agents/skills/ipa-pbi-orchestrator/SKILL.md`, `.agents/skills/marp-slides/SKILL.md`, `.agents/skills/marp-slides/references/slide_patterns.md`, `.agents/skills/marp-slides/examples/sample_deck_payload.json`, `prompts/mcp_slide_generator.md`, `.agents/rules/ipa-process-gate.md`, `AGENTS.md`, `GEMINI.md`, `.github/`, `.githooks/commit-msg`, `.githooks/pre-commit`, `CONTRIBUTING.md`, `IPA_FRAMEWORK_SETUP.md`, `docs/00_project_charter/02_coding_standards.md` |
+| 責務 | Issue Forms/PRテンプレート、コントリビューション規約、ブランチ運用スキル、手動Stage A独立補助レビュー・人間承認ゲート、工程統制ルール、7区分コミットタイミング・メッセージ規約および `commit-msg` フック検証、ならびに聴衆疑問駆動型（全体結論起点SCQA展開・ページ間Q&A連鎖）ナラティブ章立てスライド構築スキルとプロンプト資産 |
 
 ### 2.6.1 依存関係
 ```mermaid
@@ -156,7 +157,7 @@ flowchart LR
 | 状態 | Approved |
 | 後継ID | なし |
 | 主要ファイル | `scripts/autonomous_daemon.py`, `scripts/autonomous_dev_loop.py`, `scripts/generate_reports.py`, `scripts/autonomous_config.json`, `docs/templates/tpl_96_daily_report.md`, `docs/templates/tpl_97_weekly_report.md` |
-| 責務 | 常駐監視デーモンループ、時計監視による日報（1日3回）・週報（毎週水曜16:00）自動生成、非同期フィードバック定期スキャン、Issue優先度選定、工程別ステートレスAIワーカー呼び出し、Stage A→B別エージェント審査ゲート、DoD自動検証、およびPRドラフト生成 |
+| 責務 | 常駐監視デーモンループ、時計監視による日報（1日3回）・週報（毎週水曜16:00）自動生成、非同期フィードバック定期スキャン、Issue優先度選定、工程別ステートレスAIワーカー呼び出し（7区分コミット規約連動のワーカープロンプト統制を含む）、Stage A→B別エージェント審査ゲート、DoD自動検証、およびPRドラフト生成 |
 
 ### 2.8.1 依存関係
 ```mermaid
