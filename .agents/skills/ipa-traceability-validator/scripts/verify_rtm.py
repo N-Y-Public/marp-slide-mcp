@@ -374,6 +374,69 @@ def verify_pbi_backlog(repo_root: Path, rtm_text: str, defined_sets: Dict[str, S
             pbi_id = id_match.group(1)
             # 抽出したステータス文字列を取得します
             pbi_status = status_match.group(1)
+            # Frontmatterの関連Issue番号集合を初期化します
+            fm_issue_nums: Set[int] = set()
+            # Frontmatter内の related_issue_numbers 行を抽出します
+            issue_num_match = re.search(r"^related_issue_numbers:\s*(.+)$", fm_body, re.MULTILINE)
+            # related_issue_numbers の整数配列書式を照合します
+            issue_fmt_match = re.match(r"^\[\s*(\d+(?:\s*,\s*\d+)*)?\s*\](?:\s*#.*)?$", issue_num_match.group(1).strip()) if issue_num_match else None
+            # 関連Issue番号配列が未存在または整数配列書式でない場合はエラーを記録します
+            if not issue_fmt_match:
+                # 関連Issue番号書式エラーを追加します
+                errors.append(f"[PBI-ISSUE-ERR] {pbi_file.relative_to(repo_root)} のFrontmatter必須項目 'related_issue_numbers' が未設定または整数配列形式ではありません。")
+            elif issue_fmt_match.group(1):
+                # Frontmatterの整数Issue番号集合を抽出します
+                fm_issue_nums = {int(tok.strip()) for tok in issue_fmt_match.group(1).split(",") if tok.strip().isdigit()}
+            # PBI本文の行配列を取得します
+            content_lines = content.splitlines()
+            # 関連Issue引用ブロックの開始行インデックスを初期化します
+            quote_start_idx: Optional[int] = None
+            # 引用ヘッダー直後の文字列を初期化します
+            quote_inline_val = ""
+            # 行配列を走査して > 関連 GitHub Issue: 行を探索します
+            for idx, line in enumerate(content_lines):
+                # 関連 GitHub Issue 引用ヘッダー行に一致するか判定します
+                m_quote = re.match(r"^>\s*関連\s*GitHub\s*Issue:(.*)$", line)
+                # 一致した場合は位置とヘッダー直後文字列を記録して走査を終了します
+                if m_quote:
+                    # 開始行インデックスを記録します
+                    quote_start_idx = idx
+                    # ヘッダー直後の文字列を保持します
+                    quote_inline_val = m_quote.group(1).strip()
+                    # 最初の引用ブロックのみ検証するためループを抜けます
+                    break
+            # 引用ヘッダー行が存在しない場合はエラーを記録します
+            if quote_start_idx is None:
+                # 引用ブロック欠落エラーを追加します
+                errors.append(f"[PBI-ISSUE-QUOTE-ERR] {pbi_file.relative_to(repo_root)} に必須の関連Issue引用ブロック（'> 関連 GitHub Issue: ...'）がありません。")
+            else:
+                # 引用ヘッダー行を含む連続引用行リストを初期化します
+                quote_lines = [content_lines[quote_start_idx]]
+                # 次行インデックスを設定します
+                next_q_idx = quote_start_idx + 1
+                # 連続する引用行を追加収集します
+                while next_q_idx < len(content_lines) and content_lines[next_q_idx].lstrip().startswith(">"):
+                    # 継続引用行を追加します
+                    quote_lines.append(content_lines[next_q_idx])
+                    # 次の行へ進みます
+                    next_q_idx += 1
+                # ヘッダー直後文字列または継続引用行本文に非空内容が存在するか判定します
+                has_quote_body = bool(quote_inline_val) or any(re.sub(r"^>\s*", "", ql).strip() for ql in quote_lines[1:])
+                # 引用ブロックの内容が空の場合はエラーを記録します
+                if not has_quote_body:
+                    # 引用ブロック空内容エラーを追加します
+                    errors.append(f"[PBI-ISSUE-QUOTE-ERR] {pbi_file.relative_to(repo_root)} の関連Issue引用ブロック（'> 関連 GitHub Issue:'）の内容が空です。")
+                elif fm_issue_nums:
+                    # 収集した引用ブロック全体を結合します
+                    quote_block_text = "\n".join(quote_lines)
+                    # 引用ブロック内の全Issue番号を抽出します
+                    quote_nums = {int(m) for m in re.findall(r"(?:Issue\s*#|\[#|/issues/|#)(\d+)", quote_block_text, flags=re.IGNORECASE)}
+                    # FrontmatterのIssue番号のうち引用ブロックに含まれない番号を特定します
+                    missing_quote_nums = sorted(fm_issue_nums - quote_nums)
+                    # 欠落番号が存在する場合は不整合エラーを記録します
+                    if missing_quote_nums:
+                        # 引用ブロックとの不整合エラーを追加します
+                        errors.append(f"[PBI-ISSUE-QUOTE-ERR] {pbi_file.relative_to(repo_root)} の関連Issue引用ブロック（'> 関連 GitHub Issue:'）に Frontmatter の related_issue_numbers ({missing_quote_nums}) が含まれていません。")
             # 定義済みPBI集合へ追加します
             defined_pbis.add(pbi_id)
             # 配置ディレクトリとstatusフィールドが整合しているか確認します
@@ -439,6 +502,21 @@ def verify_pbi_backlog(repo_root: Path, rtm_text: str, defined_sets: Dict[str, S
     for dangling_pbi in sorted((rtm_pbis - {"PBI-000"}) - defined_pbis):
         # 未定義PBI参照エラーを追加します
         errors.append(f"[RTM-DANGLING-PBI] RTMが docs/backlog/ に存在しないPBI ID {dangling_pbi} を参照しています。")
+
+    # PBI正本テンプレート（tpl_98_pbi_template.md）が存在する場合は必須項目を検証します
+    tpl_pbi = repo_root / "docs" / "templates" / "tpl_98_pbi_template.md"
+    # PBIテンプレートが存在する場合のみ構文検証を実施します
+    if tpl_pbi.is_file():
+        # テンプレート本文をUTF-8で読み込みます
+        tpl_text = tpl_pbi.read_text(encoding="utf-8")
+        # Frontmatterの related_issue_numbers 定義が存在するか確認します
+        if not re.search(r"^related_issue_numbers:", tpl_text, re.MULTILINE):
+            # テンプレートのFrontmatter欠落エラーを追加します
+            errors.append("[PBI-ISSUE-QUOTE-ERR] docs/templates/tpl_98_pbi_template.md に 'related_issue_numbers:' が定義されていません。")
+        # テンプレートに > 関連 GitHub Issue: 引用ブロックが存在するか確認します
+        if not re.search(r"^>\s*関連\s*GitHub\s*Issue:\s*\S+", tpl_text, re.MULTILINE):
+            # テンプレートの引用ブロック欠落エラーを追加します
+            errors.append("[PBI-ISSUE-QUOTE-ERR] docs/templates/tpl_98_pbi_template.md に '> 関連 GitHub Issue:' 引用ブロックがありません。")
 
     # エラーリストと検証済みPBIファイル数を返却します
     return errors, pbi_count

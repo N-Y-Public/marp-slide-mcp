@@ -4,6 +4,7 @@ title: "業界標準GitHubテンプレート（Issue/PR）の導入とブラン�
 type: "feature" # feature | enhancement | bugfix
 status: "done" # todo | designing | implementing | testing | done
 priority: "high" # high | medium | low
+related_issue_numbers: [2]
 related_req_ids: ["REQ-FNC-007", "REQ-NFR-003", "REQ-NFR-005"]
 related_mod_ids: ["MOD-SKL-001"]
 related_test_ids: ["TEST-IT-003", "TEST-ST-003", "TEST-ST-004"]

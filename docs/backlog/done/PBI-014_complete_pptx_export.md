@@ -4,12 +4,15 @@ title: "PDFと同一レイアウトかつ要素単位で編集可能なネイテ
 type: "feature" # feature | enhancement | bugfix
 status: "done" # todo | designing | implementing | testing | done
 priority: "high" # high | medium | low
+related_issue_numbers: [19]
 related_req_ids: ["REQ-FNC-005", "REQ-NFR-002", "REQ-NFR-004"]
 related_mod_ids: ["MOD-SRV-001", "MOD-PPT-001"]
 related_test_ids: ["TEST-UT-003", "TEST-IT-002", "TEST-ST-002", "TEST-ST-010"]
 ---
 
 # [PBI-014] PDFと同一レイアウトかつ要素単位で編集可能なネイティブ.pptx出力機能の完成（表・Mermaid・会話・コード・数式・スライドマスター対応）
+
+> 関連 GitHub Issue: [#19 - feat: .pptx出力機能の完成](https://github.com/N-Y-Public/marp-slide-mcp/issues/19)
 
 ## 1. ユーザーストーリー / 背景 (Why & Who)
 - **として (As a):** 企業にてMarpスライドを作成する担当者

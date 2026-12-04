@@ -2,9 +2,9 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.6.0
+version: 1.7.0
 status: Approved
-date: 2026-12-02
+date: 2026-12-04
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -36,6 +36,7 @@ tags:
 | 1.4.0 | 2026-11-29 | PBI-027 | 運用監視GUIテレメトリ集約（INT-AUT-004）、レポート返答同期（INT-AUT-005）、および環境境界検査（INT-AUT-006）の追加（Approved） |
 | 1.5.0 | 2026-12-01 | PBI-027 | リポジトリ全関数の内部I/F仕様全量列挙および廃止I/F（INT-SRV-003→INT-SRV-009）の整理を実施 |
 | 1.6.0 | 2026-12-02 | PBI-028 | GUIデーモン制御（INT-AUT-087〜092）、デスクトップランチャー（INT-AUT-093〜098）、およびSPA制御（INT-AUT-099〜102）の内部I/Fを追加（Approved） |
+| 1.7.0 | 2026-12-04 | PBI-030 | PBI関連Issue抽出（INT-AUT-103）、衝突回避採番（INT-AUT-104）、Stage B完了検証（INT-AUT-105）、チェックポイント原子的保存（INT-AUT-106）、および状態ファイル更新署名取得（INT-AUT-107）の内部I/Fを追加（Approved） |
 
 # 2 内部インターフェース
 
@@ -2519,6 +2520,7 @@ tags:
 | :--- | :--- | :--- | :--- | :--- |
 | `INT-AUT-025-IN01` | pbi_fileパラメータ | 入力パラメータ `pbi_file` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 | `INT-AUT-025-IN02` | issue_numberパラメータ | 入力パラメータ `issue_number` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-025-IN03` | require_explicit_matchパラメータ | 厳密一致モードフラグ（既定値 `False`） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 ### 2.97.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
@@ -4573,3 +4575,136 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | 停止API通信失敗または未確認強制停止要求時 | `ERR-VAL-006` |
+
+## 2.176 INT-AUT-103 extractPbiIssueNumbers
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | PBI本文から3段階優先順位（YAML Frontmatter `related_issue_numbers` → `> 関連 GitHub Issue:` 引用ブロック → 本文明示参照）で関連Issue番号集合と抽出元区分を取得する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.176.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-103-IN01` | textパラメータ | 検査対象のPBIファイル全文文字列 | 必須 | [[05_file_format_specification#2.1 DAT-FIL-001 MarpMarkdownFile|DAT-FIL-001]] |
+
+### 2.176.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-103-OUT01` | 抽出元区分とIssue番号集合 | `(source, issue_numbers)` タプル（`source` は `frontmatter` / `header` / `body`） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.176.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| Frontmatter書式破損時（フォールバック継続） | `ERR-VAL-001` |
+
+## 2.177 INT-AUT-104 allocatePbiIdForIssue
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 対象Issueに厳密一致する既存PBIを優先再利用し、未存在時は非衝突なら `PBI-{issue_number:03d}`、既存PBI衝突時は全バックログ既存最大連番+1を割り当てる |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.177.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-104-IN01` | repo_rootパラメータ | リポジトリルートパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-104-IN02` | issue_numberパラメータ | 対象GitHub Issue番号 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.177.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-104-OUT01` | 割当済みPBI識別子 | `PBI-NNN` 形式のPBI ID文字列 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.177.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| バックログディレクトリ不在時（`PBI-{issue_number:03d}` 返却） | `ERR-NOT-002` |
+
+## 2.178 INT-AUT-105 verifyStageBCompletion
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 本番モードStage B完了後に対象Issue専用完了済みPBIの存在・AC全達成およびGit管理下での新規成果物差分を検証し空完了を遮断する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.178.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-105-IN01` | repo_rootパラメータ | リポジトリルートパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-105-IN02` | pbi_idパラメータ | 対象PBI識別子 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-105-IN03` | issue_numberパラメータ | 対象GitHub Issue番号 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-105-IN04` | git_beforeパラメータ | Stage B開始前の `(HEAD, porcelain)` タプル | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-105-IN05` | resumed_completedパラメータ | Stage B実行前から完了済みPBIの正当レジュームフラグ | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.178.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-105-OUT01` | 検証合否結果 | `(is_valid, reason_message)` タプル | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.178.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 専用完了済みPBI欠落・AC未達または成果物差分0件時 | `ERR-VAL-005` |
+
+## 2.179 INT-AUT-106 saveDaemonStateCheckpoint
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | サイクル内の工程遷移時および終了時に対象Issueの `in_progress_issues` と `active_sessions` を更新し `daemon_state.json` へ原子的にチェックポイント保存する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.179.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-106-IN01` | curr_stateパラメータ | 現在のデーモン状態辞書 | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+| `INT-AUT-106-IN02` | state_json_pathパラメータ | 永続化先 `daemon_state.json` パス（未指定時はメモリ更新のみ） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-106-IN03` | セッション遷移メタデータ群 | `repo_id`, `issue_number`, `current_stage`, `stage_status`, `agent_role`, `agent_provider`, `model_name`, `env_type`, `started_at_jst`, `clear_issue` | 必須 | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012]] |
+
+### 2.179.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-106-OUT01` | 保存副作用結果 | `None`（状態辞書更新および原子的JSONファイル永続化副作用） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.179.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 一時ファイル生成または原子的置換失敗時 | `ERR-SYS-001` |
+
+## 2.180 INT-AUT-107 getStateFileSignature
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 監視GUIのSSEストリーム用に `daemon_state.json` の現在ファイル更新署名 `(st_mtime_ns, st_size)` を解決・取得する |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.180.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-107-IN01` | repo_rootパラメータ | リポジトリルートパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-107-IN02` | state_json_pathパラメータ | 明示状態ファイルパス（省略時は `daemon.state_file_path` を解決） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.180.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-107-OUT01` | 更新署名タプル | `(st_mtime_ns, st_size)` タプルまたはファイル不在時 `None` | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.180.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 状態ファイル未作成またはstat参照失敗時（`None` 返却で安全継続） | `ERR-NOT-002` |

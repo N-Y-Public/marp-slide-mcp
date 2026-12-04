@@ -348,6 +348,34 @@ def _load_state_file(state_path: Path) -> Dict[str, Any]:
     return normalize_daemon_state({})
 
 
+# @spec FN-AUT-107 INT-AUT-107 getStateFileSignature
+# SSEストリーム用に daemon_state.json のファイル更新署名 (st_mtime_ns, st_size) を取得する補助関数です
+def _get_state_file_signature(
+    repo_root: Path,
+    state_json_path: Optional[Path] = None,
+) -> Optional[Tuple[int, int]]:
+    # 状態ファイルパスが明示指定されている場合はそのまま使用します
+    if state_json_path is not None:
+        # 指定パスを対象とします
+        target_path = state_json_path
+    else:
+        # 統合設定から既定の daemon.state_file_path を解決します
+        cfg = load_gui_config(repo_root)
+        # 相対パス設定値を取得します
+        rel_path = str(cfg.get("daemon", {}).get("state_file_path", "docs/reports/daemon_state.json"))
+        # リポジトリルート配下の絶対パスへ解決します
+        target_path = (repo_root / rel_path).resolve()
+    # ファイルメタデータを取得して更新署名タプルを返却します
+    try:
+        # stat 情報を取得します
+        st = target_path.stat()
+        # ナノ秒更新時刻とバイトサイズのタプルを返却します
+        return (int(st.st_mtime_ns), int(st.st_size))
+    except OSError:
+        # ファイル未作成または参照失敗時は例外停止せず None を返却します
+        return None
+
+
 # @spec FN-AUT-046 INT-AUT-044 computeElapsedSeconds
 # ISO8601 JST日時文字列から基準日時までの経過秒数を安全に算出する補助関数です
 def _compute_elapsed_seconds(started_at_jst: str, now_dt: datetime, fallback_elapsed: Optional[int] = None) -> int:
@@ -381,6 +409,10 @@ def _map_stage_to_kanban(current_stage: str, stage_status: str) -> Tuple[str, in
     if current_stage in ("completed", "dod_pr"):
         # 第4列「完了・PR」と高進捗率を返却します
         return ("done_pr", 100 if current_stage == "completed" else 88)
+    # DoD検証中の場合
+    if current_stage == "dod":
+        # 第3列「実装・検証」と進捗率85%を返却します
+        return ("implement_verify", 85)
     # Stage B（設計・実装・テスト）進行中または検証中の場合
     if current_stage == "stage_b":
         # 第3列「実装・検証」と進捗率70%を返却します
@@ -1912,6 +1944,12 @@ def create_gui_http_server(
 
                 # 初回接続時に最新スナップショットを即座に送信します
                 last_seen_ver = _SSE_STATE["version"]
+                # 初回送信時の状態ファイル更新署名を取得します
+                last_file_sig = _get_state_file_signature(resolved_root, state_json_path)
+                # ハートビート経過計測用の単調時計を記録します
+                last_hb_mono = time.monotonic()
+                # 1秒単位でファイル更新を検知するための待機ステップ秒数を算出します
+                poll_step = min(1.0, max(0.1, float(hb_sec)))
                 # 接続切断まで更新またはハートビートを送信し続けます
                 try:
                     # 初期スナップショットを生成します
@@ -1936,14 +1974,22 @@ def create_gui_http_server(
 
                     # 継続購読ループを実行します
                     while True:
-                        # 更新通知またはハートビート間隔まで待機します
+                        # 状態変更通知または最大1秒のファイル更新ポーリング間隔まで待機します
                         with _SSE_COND:
                             # バージョン変化を待機します
-                            changed = _SSE_COND.wait_for(lambda: _SSE_STATE["version"] != last_seen_ver, timeout=hb_sec)
+                            changed = _SSE_COND.wait_for(lambda: _SSE_STATE["version"] != last_seen_ver, timeout=poll_step)
                             # 現在バージョンを更新します
                             last_seen_ver = _SSE_STATE["version"]
-                        # 変更通知があった場合は最新スナップショットを送信します
-                        if changed:
+                        # 別プロセス（デーモン）による daemon_state.json 更新の有無を検証します
+                        curr_file_sig = _get_state_file_signature(resolved_root, state_json_path)
+                        # ファイル更新署名が変化したか判定します
+                        file_changed = curr_file_sig != last_file_sig
+                        # 変更通知またはファイル更新があった場合は最新スナップショットを送信します
+                        if changed or file_changed:
+                            # 最新の更新署名を記録します
+                            last_file_sig = curr_file_sig
+                            # ハートビート計測時計をリセットします
+                            last_hb_mono = time.monotonic()
                             # スナップショットを再構築します
                             snap = build_dashboard_snapshot(
                                 repo_root=resolved_root,
@@ -1955,11 +2001,15 @@ def create_gui_http_server(
                             )
                             # スナップショットイベントを送出します
                             self.wfile.write(f"event: snapshot\ndata: {json.dumps(snap, ensure_ascii=False)}\n\n".encode("utf-8"))
-                        else:
-                            # タイムアウト時はkeep-aliveコメントを送出します
+                            # 出力を即時フラッシュします
+                            self.wfile.flush()
+                        elif (time.monotonic() - last_hb_mono) >= float(hb_sec):
+                            # 規定ハートビート間隔経過時のみkeep-aliveコメントを送出します
+                            last_hb_mono = time.monotonic()
+                            # ハートビートコメントを書き込みます
                             self.wfile.write(b": heartbeat\n\n")
-                        # 出力を即時フラッシュします
-                        self.wfile.flush()
+                            # 出力を即時フラッシュします
+                            self.wfile.flush()
                 except (BrokenPipeError, ConnectionResetError, OSError):
                     # クライアント切断時は静かに終了します
                     return

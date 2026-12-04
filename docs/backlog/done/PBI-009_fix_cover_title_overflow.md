@@ -4,12 +4,15 @@ title: "表紙タイトル・サブタイトルの複数行表示における下
 type: "bugfix" # feature | enhancement | bugfix
 status: "done" # todo | designing | implementing | testing | done
 priority: "high" # high | medium | low
+related_issue_numbers: [13]
 related_req_ids: ["REQ-FNC-001", "REQ-NFR-001"]
 related_mod_ids: ["MOD-THM-001"]
 related_test_ids: ["TEST-ST-005"]
 ---
 
 # [PBI-009] 表紙タイトル・サブタイトルの複数行表示における下部要素はみ出し防止と自動余白・フォントサイズ縮小調整
+
+> 関連 GitHub Issue: [#13 - fix: トップページタイトルで複数行になると作者や日時の記述がはみ出る](https://github.com/N-Y-Public/marp-slide-mcp/issues/13)
 
 ## 1. ユーザーストーリー / 背景 (Why & Who)
 - **として (As a):** Marpスライドの作成者および閲覧者

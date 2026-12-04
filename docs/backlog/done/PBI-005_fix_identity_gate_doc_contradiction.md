@@ -4,6 +4,7 @@ title: "README.md と CONTRIBUTING.md における事前アカウント検証ゲ
 type: "bugfix" # feature | enhancement | bugfix
 status: "done" # todo | designing | implementing | testing | done
 priority: "high" # high | medium | low
+related_issue_numbers: [6]
 related_req_ids: ["REQ-NFR-005"]
 related_mod_ids: ["MOD-SKL-001"]
 related_test_ids: ["TEST-IT-004"]

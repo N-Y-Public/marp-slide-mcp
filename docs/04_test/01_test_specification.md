@@ -2,9 +2,9 @@
 id: DOC-TST-001
 title: テスト仕様書
 doc_type: test
-version: 1.11.0
+version: 1.12.0
 status: Approved
-date: 2026-12-03
+date: 2026-12-04
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -40,6 +40,7 @@ tags:
 | 1.9.0 | 2026-12-01 | PBI-027 | 24H365D運用監視GUI・4層実行環境隔離監視単体テスト（TEST-UT-011）、HTTP/SSE・Origin検証結合テスト（TEST-IT-009）、およびLiquid Glass UI・Docker統合総合テスト（TEST-ST-019）の追加 |
 | 1.10.0 | 2026-12-02 | PBI-028 | デスクトップランチャー・デーモン制御単体テスト（TEST-UT-012）、デーモン制御HTTP API結合テスト（TEST-IT-010）、およびManifest/アイコン/SCR-012/取扱説明書総合テスト（TEST-ST-020）の追加 |
 | 1.11.0 | 2026-12-03 | PBI-029 | 7区分コミットメッセージフック検証単体テスト（TEST-UT-013）および統制文書・デーモン規約整合総合テスト（TEST-ST-021）の追加 |
+| 1.12.0 | 2026-12-04 | PBI-030 | PBI番号衝突防止・厳密一致単体テスト（TEST-UT-014）、工程チェックポイント原子的保存・SSE更新検知結合テスト（TEST-IT-011）、および空完了遮断・全PBI整備総合テスト（TEST-ST-022）の追加（Approved） |
 
 # 2 テストケース
 
@@ -59,6 +60,7 @@ tags:
 | `TEST-UT-011` | [[03_program_specification#2.11.1 FN-AUT-011 inspectWorkerEnvironment\|FN-AUT-011]] | `local`・`local-vm`・`cloud` の環境指標、境界外パス、許可有無のローカル設定、危険コマンド、不正アカウント、複数リポジトリ設定、および日週報ファイルが準備されている | `classify_execution_environment`、`inspect_worker_environment`、`quarantine_escaped_worker`、`build_dashboard_snapshot`、および `append_report_reply_and_sync_state` を実行する | 3区分分類と4層境界検査で脱獄時 `ERR-ENV-005`（ホスト許可時のみ `WARNING`）が判定され、ホストパスとトークンがマスクされ、日週報コメント保存・指示タグ同期および不正ID拒否（`ERR-VAL-006`）が行われること | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014-AC03]] |
 | `TEST-UT-012` | [[03_program_specification#2.13.4 FN-AUT-090 startManagedDaemon\|FN-AUT-090]] | ホワイトリスト適合パラメータ、シェルメタ文字・未登録プロバイダ入力、モックプロセスおよびOS別ブラウザ候補が準備されている | `validate_daemon_start_params`、`build_daemon_preflight_report`、`start_managed_daemon`、`stop_managed_daemon`、`ensure_gui_server_running`、`detect_app_mode_browser`、および `build_shortcut_definition` を実行する | 不正パラメータが `ERR-VAL-006` で拒否され、`shell=False` 起動・二重起動防止（`ERR-VAL-007`）・タイムアウト時確認付き強制終了・ホスト絶対パス/トークンマスク・既起動時サーバー非重複および `--app` 起動定義が正しく動作すること | [[01_requirements_specification#3.15 REQ-FNC-015 監視GUIデスクトップアプリ風ワンクリック起動およびGUIからのデーモン起動・終了制御機能\|REQ-FNC-015-AC02]] |
 | `TEST-UT-013` | [[03_program_specification#2.5 PRG-SKL-001 GitHub運用支援スキル\|PRG-SKL-001]] | `.githooks/commit-msg`、`.githooks/pre-commit`、各種規約適合/違反メッセージ、および一時Gitリポジトリが準備されている | `test_commit_msg_hook_validation_and_empty_commit_compatibility` を実行し、全7タイミング記号×6性質記号、CRLF、`Merge `/`Revert `、`SKIP_COMMIT_MSG_CHECK=1`、違反メッセージ群、および `--allow-empty` コミットを検証する | 規約準拠例・除外対象・`--allow-empty` が終了コード0で通過し、記号欠落・未定義記号・空白混入・スコープ付き・理由欠落 `N/A`・`chore` 以外の `N/A` が非ゼロ終了コードで遮断されること | [[01_requirements_specification#3.9 REQ-FNC-009 業界標準GitHub運用・エージェント支援機能\|REQ-FNC-009-AC05]] |
+| `TEST-UT-014` | [[03_program_specification#2.9.26 FN-AUT-104 allocatePbiIdForIssue\|FN-AUT-104]] | `related_issue_numbers` と `> 関連 GitHub Issue:` 引用ブロックを持つPBI・欠落/空内容/不正書式/不整合PBI、Markdownリンク（`[#27]`・`/issues/27`）や複数行引用・背景言及を含むPBI、汎用PBI（`PBI-001_sample`）、および重複/衝突PBI群が準備されている | `evaluate_stage_a_to_b_gate`、`verify_pbi_backlog`、`_pbi_matches_issue`、および `allocate_pbi_id_for_issue` を実行する | `related_issue_numbers` 欠落・書式違反および `> 関連 GitHub Issue:` 引用ブロック欠落・空内容・不整合が検出され、3段階優先厳密一致で誤一致せず、再利用（`in_progress`→`todo`→`done`・連番降順優先）・非衝突時 `PBI-{issue_num:03d}`・衝突時最大連番+1の採番が正しく動作すること | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC07]] |
 
 ## 2.2 結合テスト
 | テストID | 対象ID | 前提（Given） | 手順（When） | 期待結果（Then） | 上位ID |
@@ -73,6 +75,7 @@ tags:
 | `TEST-IT-008` | [[01_software_structure_design#2.6 MOD-SKL-001 GitHub運用支援スキル体系\|MOD-SKL-001]] | `.agents/skills/marp-slides/SKILL.md`、`.agents/skills/marp-slides/references/slide_patterns.md`、および `prompts/mcp_slide_generator.md` が配置されている | スライド構成手順（Step 1: Analyze & Outline および `# Steps`）とページ間論理展開ルールを検査する | 冒頭で全体結論（Governing Thought）を提示し聴衆の大局的疑問（Why / What / How / Impact）に沿って章立てを展開するマクロ・ナラティブ規則、前ページの疑問に対する回答を次ページの `claim` とするミクロQ&A連鎖規則、および書き手目線（Bad例）対聴衆疑問駆動（Good例）の対比リファレンスが定義されている | [[01_requirements_specification#3.7 REQ-FNC-007 AI協調プロンプト資産\|REQ-FNC-007-AC02]] |
 | `TEST-IT-009` | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | 一時リポジトリ、生成済み日報・週報、およびループバック起動した `create_gui_http_server` が準備されている | `GET /`、静的トラバーサル、`GET /api/v1/overview`、`POST /api/v1/reports/{id}/reply`（正常Originと不正Origin）、`POST /quarantine`、`PUT /config/repositories`、`GET /api/v1/events?once=1`、トークン認証、およびデーモン拡張テレメトリを実行する | トラバーサル・不正OriginがHTTP 403、トークン不一致がHTTP 401で拒否され、正常系APIとSSEおよびデーモンテレメトリ（モデル名・開始時刻・環境区分）が正常動作すること | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014-AC01]] |
 | `TEST-IT-010` | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | 一時ワークスペースおよびループバック起動した `create_gui_http_server` が準備されている | `GET /healthz`、`GET /api/v1/daemon/status`、`POST /api/v1/daemon/start`（正常200・二重起動409・不正パラメータ400・不正Origin403・未認証401）、実サブプロセスによるシミュレーション起動・マスクログ取得、および `POST /api/v1/daemon/stop` による安全終了を実行する | `/healthz` が200を返し、実デーモンが `shell=False` で起動・PIDロック取得・安全終了し、不正操作がすべて定義済みHTTPコードで遮断されログに秘密情報が含まれないこと | [[01_requirements_specification#3.15 REQ-FNC-015 監視GUIデスクトップアプリ風ワンクリック起動およびGUIからのデーモン起動・終了制御機能\|REQ-FNC-015-AC04]] |
+| `TEST-IT-011` | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | `state_json_path` を指定した一時ワークスペース、工程観測ワーカー/DoDチェッカー、およびループバックSSEサーバーが準備されている | `execute_master_daemon_cycle` の工程遷移、`build_dashboard_snapshot`、`_get_state_file_signature`、および `GET /api/v1/events` SSE接続中の外部状態ファイル更新を実行する | 各遷移ポイントで `daemon_state.json` へ原子的保存されて `design_review` / `implement_verify`（`dod` は85%）へ反映し、完了・失敗後にクリアされ、SSE接続中ファイル更新時に再配信されること | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014-AC07]] |
 
 ## 2.3 総合テスト
 | テストID | 対象ID | 前提（Given） | 手順（When） | 期待結果（Then） | 上位ID |
@@ -98,6 +101,7 @@ tags:
 | `TEST-ST-019` | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | `gui/` 配下のSPA資産、`docker-compose.yml`、`scripts/autonomous_config.json`、`tpl_97_weekly_report.md`、および運用取扱説明書スライド一式が配置されている | Liquid Glass CSS・SIL OFL 1.1商用利用可能日本語フォント（`IBM Plex Sans JP`・`IBM Plex Mono`）、4画面（`SCR-008`〜`SCR-011`）、ホスト絶対パス/PIIゼロ、既定単一リポジトリ後方互換性、およびDocker起動定義を検査する | 画面資産・Docker定義・設定・取扱説明書が要件を満たし、商用制限フォントおよびホスト絶対パス・異文字混入が0件であること | [[01_requirements_specification#4.9 REQ-NFR-009 GUI運用監視セキュリティ・隔離境界統制・商用OSS適合性\|REQ-NFR-009]] |
 | `TEST-ST-020` | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | `gui/manifest.json`、`gui/icons/`、`SCR-012` SPA資産、OS別ランチャー・ショートカット生成スクリプト、`dev.ps1` / `dev.sh`、および運用取扱説明書スライド一式が配置されている | Web App Manifest構文・アイコン資産実在、`SCR-012` HTML/JS要素・`dev.ps1`/`dev.sh` の `gui-app`・`install-shortcut` 定義、全追加ファイルのホスト絶対パス・PII・ハングル0件、および取扱説明書スライドへの反映を検証する | PWA Manifestとアイコン・`SCR-012`・OS別ランチャー・`dev.ps1`/`dev.sh`・取扱説明書がすべて整合し、セキュリティ禁止事項混入が0件であること | [[01_requirements_specification#3.15 REQ-FNC-015 監視GUIデスクトップアプリ風ワンクリック起動およびGUIからのデーモン起動・終了制御機能\|REQ-FNC-015-AC01]] |
 | `TEST-ST-021` | [[01_software_structure_design#2.6 MOD-SKL-001 GitHub運用支援スキル体系\|MOD-SKL-001]] | 8つの統制・ガイド文書（`AGENTS.md`, `GEMINI.md`, `ipa-process-gate.md`, `ipa-pbi-orchestrator`, `github-workflows`, `CONTRIBUTING.md`, `IPA_FRAMEWORK_SETUP.md`, `02_coding_standards.md`）および `scripts/autonomous_daemon.py` / `autonomous_config.json` が配置されている | `test_governance_docs_daemon_sync_and_security_compliance` を実行し、`AGENTS.md`/`GEMINI.md` 一致、24,000バイト上限、全7区分記号・`N/A` 明記、24H365D DoD不変・ワーカープロンプト整合、およびQ-09違反0件を検証する | 全対象文書・デーモンプロンプトに7区分コミット規格が矛盾なく反映され、24KB上限および `dod_commands` 不変が維持され、ホスト絶対パス・ハングル混入が0件であること | [[01_requirements_specification#3.9 REQ-FNC-009 業界標準GitHub運用・エージェント支援機能\|REQ-FNC-009-AC04]] |
+| `TEST-ST-022` | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | 実リポジトリ全PBI（`PBI-001`〜`PBI-030`）、`tpl_98_pbi_template.md`、過去の別Issue用 `done/PBI-024` を含む一時Gitリポジトリ、および空Stage Bワーカーが準備されている | 実リポジトリ全PBIとテンプレートの `related_issue_numbers` および `> 関連 GitHub Issue:` 引用ブロック整備検証、本番モードIssue #24実行による衝突回避・空完了遮断、および `verify_stage_b_completion` を実行する | 全PBIとテンプレートが `frontmatter` 定義と `> 関連 GitHub Issue:` 引用ブロックを持ち、`PBI-024` との誤レジュームなしに新規連番採番され、空完了および成果物差分0件がPR非生成・`DOD_FAILED_SKIPPED` で遮断されること | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC07]] |
 
 # 3 実行手順
 

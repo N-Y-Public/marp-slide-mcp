@@ -4,12 +4,15 @@ title: "タイトルを記述"
 type: "feature" # feature | enhancement | bugfix
 status: "todo" # todo | designing | implementing | testing | done
 priority: "high" # high | medium | low
+related_issue_numbers: [] # 例: [35]
 related_req_ids: [] # 例: ["REQ-FNC-001", "REQ-NFR-001"]
 related_mod_ids: [] # 例: ["MOD-SRV-001"]
 related_test_ids: [] # 例: ["TEST-UT-001"]
 ---
 
 # [PBI-001] タイトル
+
+> 関連 GitHub Issue: [#xxx - タイトル](https://github.com/N-Y-Public/marp-slide-mcp/issues/xxx)
 
 ## 1. ユーザーストーリー / 背景 (Why & Who)
 - **として (As a):** [対象ユーザー/アクター]

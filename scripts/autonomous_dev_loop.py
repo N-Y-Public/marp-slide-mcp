@@ -71,6 +71,8 @@ REQUIRED_PBI_FM_KEYS: List[str] = [
     "status",
     # 優先度です
     "priority",
+    # 関連Issue番号配列です
+    "related_issue_numbers",
     # 関連要件ID配列です
     "related_req_ids",
     # 関連モジュールID配列です
@@ -270,6 +272,8 @@ def evaluate_stage_a_to_b_gate(
     content = pbi_path.read_text(encoding="utf-8")
     # PBI IDの初期値を設定します
     pbi_id = "UNKNOWN"
+    # Frontmatterの関連Issue番号集合を初期化します
+    fm_issue_nums: Set[int] = set()
 
     # 2. YAML Frontmatter の検証
     fm_match = re.match(r"^---\r?\n([\s\S]*?)\r?\n---\r?\n", content)
@@ -292,6 +296,72 @@ def evaluate_stage_a_to_b_gate(
             if not re.search(rf"^{re.escape(req_key)}:", fm_body, re.MULTILINE):
                 # 必須キー欠落違反を記録します
                 violations.append(f"[PBI-FM-KEY] Frontmatter必須キー '{req_key}' が欠落しています。")
+        # related_issue_numbers 行が存在する場合は整数配列書式であることを検証します
+        issue_nums_match = re.search(r"^related_issue_numbers:\s*(.+)$", fm_body, re.MULTILINE)
+        # related_issue_numbers 行が定義されている場合
+        if issue_nums_match:
+            # 値部分から行末コメントを除去して書式検査します
+            raw_issue_val = issue_nums_match.group(1).strip()
+            # 整数配列書式の正規表現照合結果を取得します
+            fmt_match = re.match(r"^\[\s*(\d+(?:\s*,\s*\d+)*)?\s*\](?:\s*#.*)?$", raw_issue_val)
+            # 整数配列書式に適合しない場合は違反を記録します
+            if not fmt_match:
+                # related_issue_numbers 書式違反を記録します
+                violations.append("[PBI-FM-ISSUE] Frontmatterキー 'related_issue_numbers' は整数配列（例: [35] または []）形式で記述してください。")
+            elif fmt_match.group(1):
+                # Frontmatterの整数Issue番号集合を抽出します
+                fm_issue_nums = {int(tok.strip()) for tok in fmt_match.group(1).split(",") if tok.strip().isdigit()}
+
+    # 2.5 必須引用ブロック（> 関連 GitHub Issue:）の有無・非空・Frontmatter整合性を検証します
+    content_lines = content.splitlines()
+    # 引用ヘッダー行インデックスを初期化します
+    quote_start_idx: Optional[int] = None
+    # ヘッダー行直後の値文字列を初期化します
+    quote_inline_val = ""
+    # 行配列を走査して引用ヘッダー行を探索します
+    for idx, line in enumerate(content_lines):
+        # 関連 GitHub Issue 引用ヘッダー行に一致するか判定します
+        m_quote = re.match(r"^>\s*関連\s*GitHub\s*Issue:(.*)$", line)
+        # 一致した場合は位置とヘッダー直後文字列を記録して走査を終了します
+        if m_quote:
+            # 開始行インデックスを記録します
+            quote_start_idx = idx
+            # ヘッダー直後の文字列を保持します
+            quote_inline_val = m_quote.group(1).strip()
+            # 最初の引用ブロックのみ検証するためループを抜けます
+            break
+    # 引用ヘッダー行が存在しない場合は違反を記録します
+    if quote_start_idx is None:
+        # 引用ブロック欠落違反を記録します
+        violations.append("[PBI-ISSUE-QUOTE] 必須の関連Issue引用ブロック（'> 関連 GitHub Issue: ...'）が存在しません。")
+    else:
+        # 引用ヘッダー行を含む連続引用行リストを初期化します
+        quote_lines = [content_lines[quote_start_idx]]
+        # 次行インデックスを設定します
+        next_q_idx = quote_start_idx + 1
+        # 連続する引用行を追加収集します
+        while next_q_idx < len(content_lines) and content_lines[next_q_idx].lstrip().startswith(">"):
+            # 継続引用行を追加します
+            quote_lines.append(content_lines[next_q_idx])
+            # 次の行へ進みます
+            next_q_idx += 1
+        # ヘッダー直後文字列または継続引用行本文に非空内容が存在するか判定します
+        has_quote_body = bool(quote_inline_val) or any(re.sub(r"^>\s*", "", ql).strip() for ql in quote_lines[1:])
+        # 引用ブロックの内容が空の場合は違反を記録します
+        if not has_quote_body:
+            # 引用ブロック空内容違反を記録します
+            violations.append("[PBI-ISSUE-QUOTE] 関連Issue引用ブロック（'> 関連 GitHub Issue:'）の内容が空です。")
+        elif fm_issue_nums:
+            # 収集した引用ブロック全体を結合します
+            quote_block_text = "\n".join(quote_lines)
+            # 引用ブロック内の全Issue番号を抽出します
+            quote_nums = {int(m) for m in re.findall(r"(?:Issue\s*#|\[#|/issues/|#)(\d+)", quote_block_text, flags=re.IGNORECASE)}
+            # FrontmatterのIssue番号のうち引用ブロックに含まれない番号を特定します
+            missing_quote_nums = sorted(fm_issue_nums - quote_nums)
+            # 欠落番号が存在する場合は不整合違反を記録します
+            if missing_quote_nums:
+                # 引用ブロックとの不整合違反を記録します
+                violations.append(f"[PBI-ISSUE-QUOTE] 関連Issue引用ブロック（'> 関連 GitHub Issue:'）に Frontmatter の related_issue_numbers ({missing_quote_nums}) が含まれていません。")
 
     # 3. 必須章節構造（tpl_98_pbi_template.md 準拠）の検証
     for req_heading in REQUIRED_PBI_HEADINGS:

@@ -4,6 +4,7 @@ title: "24H365D自律開発運用のGUI監視・レポート返答・実行環�
 type: "feature" # feature | enhancement | bugfix
 status: "done" # todo | designing | implementing | testing | done
 priority: "high" # high | medium | low
+related_issue_numbers: [31]
 related_req_ids: ["REQ-FNC-014", "REQ-NFR-009"] # 例: ["REQ-FNC-001", "REQ-NFR-001"]
 related_mod_ids: ["MOD-AUT-001", "MOD-AUT-002"] # 例: ["MOD-SRV-001"]
 related_test_ids: ["TEST-UT-011", "TEST-IT-009", "TEST-ST-019"] # 例: ["TEST-UT-001"]

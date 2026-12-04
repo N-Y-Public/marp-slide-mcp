@@ -4,6 +4,7 @@ title: "Antigravityワークスペースプラグイン化およびClaude互換D
 type: "enhancement"
 status: "done"
 priority: "high"
+related_issue_numbers: [27]
 related_req_ids: ["REQ-FNC-008", "REQ-NFR-005"]
 related_mod_ids: ["MOD-INF-001", "MOD-DOC-001"]
 related_test_ids: ["TEST-IT-007", "TEST-ST-016"]

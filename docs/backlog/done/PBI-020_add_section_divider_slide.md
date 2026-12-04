@@ -4,12 +4,15 @@ title: "中見出し（セクションディバイダー）スライド生成お
 type: "feature"
 status: "done"
 priority: "high"
+related_issue_numbers: [17]
 related_req_ids: ["REQ-FNC-012"]
 related_mod_ids: ["MOD-SRV-001", "MOD-ENG-001"]
 related_test_ids: ["TEST-UT-006", "TEST-ST-012"]
 ---
 
 # [PBI-020] 中見出し（セクションディバイダー）スライド生成および章別目次モードの追加
+
+> 関連 GitHub Issue: [#17 - feat: 中見出しの機能を追加](https://github.com/N-Y-Public/marp-slide-mcp/issues/17)
 
 ## 1. ユーザーストーリー / 背景 (Why & Who)
 - **として (As a):** 大量のページが存在するスライド資料を作成するスライド作者

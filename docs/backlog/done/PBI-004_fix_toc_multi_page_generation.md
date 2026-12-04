@@ -4,6 +4,7 @@ title: "目次（TOC）自動生成機能における複数ページ分割・ペ
 type: "bugfix" # feature | enhancement | bugfix
 status: "done" # todo | designing | implementing | testing | done
 priority: "high" # high | medium | low
+related_issue_numbers: [7]
 related_req_ids: ["REQ-FNC-002", "REQ-NFR-003"]
 related_mod_ids: ["MOD-ENG-001"]
 related_test_ids: ["TEST-UT-002", "TEST-IT-001", "TEST-ST-001"]

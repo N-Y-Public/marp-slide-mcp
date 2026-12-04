@@ -4,6 +4,7 @@ title: "Issue #23 ナラティブ章立て機能の最新main追従・ID採番�
 type: "feature" # feature | enhancement | bugfix
 status: "done" # todo | designing | implementing | testing | done
 priority: "high" # high | medium | low
+related_issue_numbers: [23]
 related_req_ids: ["REQ-FNC-007"]
 related_mod_ids: ["MOD-SKL-001", "MOD-SRV-001"]
 related_test_ids: ["TEST-IT-008", "TEST-ST-018"]

@@ -4,12 +4,15 @@ title: "中見出しスライドの表示位置・機密表示配置・リンク
 type: "bugfix"
 status: "done"
 priority: "high"
+related_issue_numbers: [17]
 related_req_ids: ["REQ-FNC-012"]
 related_mod_ids: ["MOD-SRV-001", "MOD-ENG-001"]
 related_test_ids: ["TEST-UT-007", "TEST-ST-013"]
 ---
 
 # [PBI-021] 中見出しスライドの表示位置・機密表示配置・リンクHTML化・4:3比率適用の品質是正
+
+> 関連 GitHub Issue: [#17 - feat: 中見出しの機能を追加](https://github.com/N-Y-Public/marp-slide-mcp/issues/17)
 
 ## 1. ユーザーストーリー / 背景 (Why & Who)
 - **として (As a):** スライド資料の読者および作成者

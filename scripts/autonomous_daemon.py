@@ -64,6 +64,7 @@ from autonomous_dev_loop import (  # noqa: E402
 from generate_reports import generate_daily_and_weekly_reports  # noqa: E402
 # 実行環境区分判定および境界隔離監視関数をインポートします
 from sandbox_monitor import (  # noqa: E402
+    _atomic_write_json,
     classify_execution_environment,
     inspect_worker_environment,
     quarantine_escaped_worker,
@@ -160,7 +161,7 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
             "binary_candidates": ["agy", "agy.exe", "agy.cmd"],
             "install_guide": "Google Antigravity 2.0 IDE を導入するか、`agy install` を実行するか、環境変数 AGY_CLI_PATH に agy 実行ファイルのパスを指定してください。",
             "worker_commands": {
-                "stage_a": "\"{cli_bin}\" --dangerously-skip-permissions --print \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票と [A-Plan]docs: ... コミット) を規約準拠で実行せよ\"",
+                "stage_a": "\"{cli_bin}\" --dangerously-skip-permissions --print \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票、Frontmatterへの related_issue_numbers: [{issue_number}] 付与、'> 関連 GitHub Issue:' 引用ブロック付与、および [A-Plan]docs: ... コミット) を規約準拠で実行せよ\"",
                 "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
                 "stage_b": "\"{cli_bin}\" --dangerously-skip-permissions --print \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] の各フェーズ1コミット・変更なし時は chore: N/A 理由 の --allow-empty コミットで設計・実装・テスト・RTM更新) を完遂せよ\"",
             },
@@ -172,7 +173,7 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
             "binary_candidates": ["claude", "claude.exe", "claude.cmd"],
             "install_guide": "Claude Code CLI (`npm install -g @anthropic-ai/claude-code`) を導入するか、環境変数 CLAUDE_CLI_PATH に claude 実行ファイルのパスを指定してください。",
             "worker_commands": {
-                "stage_a": "\"{cli_bin}\" --dangerously-skip-permissions -p \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票と [A-Plan]docs: ... コミット) を規約準拠で実行せよ\"",
+                "stage_a": "\"{cli_bin}\" --dangerously-skip-permissions -p \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票、Frontmatterへの related_issue_numbers: [{issue_number}] 付与、'> 関連 GitHub Issue:' 引用ブロック付与、および [A-Plan]docs: ... コミット) を規約準拠で実行せよ\"",
                 "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
                 "stage_b": "\"{cli_bin}\" --dangerously-skip-permissions -p \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] の各フェーズ1コミット・変更なし時は chore: N/A 理由 の --allow-empty コミットで設計・実装・テスト・RTM更新) を完遂せよ\"",
             },
@@ -576,9 +577,70 @@ def resolve_worker_command_templates(
     return combined
 
 
+# @spec FN-AUT-103 INT-AUT-103 extractPbiIssueNumbers
+# PBI本文から3段階優先順位（Frontmatter → 関連GitHub Issue引用ブロック → 本文明示参照）でIssue番号集合を抽出する関数です
+def extract_pbi_issue_numbers(text: str) -> Tuple[str, Set[int]]:
+    # 先頭YAML Frontmatterブロックを正規表現で抽出します
+    fm_match = re.match(r"^---\r?\n([\s\S]*?)\r?\n---\r?\n", text)
+    # Frontmatterが存在する場合
+    if fm_match:
+        # Frontmatter本文を取得します
+        fm_body = fm_match.group(1)
+        # related_issue_numbers 配列行を検索します
+        rel_match = re.search(r"^related_issue_numbers:\s*\[([^\]]*)\]", fm_body, re.MULTILINE)
+        # related_issue_numbers キーが定義されている場合
+        if rel_match:
+            # 配列内の全整数を抽出して集合を構築します
+            nums = {int(m) for m in re.findall(r"\d+", rel_match.group(1))}
+            # 抽出元区分 frontmatter とともに返却します
+            return ("frontmatter", nums)
+
+    # 引用ブロック形式の関連 GitHub Issue ヘッダー行を検索します
+    lines = text.splitlines()
+    # 各行を順番に走査します
+    for idx, line in enumerate(lines):
+        # 関連 GitHub Issue ヘッダー行に一致するか判定します
+        if re.match(r"^>\s*関連\s*GitHub\s*Issue:", line):
+            # 対象ヘッダー行および後続の連続する引用行を収集します
+            header_lines = [line]
+            # 次行インデックスを設定します
+            next_idx = idx + 1
+            # 引用記号 > で始まる連続行を追加します
+            while next_idx < len(lines) and lines[next_idx].lstrip().startswith(">"):
+                # 引用行をリストへ追加します
+                header_lines.append(lines[next_idx])
+                # 次行へ進みます
+                next_idx += 1
+            # 収集した引用ブロックを結合します
+            header_block = "\n".join(header_lines)
+            # MarkdownリンクおよびIssue記法から全Issue番号を抽出します
+            header_nums = {
+                int(m)
+                for m in re.findall(r"(?:Issue\s*#|\[#|/issues/|#)(\d+)", header_block, flags=re.IGNORECASE)
+            }
+            # 抽出元区分 header とともに返却します
+            return ("header", header_nums)
+
+    # 上記2形式がいずれも存在しない場合は本文全体から明示的Issue参照を抽出します
+    body_nums = {
+        int(m)
+        for m in re.findall(
+            r"(?:Issue\s*#|\[#|/issues/|(?:Closes|Fixes|Resolves|Refs)\s+#|\bissue-)(\d+)",
+            text,
+            flags=re.IGNORECASE,
+        )
+    }
+    # 抽出元区分 body とともに返却します
+    return ("body", body_nums)
+
+
 # @spec FN-AUT-029 INT-AUT-025 pbiMatchesIssue
 # PBIファイルが指定されたIssue番号に対応しているか判定する内部補助関数です
-def _pbi_matches_issue(pbi_file: Path, issue_number: Optional[int]) -> bool:
+def _pbi_matches_issue(
+    pbi_file: Path,
+    issue_number: Optional[int],
+    require_explicit_match: bool = False,
+) -> bool:
     # Issue番号が未指定の場合は常にTrueを返します
     if issue_number is None:
         # 無条件一致とします
@@ -589,17 +651,25 @@ def _pbi_matches_issue(pbi_file: Path, issue_number: Optional[int]) -> bool:
         return False
     # ファイル内容をUTF-8で読み込みます
     text = pbi_file.read_text(encoding="utf-8", errors="replace")
-    # 当該Issue番号が明記されている場合はTrueを返します
-    if f"Issue #{issue_number}" in text or f"#{issue_number})" in text or f"issue-{issue_number}" in text:
+    # 3段階優先抽出で抽出元区分とIssue番号集合を取得します
+    source, issue_nums = extract_pbi_issue_numbers(text)
+    # Frontmatterまたは引用ヘッダーが存在する場合はその集合だけで厳密一致判定します
+    if source in ("frontmatter", "header"):
+        # 対象Issue番号が集合に含まれる場合のみTrueを返却します
+        return int(issue_number) in issue_nums
+    # 本文フォールバック時に対象Issue番号が明示されている場合はTrueを返します
+    if int(issue_number) in issue_nums:
         # 一致と判定します
         return True
-    # 別のIssue番号（Issue #xx）が明記されている場合は衝突防止のためFalseを返します
-    other_issues = {int(m) for m in re.findall(r"Issue\s*#(\d+)", text, flags=re.IGNORECASE)}
-    # 別Issueのみが記載されている場合
-    if other_issues and issue_number not in other_issues:
+    # 別のIssue番号のみが明記されている場合は衝突防止のためFalseを返します
+    if issue_nums:
         # 別IssueのPBIであるため不一致とします
         return False
-    # 特定のIssue番号記載がない汎用PBIの場合はTrueを返します
+    # 厳密一致モード時はIssue番号記載ゼロの汎用PBIを不一致として除外します
+    if require_explicit_match:
+        # 汎用PBIの誤一致を防止するためFalseを返却します
+        return False
+    # 後方互換モード時は特定のIssue番号記載がない汎用PBIを許容します
     return True
 
 
@@ -610,17 +680,22 @@ def discover_generated_pbi_path(
     pbi_id: str,
     explicit_path: Optional[Path] = None,
     issue_number: Optional[int] = None,
+    require_explicit_match: bool = False,
 ) -> Optional[Path]:
-    # 明示パスが指定されており実在する場合はそれをそのまま返します
+    # 明示パスが指定されており実在する場合はIssue一致を確認して返却します
     if explicit_path is not None and explicit_path.is_file():
-        # 明示パスを返却します
-        return explicit_path
+        # Issue番号指定がないか対象Issueに一致する場合のみ採用します
+        if issue_number is None or _pbi_matches_issue(explicit_path, issue_number, require_explicit_match=require_explicit_match):
+            # 明示パスを返却します
+            return explicit_path
     # 明示パスのファイル名が done/ 配下に移動されている場合も優先確認します
     if explicit_path is not None:
         # done配下の同名パスを構築します
         moved_done = repo_root / "docs" / "backlog" / "done" / explicit_path.name
-        # 実在する場合は移動後のパスを返します
-        if moved_done.is_file():
+        # 実在しかつ対象Issueに一致する場合は移動後のパスを返します
+        if moved_done.is_file() and (
+            issue_number is None or _pbi_matches_issue(moved_done, issue_number, require_explicit_match=require_explicit_match)
+        ):
             # 移動後のdoneパスを返却します
             return moved_done
     # 探索対象ディレクトリ（todo, in_progress, done）を順に走査します
@@ -634,13 +709,225 @@ def discover_generated_pbi_path(
         # PBI ID（例: PBI-026*.md）に一致するファイルを探索します
         matches = sorted(target_dir.glob(f"{pbi_id}*.md"))
         # Issue番号との整合性でフィルタリングします
-        valid_matches = [cand for cand in matches if _pbi_matches_issue(cand, issue_number)]
+        valid_matches = [
+            cand
+            for cand in matches
+            if _pbi_matches_issue(cand, issue_number, require_explicit_match=require_explicit_match)
+        ]
         # 一致するファイルが存在する場合は先頭ファイルを返します
         if valid_matches:
             # 発見したPBIパスを返却します
             return valid_matches[0]
     # 見つからなかった場合はNoneを返却します
     return None
+
+
+# @spec FN-AUT-104 INT-AUT-104 allocatePbiIdForIssue
+# 対象Issue用のPBI IDを既存PBI再利用および衝突回避規則に従って決定する関数です
+def allocate_pbi_id_for_issue(repo_root: Path, issue_number: int) -> str:
+    # バックログルートディレクトリを構築します
+    backlog_dir = repo_root / "docs" / "backlog"
+    # バックログディレクトリが存在しない場合は既定IDを返却します
+    if not backlog_dir.is_dir():
+        # Issue番号ベースのIDを返却します
+        return f"PBI-{issue_number:03d}"
+
+    # 既存PBIファイルから連番数値を抽出する補助関数です
+    def _extract_pbi_num(file_path: Path) -> int:
+        # ファイル名先頭のPBI番号を抽出します
+        m = re.match(r"^PBI-(\d+)", file_path.name)
+        # 一致時は整数、不一致時は0を返却します
+        return int(m.group(1)) if m else 0
+
+    # 全ディレクトリの既存PBI番号集合を初期化します
+    used_nums: Set[int] = set()
+    # 1. 優先順（in_progress → todo → done、各ディレクトリ内は連番降順）で対象Issueに厳密一致する既存PBIを探索します
+    for sub_name in ("in_progress", "todo", "done"):
+        # サブディレクトリパスを構築します
+        sub_dir = backlog_dir / sub_name
+        # ディレクトリが存在しない場合は次へ進みます
+        if not sub_dir.is_dir():
+            # スキップします
+            continue
+        # 配下の全PBIファイルを連番降順・ファイル名降順でソートします
+        pbi_files = sorted(
+            sub_dir.glob("PBI-*.md"),
+            key=lambda p: (_extract_pbi_num(p), p.name),
+            reverse=True,
+        )
+        # 各ファイルを走査して厳密一致判定と使用済み番号収集を行います
+        for cand in pbi_files:
+            # ファイル名からPBI連番を取得します
+            num_val = _extract_pbi_num(cand)
+            # 有効なPBI連番であれば使用済み集合へ登録します
+            if num_val > 0:
+                # 使用済み連番を追加します
+                used_nums.add(num_val)
+            # 対象Issueに厳密一致する既存PBIが見つかった場合はそのIDを再利用します
+            if _pbi_matches_issue(cand, issue_number, require_explicit_match=True):
+                # Frontmatterまたはファイル名から正規PBI IDを決定します
+                return f"PBI-{num_val:03d}" if num_val > 0 else f"PBI-{issue_number:03d}"
+
+    # 2. 対象Issueの既存PBIが見つからない場合、残りディレクトリを含め全使用済み番号を再確認します
+    if issue_number not in used_nums:
+        # 非衝突時は後方互換性のため Issue番号ベースIDを返却します
+        return f"PBI-{issue_number:03d}"
+
+    # 3. 既存PBI番号と衝突する場合は DOC-GOV-004 第2.4節に従い既存最大連番+1を割り当てます
+    next_num = (max(used_nums) + 1) if used_nums else 1
+    # 衝突回避した新規PBI IDを返却します
+    return f"PBI-{next_num:03d}"
+
+
+# @spec FN-AUT-105 INT-AUT-105 verifyStageBCompletion
+# 本番モードStage B完了後に専用完了済みPBIと成果物変更差分を検証して空完了を遮断する関数です
+def verify_stage_b_completion(
+    repo_root: Path,
+    pbi_id: str,
+    issue_number: int,
+    git_before: Optional[Tuple[str, str]] = None,
+    resumed_completed: bool = False,
+) -> Tuple[bool, str]:
+    # doneディレクトリパスを構築します
+    done_dir = repo_root / "docs" / "backlog" / "done"
+    # 対象Issueに厳密一致する完了済みPBI候補を探索します
+    done_matches = (
+        [
+            cand
+            for cand in sorted(done_dir.glob(f"{pbi_id}*.md"))
+            if _pbi_matches_issue(cand, issue_number, require_explicit_match=True)
+        ]
+        if done_dir.is_dir()
+        else []
+    )
+    # 対象Issue専用の完了済みPBIが存在しない場合は空完了として遮断します
+    if not done_matches:
+        # 不合格結果を返却します
+        return (
+            False,
+            f"[ERR-VAL-005] 対象 Issue #{issue_number} ({pbi_id}) に厳密一致する完了済み PBI が docs/backlog/done/ に存在しません（空完了を遮断しました）。",
+        )
+
+    # 発見した完了済みPBIを読み込んでステータスとAC達成状況を確認します
+    done_text = done_matches[0].read_text(encoding="utf-8", errors="replace")
+    # ステータスが done であるか判定します
+    is_done_status = ('status: "done"' in done_text) or ("status: done" in done_text)
+    # 達成済みACが1件以上存在するか判定します
+    has_checked_ac = bool(re.search(r"^-\s*\[[xX]\]\s*\*\*AC-\d+:\*\*", done_text, re.MULTILINE))
+    # 未達成ACが残存していないか判定します
+    has_unchecked_ac = bool(re.search(r"^-\s*\[ \]\s*\*\*AC-\d+:\*\*", done_text, re.MULTILINE))
+    # いずれかの完了条件を満たさない場合は空完了・未完として遮断します
+    if not (is_done_status and has_checked_ac and not has_unchecked_ac):
+        # 不合格結果を返却します
+        return (
+            False,
+            f"[ERR-VAL-005] 対象 Issue #{issue_number} ({done_matches[0].name}) の status が done でないか、AC が全件達成されていません。",
+        )
+
+    # Git管理リポジトリであり、かつStage B開始前から完了済みでなかった場合は成果物変更差分を検証します
+    if (repo_root / ".git").exists() and git_before is not None and not resumed_completed:
+        # 現在のHEADハッシュおよび作業ツリー状態を取得します
+        try:
+            # git rev-parse HEAD を実行します
+            head_proc = subprocess.run(
+                ["git", "rev-parse", "HEAD"],
+                cwd=str(repo_root),
+                capture_output=True,
+                text=False,
+                check=False,
+            )
+            # git status --porcelain を実行します
+            st_proc = subprocess.run(
+                ["git", "status", "--porcelain"],
+                cwd=str(repo_root),
+                capture_output=True,
+                text=False,
+                check=False,
+            )
+            # 現在のGitスナップショットタプルを構築します
+            git_after = (
+                _decode_subprocess_output(head_proc.stdout).strip(),
+                _decode_subprocess_output(st_proc.stdout).strip(),
+            )
+        except Exception:
+            # Git状態取得例外時は空文字ペアとして比較を継続します
+            git_after = ("", "")
+        # Stage B 前後で新規コミットも作業ツリー差分も一切増減していない場合は空完了として遮断します
+        if git_after == git_before:
+            # 不合格結果を返却します
+            return (
+                False,
+                f"[ERR-VAL-005] Issue #{issue_number} ({pbi_id}) の Stage B 完了後に新規コミットおよび成果物変更差分が確認できません（空完了を遮断しました）。",
+            )
+
+    # 全検査を通過した場合は合格を返却します
+    return True, "Stage B completion verified"
+
+
+# @spec FN-AUT-106 INT-AUT-106 saveDaemonStateCheckpoint
+# 工程遷移時および終了時に in_progress_issues と active_sessions を更新して原子的保存する関数です
+def save_daemon_state_checkpoint(
+    curr_state: Dict[str, Any],
+    state_json_path: Optional[Path],
+    repo_id: str,
+    issue_number: int,
+    current_stage: str = "",
+    stage_status: str = "",
+    agent_role: str = "",
+    agent_provider: str = "",
+    model_name: str = "",
+    env_type: str = "local-vm",
+    started_at_jst: str = "",
+    now_jst: Optional[datetime] = None,
+    clear_issue: bool = False,
+) -> None:
+    # 現在進行中のIssue集合を取得します
+    in_prog = {int(x) for x in curr_state.get("in_progress_issues", [])}
+    # 対象Issue以外の既存アクティブセッション配列を抽出します
+    kept_sessions: List[Dict[str, Any]] = [
+        dict(sess)
+        for sess in curr_state.get("active_sessions", [])
+        if isinstance(sess, dict)
+        and not (
+            int(sess.get("issue_number", 0)) == int(issue_number)
+            and str(sess.get("repo_id", repo_id)) == str(repo_id)
+        )
+    ]
+    # クリア指定時は対象Issueを進行中リストおよびアクティブセッションから除去します
+    if clear_issue:
+        # 進行中集合から対象Issue番号を削除します
+        in_prog.discard(int(issue_number))
+    else:
+        # 進行中集合へ対象Issue番号を追加します
+        in_prog.add(int(issue_number))
+        # 更新対象のセッション情報を構築して末尾へ追加します
+        kept_sessions.append(
+            {
+                "session_id": f"stateless-{current_stage}-issue-{issue_number}-{agent_role}",
+                "repo_id": repo_id,
+                "issue_number": int(issue_number),
+                "current_stage": current_stage,
+                "stage_status": stage_status,
+                "agent_role": agent_role,
+                "agent_provider": agent_provider,
+                "model_name": model_name,
+                "env_type": env_type,
+                "started_at_jst": started_at_jst or (now_jst or datetime.now(JST)).isoformat(timespec="seconds"),
+                "runtime_state": "RUNNING",
+            }
+        )
+
+    # 状態辞書の進行中Issue配列を更新します
+    curr_state["in_progress_issues"] = sorted(in_prog)
+    # 状態辞書のアクティブセッション配列を更新します
+    curr_state["active_sessions"] = kept_sessions
+    # 最終更新JST時刻を更新します
+    curr_state["last_updated_at_jst"] = (now_jst or datetime.now(JST)).isoformat(timespec="seconds")
+
+    # 保存先状態ファイルパスが指定されている場合は原子的JSON書き込みを実行します
+    if state_json_path is not None:
+        # 一時ファイル経由で原子的置換を行います
+        _atomic_write_json(state_json_path, curr_state)
 
 
 # @spec FN-AUT-031 INT-AUT-027 decodeSubprocessOutput
@@ -1038,12 +1325,15 @@ title: "{title}"
 type: "{pbi_type}"
 status: "todo"
 priority: "high"
+related_issue_numbers: [{issue_num}]
 related_req_ids: ["REQ-FNC-013"]
 related_mod_ids: ["MOD-AUT-001"]
 related_test_ids: ["TEST-UT-008"]
 ---
 
 # [{pbi_id}] {title}
+
+> 関連 GitHub Issue: [#{issue_num} - {title}](https://github.com/N-Y-Public/marp-slide-mcp/issues/{issue_num})
 
 ## 1. ユーザーストーリー / 背景 (Why & Who)
 - **として (As a):** リポジトリメンテナーおよびコントリビューター
@@ -1258,12 +1548,13 @@ def execute_stateless_worker_stage(
 
     # 5.5 再起動・中断からの冪等レジューム判定（既に規約準拠の成果物がディスク上に完了している場合は無駄なLLM再実行を省略します）
     if not allow_builtin_fallback and worker_runner is None:
-        # 当該Issueに対応する既存PBIファイルを探索します
+        # 当該Issueに対応する既存PBIファイルを厳密一致モードで探索します
         existing_pbi = discover_generated_pbi_path(
             repo_root=repo_root,
             pbi_id=pbi_id,
             explicit_path=pbi_path,
             issue_number=target_issue_num,
+            require_explicit_match=True,
         )
         # Stage A で既にゲート審査合格済みのPBIが存在する場合はそれをレジューム採用します
         if stage_name == "stage_a" and existing_pbi is not None and existing_pbi.is_file():
@@ -1285,6 +1576,7 @@ def execute_stateless_worker_stage(
                     "pbi_path": str(existing_pbi),
                     "stdout": f"Resumed existing compliant Stage A PBI: {existing_pbi.name}",
                     "stderr": "",
+                    "resumed": True,
                     "session_destroyed": True,
                 }
         # Stage B で既に done/ 配下に全AC達成・status: done のPBIが存在する場合はそれをレジューム採用します
@@ -1312,6 +1604,7 @@ def execute_stateless_worker_stage(
                     "pbi_path": str(existing_pbi),
                     "stdout": f"Resumed completed Stage B PBI from done/: {existing_pbi.name}",
                     "stderr": "",
+                    "resumed": True,
                     "session_destroyed": True,
                 }
 
@@ -1348,14 +1641,15 @@ def execute_stateless_worker_stage(
 
     # 7. stage_a 完了後に生成されたPBIファイルパスを解決します
     resolved_pbi = pbi_path
-    # stage_a かつプロセスが正常終了した場合、リポジトリ内から PBI-xxx*.md を探索します
+    # stage_a かつプロセスが正常終了した場合、リポジトリ内から厳密一致で PBI-xxx*.md を探索します
     if stage_name == "stage_a" and worker_rc == 0:
-        # 生成されたPBIファイルを探索します
+        # 生成されたPBIファイルを厳密一致モードで探索します
         resolved_pbi = discover_generated_pbi_path(
             repo_root=repo_root,
             pbi_id=pbi_id,
             explicit_path=pbi_path,
             issue_number=target_issue_num,
+            require_explicit_match=True,
         )
 
     # サブプロセス実行結果を返却します
@@ -1368,6 +1662,7 @@ def execute_stateless_worker_stage(
         "pbi_path": str(resolved_pbi) if resolved_pbi else "",
         "stdout": worker_stdout,
         "stderr": worker_stderr,
+        "resumed": False,
         "session_destroyed": True,
     }
 
@@ -1444,6 +1739,7 @@ def execute_master_daemon_cycle(
     run_configured_dod: bool = False,
     verbose: bool = True,
     cycle_number: int = 1,
+    state_json_path: Optional[Path] = None,
 ) -> Dict[str, Any]:
     # 1. 定時レポートの時計監視と自動生成を実行します
     rep_res = check_and_emit_scheduled_reports(repo_root=repo_root, state=state, now_jst=now_jst)
@@ -1568,10 +1864,27 @@ def execute_master_daemon_cycle(
     in_progress_set.add(issue_num)
     # 状態辞書の進行中Issueリストを更新します
     curr_state["in_progress_issues"] = sorted(in_progress_set)
-    # 対応するPBI IDを導出します
-    pbi_id = f"PBI-{issue_num:03d}"
+    # 既存PBI衝突回避および再利用規則に従ってPBI IDを決定します
+    pbi_id = allocate_pbi_id_for_issue(repo_root=repo_root, issue_number=issue_num)
     # 承認済み仮定ID集合を取得します
     approved_asm = {x for x in curr_state["approved_ids"] if x.startswith("ASM-")}
+    # サイクル開始基準時刻を算出します
+    issue_started_dt = now_jst or datetime.now(JST)
+    # Issue選定直後の作業中状態を原子的チェックポイント保存します
+    save_daemon_state_checkpoint(
+        curr_state=curr_state,
+        state_json_path=state_json_path,
+        repo_id=telemetry_repo_id,
+        issue_number=issue_num,
+        current_stage="stage_a",
+        stage_status="running",
+        agent_role=drafter_role,
+        agent_provider=telemetry_provider,
+        model_name=telemetry_model,
+        env_type=telemetry_env_type,
+        started_at_jst=issue_started_dt.isoformat(timespec="seconds"),
+        now_jst=issue_started_dt,
+    )
     # 選定されたIssue情報をコンソールへリアルタイム出力します
     _emit_daemon_log(
         f"[Cycle #{cycle_number}] [Step 4/9: 着手Issue選定] 着手対象を決定 -> Issue #{issue_num}「{selected.get('title', '')}」(PBI: {pbi_id}, 種別: {selected.get('branch_type', 'feat')}, 優先度スコア: {selected.get('priority_score', 0)}, 並行数: {len(curr_state['in_progress_issues'])}/{max_concurrent})",
@@ -1605,6 +1918,21 @@ def execute_master_daemon_cycle(
         )
         # Stage A 開始日時（JST）および経過計測タイマーを記録します
         stage_a_started_dt = now_jst or datetime.now(JST)
+        # Stage A 開始状態を原子的チェックポイント保存します
+        save_daemon_state_checkpoint(
+            curr_state=curr_state,
+            state_json_path=state_json_path,
+            repo_id=telemetry_repo_id,
+            issue_number=issue_num,
+            current_stage="stage_a",
+            stage_status="running",
+            agent_role=drafter_role,
+            agent_provider=telemetry_provider,
+            model_name=telemetry_model,
+            env_type=telemetry_env_type,
+            started_at_jst=stage_a_started_dt.isoformat(timespec="seconds"),
+            now_jst=stage_a_started_dt,
+        )
         # 経過秒数計測用の単調時計を取得します
         stage_a_t0 = time.monotonic()
         # Stage A ステートレスワーカーを独立セッションで起動・破棄します
@@ -1670,6 +1998,8 @@ def execute_master_daemon_cycle(
 
         # Stage A ワーカーエラーをクリアします
         stage_a_worker_error = None
+        # 本番モード（外部CLIプロセス実行）では対象Issueとの厳密一致を必須化します
+        strict_stage_a_match = (not allow_builtin_fallback) and (worker_runner is None)
         # PBIパスを取得・探索します
         raw_pbi_str = stage_a_res.get("pbi_path", "")
         # 明示パスがあればPathオブジェクト化します
@@ -1680,7 +2010,16 @@ def execute_master_daemon_cycle(
             pbi_id=pbi_id,
             explicit_path=explicit_pbi,
             issue_number=issue_num,
+            require_explicit_match=strict_stage_a_match,
         )
+        # 本番モードで対象Issueに厳密一致するPBIが得られなかった場合は空振り・誤一致を遮断します
+        if strict_stage_a_match and (pbi_path is None or not pbi_path.is_file()):
+            # Stage A ワーカー生成PBI不整合エラーを設定します
+            stage_a_worker_error = (
+                f"[ERR-VAL-005] Stage A ワーカーが対象 Issue #{issue_num} ({pbi_id}) に厳密一致する PBI ファイルを生成しませんでした。"
+            )
+            # 次の試行へ進みます
+            continue
         # 表示用PBI相対パスを算出します
         pbi_disp = (
             pbi_path.relative_to(repo_root).as_posix()
@@ -1696,6 +2035,21 @@ def execute_master_daemon_cycle(
 
         # Stage A→B ゲート審査開始日時（JST）を記録します
         gate_started_dt = now_jst or datetime.now(JST)
+        # ゲート審査開始状態を原子的チェックポイント保存します
+        save_daemon_state_checkpoint(
+            curr_state=curr_state,
+            state_json_path=state_json_path,
+            repo_id=telemetry_repo_id,
+            issue_number=issue_num,
+            current_stage="review_gate",
+            stage_status="reviewing",
+            agent_role=reviewer_role,
+            agent_provider=telemetry_provider,
+            model_name=telemetry_model,
+            env_type=telemetry_env_type,
+            started_at_jst=gate_started_dt.isoformat(timespec="seconds"),
+            now_jst=gate_started_dt,
+        )
         # Stage A→B ゲート審査を別セッション・別ロール（reviewer_role）として実行します
         curr_state["worker_history"].append(
             {
@@ -1744,14 +2098,21 @@ def execute_master_daemon_cycle(
 
     # Stage A ワーカー自体が失敗した場合（CLI未導入・コマンド未設定・非ゼロ終了）は空PRを作らず保留隔離します
     if stage_a_worker_error is not None:
-        # 進行中リストから当該Issueを解除します
-        curr_state["in_progress_issues"] = sorted(in_progress_set - {issue_num})
         # 保留Issue集合へ追加します
         escalated_set = set(curr_state["escalated_issues"])
         # 当該Issue番号を追加します
         escalated_set.add(issue_num)
         # ソートして保存します
         curr_state["escalated_issues"] = sorted(escalated_set)
+        # 進行中リストおよびアクティブセッションから当該Issueをクリアして原子的保存します
+        save_daemon_state_checkpoint(
+            curr_state=curr_state,
+            state_json_path=state_json_path,
+            repo_id=telemetry_repo_id,
+            issue_number=issue_num,
+            now_jst=now_jst,
+            clear_issue=True,
+        )
         # ステータス名を決定します（CLI未導入時は CLI_AGENT_MISSING_SKIPPED、それ以外は STAGE_A_FAILED_SKIPPED）
         err_status = "CLI_AGENT_MISSING_SKIPPED" if cli_missing_aborted else "STAGE_A_FAILED_SKIPPED"
         # 保留スキップログをコンソールへリアルタイム出力します
@@ -1773,14 +2134,21 @@ def execute_master_daemon_cycle(
 
     # ゲート審査が PASS でない場合（ESCALATE または 最大リトライ超過 REJECT または 自己承認拒絶）は保留記録して次Issueへ遷移します
     if gate_result.get("decision") != "PASS":
-        # 進行中リストから当該Issueを解除します
-        curr_state["in_progress_issues"] = sorted(in_progress_set - {issue_num})
         # 保留Issue集合へ追加します
         escalated_set = set(curr_state["escalated_issues"])
         # 当該Issue番号を追加します
         escalated_set.add(issue_num)
         # ソートして保存します
         curr_state["escalated_issues"] = sorted(escalated_set)
+        # 進行中リストおよびアクティブセッションから当該Issueをクリアして原子的保存します
+        save_daemon_state_checkpoint(
+            curr_state=curr_state,
+            state_json_path=state_json_path,
+            repo_id=telemetry_repo_id,
+            issue_number=issue_num,
+            now_jst=now_jst,
+            clear_issue=True,
+        )
         # ステータス名を決定します
         status_code = "GATE_ESCALATED" if gate_result.get("decision") == "ESCALATE" else "GATE_REJECTED_SKIPPED"
         # 保留スキップログをコンソールへリアルタイム出力します
@@ -1807,6 +2175,51 @@ def execute_master_daemon_cycle(
     )
     # Stage B 開始日時（JST）と経過計測タイマーを記録します
     stage_b_started_dt = now_jst or datetime.now(JST)
+    # Stage B 開始状態を原子的チェックポイント保存します
+    save_daemon_state_checkpoint(
+        curr_state=curr_state,
+        state_json_path=state_json_path,
+        repo_id=telemetry_repo_id,
+        issue_number=issue_num,
+        current_stage="stage_b",
+        stage_status="running",
+        agent_role=developer_role,
+        agent_provider=telemetry_provider,
+        model_name=telemetry_model,
+        env_type=telemetry_env_type,
+        started_at_jst=stage_b_started_dt.isoformat(timespec="seconds"),
+        now_jst=stage_b_started_dt,
+    )
+    # Git管理リポジトリの場合はStage B開始前のHEADと作業ツリー差分スナップショットを取得します
+    git_before: Optional[Tuple[str, str]] = None
+    # .gitディレクトリが存在する場合
+    if (repo_root / ".git").exists():
+        # Gitコマンドで現在状態を記録します
+        try:
+            # HEADコミットハッシュを取得します
+            head_before = subprocess.run(
+                ["git", "rev-parse", "HEAD"],
+                cwd=str(repo_root),
+                capture_output=True,
+                text=False,
+                check=False,
+            )
+            # 作業ツリー状態を取得します
+            st_before = subprocess.run(
+                ["git", "status", "--porcelain"],
+                cwd=str(repo_root),
+                capture_output=True,
+                text=False,
+                check=False,
+            )
+            # 比較用スナップショットタプルを保存します
+            git_before = (
+                _decode_subprocess_output(head_before.stdout).strip(),
+                _decode_subprocess_output(st_before.stdout).strip(),
+            )
+        except Exception:
+            # Git取得失敗時はスナップショット比較をスキップします
+            git_before = None
     # 経過秒数計測用の単調時計を取得します
     stage_b_t0 = time.monotonic()
     # Stage B ステートレスワーカーを実行します
@@ -1854,6 +2267,23 @@ def execute_master_daemon_cycle(
     )
 
     # 7. DoD（Definition of Done）客観検証を実行します
+    dod_started_dt = now_jst or datetime.now(JST)
+    # DoD 検証開始状態を原子的チェックポイント保存します
+    save_daemon_state_checkpoint(
+        curr_state=curr_state,
+        state_json_path=state_json_path,
+        repo_id=telemetry_repo_id,
+        issue_number=issue_num,
+        current_stage="dod",
+        stage_status="running",
+        agent_role="ROLE-QA",
+        agent_provider=telemetry_provider,
+        model_name=telemetry_model,
+        env_type=telemetry_env_type,
+        started_at_jst=dod_started_dt.isoformat(timespec="seconds"),
+        now_jst=dod_started_dt,
+    )
+    # Stage B ワーカーの終了コードを取得します
     stage_b_rc = stage_b_res.get("returncode", 0)
     # Stage B ワーカー自体が非ゼロ終了したかどうかを判定します
     dod_ok = stage_b_rc == 0
@@ -1863,6 +2293,16 @@ def execute_master_daemon_cycle(
         if dod_ok
         else f"Stage B worker failed (rc={stage_b_rc}): {stage_b_res.get('stderr') or stage_b_res.get('stdout') or ''}"
     )
+    # 本番モード（シミュレーション無効・カスタムランナー未注入）かつStage B正常終了時は空完了を遮断検証します
+    if dod_ok and (not allow_builtin_fallback) and (worker_runner is None):
+        # 専用完了済みPBIの存在・AC全達成・成果物変更差分を検証します
+        dod_ok, dod_msg = verify_stage_b_completion(
+            repo_root=repo_root,
+            pbi_id=pbi_id,
+            issue_number=issue_num,
+            git_before=git_before,
+            resumed_completed=bool(stage_b_res.get("resumed", False)),
+        )
     # カスタムDoDチェッカーが指定されている場合はそれを実行します
     if dod_ok and dod_checker is not None:
         # カスタムDoD検証を実行します
@@ -1881,14 +2321,21 @@ def execute_master_daemon_cycle(
 
     # DoD検証に失敗した場合は保留リストへ記録して次Issueへ遷移します
     if not dod_ok:
-        # 進行中リストから当該Issueを解除します
-        curr_state["in_progress_issues"] = sorted(in_progress_set - {issue_num})
         # 保留集合へ追加します
         escalated_set = set(curr_state["escalated_issues"])
         # Issue番号を追加します
         escalated_set.add(issue_num)
         # 状態を更新します
         curr_state["escalated_issues"] = sorted(escalated_set)
+        # 進行中リストおよびアクティブセッションから当該Issueをクリアして原子的保存します
+        save_daemon_state_checkpoint(
+            curr_state=curr_state,
+            state_json_path=state_json_path,
+            repo_id=telemetry_repo_id,
+            issue_number=issue_num,
+            now_jst=now_jst,
+            clear_issue=True,
+        )
         # DoD失敗スキップログをコンソールへリアルタイム出力します
         _emit_daemon_log(
             f"[Cycle #{cycle_number}] [Issue #{issue_num} | 保留遷移: DOD_FAILED_SKIPPED] DoD検証未達のため保留リストへ登録し次Issueへ遷移します",
@@ -1917,14 +2364,21 @@ def execute_master_daemon_cycle(
     )
     # アカウント不一致の場合は即座にPR発行を遮断し保留リストへ記録します
     if not id_ok:
-        # 進行中リストから当該Issueを解除します
-        curr_state["in_progress_issues"] = sorted(in_progress_set - {issue_num})
         # 保留集合へ追加します
         escalated_set = set(curr_state["escalated_issues"])
         # Issue番号を追加します
         escalated_set.add(issue_num)
         # 状態を更新します
         curr_state["escalated_issues"] = sorted(escalated_set)
+        # 進行中リストおよびアクティブセッションから当該Issueをクリアして原子的保存します
+        save_daemon_state_checkpoint(
+            curr_state=curr_state,
+            state_json_path=state_json_path,
+            repo_id=telemetry_repo_id,
+            issue_number=issue_num,
+            now_jst=now_jst,
+            clear_issue=True,
+        )
         # アカウント遮断結果を返却します
         return {
             "status": "IDENTITY_GATE_ABORTED",
@@ -1935,12 +2389,16 @@ def execute_master_daemon_cycle(
         }
 
     # 9. PRテンプレート準拠のPull Requestドラフトを生成し、完了済みIssueへ記録します
-    # Stage B で done/ へ移動された場合も考慮してパスを解決します
-    done_matches = [
-        cand
-        for cand in sorted((repo_root / "docs" / "backlog" / "done").glob(f"{pbi_id}*.md"))
-        if _pbi_matches_issue(cand, issue_num)
-    ]
+    # Stage B で done/ へ移動された場合も厳密一致モードでパスを解決します
+    done_matches = (
+        [
+            cand
+            for cand in sorted((repo_root / "docs" / "backlog" / "done").glob(f"{pbi_id}*.md"))
+            if _pbi_matches_issue(cand, issue_num, require_explicit_match=True)
+        ]
+        if (repo_root / "docs" / "backlog" / "done").is_dir()
+        else []
+    )
     # done/ に存在する場合はそのパスを採用します
     if done_matches:
         # done配下のPBIパスを設定します
@@ -1964,14 +2422,21 @@ def execute_master_daemon_cycle(
         # PRパスを記録します
         curr_state["generated_prs"].append(pr_rel_path)
 
-    # 進行中リストから当該Issueを解除します
-    curr_state["in_progress_issues"] = sorted(in_progress_set - {issue_num})
     # 完了済みIssue集合へ追加します
     completed_set = set(curr_state["completed_issues"])
     # 当該Issue番号を追加します
     completed_set.add(issue_num)
     # ソートして保存します
     curr_state["completed_issues"] = sorted(completed_set)
+    # 進行中リストおよびアクティブセッションから当該Issueをクリアして原子的保存します
+    save_daemon_state_checkpoint(
+        curr_state=curr_state,
+        state_json_path=state_json_path,
+        repo_id=telemetry_repo_id,
+        issue_number=issue_num,
+        now_jst=now_jst,
+        clear_issue=True,
+    )
     # PR生成およびIssue完了ログをコンソールへリアルタイム出力します
     _emit_daemon_log(
         f"[Cycle #{cycle_number}] [Issue #{issue_num} | Step 9/9: PRドラフト生成・完了] PR={pr_rel_path} | 状態=ISSUE_COMPLETED (完了済み累計={curr_state['completed_issues']})",
@@ -2186,6 +2651,7 @@ def run_master_orchestrator_daemon(
             run_configured_dod=run_configured_dod,
             verbose=verbose,
             cycle_number=iteration,
+            state_json_path=state_json_path,
         )
         # 状態を最新に更新します
         state = cycle_res["state"]
@@ -2199,12 +2665,10 @@ def run_master_orchestrator_daemon(
             }
         )
 
-        # 状態保存先パスが指定されている場合は毎サイクル永続化します
+        # 状態保存先パスが指定されている場合は毎サイクル原子的永続化します
         if state_json_path is not None:
-            # 親ディレクトリを作成します
-            state_json_path.parent.mkdir(parents=True, exist_ok=True)
-            # UTF-8でJSON保存します
-            state_json_path.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            # 一時ファイル経由で安全に状態JSONを置換保存します
+            _atomic_write_json(state_json_path, state)
 
         # ポーリング待機秒数が正の値で、かつ次サイクルがある場合はスリープします
         if poll_interval_seconds > 0 and not stop_flag["stop"]:

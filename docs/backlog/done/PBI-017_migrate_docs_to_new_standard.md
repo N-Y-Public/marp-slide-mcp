@@ -4,12 +4,15 @@ title: "既存正本図書の新体系への移行（Issue #21 後続）"
 type: "enhancement" # feature | enhancement | bugfix
 status: "done" # todo | designing | implementing | testing | done
 priority: "high" # high | medium | low
+related_issue_numbers: [21]
 related_req_ids: ["REQ-NFR-007"]
 related_mod_ids: ["MOD-DOC-001"]
 related_test_ids: ["TEST-ST-010"]
 ---
 
 # [PBI-017] 既存正本図書の新体系への移行（Issue #21 後続）
+
+> 関連 GitHub Issue: [#21 - docs: 各設計図書の厳格な記述構文を策定したい](https://github.com/N-Y-Public/marp-slide-mcp/issues/21)
 
 ## 1. ユーザーストーリー / 背景 (Why & Who)
 - **として (As a):** 設計図書を追記・削除する生成AIエージェントと、承認するメンテナー

@@ -4,12 +4,15 @@ title: "設計図書体系・厳格記述構文・ID附番規則の策定（Issu
 type: "feature" # feature | enhancement | bugfix
 status: "done" # todo | designing | implementing | testing | done
 priority: "high" # high | medium | low
+related_issue_numbers: [21]
 related_req_ids: ["REQ-FNC-010", "REQ-NFR-007"]
 related_mod_ids: ["MOD-DOC-001"]
 related_test_ids: ["TEST-UT-004", "TEST-ST-010"]
 ---
 
 # [PBI-016] 設計図書体系・厳格記述構文・ID附番規則の策定（Issue #21）
+
+> 関連 GitHub Issue: [#21 - docs: 各設計図書の厳格な記述構文を策定したい](https://github.com/N-Y-Public/marp-slide-mcp/issues/21)
 
 ## 1. ユーザーストーリー / 背景 (Why & Who)
 - **として (As a):** 本リポジトリの設計図書を追記・削除する生成AIエージェント（`ipa-*` スキル群）、およびその成果物を全文読了して承認するメンテナー（`ROLE-PM` / `ROLE-ARCH`）

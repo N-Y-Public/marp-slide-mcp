@@ -4,6 +4,7 @@ title: "手動開発依頼時の独立セッション補助レビュー導入・
 type: "bugfix" # feature | enhancement | bugfix
 status: "done" # todo | designing | implementing | testing | done
 priority: "high" # high | medium | low
+related_issue_numbers: [28]
 related_req_ids: ["REQ-FNC-009", "REQ-NFR-008"]
 related_mod_ids: ["MOD-SKL-001", "MOD-AUT-001"]
 related_test_ids: ["TEST-UT-010", "TEST-ST-017"]

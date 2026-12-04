@@ -4,6 +4,7 @@ title: "生成AI運用時のコミットタイミングおよびコミットメ�
 type: "enhancement" # feature | enhancement | bugfix
 status: "done" # todo | designing | implementing | testing | done
 priority: "medium" # high | medium | low
+related_issue_numbers: [34]
 related_req_ids: ["REQ-FNC-009", "REQ-NFR-008"] # 例: ["REQ-FNC-001", "REQ-NFR-001"]
 related_mod_ids: ["MOD-SKL-001", "MOD-AUT-001"] # 例: ["MOD-SRV-001"]
 related_test_ids: ["TEST-UT-013", "TEST-ST-021"] # 例: ["TEST-UT-001"]

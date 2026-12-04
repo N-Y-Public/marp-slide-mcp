@@ -2,9 +2,9 @@
 id: DOC-REQ-001
 title: 要件定義書
 doc_type: requirements
-version: 1.14.0
+version: 1.15.0
 status: Approved
-date: 2026-12-03
+date: 2026-12-04
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -45,6 +45,7 @@ tags:
 | 1.12.0 | 2026-12-01 | PBI-027 | `REQ-NFR-009` への商用利用可能フォントライセンス（`SIL OFL 1.1`）明記（Approved） |
 | 1.13.0 | 2026-12-02 | PBI-028 | 監視GUIデスクトップアプリ風ワンクリック起動およびGUIからのデーモン起動・終了制御要件（REQ-FNC-015）追加およびREQ-NFR-009拡充（Approved） |
 | 1.14.0 | 2026-12-03 | PBI-029 | 生成AI運用時の7区分コミットタイミング・コミットメッセージ規約およびcommit-msgフック検証要件（REQ-FNC-009-AC04〜AC06）の追加（Approved） |
+| 1.15.0 | 2026-12-04 | PBI-030 | 24H365Dデーモンの既存PBI番号衝突による空完了防止（REQ-FNC-013-AC07）およびGUIカンバン作業中リアルタイム可視化（REQ-FNC-014-AC07）の追加（Approved） |
 
 # 2 業務要件
 
@@ -305,6 +306,7 @@ tags:
 | `REQ-FNC-013-AC04` | Stage A→B移行ゲート審査および外部PR発行処理 | 同一エージェントIDによる自己承認または不正GitHubアカウントでの操作が試行された状態 | ゲート審査が `REJECT`（`ERR-VAL-005`）または `IDENTITY-GATE-ABORT` として遮断され、Stage A差し戻しが最大リトライ回数（2回）を超過した場合は次Issueへ安全にスキップされること |
 | `REQ-FNC-013-AC05` | 常駐オーケストレーター実装および運用取扱説明書スライドの更新が完了した状態 | Dockerコンテナ内でビルド、PDF出力、自動テスト、および `verify_rtm.py` を実行 | ビルドエラー0件、取扱説明書PDFの正常出力、全テスト合格、トレーサビリティ断絶0件・構文違反0件で終了コード0となること |
 | `REQ-FNC-013-AC06` | `scripts/autonomous_config.json` に複数のCLIエージェントプロバイダ（Antigravity `agy`、Claude Code `claude`、GitHub Copilot `gh`、ローカル生成AI `ollama`）および `worker_commands`・`dod_commands` が設定された環境 | 本番モードで常駐オーケストレーターを実行 | 選択されたプロバイダのCLIコマンドおよび `dod_commands` が展開・実行され、CLIバイナリ未導入または非ゼロ終了時は空振り成功（`returncode: 0`）へフォールバックせず導入案内メッセージとともに対象Issueを `escalated_issues` に隔離すること |
+| `REQ-FNC-013-AC07` | PBIのYAML Frontmatterに `related_issue_numbers` 整数配列が定義され、過去の別Issue用完了済みPBIが `docs/backlog/done/` に存在する環境 | 常駐オーケストレーターが新規IssueのPBI採番・既存PBI照合・Stage B完了後検証を実行 | 3段階優先厳密一致判定により別Issue用PBIや汎用PBIへの誤一致を防止し、既存PBI衝突時は全バックログ既存最大連番+1を割り当て、本番モードで対象Issue専用完了済みPBIまたは新規成果物差分が確認できない空完了を `DOD_FAILED_SKIPPED` として遮断・隔離すること |
 
 ## 3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能
 | 項目 | 内容 |
@@ -324,6 +326,7 @@ tags:
 | `REQ-FNC-014-AC04` | マルチリポジトリ定義（`repositories[]`）およびリポジトリ別複数並行Issue管理に対応したデータモデル・GUI画面（`SCR-008`, `SCR-011`）が実装されている状態 | 複数リポジトリ定義および各リポジトリ内の複数同時進行Issueを含むテレメトリデータを読み込み | リポジトリ単位の切替・集約表示と各リポジトリ内の複数同時進行Issueカードが破綻なく表示され、既定構成（単一リポジトリ・`max_concurrent_issues = 1`）との100%後方互換性が維持されること |
 | `REQ-FNC-014-AC05` | 商用利用可能OSS調査に基づく方式判断記録（`ADR-008`, `ADR-009`）およびGUIセキュリティ制御が定義された状態 | 採用コンポーネントのライセンスとGUIサーバーのセキュリティ検査を実行 | 依存コンポーネントが100%許容型OSSライセンス（MIT / Apache-2.0 / BSD / ISC）であり、ローカルループバック既定バインド・Origin検証・パストラバーサル防止・ホスト絶対パスおよびPII非出力が満たされること |
 | `REQ-FNC-014-AC06` | `PBI-027` の設計書・実装・テスト・運用取扱説明書更新が完了した状態 | Dockerコンテナ内で `npm run build`、自動テスト、および `verify_rtm.py` を実行 | ビルドエラー0件、追加・既存テスト全件合格、トレーサビリティ断絶0件・構文違反0件で終了コード0となること |
+| `REQ-FNC-014-AC07` | `state_json_path` を指定した常駐デーモンおよび監視GUIサーバー（`SCR-008` / `GET /api/v1/events`）が稼働している状態 | デーモンがIssue選定直後・Stage A・Review Gate・Stage B・DoD実行開始の各工程へ遷移 | 工程遷移ごとに `in_progress_issues` と `active_sessions` が `daemon_state.json` へ原子的にチェックポイント保存され、`dod` 工程の `implement_verify` 写像およびSSE 1秒ファイル更新検知により監視GUIカンバンの作業中レーンへリアルタイム反映され、サイクル終了時にクリアされること |
 
 ## 3.15 REQ-FNC-015 監視GUIデスクトップアプリ風ワンクリック起動およびGUIからのデーモン起動・終了制御機能
 | 項目 | 内容 |

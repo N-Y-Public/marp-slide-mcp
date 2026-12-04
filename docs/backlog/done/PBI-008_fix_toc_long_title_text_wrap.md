@@ -4,6 +4,7 @@ title: "目次（TOC）スライドにおける長文タイトルの自動折り
 type: "bugfix" # feature | enhancement | bugfix
 status: "done" # todo | designing | implementing | testing | done
 priority: "high" # high | medium | low
+related_issue_numbers: [10]
 related_req_ids: ["REQ-FNC-002", "REQ-FNC-004"]
 related_mod_ids: ["MOD-ENG-001", "MOD-THM-001"]
 related_test_ids: ["TEST-UT-002", "TEST-IT-001", "TEST-ST-001"]

@@ -14,6 +14,8 @@
 # ---------------------------------------------------------------------------
 # 日時およびタイムゾーン生成用モジュールをインポートします
 from datetime import datetime, timedelta, timezone
+# 動的モジュールロード用標準ライブラリをインポートします
+import importlib.util
 # JSON形式データの検証用モジュールをインポートします
 import json
 # 正規表現モジュールをインポートします
@@ -42,6 +44,10 @@ sys.path.insert(0, str(REPO_ROOT / "scripts"))
 from autonomous_daemon import (  # noqa: E402
     # 日本標準時タイムゾーン定数です
     JST,
+    # PBIとIssue番号の厳密一致判定関数です
+    _pbi_matches_issue,
+    # 衝突回避付きPBI採番関数です
+    allocate_pbi_id_for_issue,
     # 時計監視による定時レポート自動生成関数です
     check_and_emit_scheduled_reports,
     # PBIファイルパス探索関数です
@@ -50,6 +56,8 @@ from autonomous_daemon import (  # noqa: E402
     execute_master_daemon_cycle,
     # ステートレスワーカー単一工程実行関数です
     execute_stateless_worker_stage,
+    # PBI関連Issue番号抽出関数です
+    extract_pbi_issue_numbers,
     # GitHub REST APIからのOpen Issue自動取得関数です
     fetch_open_issues_from_github,
     # 汎用CLIエージェント実行ファイル解決関数です
@@ -62,6 +70,8 @@ from autonomous_daemon import (  # noqa: E402
     run_configured_dod_commands,
     # 常駐オーケストレーターデーモンメインループ関数です
     run_master_orchestrator_daemon,
+    # 本番モードStage B完了検証関数です
+    verify_stage_b_completion,
 )
 # 自律開発オーケストレーターの検査対象関数群をインポートします
 from autonomous_dev_loop import (  # noqa: E402
@@ -985,12 +995,15 @@ title: "Narrative storyline skill"
 type: "feat"
 status: "done"
 priority: "high"
+related_issue_numbers: [23]
 related_req_ids: ["REQ-FNC-001"]
 related_mod_ids: ["MOD-SRV-001"]
 related_test_ids: ["TEST-UT-009"]
 ---
 
-# [PBI-023] Narrative storyline skill
+# [{pbi_id}] Narrative storyline skill
+
+> 関連 GitHub Issue: [#23 - Narrative storyline skill](https://github.com/N-Y-Public/marp-slide-mcp/issues/23)
 
 ## 1. ユーザーストーリー / 背景 (Why & Who)
 - **として (As a):** メンテナー
@@ -1199,12 +1212,15 @@ title: "Wired CLI Task #{issue_num}"
 type: "bugfix"
 status: "todo"
 priority: "high"
+related_issue_numbers: [{issue_num}]
 related_req_ids: ["REQ-FNC-013"]
 related_mod_ids: ["MOD-AUT-001"]
 related_test_ids: ["TEST-UT-009"]
 ---
 
 # [{pbi_id}] Wired CLI Task #{issue_num}
+
+> 関連 GitHub Issue: [#{issue_num} - Wired CLI Task](https://github.com/N-Y-Public/marp-slide-mcp/issues/{issue_num})
 
 ## 1. ユーザーストーリー / 背景 (Why & Who)
 - **として (As a):** メンテナー
@@ -1228,6 +1244,13 @@ related_test_ids: ["TEST-UT-009"]
 - なし
 ''', encoding="utf-8")
 elif stage == "stage_b":
+    todo_pbi = repo / "docs" / "backlog" / "todo" / f"{pbi_id}_wired_task.md"
+    done_pbi = repo / "docs" / "backlog" / "done" / f"{pbi_id}_wired_task.md"
+    done_pbi.parent.mkdir(parents=True, exist_ok=True)
+    if todo_pbi.is_file():
+        updated = todo_pbi.read_text(encoding="utf-8").replace('status: "todo"', 'status: "done"').replace("- [ ] **AC-1:**", "- [x] **AC-1:**")
+        done_pbi.write_text(updated, encoding="utf-8")
+        todo_pbi.unlink()
     marker = repo / "stage_b_executed.txt"
     marker.write_text(f"Stage B completed for {pbi_id}\\n", encoding="utf-8")
 """,
@@ -1284,6 +1307,423 @@ elif stage == "stage_b":
             )
             # DoD判定がFalseとなることを確認します
             self.assertFalse(ok_dod)
+
+
+# @test TEST-UT-014
+# PBI related_issue_numbers 検証・3段階厳密一致・B案衝突回避採番（Issue #35 / PBI-030）の単体テストクラスです
+class TestPbiIssueMatchingAndCollisionAllocation(unittest.TestCase):
+    # AC-1 & AC-2 & AC-3: related_issue_numbers検証、3段階優先厳密一致、およびB案採番を検証します
+    def test_related_issue_numbers_gate_strict_matching_and_b_plan_allocation(self) -> None:
+        # verify_rtm モジュールを動的ロードします
+        rtm_path = REPO_ROOT / ".agents" / "skills" / "ipa-traceability-validator" / "scripts" / "verify_rtm.py"
+        rtm_spec = importlib.util.spec_from_file_location("verify_rtm_ut014", rtm_path)
+        rtm_mod = importlib.util.module_from_spec(rtm_spec)
+        rtm_spec.loader.exec_module(rtm_mod)
+
+        # 一時ディレクトリで検証します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートパスを取得します
+            tmp_root = Path(tmp_dir)
+            # バックログ3ディレクトリを作成します
+            todo_dir = tmp_root / "docs" / "backlog" / "todo"
+            in_prog_dir = tmp_root / "docs" / "backlog" / "in_progress"
+            done_dir = tmp_root / "docs" / "backlog" / "done"
+            todo_dir.mkdir(parents=True, exist_ok=True)
+            in_prog_dir.mkdir(parents=True, exist_ok=True)
+            done_dir.mkdir(parents=True, exist_ok=True)
+
+            # 1. evaluate_stage_a_to_b_gate による related_issue_numbers 必須・整数配列検査を確認します
+            valid_pbi = todo_dir / "PBI-040_valid.md"
+            valid_pbi.write_text(
+                """---
+pbi_id: "PBI-040"
+title: "Valid PBI"
+type: "bugfix"
+status: "todo"
+priority: "high"
+related_issue_numbers: [40]
+related_req_ids: ["REQ-FNC-013"]
+related_mod_ids: ["MOD-AUT-001"]
+related_test_ids: []
+---
+
+# [PBI-040] Valid PBI
+
+> 関連 GitHub Issue: [#40 - Valid](https://github.com/N-Y-Public/marp-slide-mcp/issues/40)
+
+## 1. ユーザーストーリー / 背景 (Why & Who)
+- **として (As a):** メンテナー
+- **〜したい (I want to):** 検証したい
+- **なぜなら (So that):** 正確性を担保するため
+
+## 2. スコープと仕様概要 (What)
+### 2.1 やること (In Scope)
+- 検査
+
+### 2.2 やらないこと (Out of Scope)
+- なし
+
+## 3. 受け入れ基準 (Acceptance Criteria)
+- [ ] **AC-1:** Given 前提において, When 検査したとき, Then 合格すること。
+
+## 4. 影響範囲・技術的メモ (Impact & Notes)
+- なし
+
+## 5. 実行ログ・トレーサビリティ記録 (AI記入欄)
+- なし
+""",
+                encoding="utf-8",
+            )
+            pass_gate = evaluate_stage_a_to_b_gate(valid_pbi, "ROLE-PM", "ROLE-ARCH")
+            self.assertEqual(pass_gate["decision"], "PASS")
+
+            # related_issue_numbers 欠落および不正書式がそれぞれ拒絶されることを確認します
+            missing_pbi = todo_dir / "PBI-041_missing.md"
+            missing_pbi.write_text(
+                valid_pbi.read_text(encoding="utf-8").replace("related_issue_numbers: [40]\n", ""),
+                encoding="utf-8",
+            )
+            missing_gate = evaluate_stage_a_to_b_gate(missing_pbi, "ROLE-PM", "ROLE-ARCH")
+            self.assertEqual(missing_gate["decision"], "REJECT")
+            self.assertTrue(any("PBI-FM-KEY" in v for v in missing_gate["violations"]))
+
+            bad_fmt_pbi = todo_dir / "PBI-042_badfmt.md"
+            bad_fmt_pbi.write_text(
+                valid_pbi.read_text(encoding="utf-8").replace("related_issue_numbers: [40]", 'related_issue_numbers: ["abc"]'),
+                encoding="utf-8",
+            )
+            bad_fmt_gate = evaluate_stage_a_to_b_gate(bad_fmt_pbi, "ROLE-PM", "ROLE-ARCH")
+            self.assertEqual(bad_fmt_gate["decision"], "REJECT")
+            self.assertTrue(any("PBI-FM-ISSUE" in v for v in bad_fmt_gate["violations"]))
+
+            # verify_pbi_backlog でも欠落・書式不正が [PBI-ISSUE-ERR] で検出されることを確認します
+            rtm_errs, _ = rtm_mod.verify_pbi_backlog(
+                tmp_root,
+                "",
+                {"REQ": {"REQ-FNC-013"}, "MOD": {"MOD-AUT-001"}, "TEST": set()},
+            )
+            issue_errs = [e for e in rtm_errs if "[PBI-ISSUE-ERR]" in e]
+            self.assertEqual(len(issue_errs), 2)
+
+            # 1.5 > 関連 GitHub Issue: 引用ブロックの欠落・空内容・不整合および空配列サンプル許容を検証します
+            with tempfile.TemporaryDirectory() as quote_tmp:
+                # 引用ブロック検証用の一時ルートを作成します
+                quote_root = Path(quote_tmp)
+                # バックログ配下ディレクトリを作成します
+                q_todo = quote_root / "docs" / "backlog" / "todo"
+                # 進行中ディレクトリパスを構築します
+                q_prog = quote_root / "docs" / "backlog" / "in_progress"
+                # 完了ディレクトリパスを構築します
+                q_done = quote_root / "docs" / "backlog" / "done"
+                # テンプレートディレクトリパスを構築します
+                q_tpl_dir = quote_root / "docs" / "templates"
+                # 各ディレクトリを作成します
+                q_todo.mkdir(parents=True, exist_ok=True)
+                # 進行中ディレクトリを作成します
+                q_prog.mkdir(parents=True, exist_ok=True)
+                # 完了ディレクトリを作成します
+                q_done.mkdir(parents=True, exist_ok=True)
+                # テンプレートディレクトリを作成します
+                q_tpl_dir.mkdir(parents=True, exist_ok=True)
+                # 正当PBI本文を取得します
+                base_valid_text = valid_pbi.read_text(encoding="utf-8")
+                # 元の引用行文字列を定義します
+                orig_quote_line = "> 関連 GitHub Issue: [#40 - Valid](https://github.com/N-Y-Public/marp-slide-mcp/issues/40)"
+                # 引用ブロック欠落PBIを作成します
+                no_quote_pbi = q_todo / "PBI-040_noquote.md"
+                # 引用行を除去して書き出します
+                no_quote_pbi.write_text(base_valid_text.replace(orig_quote_line + "\n\n", ""), encoding="utf-8")
+                # ゲート審査で [PBI-ISSUE-QUOTE] REJECT となることを確認します
+                no_quote_gate = evaluate_stage_a_to_b_gate(no_quote_pbi, "ROLE-PM", "ROLE-ARCH")
+                # REJECT 判定を検証します
+                self.assertEqual(no_quote_gate["decision"], "REJECT")
+                # PBI-ISSUE-QUOTE 違反が含まれることを検証します
+                self.assertTrue(any("PBI-ISSUE-QUOTE" in v for v in no_quote_gate["violations"]))
+                # 引用ブロック内容空のPBIを作成します
+                empty_quote_pbi = q_todo / "PBI-041_emptyquote.md"
+                # 引用内容を空にして書き出します
+                empty_quote_pbi.write_text(base_valid_text.replace(orig_quote_line, "> 関連 GitHub Issue:"), encoding="utf-8")
+                # ゲート審査で [PBI-ISSUE-QUOTE] REJECT となることを確認します
+                empty_quote_gate = evaluate_stage_a_to_b_gate(empty_quote_pbi, "ROLE-PM", "ROLE-ARCH")
+                # REJECT 判定を検証します
+                self.assertEqual(empty_quote_gate["decision"], "REJECT")
+                # PBI-ISSUE-QUOTE 違反が含まれることを検証します
+                self.assertTrue(any("PBI-ISSUE-QUOTE" in v for v in empty_quote_gate["violations"]))
+                # Frontmatter と異なるIssue番号を持つ引用不整合PBIを作成します
+                mismatch_quote_pbi = q_todo / "PBI-042_mismatch.md"
+                # 別Issueリンクに置換して書き出します
+                mismatch_quote_pbi.write_text(base_valid_text.replace(orig_quote_line, "> 関連 GitHub Issue: [#99 - Other](https://github.com/N-Y-Public/marp-slide-mcp/issues/99)"), encoding="utf-8")
+                # ゲート審査で [PBI-ISSUE-QUOTE] REJECT となることを確認します
+                mismatch_gate = evaluate_stage_a_to_b_gate(mismatch_quote_pbi, "ROLE-PM", "ROLE-ARCH")
+                # REJECT 判定を検証します
+                self.assertEqual(mismatch_gate["decision"], "REJECT")
+                # PBI-ISSUE-QUOTE 違反が含まれることを検証します
+                self.assertTrue(any("PBI-ISSUE-QUOTE" in v for v in mismatch_gate["violations"]))
+                # 関連Issue空配列かつサンプル注記付き引用を持つ正当PBIを作成します
+                sample_ok_pbi = q_todo / "PBI-043_sample_ok.md"
+                # 空配列とサンプル引用を設定します
+                sample_text = base_valid_text.replace("related_issue_numbers: [40]", "related_issue_numbers: []").replace(orig_quote_line, "> 関連 GitHub Issue: なし（サンプルPBI）")
+                # サンプルPBIを書き出します
+                sample_ok_pbi.write_text(sample_text, encoding="utf-8")
+                # ゲート審査で PASS となることを確認します
+                sample_gate = evaluate_stage_a_to_b_gate(sample_ok_pbi, "ROLE-PM", "ROLE-ARCH")
+                # PASS 判定を検証します
+                self.assertEqual(sample_gate["decision"], "PASS")
+                # 引用ブロック未記載のテンプレートを配置して検査対象に含めます
+                (q_tpl_dir / "tpl_98_pbi_template.md").write_text("---\nrelated_issue_numbers: []\n---\n\n# [PBI-001] Title\n", encoding="utf-8")
+                # verify_pbi_backlog 用の参照ID集合を構築します
+                q_defined_sets = {"REQ": {"REQ-FNC-013"}, "MOD": {"MOD-AUT-001"}, "TEST": set()}
+                # verify_pbi_backlog を実行してエラー一覧を取得します
+                q_rtm_errs, _ = rtm_mod.verify_pbi_backlog(quote_root, "", q_defined_sets)
+                # [PBI-ISSUE-QUOTE-ERR] エラー行だけを抽出します
+                q_quote_errs = [e for e in q_rtm_errs if "[PBI-ISSUE-QUOTE-ERR]" in e]
+                # 欠落・空内容・不整合・テンプレートの計4件が検出されることを確認します
+                self.assertEqual(len(q_quote_errs), 4)
+
+            # 2. _pbi_matches_issue の 3 段階優先厳密一致判定を確認します
+            # 2a. Markdownリンク形式の別Issue完了済みPBI（done/PBI-024 for Issue #27）が Issue #24 と誤一致しないこと
+            pbi_024 = done_dir / "PBI-024_antigravity_plugin_mcp_docker_unification.md"
+            pbi_024.write_text(
+                """---
+pbi_id: "PBI-024"
+title: "Docker unification"
+type: "enhancement"
+status: "done"
+priority: "high"
+related_issue_numbers: [27]
+related_req_ids: ["REQ-FNC-008"]
+related_mod_ids: ["MOD-INF-001"]
+related_test_ids: ["TEST-IT-007"]
+---
+
+# [PBI-024] Docker unification
+
+> 関連 GitHub Issue: [#27 - fix: mcp](https://github.com/N-Y-Public/marp-slide-mcp/issues/27)
+""",
+                encoding="utf-8",
+            )
+            self.assertFalse(_pbi_matches_issue(pbi_024, 24, require_explicit_match=True))
+            self.assertTrue(_pbi_matches_issue(pbi_024, 27, require_explicit_match=True))
+
+            # 2b. Frontmatterなし・複数行引用ブロック（PBI-011形式）で #11/#14/#15 全件に一致すること
+            pbi_011 = done_dir / "PBI-011_docs.md"
+            pbi_011.write_text(
+                """# [PBI-011] Onboarding
+
+> 関連 GitHub Issue:
+> - [#11 - docs](https://github.com/N-Y-Public/marp-slide-mcp/issues/11)
+> - [#14 - docs](https://github.com/N-Y-Public/marp-slide-mcp/issues/14)
+> - [#15 - docs](https://github.com/N-Y-Public/marp-slide-mcp/issues/15)
+
+本文に Issue #999 の記述があってもヘッダー優先により #999 とは不一致。
+""",
+                encoding="utf-8",
+            )
+            self.assertTrue(_pbi_matches_issue(pbi_011, 14, require_explicit_match=True))
+            self.assertFalse(_pbi_matches_issue(pbi_011, 999, require_explicit_match=True))
+
+            # 2c. 本文中の背景言及（#24）があっても Frontmatter / 引用ヘッダー（#35）が優先されること
+            pbi_030_like = todo_dir / "PBI-030_bg.md"
+            pbi_030_like.write_text(
+                """---
+pbi_id: "PBI-030"
+related_issue_numbers: [35]
+---
+
+> 関連 GitHub Issue: [#35 - fix](https://github.com/N-Y-Public/marp-slide-mcp/issues/35)
+
+背景: Issue #24 処理時に発生。
+""",
+                encoding="utf-8",
+            )
+            self.assertFalse(_pbi_matches_issue(pbi_030_like, 24, require_explicit_match=True))
+            self.assertTrue(_pbi_matches_issue(pbi_030_like, 35, require_explicit_match=True))
+
+            # 2d. Issue番号未記載の汎用PBI（PBI-001_sample.md形式）は厳密モードで False になること
+            generic_pbi = todo_dir / "PBI-001_sample.md"
+            generic_pbi.write_text("# [PBI-001] Sample\n\nIssue記載なし。\n", encoding="utf-8")
+            self.assertFalse(_pbi_matches_issue(generic_pbi, 24, require_explicit_match=True))
+            self.assertTrue(_pbi_matches_issue(generic_pbi, 24, require_explicit_match=False))
+
+            # 3. allocate_pbi_id_for_issue の B案 3 分岐を検証します
+            # 3a. 衝突時（Issue #24 に対し PBI-024 が別 Issue #27 で使用済み、最大連番は PBI-042）→ PBI-043
+            self.assertEqual(allocate_pbi_id_for_issue(tmp_root, 24), "PBI-043")
+            # 3b. 非衝突時（Issue #50 に対し PBI-050 未使用）→ PBI-050
+            self.assertEqual(allocate_pbi_id_for_issue(tmp_root, 50), "PBI-050")
+            # 3c. 既存再利用および優先順（in_progress > todo > done、同一ディレクトリ連番降順）を確認します
+            dup_todo = todo_dir / "PBI-044_issue60_todo.md"
+            dup_todo.write_text("---\nrelated_issue_numbers: [60]\n---\n", encoding="utf-8")
+            dup_prog_low = in_prog_dir / "PBI-045_issue60_prog1.md"
+            dup_prog_low.write_text("---\nrelated_issue_numbers: [60]\n---\n", encoding="utf-8")
+            dup_prog_high = in_prog_dir / "PBI-046_issue60_prog2.md"
+            dup_prog_high.write_text("---\nrelated_issue_numbers: [60]\n---\n", encoding="utf-8")
+            self.assertEqual(allocate_pbi_id_for_issue(tmp_root, 60), "PBI-046")
+
+
+# @test TEST-ST-022
+# 既存PBI衝突時の誤レジューム防止・本番モード空完了遮断・実リポジトリ全PBI整備（Issue #35 / PBI-030）の総合テストクラスです
+class TestPbiCollisionEmptyCompletionPreventionSystem(unittest.TestCase):
+    # AC-2 & AC-3 & AC-4: 衝突回避・空完了遮断・全PBIのrelated_issue_numbers完備を検証します
+    def test_collision_avoidance_empty_completion_block_and_repo_pbis(self) -> None:
+        # 1. 実リポジトリ配下の全PBI（PBI-001〜PBI-030）とテンプレートに related_issue_numbers と > 関連 GitHub Issue: 引用ブロックが定義されていることを確認します
+        tpl_pbi_text = (REPO_ROOT / "docs" / "templates" / "tpl_98_pbi_template.md").read_text(encoding="utf-8")
+        # テンプレートに > 関連 GitHub Issue: 引用ブロックが存在することを検証します
+        self.assertRegex(tpl_pbi_text, r"(?m)^>\s*関連\s*GitHub\s*Issue:\s*\S+")
+        repo_pbis = sorted((REPO_ROOT / "docs" / "backlog").rglob("PBI-*.md"))
+        # 30件以上のPBIが存在することを確認します
+        self.assertGreaterEqual(len(repo_pbis), 30)
+        # 各PBIのFrontmatterと引用ブロックが整備されていることを検証します
+        for pbi_file in repo_pbis:
+            # PBI全文を読み込みます
+            pbi_text = pbi_file.read_text(encoding="utf-8")
+            # 抽出元区分を取得します
+            src_kind, _nums = extract_pbi_issue_numbers(pbi_text)
+            # すべて frontmatter から抽出されることを確認します
+            self.assertEqual(src_kind, "frontmatter", f"Missing related_issue_numbers frontmatter in {pbi_file.name}")
+            # すべて > 関連 GitHub Issue: 引用ブロックを持つことを確認します
+            self.assertRegex(pbi_text, r"(?m)^>\s*関連\s*GitHub\s*Issue:\s*.*$", f"Missing quote block in {pbi_file.name}")
+
+        # 実リポジトリの done/PBI-024 が Issue #24 に誤一致せず Issue #27 にのみ一致することを確認します
+        real_pbi_024 = REPO_ROOT / "docs" / "backlog" / "done" / "PBI-024_antigravity_plugin_mcp_docker_unification.md"
+        self.assertFalse(_pbi_matches_issue(real_pbi_024, 24, require_explicit_match=True))
+        self.assertTrue(_pbi_matches_issue(real_pbi_024, 27, require_explicit_match=True))
+
+        # 2. 一時GitリポジトリでIssue #24の衝突回避と本番モード空完了遮断を検証します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートパスを取得します
+            tmp_root = Path(tmp_dir)
+            # ディレクトリを準備します
+            (tmp_root / "docs" / "templates").mkdir(parents=True, exist_ok=True)
+            (tmp_root / "docs" / "backlog" / "todo").mkdir(parents=True, exist_ok=True)
+            (tmp_root / "docs" / "backlog" / "in_progress").mkdir(parents=True, exist_ok=True)
+            (tmp_root / "docs" / "backlog" / "done").mkdir(parents=True, exist_ok=True)
+            (tmp_root / "scripts").mkdir(parents=True, exist_ok=True)
+            # テンプレート・設定をコピーします
+            for tpl_name in ("tpl_96_daily_report.md", "tpl_97_weekly_report.md"):
+                (tmp_root / "docs" / "templates" / tpl_name).write_text(
+                    (REPO_ROOT / "docs" / "templates" / tpl_name).read_text(encoding="utf-8"),
+                    encoding="utf-8",
+                )
+            # 過去の別Issue (#27) 用 PBI-024 および PBI-029 を配置します
+            (tmp_root / "docs" / "backlog" / "done" / "PBI-024_other.md").write_text(
+                real_pbi_024.read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            (tmp_root / "docs" / "backlog" / "done" / "PBI-029_other.md").write_text(
+                (REPO_ROOT / "docs" / "backlog" / "done" / "PBI-029_standardize_commit_timing_and_message.md").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            # 一時Gitリポジトリを初期化して初期コミットを作成します
+            subprocess.run(["git", "init"], cwd=str(tmp_root), check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "N-Y-Public"], cwd=str(tmp_root), check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "330902043+N-Y-Public@users.noreply.github.com"], cwd=str(tmp_root), check=True, capture_output=True)
+
+            # Stage A で PBI-030 を todo/ に作成し、Stage B は何も変更せず終了コード0で終わる空ワーカーを用意します
+            py_exe = Path(sys.executable).as_posix()
+            noop_agent = tmp_root / "scripts" / "noop_stage_b_agent.py"
+            noop_agent.write_text(
+                """#!/usr/bin/env python3
+import sys
+from pathlib import Path
+
+stage = sys.argv[1]
+issue_num = int(sys.argv[2])
+pbi_id = sys.argv[3]
+repo = Path.cwd()
+if stage == "stage_a":
+    p = repo / "docs" / "backlog" / "todo" / f"{pbi_id}_issue_{issue_num}.md"
+    p.write_text(f'''---
+pbi_id: "{pbi_id}"
+title: "Issue {issue_num} task"
+type: "bugfix"
+status: "todo"
+priority: "high"
+related_issue_numbers: [{issue_num}]
+related_req_ids: ["REQ-FNC-013"]
+related_mod_ids: ["MOD-AUT-001"]
+related_test_ids: []
+---
+
+# [{pbi_id}] Issue {issue_num} task
+
+> 関連 GitHub Issue: [#{issue_num}](https://github.com/N-Y-Public/marp-slide-mcp/issues/{issue_num})
+
+## 1. ユーザーストーリー / 背景 (Why & Who)
+- **として (As a):** メンテナー
+- **〜したい (I want to):** Issue #{issue_num} を修正したい
+- **なぜなら (So that):** 空完了を防ぐため
+
+## 2. スコープと仕様概要 (What)
+### 2.1 やること (In Scope)
+- 修正
+
+### 2.2 やらないこと (Out of Scope)
+- なし
+
+## 3. 受け入れ基準 (Acceptance Criteria)
+- [ ] **AC-1:** Given 前提において, When 実行したとき, Then 完了すること。
+
+## 4. 影響範囲・技術的メモ (Impact & Notes)
+- なし
+
+## 5. 実行ログ・トレーサビリティ記録 (AI記入欄)
+- なし
+''', encoding="utf-8")
+""",
+                encoding="utf-8",
+            )
+            # 設定を書き込んで初期コミットします
+            cfg = json.loads((REPO_ROOT / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"))
+            cfg["daemon"]["worker_commands"] = {
+                "stage_a": f'"{py_exe}" scripts/noop_stage_b_agent.py stage_a {{issue_number}} {{pbi_id}}',
+                "stage_b": f'"{py_exe}" scripts/noop_stage_b_agent.py stage_b {{issue_number}} {{pbi_id}}',
+            }
+            cfg["daemon"]["dod_commands"] = [f'"{py_exe}" -c "import sys; sys.exit(0)"']
+            (tmp_root / "scripts" / "autonomous_config.json").write_text(
+                json.dumps(cfg, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=str(tmp_root), check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=str(tmp_root), check=True, capture_output=True)
+
+            # 本番モードで Issue #24 を処理させると、PBI-030 として起票され Stage B 空完了が遮断されることを確認します
+            summary = run_master_orchestrator_daemon(
+                repo_root=tmp_root,
+                issues=[{"number": 24, "title": "fix: test issue 24", "state": "open", "labels": ["bug"], "blocked_by": []}],
+                max_iterations=1,
+                allow_builtin_fallback=False,
+                verbose=False,
+            )
+            # 空完了が遮断されて escalated_issues へ隔離され、PRドラフトが生成されないことを確認します
+            self.assertEqual(summary["completed_issues"], [])
+            self.assertEqual(summary["escalated_issues"], [24])
+            self.assertEqual(summary["generated_prs"], [])
+            self.assertEqual(summary["cycle_logs"][0]["status"], "DOD_FAILED_SKIPPED")
+            # PBI-024 と衝突せず PBI-030 として生成されたことを確認します
+            self.assertTrue((tmp_root / "docs" / "backlog" / "todo" / "PBI-030_issue_24.md").is_file())
+
+            # 3. Git環境で PBI だけ done/ へ移動しても成果物差分（新規コミット/変更）が 0 件なら遮断されることも検証します
+            head_hash = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(tmp_root), capture_output=True, text=True).stdout.strip()
+            done_30 = tmp_root / "docs" / "backlog" / "done" / "PBI-030_issue_24.md"
+            done_30.write_text(
+                (tmp_root / "docs" / "backlog" / "todo" / "PBI-030_issue_24.md")
+                .read_text(encoding="utf-8")
+                .replace('status: "todo"', 'status: "done"')
+                .replace("- [ ] **AC-1:**", "- [x] **AC-1:**"),
+                encoding="utf-8",
+            )
+            (tmp_root / "docs" / "backlog" / "todo" / "PBI-030_issue_24.md").unlink()
+            st_now = subprocess.run(["git", "status", "--porcelain"], cwd=str(tmp_root), capture_output=True, text=True).stdout.strip()
+            ok_diff, msg_diff = verify_stage_b_completion(
+                repo_root=tmp_root,
+                pbi_id="PBI-030",
+                issue_number=24,
+                git_before=(head_hash, st_now),
+                resumed_completed=False,
+            )
+            # 差分0件のため遮断されることを確認します
+            self.assertFalse(ok_diff)
+            self.assertIn("空完了", msg_diff)
 
 
 # テストスクリプト直接実行時のエントリポイントです

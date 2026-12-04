@@ -4,12 +4,15 @@ title: "常駐オーケストレーターにおける汎用CLIエージェント
 type: "bugfix" # feature | enhancement | bugfix
 status: "done" # todo | designing | implementing | testing | done
 priority: "high" # high | medium | low
+related_issue_numbers: [26]
 related_req_ids: ["REQ-FNC-013", "REQ-NFR-008"]
 related_mod_ids: ["MOD-AUT-001"]
 related_test_ids: ["TEST-UT-009", "TEST-ST-015"]
 ---
 
 # [PBI-023] 常駐オーケストレーターにおける汎用CLIエージェントプロバイダ配線・フェイルファスト統制・ホスト連携方式の是正
+
+> 関連 GitHub Issue: [#26 - fix: autonomous daemon bypasses Antigravity CLI and falls back to empty-success mock stubs (#25)](https://github.com/N-Y-Public/marp-slide-mcp/issues/26)
 
 ## 1. ユーザーストーリー / 背景 (Why & Who)
 - **として (As a):** 本リポジトリの24H365D自律開発運用を実施するメンテナーおよび多様なAIツールを利用するコントリビューター

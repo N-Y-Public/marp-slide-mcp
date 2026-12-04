@@ -4,6 +4,7 @@ title: "Dockerコンテナ環境における Headless Chromium 起動ハング�
 type: "bugfix" # feature | enhancement | bugfix
 status: "done" # todo | designing | implementing | testing | done
 priority: "high" # high | medium | low
+related_issue_numbers: [9]
 related_req_ids: ["REQ-NFR-001", "REQ-NFR-006"]
 related_mod_ids: ["MOD-SRV-001", "MOD-ENG-001"]
 related_test_ids: ["TEST-IT-006"]

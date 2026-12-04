@@ -4,6 +4,7 @@ title: "Google Antigravity 2.0 Worktree連携におけるブランチ命名規�
 type: "bugfix" # feature | enhancement | bugfix
 status: "done" # todo | designing | implementing | testing | done
 priority: "high" # high | medium | low
+related_issue_numbers: [8]
 related_req_ids: ["REQ-NFR-005"]
 related_mod_ids: ["MOD-SKL-001"]
 related_test_ids: ["TEST-IT-005"]

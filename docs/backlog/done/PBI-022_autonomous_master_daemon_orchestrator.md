@@ -4,12 +4,15 @@ title: "常駐Pythonオーケストレーターによる真の24H365D自律開�
 type: "feature" # feature | enhancement | bugfix
 status: "done" # todo | designing | implementing | testing | done
 priority: "high" # high | medium | low
+related_issue_numbers: [25]
 related_req_ids: ["REQ-FNC-013", "REQ-NFR-008"]
 related_mod_ids: ["MOD-AUT-001"]
 related_test_ids: ["TEST-UT-008", "TEST-ST-014"]
 ---
 
 # [PBI-022] 常駐Pythonオーケストレーターによる真の24H365D自律開発ループ基盤の実装
+
+> 関連 GitHub Issue: [#25 - feat: 常駐Pythonオーケストレーターによる真の24H365D自律開発ループ基盤の実装](https://github.com/N-Y-Public/marp-slide-mcp/issues/25)
 
 ## 1. ユーザーストーリー / 背景 (Why & Who)
 - **として (As a):** 本リポジトリの運用・保守を行うメンテナー、およびローカル環境で24H365D自律開発運用を実施するコントリビューター

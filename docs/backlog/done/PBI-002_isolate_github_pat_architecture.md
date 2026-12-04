@@ -4,6 +4,7 @@ title: "GitHub MCP サーバーのリポジトリ別 PAT 完全分離アーキ�
 type: "enhancement" # feature | enhancement | bugfix
 status: "done" # todo | designing | implementing | testing | done
 priority: "high" # high | medium | low
+related_issue_numbers: [5]
 related_req_ids: ["REQ-FNC-008", "REQ-NFR-005"]
 related_mod_ids: ["MOD-INF-001"]
 related_test_ids: ["TEST-IT-004", "TEST-ST-004"]

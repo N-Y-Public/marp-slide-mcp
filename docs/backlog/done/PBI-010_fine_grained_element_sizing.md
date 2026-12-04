@@ -4,12 +4,15 @@ title: "スライド内要素（本文・表・Mermaid図・画像・コード�
 type: "feature" # feature | enhancement | bugfix
 status: "done" # todo | designing | implementing | testing | done
 priority: "high" # high | medium | low
+related_issue_numbers: [12]
 related_req_ids: ["REQ-FNC-002", "REQ-FNC-003", "REQ-NFR-004"]
 related_mod_ids: ["MOD-THM-001"]
 related_test_ids: ["TEST-ST-006"]
 ---
 
 # [PBI-010] スライド内要素（本文・表・Mermaid図・画像・コード）のサイズ調整クラス10段階細粒度化と統一数字命名体系の導入
+
+> 関連 GitHub Issue: [#12 - feat: スライド内要素の大きさをもう少し細かく調整できるようにする](https://github.com/N-Y-Public/marp-slide-mcp/issues/12)
 
 ## 1. ユーザーストーリー / 背景 (Why & Who)
 - **として (As a):** Marpスライドの作成者（コンサルタント、エンジニア、発表者）

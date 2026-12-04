@@ -4,12 +4,15 @@ title: "通常スライドへのスピーカーノート（発表者ノート）
 type: "enhancement" # feature | enhancement | bugfix
 status: "todo" # todo | designing | implementing | testing | done
 priority: "medium" # high | medium | low
+related_issue_numbers: []
 related_req_ids: ["REQ-FNC-001"] # 例: ["REQ-FNC-001", "REQ-NFR-001"]
 related_mod_ids: ["MOD-SRV-001"] # 例: ["MOD-SRV-001"]
 related_test_ids: ["TEST-UT-001", "TEST-IT-001"] # 例: ["TEST-001"]
 ---
 
 # [PBI-001] 通常スライドへのスピーカーノート（発表者ノート）任意付与・取得機能の改善
+
+> 関連 GitHub Issue: なし（サンプルPBI）
 
 ## 1. ユーザーストーリー / 背景 (Why & Who)
 - **として (As a):** AIエージェントまたはプレゼンテーション作成者

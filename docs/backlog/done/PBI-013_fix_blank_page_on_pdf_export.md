@@ -4,12 +4,15 @@ title: "MCP経由およびMarp CLIでのPDF出力時に末尾に必ず白紙ペ�
 type: "bugfix" # feature | enhancement | bugfix
 status: "done" # todo | designing | implementing | testing | done
 priority: "high" # high | medium | low
+related_issue_numbers: [16]
 related_req_ids: ["REQ-FNC-004", "REQ-NFR-001"]
 related_mod_ids: ["MOD-SRV-001", "MOD-ENG-001"]
 related_test_ids: ["TEST-ST-009"]
 ---
 
 # [PBI-013] MCP経由およびMarp CLIでのPDF出力時に末尾に必ず白紙ページが出力される不具合の修正
+
+> 関連 GitHub Issue: [#16 - fix: MCPでのPDF出力時に必ず真っ白なページが出力される](https://github.com/N-Y-Public/marp-slide-mcp/issues/16)
 
 ## 1. ユーザーストーリー / 背景 (Why & Who)
 - **として (As a):** 本MCPサーバーまたはMarp CLIを利用してスライドデッキを作成し、PDF出力（`export_to_pdf` または `generate_slide_deck`）を行うプレゼンテーション作成者

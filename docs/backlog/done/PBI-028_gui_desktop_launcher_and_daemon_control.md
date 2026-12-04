@@ -4,6 +4,7 @@ title: "監視GUIデスクトップアプリ風ワンクリック起動および
 type: "feature" # feature | enhancement | bugfix
 status: "done" # todo | designing | implementing | testing | done
 priority: "high" # high | medium | low
+related_issue_numbers: [33]
 related_req_ids: ["REQ-FNC-015", "REQ-NFR-009"] # 例: ["REQ-FNC-001", "REQ-NFR-001"]
 related_mod_ids: ["MOD-AUT-001", "MOD-AUT-002"] # 例: ["MOD-SRV-001"]
 related_test_ids: ["TEST-UT-012", "TEST-IT-010", "TEST-ST-020"] # 例: ["TEST-UT-001"]

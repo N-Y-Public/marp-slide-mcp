@@ -2,9 +2,9 @@
 id: DOC-RTM-001
 title: 要件追跡マトリクス
 doc_type: traceability
-version: 1.12.0
+version: 1.13.0
 status: Approved
-date: 2026-12-03
+date: 2026-12-04
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -42,6 +42,7 @@ tags:
 | 1.10.0 | 2026-12-01 | PBI-027 | 全関数全量列挙（157有効関数およびPRG-AUT-006）と順方向・逆方向完全追跡行の追加 |
 | 1.11.0 | 2026-12-02 | PBI-028 | 監視GUIデスクトップアプリ風ワンクリック起動およびGUIデーモン起動・終了制御（PBI-028, PRG-AUT-007〜008, FN-AUT-087〜102）の追跡行追加 |
 | 1.12.0 | 2026-12-03 | PBI-029 | 生成AI運用時の7区分コミットタイミング・メッセージ規格およびcommit-msgフック検証（PBI-029, TEST-UT-013, TEST-ST-021）の追跡行追加 |
+| 1.13.0 | 2026-12-04 | PBI-030 | 24H365DデーモンPBI衝突防止・空完了遮断・作業中リアルタイム可視化（PBI-030, FN-AUT-103〜107, TEST-UT-014, TEST-IT-011, TEST-ST-022）の追跡行追加 |
 
 # 2 追跡表
 
@@ -118,16 +119,21 @@ tags:
 | [[PBI-028_gui_desktop_launcher_and_daemon_control\|PBI-028]] | [[01_requirements_specification#4.9 REQ-NFR-009 GUI運用監視セキュリティ・隔離境界統制・商用OSS適合性\|REQ-NFR-009]] | [[02_functional_specification#2.15 FNC-015 監視GUIデスクトップワンクリック起動およびデーモン起動・終了制御機能\|FNC-015]] | [[03_external_interface_specification#2.20 EXT-AUT-005 daemon_lifecycle_control_api\|EXT-AUT-005]] | [[07_screen_specification#3.12 SCR-012 デーモン起動前プリフライト確認・制御・リアルタイムログドロワー\|SCR-012]] | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | [[03_program_specification#2.13 PRG-AUT-007 デーモンプロセスライフサイクル管理モジュール\|PRG-AUT-007]] | [[03_program_specification#2.13.1 FN-AUT-087 validateDaemonStartParams\|FN-AUT-087]] | [[01_test_specification#2.2 結合テスト\|TEST-IT-010]] | [[02_test_report#3.1 結果表\|TRS-IT-010-R01]] |
 | [[PBI-029_standardize_commit_timing_and_message\|PBI-029]] | [[01_requirements_specification#3.9 REQ-FNC-009 業界標準GitHub運用・エージェント支援機能\|REQ-FNC-009]] | [[02_functional_specification#2.9 FNC-009 業界標準GitHub運用・エージェント支援機能\|FNC-009]] | [[03_external_interface_specification#2.9 EXT-CLI-001 marp_cli_pdf\|EXT-CLI-001]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.6 MOD-SKL-001 GitHub運用支援スキル体系\|MOD-SKL-001]] | [[03_program_specification#2.5 PRG-SKL-001 GitHub運用支援スキル\|PRG-SKL-001]] | [[03_program_specification#2.1.1 FN-SRV-001 resolveChromiumPath\|FN-SRV-001]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-013]] | [[02_test_report#3.1 結果表\|TRS-UT-013-R01]] |
 | [[PBI-029_standardize_commit_timing_and_message\|PBI-029]] | [[01_requirements_specification#4.8 REQ-NFR-008 マルチエージェント相互牽制・生成と検証の分離統制\|REQ-NFR-008]] | [[02_functional_specification#2.9 FNC-009 業界標準GitHub運用・エージェント支援機能\|FNC-009]] | [[03_external_interface_specification#2.13 EXT-CLI-005 autonomous_daemon\|EXT-CLI-005]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | [[03_program_specification#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン\|PRG-AUT-003]] | [[03_program_specification#2.9.2 FN-AUT-006 executeStatelessWorkerStage\|FN-AUT-006]] | [[01_test_specification#2.3 総合テスト\|TEST-ST-021]] | [[02_test_report#3.1 結果表\|TRS-ST-021-R01]] |
+| [[PBI-030_fix_daemon_pbi_collision_and_kanban_progress\|PBI-030]] | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013]] | [[02_functional_specification#2.13 FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン機能\|FNC-013]] | [[03_external_interface_specification#2.13 EXT-CLI-005 autonomous_daemon\|EXT-CLI-005]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | [[03_program_specification#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン\|PRG-AUT-003]] | [[03_program_specification#2.9.25 FN-AUT-103 extractPbiIssueNumbers\|FN-AUT-103]]<br>[[03_program_specification#2.9.26 FN-AUT-104 allocatePbiIdForIssue\|FN-AUT-104]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-014]] | [[02_test_report#3.1 結果表\|TRS-UT-014-R01]] |
+| [[PBI-030_fix_daemon_pbi_collision_and_kanban_progress\|PBI-030]] | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013]] | [[02_functional_specification#2.13 FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン機能\|FNC-013]] | [[03_external_interface_specification#2.13 EXT-CLI-005 autonomous_daemon\|EXT-CLI-005]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.7 MOD-DOC-001 設計図書規約・構文検査モジュール\|MOD-DOC-001]] | [[03_program_specification#2.6 PRG-DOC-001 設計図書構文検査器\|PRG-DOC-001]] | [[03_program_specification#2.6.13 FN-DOC-012 verifyPbiBacklog\|FN-DOC-012]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-014]] | [[02_test_report#3.1 結果表\|TRS-UT-014-R01]] |
+| [[PBI-030_fix_daemon_pbi_collision_and_kanban_progress\|PBI-030]] | [[01_requirements_specification#4.8 REQ-NFR-008 マルチエージェント相互牽制・生成と検証の分離統制\|REQ-NFR-008]] | [[02_functional_specification#2.13 FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン機能\|FNC-013]] | [[03_external_interface_specification#2.13 EXT-CLI-005 autonomous_daemon\|EXT-CLI-005]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | [[03_program_specification#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン\|PRG-AUT-003]] | [[03_program_specification#2.9.27 FN-AUT-105 verifyStageBCompletion\|FN-AUT-105]] | [[01_test_specification#2.3 総合テスト\|TEST-ST-022]] | [[02_test_report#3.1 結果表\|TRS-ST-022-R01]] |
+| [[PBI-030_fix_daemon_pbi_collision_and_kanban_progress\|PBI-030]] | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014]] | [[02_functional_specification#2.14 FNC-014 24H365D自律開発運用GUI監視・レポート返答・環境隔離監視機能\|FNC-014]] | [[03_external_interface_specification#2.18 EXT-AUT-004 realtime_events_and_config_api\|EXT-AUT-004]] | [[07_screen_specification#3.8 SCR-008 フルHD常時監視コックピット（計器盤カンバン）\|SCR-008]] | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | [[03_program_specification#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン\|PRG-AUT-003]] | [[03_program_specification#2.9.28 FN-AUT-106 saveDaemonStateCheckpoint\|FN-AUT-106]] | [[01_test_specification#2.2 結合テスト\|TEST-IT-011]] | [[02_test_report#3.1 結果表\|TRS-IT-011-R01]] |
+| [[PBI-030_fix_daemon_pbi_collision_and_kanban_progress\|PBI-030]] | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014]] | [[02_functional_specification#2.14 FNC-014 24H365D自律開発運用GUI監視・レポート返答・環境隔離監視機能\|FNC-014]] | [[03_external_interface_specification#2.18 EXT-AUT-004 realtime_events_and_config_api\|EXT-AUT-004]] | [[07_screen_specification#3.8 SCR-008 フルHD常時監視コックピット（計器盤カンバン）\|SCR-008]] | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | [[03_program_specification#2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー\|PRG-AUT-004]] | [[03_program_specification#2.10.20 FN-AUT-107 getStateFileSignature\|FN-AUT-107]] | [[01_test_specification#2.2 結合テスト\|TEST-IT-011]] | [[02_test_report#3.1 結果表\|TRS-IT-011-R01]] |
 
 ## 2.2 集計
 | 追跡指標 | 対象総数 | 追跡完了数 | 断絶数 |
 | :--- | :--- | :--- | :--- |
-| PBI追跡 | 29 | 29 | 0 |
+| PBI追跡 | 30 | 30 | 0 |
 | 機能要件追跡 | 15 | 15 | 0 |
 | 非機能要件追跡 | 9 | 9 | 0 |
 | モジュール追跡 | 9 | 9 | 0 |
 | プログラム追跡 | 14 | 14 | 0 |
-| 関数追跡（順方向・逆方向） | 173 | 173 | 0 |
-| 内部I/F追跡（有効173件＋廃止1件） | 174 | 174 | 0 |
-| 実装関数逆方向追跡（タグ付与済宣言関数） | 163 | 163 | 0 |
-| テストケース追跡 | 44 | 44 | 0 |
+| 関数追跡（順方向・逆方向） | 178 | 178 | 0 |
+| 内部I/F追跡（有効178件＋廃止1件） | 179 | 179 | 0 |
+| 実装関数逆方向追跡（タグ付与済宣言関数） | 168 | 168 | 0 |
+| テストケース追跡 | 47 | 47 | 0 |

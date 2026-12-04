@@ -4,12 +4,15 @@ title: "24H365D自律開発マルチエージェント統制と日報（1日3回
 type: "feature" # feature | enhancement | bugfix
 status: "done" # todo | designing | implementing | testing | done
 priority: "high" # high | medium | low
+related_issue_numbers: [22]
 related_req_ids: ["REQ-FNC-011", "REQ-NFR-008"]
 related_mod_ids: ["MOD-AUT-001"]
 related_test_ids: ["TEST-UT-005", "TEST-ST-011"]
 ---
 
 # [PBI-019] 24H365D自律開発マルチエージェント統制と日報（1日3回）・週報（毎週水曜16:00）テンプレート機構の構築
+
+> 関連 GitHub Issue: [#22 - feat: 24H365D自律開発が行えるようになりたい。](https://github.com/N-Y-Public/marp-slide-mcp/issues/22)
 
 ## 1. ユーザーストーリー / 背景 (Why & Who)
 - **として (As a):** 本OSSリポジトリを限られた時間でボランティア・メンテナンスするメンテナー、およびプロジェクトとりまとめ（上位マネジメント）

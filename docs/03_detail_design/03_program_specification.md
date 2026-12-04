@@ -2,9 +2,9 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.13.0
+version: 1.14.0
 status: Approved
-date: 2026-12-03
+date: 2026-12-04
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -45,6 +45,7 @@ tags:
 | 1.11.0 | 2026-12-01 | PBI-027 | リポジトリ全関数のプログラム仕様全量列挙（PRG-AUT-006および全補助関数FN-SRV/FN-ENG/FN-PPT/FN-DOC/FN-AUT）を追記 |
 | 1.12.0 | 2026-12-02 | PBI-028 | デーモンライフサイクル管理モジュール（PRG-AUT-007, FN-AUT-087〜092）、デスクトップランチャー（PRG-AUT-008, FN-AUT-093〜098）、およびSPA制御関数（FN-AUT-099〜102）を追加（Approved） |
 | 1.13.0 | 2026-12-03 | PBI-029 | PRG-SKL-001への7区分コミットタイミング・コミットメッセージ規格およびcommit-msgフック検証論理の追加 |
+| 1.14.0 | 2026-12-04 | PBI-030 | PRG-AUT-003（FN-AUT-103〜106）・PRG-AUT-004（FN-AUT-107）・PRG-AUT-001・PRG-DOC-001へのPBI衝突防止、空完了遮断、工程チェックポイント保存およびSSEファイル更新検知仕様の反映（Approved） |
 
 # 2 プログラム
 
@@ -1922,7 +1923,8 @@ tags:
 
 #### 2.6.13.3 処理論理
 1. 入力パラメータ（`repo_root`, `rtm_text`, `defined_sets`）を受け取り、PBI管理ディレクトリおよびPBIファイルの構文・トレーサビリティを検証する関数です。
-2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.72 INT-DOC-012 verifyPbiBacklog|INT-DOC-012]] の仕様に沿って呼び出し元へ返却する。
+2. YAML Frontmatterの必須キー（`pbi_id`, `type`, `status`, `priority`）および `related_issue_numbers`（整数配列書式 `[...]`、欠落・書式違反時は `[PBI-ISSUE-ERR]`）を検査し、全PBIおよび `docs/templates/tpl_98_pbi_template.md`（存在時）の `> 関連 GitHub Issue:` 引用ブロックの有無・非空内容・非空 `related_issue_numbers` との包含整合性（違反時は `[PBI-ISSUE-QUOTE-ERR]`）を検証する。
+3. 処理結果を内部インターフェース [[02_internal_interface_specification#2.72 INT-DOC-012 verifyPbiBacklog|INT-DOC-012]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.6.13.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -2147,7 +2149,7 @@ tags:
 
 #### 2.7.2.3 処理論理
 1. 起票エージェントID（`drafter_agent_id`）と審査エージェントID（`reviewer_agent_id`）を比較し、同一または空である場合は自己承認違反として直ちに `REJECT`（`ERR-VAL-005`）を返す。
-2. PBIファイルのYAML Frontmatter必須キーおよび5章構造（`### 2.1 やること (In Scope)`, `### 2.2 やらないこと (Out of Scope)` 含む）を検査する。
+2. PBIファイルのYAML Frontmatter必須キー（`related_issue_numbers` 含む、整数配列書式違反時は `[PBI-FM-ISSUE]` を記録）、`> 関連 GitHub Issue:` 引用ブロックの有無・非空内容・非空 `related_issue_numbers` との包含整合性（欠落・空内容・不整合時は `[PBI-ISSUE-QUOTE]` を記録）、および5章構造（`### 2.1 やること (In Scope)`, `### 2.2 やらないこと (Out of Scope)` 含む）を検査する。
 3. 受け入れ基準（AC）がすべて `Given` / `When` / `Then` を含み、かつ禁止曖昧語を含まないことを検査する。
 4. 個人実名、ホスト絶対パス、およびハングル文字コード（`U+AC00`〜`U+D7A3`）の混入がないことを検査する。
 5. 未解決の仮定マーカー（`【仮定: ASM-`）が残存しメンテナー未承認の場合は `ESCALATE`、構文・AC違反がある場合は `REJECT`、全基準適合時は `PASS` を返す。
@@ -2465,7 +2467,7 @@ tags:
 1. カスタムワーカーランナー（`worker_runner`）が注入されていない場合、選択されたCLIエージェントプロバイダ（`antigravity`, `claude-code`, `github-copilot`, `local-llm`, `custom`）または `worker_commands` から対象工程（`stage_a` 起票、`review_gate` 独立審査、`stage_b` 実装）のコマンドテンプレートを解決する。
 2. コマンドテンプレート内の `{cli_bin}` プレースホルダまたは先頭コマンドに対して `resolve_agent_cli_executable` を実行し、環境変数オーバーライド、システム `PATH`、またはOS別の標準インストール先から実行ファイルパスを検証・解決する。
 3. 本番実行モード（`allow_builtin_fallback=False` が既定値）において、コマンドテンプレートが未設定または対象CLIバイナリがホスト上に存在しない場合は、空の成功（`returncode: 0`）や内蔵スタブPBI生成へフォールバックせず、終了コード `127` とCLI導入案内メッセージを返却する。
-4. CLIバイナリが存在する場合は `{cli_bin}`, `{issue_number}`, `{pbi_id}`, `{pbi_path}`, `{agent_role}` を展開して新規サブプロセスを独立セッションとして起動し、完了まで待機する。Windows等のマルチバイト環境での文字コード不一致障害（`UnicodeDecodeError` / CP932）を物理的に排除するため、サブプロセス呼び出し時は `encoding='utf-8', errors='replace'` を強制指定し、標準出力・標準エラーのNull安全（`(proc.stdout or "").strip()`）を保証する。`stage_a` 完了後に `pbi_path` が未確定の場合は `docs/backlog/todo/` または `docs/backlog/in_progress/` から該当 `PBI-xxx*.md` を探索して解決する。
+4. CLIバイナリが存在する場合は `{cli_bin}`, `{issue_number}`, `{pbi_id}`, `{pbi_path}`, `{agent_role}` を展開して新規サブプロセスを独立セッションとして起動し、完了まで待機する。Windows環境での文字コード不一致障害（`UnicodeDecodeError` / CP932）を排除するため、サブプロセス呼び出し時はバイト列で取得して安全にUTF-8/システムロケールデコードする。冪等レジューム判定および `stage_a` 完了後のPBI探索では `require_explicit_match=True` で対象Issueとの厳密一致を強制し、冪等レジューム時は返却辞書に `"resumed": True` を設定する。
 5. オフライン検証・テスト用に `allow_builtin_fallback=True`（`--simulate-workers`）が明示指定された場合のみ、決定論的シミュレーションワーカーを実行する。
 6. 工程完了後にサブプロセスを終了させてコンテキストを完全に破棄し、実行結果（終了コード・出力パス・標準出力・標準エラー）を返却する。
 
@@ -2497,9 +2499,9 @@ tags:
 2. `checkAndEmitScheduledReports`（`FN-AUT-005`）を実行し、定時レポート（日報3回・水曜週報）の到達スロットがあれば即時生成する。
 3. `docs/reports/daily/` 配下の日報ファイルを走査し、`apply_maintainer_feedback`（`FN-AUT-003`）によりメンテナーの非同期指示タグを状態データへ反映する。
 4. `--issues-json` が未指定の場合は GitHub REST API（`/repos/{owner}/{repo}/issues?state=open`）を自動照会して Open Issue 一覧を取得し（Pull Request を除外し本文から依存関係を抽出）、同時並行Issue上限（デフォルト `max_concurrent_issues = 1`）を確認した上で、完了済み（`completed_issues`）およびエスカレーション保留中（`escalated_issues`）を除いた未対応Issueから `select_next_priority_issue`（`FN-AUT-001`）で最優先Issueを1件選定する。
-5. 最優先Issueに対して、設定ファイルから解決した `stage_a` ワーカーコマンドテンプレートを渡して `executeStatelessWorkerStage`（`FN-AUT-006`）を起動する。ワーカーが非ゼロ終了した場合（CLI未導入 `127` 含む）はゲート審査へ進まず、リトライまたは `STAGE_A_FAILED_SKIPPED` として `escalated_issues` に隔離する。Stage A が正常終了した場合は起票者（`ROLE-PM`）とは異なる独立審査者（`ROLE-ARCH`）で `evaluate_stage_a_to_b_gate`（`FN-AUT-002`）を実行する。
-6. 審査結果が `REJECT` の場合は最大リトライ回数（2回）まで Stage A を再実行し、超過時または `ESCALATE` 時は当該Issueを `escalated_issues` に記録して次サイクルで別Issueへ自動遷移する。
-7. 審査結果が `PASS` の場合は、設定ファイルから解決した `stage_b` ワーカーコマンドテンプレートを渡して Stage B ワーカーを新規セッションで起動し、完了後に設定ファイルの `dod_commands`（ビルド・テスト・`verify_rtm.py`）および `verify_github_identity_gate` を実行する。
+5. 最優先Issueに対して `allocatePbiIdForIssue`（`FN-AUT-104`）でPBI IDを解決し、工程遷移ごとに `saveDaemonStateCheckpoint`（`FN-AUT-106`）で `daemon_state.json` へチェックポイント保存を行いながら、設定ファイルから解決した `stage_a` ワーカーコマンドテンプレートを渡して `executeStatelessWorkerStage`（`FN-AUT-006`）を起動する。ワーカーが非ゼロ終了した場合（CLI未導入 `127` 含む）または対象Issueへ厳密一致するPBIが生成されなかった場合はゲート審査へ進まず、リトライまたは `STAGE_A_FAILED_SKIPPED` として `escalated_issues` に隔離する。Stage A が正常終了した場合は起票者（`ROLE-PM`）とは異なる独立審査者（`ROLE-ARCH`）で `evaluate_stage_a_to_b_gate`（`FN-AUT-002`）を実行する。
+6. 審査結果が `REJECT` の場合は最大リトライ回数（2回）まで Stage A を再実行し、超過時または `ESCALATE` 時は当該Issueを `escalated_issues` に記録して `active_sessions` と `in_progress_issues` をクリア保存した上で次サイクルで別Issueへ自動遷移する。
+7. 審査結果が `PASS` の場合は、設定ファイルから解決した `stage_b` ワーカーコマンドテンプレートを渡して Stage B ワーカーを新規セッションで起動し、本番モード時は `verifyStageBCompletion`（`FN-AUT-105`）で対象Issue専用完了済みPBIと成果物差分を確認して空完了を遮断した上で、設定ファイルの `dod_commands`（ビルド・テスト・`verify_rtm.py`）および `verify_github_identity_gate` を実行する。
 8. DoD 合格時は `.github/pull_request_template.md` 準拠のPRドラフトを生成して当該Issueを `completed_issues` に記録し、停止せず次の未対応Issueのサイクルへ遷移する。
 
 #### 2.9.3.4 異常系
@@ -2761,6 +2763,7 @@ tags:
 | :--- | :--- | :--- | :--- | :--- |
 | `FN-AUT-029-IN01` | pbi_fileパラメータ | 入力パラメータ `pbi_file` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 | `FN-AUT-029-IN02` | issue_numberパラメータ | 入力パラメータ `issue_number` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-AUT-029-IN03` | require_explicit_matchパラメータ | 厳密一致モードフラグ（既定値 `False`） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.13.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
@@ -2768,8 +2771,9 @@ tags:
 | `FN-AUT-029-OUT01` | 実行結果 | 返却値（`bool` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.13.3 処理論理
-1. 入力パラメータ（`pbi_file`, `issue_number`）を受け取り、PBIファイルが指定されたIssue番号に対応しているか判定する内部補助関数です。
-2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.97 INT-AUT-025 pbiMatchesIssue|INT-AUT-025]] の仕様に沿って呼び出し元へ返却する。
+1. `extractPbiIssueNumbers`（`FN-AUT-103`）を用いて 3 段階優先順位（YAML Frontmatter `related_issue_numbers` → `> 関連 GitHub Issue:` 引用ブロック → 本文明示参照）で対象PBIの関連Issue番号集合と抽出元を取得する。
+2. `frontmatter` または `header` の場合は対象 `issue_number` が抽出集合に含まれる場合のみ `True` を返却し、`body` の場合は抽出集合が空かつ `require_explicit_match=True` なら `False`（汎用PBI除外）を返却する。
+3. 処理結果を内部インターフェース [[02_internal_interface_specification#2.97 INT-AUT-025 pbiMatchesIssue|INT-AUT-025]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.9.13.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -3044,7 +3048,7 @@ tags:
 | `FN-AUT-039-IN08` | max_stage_a_retryパラメータ | 入力パラメータ `max_stage_a_retry` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 | `FN-AUT-039-IN09` | max_concurrent_issuesパラメータ | 入力パラメータ `max_concurrent_issues` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 | `FN-AUT-039-IN10` | actual_github_loginパラメータ | 入力パラメータ `actual_github_login` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
-| `FN-AUT-039-IN11` | その他オプション群 | 追加制御パラメータ（`actual_github_id`, `worker_runner`, `worker_commands`, `agent_provider`, `allow_builtin_fallback`, `which_fn`, `dod_checker`, `run_configured_dod`, `verbose`, `cycle_number`） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-AUT-039-IN11` | その他オプション群 | 追加制御パラメータ（`actual_github_id`, `worker_runner`, `worker_commands`, `agent_provider`, `allow_builtin_fallback`, `which_fn`, `dod_checker`, `run_configured_dod`, `verbose`, `cycle_number`, `state_json_path`） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.23.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
@@ -3052,8 +3056,9 @@ tags:
 | `FN-AUT-039-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.23.3 処理論理
-1. 入力パラメータ（`repo_root`, `issues`, `state`, `now_jst`, `drafter_role`, `reviewer_role`, `developer_role`, `max_stage_a_retry`, `max_concurrent_issues`, `actual_github_login`, `actual_github_id`, `worker_runner`, `worker_commands`, `agent_provider`, `allow_builtin_fallback`, `which_fn`, `dod_checker`, `run_configured_dod`, `verbose`, `cycle_number`）を受け取り、常駐オーケストレーターの1サイクル（時計監視レポート・フィードバック反映・1Issue自律実行）を処理する関数です。
-2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.9 INT-AUT-003 executeMasterDaemonCycle|INT-AUT-003]] の仕様に沿って呼び出し元へ返却する。
+1. 入力パラメータ（`repo_root`, `issues`, `state`, `now_jst`, `drafter_role`, `reviewer_role`, `developer_role`, `max_stage_a_retry`, `max_concurrent_issues`, `actual_github_login`, `actual_github_id`, `worker_runner`, `worker_commands`, `agent_provider`, `allow_builtin_fallback`, `which_fn`, `dod_checker`, `run_configured_dod`, `verbose`, `cycle_number`, `state_json_path`）を受け取り、常駐オーケストレーターの1サイクル（時計監視レポート・フィードバック反映・1Issue自律実行）を処理する関数です。
+2. `allocatePbiIdForIssue` で対象Issue用PBI IDを決定し、工程遷移5ポイント（選定直後・Stage A・Review Gate・Stage B・DoD実行開始）で `saveDaemonStateCheckpoint` による `daemon_state.json` 原子的保存を行い、本番モードStage B完了後は `verifyStageBCompletion` で空完了を遮断し、全終了経路で `active_sessions` と `in_progress_issues` をクリアして原子的保存する。
+3. 処理結果を内部インターフェース [[02_internal_interface_specification#2.9 INT-AUT-003 executeMasterDaemonCycle|INT-AUT-003]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.9.23.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -3085,6 +3090,118 @@ tags:
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | デーモンCLI起動失敗時 | `ERR-SYS-999` | 例外送出または異常ステータス返却により呼び出し元へ通知する |
+
+### 2.9.25 FN-AUT-103 extractPbiIssueNumbers
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.25.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-103-IN01` | textパラメータ | 検査対象のPBIファイル全文文字列 | 必須 | [[05_file_format_specification#2.1 DAT-FIL-001 MarpMarkdownFile|DAT-FIL-001]] |
+
+#### 2.9.25.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-103-OUT01` | 抽出元区分とIssue番号集合 | `Tuple[str, Set[int]]` 型（`"frontmatter"` / `"header"` / `"body"`） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.9.25.3 処理論理
+1. 先頭YAML Frontmatterの `related_issue_numbers` 配列を最優先で検出し、存在する場合は `("frontmatter", nums)` を返却する。
+2. `related_issue_numbers` が未存在の場合は `> 関連 GitHub Issue:` 引用ブロック（複数行含む）を検出し、存在する場合は `("header", nums)` を返却する。
+3. いずれも未存在の場合は本文全体から明示的Issue参照（`Issue #N`, `[#N]`, `/issues/N`, `Closes/Fixes/Resolves/Refs #N`, `issue-N`）を抽出して `("body", nums)` を返却し、[[02_internal_interface_specification#2.176 INT-AUT-103 extractPbiIssueNumbers|INT-AUT-103]] に従う。
+
+#### 2.9.25.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| Frontmatter書式不正時 | `ERR-VAL-001` | 引用ブロックまたは本文抽出へフォールバックする |
+
+### 2.9.26 FN-AUT-104 allocatePbiIdForIssue
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.26.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-104-IN01` | repo_rootパラメータ | リポジトリルートパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-AUT-104-IN02` | issue_numberパラメータ | 対象GitHub Issue番号 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.9.26.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-104-OUT01` | 割当済みPBI識別子 | `PBI-NNN` 形式の文字列 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.9.26.3 処理論理
+1. `docs/backlog/` 配下を `in_progress` → `todo` → `done` の順（同一ディレクトリ内はPBI連番降順）で走査し、`_pbi_matches_issue(..., require_explicit_match=True)` が `True` となる既存PBIの `PBI-NNN` を返却する。
+2. 該当が無い場合は全ディレクトリの既存PBI番号集合を取得し、`issue_number` が未使用なら `f"PBI-{issue_number:03d}"`、衝突する場合のみ最大連番+1の `f"PBI-{next_num:03d}"` を返却し、[[02_internal_interface_specification#2.177 INT-AUT-104 allocatePbiIdForIssue|INT-AUT-104]] に従う。
+
+#### 2.9.26.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| バックログディレクトリ不在時 | `ERR-NOT-002` | `f"PBI-{issue_number:03d}"` を安全に返却する |
+
+### 2.9.27 FN-AUT-105 verifyStageBCompletion
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.27.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-105-IN01` | repo_rootパラメータ | リポジトリルートパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-AUT-105-IN02` | pbi_idパラメータ | 対象PBI識別子 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-AUT-105-IN03` | issue_numberパラメータ | 対象GitHub Issue番号 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-AUT-105-IN04` | git_beforeパラメータ | Stage B開始前の `(HEAD, porcelain)` タプル | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-AUT-105-IN05` | resumed_completedパラメータ | 完了済みPBI正当レジュームフラグ | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.9.27.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-105-OUT01` | 検証合否結果 | `Tuple[bool, str]` 型 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.9.27.3 処理論理
+1. `docs/backlog/done/{pbi_id}*.md` から `_pbi_matches_issue(..., require_explicit_match=True)` が `True` となる専用PBIを探索し、`status: "done"` かつ達成済みAC 1件以上・未達成AC 0件を検証する。
+2. `.git` が存在し正当レジュームでない場合は、現在の `git rev-parse HEAD` および `git status --porcelain` が `git_before` から変化していることを検証し、[[02_internal_interface_specification#2.178 INT-AUT-105 verifyStageBCompletion|INT-AUT-105]] に従う。
+
+#### 2.9.27.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 専用完了済みPBI欠落・AC未達または差分0件時 | `ERR-VAL-005` | `(False, エラー理由)` を返却して呼び出し元で空完了を遮断する |
+
+### 2.9.28 FN-AUT-106 saveDaemonStateCheckpoint
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.28.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-106-IN01` | curr_stateパラメータ | 現在のデーモン状態辞書 | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+| `FN-AUT-106-IN02` | state_json_pathパラメータ | 永続化先 `daemon_state.json` パス | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-AUT-106-IN03` | セッション遷移メタデータ群 | 工程・ロール・モデル・環境・開始時刻・クリアフラグ | 必須 | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012]] |
+
+#### 2.9.28.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-106-OUT01` | 保存結果 | `None` | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.9.28.3 処理論理
+1. `clear_issue=False` 時は対象Issueを `in_progress_issues` に追加し、`active_sessions` 内の同一 `(repo_id, issue_number)` エントリを最新工程メタデータで置換・追加する。`clear_issue=True` 時は双方から除去する。
+2. `state_json_path` が指定されている場合は `sandbox_monitor._atomic_write_json` により原子的置換書き込みを実行し、[[02_internal_interface_specification#2.179 INT-AUT-106 saveDaemonStateCheckpoint|INT-AUT-106]] に従う。
+
+#### 2.9.28.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 原子的ファイル書込失敗時 | `ERR-SYS-001` | 例外送出により呼び出し元へ通知する |
 ## 2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー
 | 項目 | 内容 |
 | :--- | :--- |
@@ -3365,7 +3482,7 @@ tags:
 | `FN-AUT-047-OUT01` | 実行結果 | 返却値（`Tuple[str, int]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.10.10.3 処理論理
-1. 入力パラメータ（`current_stage`, `stage_status`）を受け取り、ステージ名から4列カンバン（waiting / design_review / implement_verify / done_pr）と進捗率へ写像する補助関数です。
+1. 入力パラメータ（`current_stage`, `stage_status`）を受け取り、ステージ名から4列カンバン（`waiting` / `design_review` / `implement_verify` / `done_pr`）と進捗率へ写像する（`dod` は `("implement_verify", 85)` へ写像する）。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.117 INT-AUT-045 mapStageToKanban|INT-AUT-045]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.10.10.4 異常系
@@ -3564,7 +3681,8 @@ tags:
 
 #### 2.10.17.3 処理論理
 1. 入力パラメータ（`repo_root`, `host`, `port`, `state_json_path`, `fetch_github`, `github_issues_fetcher`, `github_prs_fetcher`）を受け取り、スレッド対応GUI HTTP/SSEサーバーを生成するファクトリ関数です。
-2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.125 INT-AUT-052 createGuiHttpServer|INT-AUT-052]] の仕様に沿って呼び出し元へ返却する。
+2. `GET /api/v1/events` のSSEループでは `getStateFileSignature`（`FN-AUT-107`）を用いて1秒間隔で `daemon_state.json` の更新署名 `(st_mtime_ns, st_size)` を監視し、別プロセス更新検知時に `event: snapshot` を即時プッシュし、変化なしの期間は既定ハートビート間隔（`hb_sec`）で `: heartbeat` を維持する。
+3. 処理結果を内部インターフェース [[02_internal_interface_specification#2.125 INT-AUT-052 createGuiHttpServer|INT-AUT-052]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.10.17.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -3626,6 +3744,33 @@ tags:
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | CLI引数解析または起動異常時 | `ERR-SYS-999` | 例外送出または異常ステータス返却により呼び出し元へ通知する |
+
+### 2.10.20 FN-AUT-107 getStateFileSignature
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー|PRG-AUT-004]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.10.20.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-107-IN01` | repo_rootパラメータ | リポジトリルートパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-AUT-107-IN02` | state_json_pathパラメータ | 明示状態ファイルパス（省略時は既定パス解決） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.10.20.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-107-OUT01` | 更新署名タプル | `Optional[Tuple[int, int]]` 型 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.10.20.3 処理論理
+1. `state_json_path` が省略されている場合は `loadGuiConfig` から `daemon.state_file_path`（既定 `"docs/reports/daemon_state.json"`）を解決する。
+2. `stat()` により `(st_mtime_ns, st_size)` タプルを取得して返却し、ファイル未作成時（`FileNotFoundError` / `OSError`）は例外送出せず `None` を返却し、[[02_internal_interface_specification#2.180 INT-AUT-107 getStateFileSignature|INT-AUT-107]] に従う。
+
+#### 2.10.20.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 状態ファイル未作成時 | `ERR-NOT-002` | `None` を返却してSSEポーリングを安全に継続する |
 ## 2.11 PRG-AUT-005 エージェント実行環境・脱獄境界監視モジュール
 | 項目 | 内容 |
 | :--- | :--- |

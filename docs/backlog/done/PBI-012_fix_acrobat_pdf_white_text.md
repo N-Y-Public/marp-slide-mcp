@@ -4,12 +4,15 @@ title: "企業環境のAdobe Acrobat Reader / Acrobatにおける出力PDFの文
 type: "bugfix" # feature | enhancement | bugfix
 status: "done" # todo | designing | implementing | testing | done
 priority: "high" # high | medium | low
+related_issue_numbers: [18]
 related_req_ids: ["REQ-FNC-001", "REQ-NFR-001", "REQ-NFR-006"]
 related_mod_ids: ["MOD-SRV-001", "MOD-THM-001"]
 related_test_ids: ["TEST-ST-008"]
 ---
 
 # [PBI-012] 企業環境のAdobe Acrobat Reader / Acrobatにおける出力PDFの文字・画像の白飛び（非表示）不具合の修正
+
+> 関連 GitHub Issue: [#18 - fix: 企業環境のAdobe Acrobat Readerで出力PDFを表示すると文字が白くなって読めない](https://github.com/N-Y-Public/marp-slide-mcp/issues/18)
 
 ## 1. ユーザーストーリー / 背景 (Why & Who)
 - **として (As a):** 企業環境でMarpスライドからPDFを出力し、メール（Outlook等）添付で社内外へ共有するプレゼンテーション作成者および閲覧者

@@ -30,6 +30,8 @@ import unittest
 # HTTPクライアントテスト用モジュールをインポートします
 import urllib.error
 import urllib.request
+# 時間計測・スリープ待機用モジュールをインポートします
+import time
 # ファイルパス操作用のPathクラスをインポートします
 from pathlib import Path
 # 型ヒント用モジュールをインポートします
@@ -42,6 +44,8 @@ sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
 # 検査対象のGUIバックエンド関数群をインポートします
 from autonomous_gui_server import (  # noqa: E402
+    _get_state_file_signature,
+    _map_stage_to_kanban,
     append_report_reply_and_sync_state,
     build_dashboard_snapshot,
     create_gui_http_server,
@@ -705,6 +709,263 @@ class TestGuiSystemComplianceAndDocs(unittest.TestCase):
         self.assertIn("autonomous-gui", manual_text)
         self.assertIn("127.0.0.1:8787", manual_text)
         self.assertIn("SCR-008", manual_text)
+
+
+# @test TEST-IT-011
+# 工程遷移チェックポイント原子的保存・dod写像・SSEファイル更新検知（Issue #35 / PBI-030）の結合テストクラスです
+class TestRealtimeKanbanProgressAndSseIntegration(unittest.TestCase):
+    # AC-5: 工程遷移5ポイントの原子的保存、dod写像（85%）、終了時クリア、およびSSE 1秒検知を検証します
+    def test_checkpoint_persistence_dod_mapping_and_sse_file_watch(self) -> None:
+        # 一時ワークスペースを作成して検証します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートパスを取得します
+            tmp_root = Path(tmp_dir)
+            # 必要なディレクトリ群を作成します
+            (tmp_root / "scripts").mkdir(parents=True, exist_ok=True)
+            (tmp_root / "docs" / "templates").mkdir(parents=True, exist_ok=True)
+            (tmp_root / "docs" / "backlog" / "todo").mkdir(parents=True, exist_ok=True)
+            (tmp_root / "docs" / "backlog" / "done").mkdir(parents=True, exist_ok=True)
+            (tmp_root / "docs" / "reports" / "daily").mkdir(parents=True, exist_ok=True)
+            # テンプレートと設定ファイルを複製します
+            (tmp_root / "docs" / "templates" / "tpl_96_daily_report.md").write_text(
+                (REPO_ROOT / "docs" / "templates" / "tpl_96_daily_report.md").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            (tmp_root / "docs" / "templates" / "tpl_97_weekly_report.md").write_text(
+                (REPO_ROOT / "docs" / "templates" / "tpl_97_weekly_report.md").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            (tmp_root / "scripts" / "autonomous_config.json").write_text(
+                (REPO_ROOT / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+
+            # 1. _map_stage_to_kanban の dod 写像を確認します
+            self.assertEqual(_map_stage_to_kanban("dod", "running"), ("implement_verify", 85))
+            # _get_state_file_signature の未作成ファイル耐性と既定パス解決を確認します
+            self.assertIsNone(_get_state_file_signature(tmp_root, None))
+            # 既定状態ファイルを作成した場合に署名タプルが取得できることを確認します
+            default_state_path = tmp_root / "docs" / "reports" / "daemon_state.json"
+            default_state_path.write_text("{}\n", encoding="utf-8")
+            self.assertIsNotNone(_get_state_file_signature(tmp_root, None))
+
+            # 2. execute_master_daemon_cycle の工程遷移ごとのチェックポイント保存とカンバン反映を観測します
+            observed_snapshots = []
+
+            # ディスク上の状態JSONを読み込んでスナップショットを記録する補助関数です
+            def _capture_disk_snapshot(expected_stage: str) -> None:
+                # 状態ファイルを読み込みます
+                raw = json.loads(default_state_path.read_text(encoding="utf-8"))
+                # in_progress_issues に Issue #24 が記録されていることを確認します
+                self.assertIn(24, raw["in_progress_issues"])
+                # active_sessions に期待工程が記録されていることを確認します
+                self.assertEqual(raw["active_sessions"][0]["current_stage"], expected_stage)
+                # ダッシュボードスナップショットを構築します
+                snap = build_dashboard_snapshot(
+                    repo_root=tmp_root,
+                    state_json_path=default_state_path,
+                    fetch_github=False,
+                    github_issues_fetcher=lambda _rid: [{"number": 24, "title": "fix: kanban", "state": "open", "labels": ["bug"]}],
+                    github_prs_fetcher=lambda _rid: [],
+                )
+                # カード一覧から Issue #24 を抽出します
+                card = next(c for c in snap["issue_cards"] if c["issue_number"] == 24)
+                # 観測リストへ追加します
+                observed_snapshots.append((expected_stage, card["kanban_column"], card["progress_percent"]))
+
+            # 各ステージでディスク保存状態を検査するモックワーカー関数です
+            def _observing_worker(
+                stage_name: str,
+                issue_info: Dict[str, Any],
+                repo_root_arg: Path,
+                agent_role: str,
+                pbi_path_arg: Any,
+            ) -> Dict[str, Any]:
+                # ディスク上の現在工程状態を記録します
+                _capture_disk_snapshot(stage_name)
+                # Stage A の場合は規約準拠PBIを作成します
+                if stage_name == "stage_a":
+                    p_file = repo_root_arg / "docs" / "backlog" / "todo" / "PBI-024_kanban.md"
+                    p_file.write_text(
+                        """---
+pbi_id: "PBI-024"
+title: "Kanban check"
+type: "bugfix"
+status: "todo"
+priority: "high"
+related_issue_numbers: [24]
+related_req_ids: ["REQ-FNC-014"]
+related_mod_ids: ["MOD-AUT-002"]
+related_test_ids: ["TEST-IT-011"]
+---
+
+# [PBI-024] Kanban check
+
+> 関連 GitHub Issue: [#24](https://github.com/N-Y-Public/marp-slide-mcp/issues/24)
+
+## 1. ユーザーストーリー / 背景 (Why & Who)
+- **として (As a):** メンテナー
+- **〜したい (I want to):** 可視化を確認したい
+- **なぜなら (So that):** 作業中を把握するため
+
+## 2. スコープと仕様概要 (What)
+### 2.1 やること (In Scope)
+- カンバン表示
+
+### 2.2 やらないこと (Out of Scope)
+- なし
+
+## 3. 受け入れ基準 (Acceptance Criteria)
+- [ ] **AC-1:** Given 前提において, When 実行したとき, Then 表示されること。
+
+## 4. 影響範囲・技術的メモ (Impact & Notes)
+- なし
+
+## 5. 実行ログ・トレーサビリティ記録 (AI記入欄)
+- なし
+""",
+                        encoding="utf-8",
+                    )
+                    return {"returncode": 0, "pbi_path": str(p_file)}
+                # Stage B の場合は成功を返却します
+                return {"returncode": 0}
+
+            # DoD実行直前の状態も観測するモックチェッカー関数です
+            def _observing_dod(_repo_arg: Path, _issue_arg: Dict[str, Any]) -> Any:
+                # dod 工程がディスク保存されていることを確認します
+                _capture_disk_snapshot("dod")
+                # 合格を返却します
+                return True, "OK"
+
+            # 1サイクルを実行します
+            cyc = execute_master_daemon_cycle(
+                repo_root=tmp_root,
+                issues=[{"number": 24, "title": "fix: kanban", "state": "open", "labels": ["bug"], "blocked_by": []}],
+                state={},
+                now_jst=datetime(2026, 12, 4, 9, 0, tzinfo=JST),
+                worker_runner=_observing_worker,
+                dod_checker=_observing_dod,
+                state_json_path=default_state_path,
+                verbose=False,
+            )
+            # 完了ステータスを確認します
+            self.assertEqual(cyc["status"], "ISSUE_COMPLETED")
+            # 遷移中カンバン列が design_review(25) → implement_verify(70) → implement_verify(85) であったことを確認します
+            self.assertEqual(
+                observed_snapshots,
+                [
+                    ("stage_a", "design_review", 25),
+                    ("stage_b", "implement_verify", 70),
+                    ("dod", "implement_verify", 85),
+                ],
+            )
+            # 完了後のディスク状態で in_progress_issues と active_sessions がクリアされていることを確認します
+            final_disk = json.loads(default_state_path.read_text(encoding="utf-8"))
+            self.assertEqual(final_disk["in_progress_issues"], [])
+            self.assertEqual(final_disk["active_sessions"], [])
+
+            # 3. 失敗終了経路（DoD失敗）でも active_sessions と in_progress_issues がクリアされることを確認します
+            fail_cyc = execute_master_daemon_cycle(
+                repo_root=tmp_root,
+                issues=[{"number": 25, "title": "fix: fail clear", "state": "open", "labels": ["bug"], "blocked_by": []}],
+                state={},
+                now_jst=datetime(2026, 12, 4, 9, 5, tzinfo=JST),
+                allow_builtin_fallback=True,
+                dod_checker=lambda _r, _i: (False, "Forced failure"),
+                state_json_path=default_state_path,
+                verbose=False,
+            )
+            # DoD失敗終了を確認します
+            self.assertEqual(fail_cyc["status"], "DOD_FAILED_SKIPPED")
+            # ディスク状態で作業中セッションがクリアされていることを確認します
+            after_fail_disk = json.loads(default_state_path.read_text(encoding="utf-8"))
+            self.assertEqual(after_fail_disk["in_progress_issues"], [])
+            self.assertEqual(after_fail_disk["active_sessions"], [])
+
+            # 4. SSE (/api/v1/events) が別処理による daemon_state.json 更新を約1秒で検知し再配信することを検証します
+            server = create_gui_http_server(
+                repo_root=tmp_root,
+                host="127.0.0.1",
+                port=0,
+                state_json_path=default_state_path,
+                fetch_github=False,
+                github_issues_fetcher=lambda _rid: [{"number": 24, "title": "fix: kanban", "state": "open", "labels": ["bug"]}],
+                github_prs_fetcher=lambda _rid: [],
+            )
+            # サーバースレッドを起動します
+            th = threading.Thread(target=server.serve_forever, daemon=True)
+            th.start()
+            # ベースURLを解決します
+            base_url = f"http://127.0.0.1:{server.server_address[1]}"
+            # サーバークリーンアップを保証します
+            try:
+                # 持続SSE接続を開きます
+                with urllib.request.urlopen(f"{base_url}/api/v1/events?repo=ALL", timeout=6) as sse_resp:
+                    # 1件目のスナップショットデータ行を読み取ります
+                    first_data = ""
+                    # 最初の snapshot フレームを取得するまで行を読み込みます
+                    while True:
+                        # 1行読み取ります
+                        raw_ln = sse_resp.readline().decode("utf-8")
+                        # EOFならループを抜けます
+                        if not raw_ln:
+                            break
+                        # data行を保持します
+                        if raw_ln.startswith("data: "):
+                            first_data = raw_ln[6:].strip()
+                            break
+                    # 初回スナップショットが空でないことを確認します
+                    self.assertTrue(bool(first_data))
+                    # 外部プロセス更新を模擬して daemon_state.json を書き換えます
+                    time.sleep(0.05)
+                    default_state_path.write_text(
+                        json.dumps(
+                            {
+                                "in_progress_issues": [24],
+                                "active_sessions": [
+                                    {
+                                        "session_id": "stateless-stage_b-issue-24-ROLE-DEV",
+                                        "repo_id": "N-Y-Public/marp-slide-mcp",
+                                        "issue_number": 24,
+                                        "current_stage": "stage_b",
+                                        "stage_status": "running",
+                                        "agent_role": "ROLE-DEV",
+                                        "agent_provider": "antigravity",
+                                        "model_name": "Gemini 3.8",
+                                        "env_type": "local-vm",
+                                        "runtime_state": "RUNNING",
+                                    }
+                                ],
+                            },
+                            ensure_ascii=False,
+                        )
+                        + "\n",
+                        encoding="utf-8",
+                    )
+                    # 2件目のスナップショットデータ行を受信します
+                    second_data = ""
+                    # タイムアウト上限内で2件目の snapshot を待機します
+                    deadline = time.monotonic() + 4.0
+                    while time.monotonic() < deadline:
+                        # 1行読み取ります
+                        raw_ln = sse_resp.readline().decode("utf-8")
+                        # EOFならループを抜けます
+                        if not raw_ln:
+                            break
+                        # data行を保持します
+                        if raw_ln.startswith("data: "):
+                            second_data = raw_ln[6:].strip()
+                            break
+                    # 2件目のスナップショットを受信したことを確認します
+                    self.assertTrue(bool(second_data))
+                    # 更新後のカードが implement_verify へ遷移していることを確認します
+                    snap_2 = json.loads(second_data)
+                    card_24 = next(c for c in snap_2["issue_cards"] if c["issue_number"] == 24)
+                    self.assertEqual(card_24["kanban_column"], "implement_verify")
+            finally:
+                # テスト終了時にサーバーを停止します
+                server.shutdown()
+                server.server_close()
 
 
 # スクリプト直接実行時のテストランナーエントリポイントです

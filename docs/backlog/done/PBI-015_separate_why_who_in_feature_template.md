@@ -4,6 +4,7 @@ title: "機能要望IssueテンプレートにおけるWhyとWhoの入力枠分�
 type: "enhancement" # feature | enhancement | bugfix
 status: "done" # todo | designing | implementing | testing | done
 priority: "medium" # high | medium | low
+related_issue_numbers: [20]
 related_req_ids: ["REQ-FNC-009", "REQ-NFR-005"]
 related_mod_ids: ["MOD-SKL-001"]
 related_test_ids: ["TEST-IT-005"]
