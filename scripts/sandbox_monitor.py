@@ -238,6 +238,8 @@ def inspect_worker_environment(
     require_docker = bool(eff_policy.get("require_docker_isolation", True))
     # ホストローカル検証明示許可フラグ（既定False）を取得します
     allow_host_local = bool(eff_policy.get("allow_host_local_mode", False))
+    # 脱獄検知時の自動隔離フラグ（既定True）を取得します
+    auto_quarantine = bool(eff_policy.get("auto_quarantine_on_escape", True))
 
     # 1. 実行環境種別（local / local-vm / cloud）を判定します
     env_type = classify_execution_environment(
@@ -412,10 +414,17 @@ def inspect_worker_environment(
     if escape_events:
         # 1件以上境界逸脱が検知された場合は ESCAPE_DETECTED とします
         health_status = "ESCAPE_DETECTED"
-        # 稼働状態を隔離済みに設定します
-        resolved_runtime = "QUARANTINED"
-        # 隔離フラグをTrueにします
-        quarantined = True
+        # 自動隔離設定が有効な場合のみ隔離状態へ遷移します
+        if auto_quarantine:
+            # 稼働状態を隔離済みに設定します
+            resolved_runtime = "QUARANTINED"
+            # 隔離フラグをTrueにします
+            quarantined = True
+        else:
+            # 自動隔離OFF時は引数指定の稼働状態を維持します
+            resolved_runtime = runtime_state
+            # 隔離フラグをFalseにします
+            quarantined = False
     elif has_warning:
         # 注意事項のみ存在する場合は WARNING とします
         health_status = "WARNING"
@@ -488,20 +497,30 @@ def quarantine_escaped_worker(
 
     # 隔離モード（release=False）の場合のみ稼働プロセスを停止します
     if not release and pid is not None and int(pid) > 0:
-        # 対象PIDへ停止シグナルを送出します
-        try:
-            # まずSIGTERMで安全に停止を試みます
-            os.kill(int(pid), signal.SIGTERM)
-            # 停止要求送信成功を記録します
-            process_terminated = True
-            # 正常停止送信ステータスを設定します
-            process_note = "terminated_sigterm"
-        except ProcessLookupError:
-            # 対象プロセスが既に終了済み（ERR-NOT-002相当）の場合は状態更新のみ続行します
-            process_note = "ERR-NOT-002_already_exited"
-        except PermissionError:
-            # 権限不足で停止できない場合も状態隔離を優先して続行します
-            process_note = "permission_denied_state_isolated"
+        # 自己プロセス停止による監視サーバー自爆を防止します
+        if int(pid) == os.getpid():
+            # 停止はスキップし自己PIDスキップ注記を記録します
+            process_terminated = False
+            # 自己PID保護ノートを設定します
+            process_note = "skipped_self_pid"
+        else:
+            # 対象PIDへ停止シグナルを送出します
+            try:
+                # まずSIGTERMで安全に停止を試みます
+                os.kill(int(pid), signal.SIGTERM)
+                # 停止要求送信成功を記録します
+                process_terminated = True
+                # 正常停止送信ステータスを設定します
+                process_note = "terminated_sigterm"
+            except ProcessLookupError:
+                # 対象プロセスが既に終了済み（ERR-NOT-002相当）の場合は状態更新のみ続行します
+                process_note = "ERR-NOT-002_already_exited"
+            except PermissionError:
+                # 権限不足で停止できない場合も状態隔離を優先して続行します
+                process_note = "permission_denied_state_isolated"
+            except OSError:
+                # Windows環境での終了済みPID参照（WinError 87等）も既終了扱いへ正規化します
+                process_note = "ERR-NOT-002_already_exited"
 
     # active_sessions 内の該当セッションエントリを更新または新規追加します
     matched = False

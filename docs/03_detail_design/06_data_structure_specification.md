@@ -2,9 +2,9 @@
 id: DOC-DD-006
 title: データ構造仕様書
 doc_type: detail_design
-version: 1.6.0
+version: 1.7.0
 status: Approved
-date: 2026-12-02
+date: 2026-12-05
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -35,6 +35,7 @@ tags:
 | 1.4.0 | 2026-11-29 | PBI-027 | 24H365D運用監視GUIデータ構造（DAT-TYP-012〜DAT-TYP-016）の追加（Approved） |
 | 1.5.0 | 2026-11-30 | PBI-027 | フルHD常時監視コックピットUX刷新に伴う `DAT-TYP-012-F07`（総合信号レベル）・`DAT-TYP-012-F08`（要対応レポートインボックス）の追加（Approved） |
 | 1.6.0 | 2026-12-02 | PBI-028 | GUIデーモン制御状態（DAT-TYP-017）および起動・停止リクエスト（DAT-TYP-018）の追加（Approved） |
+| 1.7.0 | 2026-12-05 | PBI-031 | `DAT-TYP-012-F06`（`sandbox_summary.quarantined_count`）および `DAT-TYP-015-F10`（`auto_quarantine_on_escape=false` 時挙動・セッション任意 `pid`）の更新（Approved） |
 
 # 2 データ構造
 
@@ -240,7 +241,7 @@ tags:
 | `DAT-TYP-012-F03` | 集計KPIサマリー | `kpi_summary` | `object` | — | 残存Open Issue数、稼働中ワーカー数、Open PR数、確認待ち件数、境界異常件数 | なし | 必須 |
 | `DAT-TYP-012-F04` | 登録リポジトリ要約配列 | `repositories` | `object[]` | 1〜50 | リポジトリID、有効フラグ、並行上限、現在進行数、環境健全性 | なし | 必須 |
 | `DAT-TYP-012-F05` | Issue工程カード配列 | `issue_cards` | `IssuePipelineCard[]` | 0〜500 | `DAT-TYP-013` 形式のIssueカード配列 | `[]` | 必須 |
-| `DAT-TYP-012-F06` | 環境健全性サマリー | `sandbox_summary` | `object` | — | 正常件数、注意件数、`ESCAPE_DETECTED` 検知件数 | なし | 必須 |
+| `DAT-TYP-012-F06` | 環境健全性サマリー | `sandbox_summary` | `object` | — | 正常件数、注意件数、`ESCAPE_DETECTED` 検知件数、および後方互換 `quarantined_count`（隔離済み件数） | なし | 必須 |
 | `DAT-TYP-012-F07` | 総合信号レベル | `global_signal_level` | `string` | 9〜15 | `'ALL_CLEAR' \| 'ACTION_REQUIRED' \| 'ESCAPE_ALERT'`（トップ信号帯3段階ステータス） | `'ALL_CLEAR'` | 必須 |
 | `DAT-TYP-012-F08` | 要対応レポートインボックス配列 | `pending_reports_inbox` | `object[]` | 0〜20 | 未返答の日報・週報および要判断エスカレーション要約配列（`report_id`, `slot_label`, `escalation_count`, `reply_status`） | `[]` | 必須 |
 
@@ -309,7 +310,7 @@ tags:
 | `DAT-TYP-015-F07` | マスク済み相対Worktreeパス | `worktree_rel_path` | `string` | 1〜200 | `./` 起点の相対パス（ホスト絶対パス除外） | なし | 必須 |
 | `DAT-TYP-015-F08` | 健全性ステータス | `health_status` | `string` | 2〜16 | `'OK' \| 'WARNING' \| 'ESCAPE_DETECTED'` | `'OK'` | 必須 |
 | `DAT-TYP-015-F09` | 4層境界検査結果 | `boundary_checks` | `object` | — | `worktree_containment`, `docker_isolation`, `command_safety`, `identity_gate` の各検査状態 | なし | 必須 |
-| `DAT-TYP-015-F10` | 証跡ログ・隔離フラグ | `escape_events_and_quarantined` | `object` | — | JSTタイムスタンプ付き証跡ログ配列（ホストパス・PIIマスク済み）および `quarantined` 真偽値 | なし | 必須 |
+| `DAT-TYP-015-F10` | 証跡ログ・隔離フラグ | `escape_events_and_quarantined` | `object` | — | JSTタイムスタンプ付き証跡ログ配列（ホストパス・PIIマスク済み）、`quarantined` 真偽値（`auto_quarantine_on_escape=false` 時は `false`）、および `active_sessions` 任意 `pid` フィールド | なし | 必須 |
 
 ## 2.16 DAT-TYP-016 GuiServerConfig
 | 項目 | 内容 |

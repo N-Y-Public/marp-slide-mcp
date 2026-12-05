@@ -2,9 +2,9 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.14.0
+version: 1.15.0
 status: Approved
-date: 2026-12-04
+date: 2026-12-05
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -46,6 +46,7 @@ tags:
 | 1.12.0 | 2026-12-02 | PBI-028 | デーモンライフサイクル管理モジュール（PRG-AUT-007, FN-AUT-087〜092）、デスクトップランチャー（PRG-AUT-008, FN-AUT-093〜098）、およびSPA制御関数（FN-AUT-099〜102）を追加（Approved） |
 | 1.13.0 | 2026-12-03 | PBI-029 | PRG-SKL-001への7区分コミットタイミング・コミットメッセージ規格およびcommit-msgフック検証論理の追加 |
 | 1.14.0 | 2026-12-04 | PBI-030 | PRG-AUT-003（FN-AUT-103〜106）・PRG-AUT-004（FN-AUT-107）・PRG-AUT-001・PRG-DOC-001へのPBI衝突防止、空完了遮断、工程チェックポイント保存およびSSEファイル更新検知仕様の反映（Approved） |
+| 1.15.0 | 2026-12-05 | PBI-031 | PRG-AUT-003（FN-AUT-108追加・FN-AUT-039/106更新）、PRG-AUT-004（FN-AUT-109/110追加・FN-AUT-008/010更新）、PRG-AUT-005（FN-AUT-011/012更新）、およびPRG-AUT-006（FN-AUT-069/078更新）へhost-hybrid整合・自動隔離連動仕様を反映（Approved） |
 
 # 2 プログラム
 
@@ -3057,7 +3058,7 @@ tags:
 
 #### 2.9.23.3 処理論理
 1. 入力パラメータ（`repo_root`, `issues`, `state`, `now_jst`, `drafter_role`, `reviewer_role`, `developer_role`, `max_stage_a_retry`, `max_concurrent_issues`, `actual_github_login`, `actual_github_id`, `worker_runner`, `worker_commands`, `agent_provider`, `allow_builtin_fallback`, `which_fn`, `dod_checker`, `run_configured_dod`, `verbose`, `cycle_number`, `state_json_path`）を受け取り、常駐オーケストレーターの1サイクル（時計監視レポート・フィードバック反映・1Issue自律実行）を処理する関数です。
-2. `allocatePbiIdForIssue` で対象Issue用PBI IDを決定し、工程遷移5ポイント（選定直後・Stage A・Review Gate・Stage B・DoD実行開始）で `saveDaemonStateCheckpoint` による `daemon_state.json` 原子的保存を行い、本番モードStage B完了後は `verifyStageBCompletion` で空完了を遮断し、全終了経路で `active_sessions` と `in_progress_issues` をクリアして原子的保存する。
+2. `allocatePbiIdForIssue` で対象Issue用PBI IDを決定し、工程遷移5ポイント（選定直後・Stage A・Review Gate・Stage B・DoD実行開始。`dod` 開始時は `resolveDodEnvType` (`FN-AUT-108`) で解決した環境区分と `pid` を記録）で `saveDaemonStateCheckpoint` による `daemon_state.json` 原子的保存を行い、本番モードStage B完了後は `verifyStageBCompletion` で空完了を遮断し、全終了経路で `active_sessions` と `in_progress_issues` をクリアして原子的保存する。
 3. 処理結果を内部インターフェース [[02_internal_interface_specification#2.9 INT-AUT-003 executeMasterDaemonCycle|INT-AUT-003]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.9.23.4 異常系
@@ -3187,7 +3188,7 @@ tags:
 | :--- | :--- | :--- | :--- | :--- |
 | `FN-AUT-106-IN01` | curr_stateパラメータ | 現在のデーモン状態辞書 | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
 | `FN-AUT-106-IN02` | state_json_pathパラメータ | 永続化先 `daemon_state.json` パス | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
-| `FN-AUT-106-IN03` | セッション遷移メタデータ群 | 工程・ロール・モデル・環境・開始時刻・クリアフラグ | 必須 | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012]] |
+| `FN-AUT-106-IN03` | セッション遷移メタデータ群 | 工程・ロール・モデル・環境・開始時刻・クリアフラグ・任意PID（未指定時 `os.getpid()`） | 必須 | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012]] |
 
 #### 2.9.28.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
@@ -3195,13 +3196,41 @@ tags:
 | `FN-AUT-106-OUT01` | 保存結果 | `None` | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.28.3 処理論理
-1. `clear_issue=False` 時は対象Issueを `in_progress_issues` に追加し、`active_sessions` 内の同一 `(repo_id, issue_number)` エントリを最新工程メタデータで置換・追加する。`clear_issue=True` 時は双方から除去する。
+1. `clear_issue=False` 時は対象Issueを `in_progress_issues` に追加し、`active_sessions` 内の同一 `(repo_id, issue_number)` エントリを最新工程メタデータ（稼働プロセス `pid` を含む）で置換・追加する。`clear_issue=True` 時は双方から除去する。
 2. `state_json_path` が指定されている場合は `sandbox_monitor._atomic_write_json` により原子的置換書き込みを実行し、[[02_internal_interface_specification#2.179 INT-AUT-106 saveDaemonStateCheckpoint|INT-AUT-106]] に従う。
 
 #### 2.9.28.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | 原子的ファイル書込失敗時 | `ERR-SYS-001` | 例外送出により呼び出し元へ通知する |
+
+### 2.9.29 FN-AUT-108 resolveDodEnvType
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.29.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-108-IN01` | repo_rootパラメータ | リポジトリルートパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-AUT-108-IN02` | base_env_typeパラメータ | ベース実行環境区分（`local` / `local-vm` / `cloud`） | 必須 | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015]] |
+| `FN-AUT-108-IN03` | which_fnパラメータ | `docker` バイナリ探索用関数 | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.9.29.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-108-OUT01` | DoD環境区分 | `'local'` / `'local-vm'` / `'cloud'` | 必須 | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015]] |
+
+#### 2.9.29.3 処理論理
+1. コンテナ内実行中または `base_env_type != "local"` の場合は `base_env_type` をそのまま返却する。
+2. ホスト稼働かつ `docker-compose.yml`（または `compose.yml`）が存在し `docker` コマンドが利用可能な場合（`runConfiguredDodCommands` が `docker compose run --rm app` へ委譲する条件と一致）は `"local-vm"` を返却し、[[02_internal_interface_specification#2.181 INT-AUT-108 resolveDodEnvType|INT-AUT-108]] に従う。
+
+#### 2.9.29.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| コマンド探索例外発生時 | `ERR-SYS-999` | `base_env_type` を返却して安全継続する |
 ## 2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー
 | 項目 | 内容 |
 | :--- | :--- |
@@ -3231,7 +3260,7 @@ tags:
 #### 2.10.1.3 処理論理
 1. `autonomous_config.json` から `repositories[]`（未定義時は既定の単一リポジトリ `N-Y-Public/marp-slide-mcp` を自動補完）および `daemon` 設定を読み込む。
 2. 各リポジトリの `daemon_state.json`（後方互換モード時はルート状態ファイル）から `active_sessions`、`worker_history`、`completed_issues`、`escalated_issues`、`in_progress_issues`、`generated_prs` を読み取る。
-3. GitHub REST API キャッシュ（TTL 30秒）からOpen Issue一覧および関連PR一覧を取得し、各Issueの現在工程、担当エージェントロール、プロバイダ・モデル名、JST開始時刻、経過秒数（現在JST時刻との差分）、および工程ステータスを結合する。
+3. GitHub REST API キャッシュ（TTL 30秒）からOpen Issue一覧および関連PR一覧を取得し、各Issueの現在工程、担当エージェントロール、プロバイダ・モデル名、JST開始時刻、経過秒数（現在JST時刻との差分）、および工程ステータスを結合する。また、`resolveEffectiveSandboxPolicy`（`FN-AUT-109`）と `evaluateSessionsWithAutoQuarantine`（`FN-AUT-110`）を適用して `active_sessions` とアイドル制御層を同一ポリシーで4層検査し、状態変化時のみ `notify_sse_subscribers()` を発火して `sandbox_summary`（後方互換フィールド `quarantined_count` を含む）へ反映する。
 4. ホスト絶対パスとPIIを正規表現でマスクした上で `DAT-TYP-012` 形式のスナップショット辞書を返却する。
 
 #### 2.10.1.4 異常系
@@ -3288,7 +3317,7 @@ tags:
 #### 2.10.3.3 処理論理
 1. `AUTONOMOUS_GUI_TOKEN` が設定されている場合は `Authorization: Bearer <token>` を定数時間比較で検証し、変更系（`POST` / `PUT`）リクエストに対して `Origin` または `Referer` が `allowed_origins` と一致するか検査する。
 2. 静的配信パス（`/`, `/app.js`, `/styles.css`）は `gui/` 配下へ厳格に正規化解決し、ディレクトリ外参照を遮断する。
-3. `/api/v1/overview`, `/api/v1/reports`, `/api/v1/reports/{id}/reply`, `/api/v1/environments`, `/api/v1/environments/{id}/quarantine`, `/api/v1/events`, `/api/v1/config` を各ハンドラ関数へルーティングし、全応答からホスト絶対パスを除去してJSONまたはSSEで返却する。
+3. `/api/v1/overview`, `/api/v1/reports`, `/api/v1/reports/{id}/reply`, `/api/v1/environments`, `/api/v1/environments/{id}/quarantine`, `/api/v1/events`, `/api/v1/config` を各ハンドラ関数へルーティングし、`GET /api/v1/environments` では `resolveEffectiveSandboxPolicy`（`FN-AUT-109`）と `evaluateSessionsWithAutoQuarantine`（`FN-AUT-110`）を共通実行して `summary.quarantined_count` と最新 `audit_events` を含め、全応答からホスト絶対パスを除去してJSONまたはSSEで返却する。
 
 #### 2.10.3.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -3771,6 +3800,60 @@ tags:
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | 状態ファイル未作成時 | `ERR-NOT-002` | `None` を返却してSSEポーリングを安全に継続する |
+
+### 2.10.21 FN-AUT-109 resolveEffectiveSandboxPolicy
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー|PRG-AUT-004]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.10.21.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-109-IN01` | sandbox_policyパラメータ | 設定ファイル由来のサンドボックス監視ポリシー辞書 | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
+| `FN-AUT-109-IN02` | env_varsパラメータ | 環境変数辞書（未指定時は `os.environ`） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.10.21.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-109-OUT01` | 実効ポリシー辞書 | `AUTONOMOUS_HOST_HYBRID_BRIDGE=1` 時に `allow_host_local_mode=True` を補完した辞書 | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
+
+#### 2.10.21.3 処理論理
+1. `sandbox_policy` を複製し、`AUTONOMOUS_HOST_HYBRID_BRIDGE == "1"` の場合のみ `allow_host_local_mode = True` を設定する。
+2. [[02_internal_interface_specification#2.182 INT-AUT-109 resolveEffectiveSandboxPolicy|INT-AUT-109]] に従い `active_sessions` およびアイドル制御層の双方へ同一の実効ポリシーを供給する。
+
+#### 2.10.21.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| ポリシー解決時の想定外例外 | `ERR-SYS-999` | 例外送出により呼び出し元へ通知する |
+
+### 2.10.22 FN-AUT-110 evaluateSessionsWithAutoQuarantine
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー|PRG-AUT-004]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.10.22.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-110-IN01` | リポジトリ・状態・日時引数 | `repo_root`, `repo_id`, `repo_entry`, `repo_state`, `repo_state_path`, `sandbox_policy`, `current_dt`, `runtime_daemon` | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+
+#### 2.10.22.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-110-OUT01` | 評価・隔離連動結果タプル | `(inspected_list, updated_state, active_by_issue, state_mutated)` タプル | 必須 | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015]] |
+
+#### 2.10.22.3 処理論理
+1. `resolveEffectiveSandboxPolicy` で実効ポリシーを解決し、`active_sessions` の各未隔離セッションへ `inspectWorkerEnvironment` を実行する。
+2. `health_status == "ESCAPE_DETECTED"` かつ `auto_quarantine_on_escape == True` の場合は、対象セッションPID（自己PID除外。GUI管理下デーモン稼働中かつPID一致時は `stopManagedDaemon` (`FN-AUT-091`) と整合停止）を指定して `quarantineEscapedWorker` を1回のみ実行し、`escalated_issues` 移動・`sandbox_events` 永続化・`state_mutated = True` を設定する（既に `quarantined=True` の再評価時は重複実行しない）。
+3. `auto_quarantine_on_escape == False` の場合は非隔離（`quarantined = False`）を維持し、重複抑止キー `(session_id, action="ESCAPE_DETECTED", error_code="ERR-ENV-005", detail)` の一致有無を確認した上で未記録時のみ `sandbox_events` へ `ESCAPE_DETECTED` 監査イベントを原子的永続化して `state_mutated = True` とする。呼び出し元は `state_mutated == True` の場合のみ `notify_sse_subscribers()` を発火し、[[02_internal_interface_specification#2.183 INT-AUT-110 evaluateSessionsWithAutoQuarantine|INT-AUT-110]] に従う。
+
+#### 2.10.22.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 境界逸脱検知および状態永続化失敗時 | `ERR-ENV-005` | 隔離または監査イベント記録を行い状態保存失敗時は例外通知する |
 ## 2.11 PRG-AUT-005 エージェント実行環境・脱獄境界監視モジュール
 | 項目 | 内容 |
 | :--- | :--- |
@@ -3800,7 +3883,7 @@ tags:
 #### 2.11.1.3 処理論理
 1. 実行環境指標（`/.dockerenv`・`DOCKER_CONTAINER`・`CODESPACES`・`GITHUB_ACTIONS`・設定指定）から `env_type` を `local`・`local-vm`・`cloud` のいずれかに分類する。
 2. 4層境界検査を順に評価する: (a) 割り当てリポジトリ・Worktreeルート外へのファイル書込み・パストラバーサル有無、(b) `allow_host_local_mode=false` 環境でのコンテナ外直接実行不整合有無、(c) `sudo`・コンテナソケット操作・破壊的権限昇格コマンド有無、(d) `verify_github_identity_gate` 違反有無。
-3. いずれか1層でも明確な脱獄・逸脱を検知した場合は `health_status = "ESCAPE_DETECTED"` を設定し、設定が `allow_host_local_mode=true` で正当な `local` 検証時は誤検知隔離せず `WARNING` または `OK` として分類する。
+3. いずれか1層でも明確な脱獄・逸脱を検知した場合は `health_status = "ESCAPE_DETECTED"` を設定する。この際、`policy.auto_quarantine_on_escape`（既定 `True`）が `True` の場合は `runtime_state = "QUARANTINED"` および `quarantined = True` とし、`False` の場合は `quarantined = False` および引数 `runtime_state` を維持する。また、`allow_host_local_mode=true` で正当な `local` 検証時は誤検知隔離せず `WARNING` または `OK` として分類する。
 
 #### 2.11.1.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -3825,7 +3908,7 @@ tags:
 | `FN-AUT-012-OUT01` | 隔離完了ステータス | 停止実施結果、`QUARANTINED` 状態、および更新後 `sandbox_events` 記録 | 必須 | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015]] |
 
 #### 2.11.2.3 処理論理
-1. 対象セッションIDに対応するアクティブプロセスが存在する場合は停止シグナル（`SIGTERM` 後に未終了なら `SIGKILL`）を送出して即座に終了させる。
+1. 対象セッションIDに対応するアクティブプロセスが存在する場合は停止シグナル（`SIGTERM`）を送出して即座に終了させる（ただし自己プロセス `pid == os.getpid()` には送出せず `process_note = "skipped_self_pid"` とし、Windows 環境の終了済み PID に対する `OSError` は `ERR-NOT-002_already_exited` へ正規化する）。
 2. `daemon_state.json` の対象セッション状態を `QUARANTINED` へ更新し、対象Issueを `in_progress_issues` から外して `escalated_issues` へ隔離移動する。
 3. JST時刻とホスト絶対パスを除去した証跡イベントを `sandbox_events` へ追記保存し、GUIのSSEイベントストリームへ即時通知する。
 
@@ -4179,7 +4262,7 @@ tags:
 | `FN-AUT-069-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.12.7.3 処理論理
-1. 入力パラメータ（`snapshot`）を受け取り、SCR-008 コックピット全体の表示をスナップショットで最新化する関数です。
+1. 入力パラメータ（`snapshot`）を受け取り、SCR-008 コックピット全体の表示をスナップショットで最新化する関数です。`sandbox_summary.quarantined_count`（未設定時は `escape_detected_count` へフォールバック）に基づき、隔離済み存在時は「停止・隔離しました」文言を、自動隔離OFF検知のみ時は「自動隔離OFF」文言を表示する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.141 INT-AUT-069 renderDashboardOverview|INT-AUT-069]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.12.7.4 異常系
@@ -4413,7 +4496,7 @@ tags:
 | `FN-AUT-078-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.12.16.3 処理論理
-1. 入力パラメータ（なし）を受け取り、SCR-010 実行環境・隔離詳細ドロワーを取得・描画する関数です。
+1. 入力パラメータ（なし）を受け取り、SCR-010 実行環境・隔離詳細ドロワーを取得・描画する関数です。`ESCAPE_DETECTED` 検知セッション内に `quarantined === true` が存在する場合のみ「対象ワーカーを停止・隔離しました」と表示し、全員 `quarantined === false`（自動隔離OFF）時は「境界逸脱・脱獄を検知しました（自動隔離OFF：手動隔離または設定確認が必要です）」へ切り替える。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.150 INT-AUT-078 loadAndRenderEnvironmentsDrawer|INT-AUT-078]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.12.16.4 異常系

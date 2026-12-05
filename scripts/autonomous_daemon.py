@@ -864,6 +864,34 @@ def verify_stage_b_completion(
     return True, "Stage B completion verified"
 
 
+# @spec FN-AUT-108 INT-AUT-108 resolveDodEnvType
+# DoDステージがDocker委譲可能な場合に環境区分をlocal-vmへ解決する補助関数です
+def _resolve_dod_env_type(
+    repo_root: Path,
+    base_env_type: str,
+    which_fn: Optional[Callable[[str], Optional[str]]] = None,
+) -> str:
+    # コンテナ内稼働または既にlocal以外の場合はベース環境区分をそのまま返却します
+    if is_running_in_container() or base_env_type != "local":
+        # ベース環境区分を返却します
+        return base_env_type
+    # docker-compose.yml または compose.yml の存在を確認します
+    has_compose_file = (repo_root / "docker-compose.yml").is_file() or (repo_root / "compose.yml").is_file()
+    # dockerコマンド探索関数を決定します
+    docker_finder = which_fn or shutil.which
+    # 例外発生時も安全にベース環境区分へフォールバックします
+    try:
+        # Compose定義とdockerバイナリの双方が利用可能な場合
+        if has_compose_file and bool(docker_finder("docker")):
+            # docker compose run --rm app 委譲実行として local-vm を返却します
+            return "local-vm"
+    except Exception:
+        # 探索失敗時はベース環境区分へフォールバックします
+        return base_env_type
+    # Docker委譲不可の場合はベース環境区分を返却します
+    return base_env_type
+
+
 # @spec FN-AUT-106 INT-AUT-106 saveDaemonStateCheckpoint
 # 工程遷移時および終了時に in_progress_issues と active_sessions を更新して原子的保存する関数です
 def save_daemon_state_checkpoint(
@@ -880,6 +908,7 @@ def save_daemon_state_checkpoint(
     started_at_jst: str = "",
     now_jst: Optional[datetime] = None,
     clear_issue: bool = False,
+    pid: Optional[int] = None,
 ) -> None:
     # 現在進行中のIssue集合を取得します
     in_prog = {int(x) for x in curr_state.get("in_progress_issues", [])}
@@ -900,6 +929,8 @@ def save_daemon_state_checkpoint(
     else:
         # 進行中集合へ対象Issue番号を追加します
         in_prog.add(int(issue_number))
+        # 記録するプロセスIDを解決します（未指定時は現在プロセスPIDを設定します）
+        resolved_pid = int(os.getpid() if pid is None else pid)
         # 更新対象のセッション情報を構築して末尾へ追加します
         kept_sessions.append(
             {
@@ -914,6 +945,7 @@ def save_daemon_state_checkpoint(
                 "env_type": env_type,
                 "started_at_jst": started_at_jst or (now_jst or datetime.now(JST)).isoformat(timespec="seconds"),
                 "runtime_state": "RUNNING",
+                "pid": resolved_pid,
             }
         )
 
@@ -2268,6 +2300,12 @@ def execute_master_daemon_cycle(
 
     # 7. DoD（Definition of Done）客観検証を実行します
     dod_started_dt = now_jst or datetime.now(JST)
+    # DoD実行ステージの環境区分（docker compose委譲時はlocal-vm）を解決します
+    dod_env_type = _resolve_dod_env_type(
+        repo_root=repo_root,
+        base_env_type=telemetry_env_type,
+        which_fn=which_fn,
+    )
     # DoD 検証開始状態を原子的チェックポイント保存します
     save_daemon_state_checkpoint(
         curr_state=curr_state,
@@ -2279,7 +2317,7 @@ def execute_master_daemon_cycle(
         agent_role="ROLE-QA",
         agent_provider=telemetry_provider,
         model_name=telemetry_model,
-        env_type=telemetry_env_type,
+        env_type=dod_env_type,
         started_at_jst=dod_started_dt.isoformat(timespec="seconds"),
         now_jst=dod_started_dt,
     )

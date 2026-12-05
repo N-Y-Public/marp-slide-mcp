@@ -2,9 +2,9 @@
 id: DOC-TST-001
 title: テスト仕様書
 doc_type: test
-version: 1.12.0
+version: 1.13.0
 status: Approved
-date: 2026-12-04
+date: 2026-12-05
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -41,6 +41,7 @@ tags:
 | 1.10.0 | 2026-12-02 | PBI-028 | デスクトップランチャー・デーモン制御単体テスト（TEST-UT-012）、デーモン制御HTTP API結合テスト（TEST-IT-010）、およびManifest/アイコン/SCR-012/取扱説明書総合テスト（TEST-ST-020）の追加 |
 | 1.11.0 | 2026-12-03 | PBI-029 | 7区分コミットメッセージフック検証単体テスト（TEST-UT-013）および統制文書・デーモン規約整合総合テスト（TEST-ST-021）の追加 |
 | 1.12.0 | 2026-12-04 | PBI-030 | PBI番号衝突防止・厳密一致単体テスト（TEST-UT-014）、工程チェックポイント原子的保存・SSE更新検知結合テスト（TEST-IT-011）、および空完了遮断・全PBI整備総合テスト（TEST-ST-022）の追加（Approved） |
+| 1.13.0 | 2026-12-05 | PBI-031 | host-hybrid実効ポリシー・DoD環境解決・自己PID保護単体テスト（TEST-UT-015）、active_sessions誤検知解消・自動隔離ON/OFF監査ログ連動結合テスト（TEST-IT-012）、およびdod環境記録・GUI警告バナー整合総合テスト（TEST-ST-023）の追加（Approved） |
 
 # 2 テストケース
 
@@ -61,6 +62,7 @@ tags:
 | `TEST-UT-012` | [[03_program_specification#2.13.4 FN-AUT-090 startManagedDaemon\|FN-AUT-090]] | ホワイトリスト適合パラメータ、シェルメタ文字・未登録プロバイダ入力、モックプロセスおよびOS別ブラウザ候補が準備されている | `validate_daemon_start_params`、`build_daemon_preflight_report`、`start_managed_daemon`、`stop_managed_daemon`、`ensure_gui_server_running`、`detect_app_mode_browser`、および `build_shortcut_definition` を実行する | 不正パラメータが `ERR-VAL-006` で拒否され、`shell=False` 起動・二重起動防止（`ERR-VAL-007`）・タイムアウト時確認付き強制終了・ホスト絶対パス/トークンマスク・既起動時サーバー非重複および `--app` 起動定義が正しく動作すること | [[01_requirements_specification#3.15 REQ-FNC-015 監視GUIデスクトップアプリ風ワンクリック起動およびGUIからのデーモン起動・終了制御機能\|REQ-FNC-015-AC02]] |
 | `TEST-UT-013` | [[03_program_specification#2.5 PRG-SKL-001 GitHub運用支援スキル\|PRG-SKL-001]] | `.githooks/commit-msg`、`.githooks/pre-commit`、各種規約適合/違反メッセージ、および一時Gitリポジトリが準備されている | `test_commit_msg_hook_validation_and_empty_commit_compatibility` を実行し、全7タイミング記号×6性質記号、CRLF、`Merge `/`Revert `、`SKIP_COMMIT_MSG_CHECK=1`、違反メッセージ群、および `--allow-empty` コミットを検証する | 規約準拠例・除外対象・`--allow-empty` が終了コード0で通過し、記号欠落・未定義記号・空白混入・スコープ付き・理由欠落 `N/A`・`chore` 以外の `N/A` が非ゼロ終了コードで遮断されること | [[01_requirements_specification#3.9 REQ-FNC-009 業界標準GitHub運用・エージェント支援機能\|REQ-FNC-009-AC05]] |
 | `TEST-UT-014` | [[03_program_specification#2.9.26 FN-AUT-104 allocatePbiIdForIssue\|FN-AUT-104]] | `related_issue_numbers` と `> 関連 GitHub Issue:` 引用ブロックを持つPBI・欠落/空内容/不正書式/不整合PBI、Markdownリンク（`[#27]`・`/issues/27`）や複数行引用・背景言及を含むPBI、汎用PBI（`PBI-001_sample`）、および重複/衝突PBI群が準備されている | `evaluate_stage_a_to_b_gate`、`verify_pbi_backlog`、`_pbi_matches_issue`、および `allocate_pbi_id_for_issue` を実行する | `related_issue_numbers` 欠落・書式違反および `> 関連 GitHub Issue:` 引用ブロック欠落・空内容・不整合が検出され、3段階優先厳密一致で誤一致せず、再利用（`in_progress`→`todo`→`done`・連番降順優先）・非衝突時 `PBI-{issue_num:03d}`・衝突時最大連番+1の採番が正しく動作すること | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC07]] |
+| `TEST-UT-015` | [[03_program_specification#2.10.21 FN-AUT-109 resolveEffectiveSandboxPolicy\|FN-AUT-109]] | `docker-compose.yml` 有無環境、`AUTONOMOUS_HOST_HYBRID_BRIDGE=1` 有無、`auto_quarantine_on_escape`（`true`/`false`）設定、自己PID、およびWindows終了済みPID `OSError(87)` モックが準備されている | `_resolve_dod_env_type`、`_resolve_effective_sandbox_policy`、`inspect_worker_environment`、および `quarantine_escaped_worker` を実行する | Docker委譲可能時の `local-vm` 解決、ブリッジ環境変数有効時の実効ホスト許可、自動隔離OFF時の `quarantined=False` 維持、自己PID保護（`skipped_self_pid`）、および `OSError(87)` の `ERR-NOT-002_already_exited` 正規化が正しく動作すること | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014-AC08]] |
 
 ## 2.2 結合テスト
 | テストID | 対象ID | 前提（Given） | 手順（When） | 期待結果（Then） | 上位ID |
@@ -76,6 +78,7 @@ tags:
 | `TEST-IT-009` | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | 一時リポジトリ、生成済み日報・週報、およびループバック起動した `create_gui_http_server` が準備されている | `GET /`、静的トラバーサル、`GET /api/v1/overview`、`POST /api/v1/reports/{id}/reply`（正常Originと不正Origin）、`POST /quarantine`、`PUT /config/repositories`、`GET /api/v1/events?once=1`、トークン認証、およびデーモン拡張テレメトリを実行する | トラバーサル・不正OriginがHTTP 403、トークン不一致がHTTP 401で拒否され、正常系APIとSSEおよびデーモンテレメトリ（モデル名・開始時刻・環境区分）が正常動作すること | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014-AC01]] |
 | `TEST-IT-010` | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | 一時ワークスペースおよびループバック起動した `create_gui_http_server` が準備されている | `GET /healthz`、`GET /api/v1/daemon/status`、`POST /api/v1/daemon/start`（正常200・二重起動409・不正パラメータ400・不正Origin403・未認証401）、実サブプロセスによるシミュレーション起動・マスクログ取得、および `POST /api/v1/daemon/stop` による安全終了を実行する | `/healthz` が200を返し、実デーモンが `shell=False` で起動・PIDロック取得・安全終了し、不正操作がすべて定義済みHTTPコードで遮断されログに秘密情報が含まれないこと | [[01_requirements_specification#3.15 REQ-FNC-015 監視GUIデスクトップアプリ風ワンクリック起動およびGUIからのデーモン起動・終了制御機能\|REQ-FNC-015-AC04]] |
 | `TEST-IT-011` | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | `state_json_path` を指定した一時ワークスペース、工程観測ワーカー/DoDチェッカー、およびループバックSSEサーバーが準備されている | `execute_master_daemon_cycle` の工程遷移、`build_dashboard_snapshot`、`_get_state_file_signature`、および `GET /api/v1/events` SSE接続中の外部状態ファイル更新を実行する | 各遷移ポイントで `daemon_state.json` へ原子的保存されて `design_review` / `implement_verify`（`dod` は85%）へ反映し、完了・失敗後にクリアされ、SSE接続中ファイル更新時に再配信されること | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014-AC07]] |
+| `TEST-IT-012` | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | `AUTONOMOUS_HOST_HYBRID_BRIDGE=1` 環境下の一時リポジトリ、正常および境界逸脱を含む `active_sessions`、`auto_quarantine_on_escape` ON/OFF設定、およびループバックGUIサーバーが準備されている | `build_dashboard_snapshot` および `GET /api/v1/environments` を連続実行する | 正規 `host-hybrid` セッションは第2層 `WARNING`（非隔離）となり、境界逸脱時は自動隔離ONで1回限りの `QUARANTINED`・`escalated_issues` 移動・`sandbox_events` 永続化が行われ、OFFでは非隔離のまま重複抑止 `ESCAPE_DETECTED` 監査イベントが記録されること | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014-AC08]] |
 
 ## 2.3 総合テスト
 | テストID | 対象ID | 前提（Given） | 手順（When） | 期待結果（Then） | 上位ID |
@@ -102,6 +105,7 @@ tags:
 | `TEST-ST-020` | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | `gui/manifest.json`、`gui/icons/`、`SCR-012` SPA資産、OS別ランチャー・ショートカット生成スクリプト、`dev.ps1` / `dev.sh`、および運用取扱説明書スライド一式が配置されている | Web App Manifest構文・アイコン資産実在、`SCR-012` HTML/JS要素・`dev.ps1`/`dev.sh` の `gui-app`・`install-shortcut` 定義、全追加ファイルのホスト絶対パス・PII・ハングル0件、および取扱説明書スライドへの反映を検証する | PWA Manifestとアイコン・`SCR-012`・OS別ランチャー・`dev.ps1`/`dev.sh`・取扱説明書がすべて整合し、セキュリティ禁止事項混入が0件であること | [[01_requirements_specification#3.15 REQ-FNC-015 監視GUIデスクトップアプリ風ワンクリック起動およびGUIからのデーモン起動・終了制御機能\|REQ-FNC-015-AC01]] |
 | `TEST-ST-021` | [[01_software_structure_design#2.6 MOD-SKL-001 GitHub運用支援スキル体系\|MOD-SKL-001]] | 8つの統制・ガイド文書（`AGENTS.md`, `GEMINI.md`, `ipa-process-gate.md`, `ipa-pbi-orchestrator`, `github-workflows`, `CONTRIBUTING.md`, `IPA_FRAMEWORK_SETUP.md`, `02_coding_standards.md`）および `scripts/autonomous_daemon.py` / `autonomous_config.json` が配置されている | `test_governance_docs_daemon_sync_and_security_compliance` を実行し、`AGENTS.md`/`GEMINI.md` 一致、24,000バイト上限、全7区分記号・`N/A` 明記、24H365D DoD不変・ワーカープロンプト整合、およびQ-09違反0件を検証する | 全対象文書・デーモンプロンプトに7区分コミット規格が矛盾なく反映され、24KB上限および `dod_commands` 不変が維持され、ホスト絶対パス・ハングル混入が0件であること | [[01_requirements_specification#3.9 REQ-FNC-009 業界標準GitHub運用・エージェント支援機能\|REQ-FNC-009-AC04]] |
 | `TEST-ST-022` | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | 実リポジトリ全PBI（`PBI-001`〜`PBI-030`）、`tpl_98_pbi_template.md`、過去の別Issue用 `done/PBI-024` を含む一時Gitリポジトリ、および空Stage Bワーカーが準備されている | 実リポジトリ全PBIとテンプレートの `related_issue_numbers` および `> 関連 GitHub Issue:` 引用ブロック整備検証、本番モードIssue #24実行による衝突回避・空完了遮断、および `verify_stage_b_completion` を実行する | 全PBIとテンプレートが `frontmatter` 定義と `> 関連 GitHub Issue:` 引用ブロックを持ち、`PBI-024` との誤レジュームなしに新規連番採番され、空完了および成果物差分0件がPR非生成・`DOD_FAILED_SKIPPED` で遮断されること | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC07]] |
+| `TEST-ST-023` | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | `docker-compose.yml` と `docker` 検出モックを含む一時リポジトリ、および実GUIフロントエンド資産（`gui/index.html`, `gui/app.js`）が準備されている | ホスト起動模擬下で `execute_master_daemon_cycle` の `dod` ステージチェックポイント記録とGUI検査を実行し、フロントエンド警告バナー分岐およびQ-09準拠を検証する | `dod` セッションに `env_type: "local-vm"` と `pid` が記録されてブリッジ変数未設定下でも第2層が `OK` となり、`gui/index.html` と `gui/app.js` に実隔離状態連動バナー分岐が備わりハングル混入が0件であること | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014-AC08]] |
 
 # 3 実行手順
 

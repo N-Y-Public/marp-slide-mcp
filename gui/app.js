@@ -227,6 +227,8 @@ function renderDashboardOverview(snapshot) {
   const sbxSummaryEl = document.getElementById("gauge-sandbox-summary");
   // 脱獄検知件数を取得します
   const escCount = Number(sbx.escape_detected_count || 0);
+  // 実際に隔離されたセッション件数を取得します（未定義時は脱獄検知件数へフォールバックします）
+  const quarCount = sbx.quarantined_count !== undefined ? Number(sbx.quarantined_count || 0) : escCount;
   // 注意件数を取得します
   const warnCount = Number(sbx.warning_count || 0);
   // 脱獄検知有無に応じて表示を切り替えます
@@ -237,8 +239,11 @@ function renderDashboardOverview(snapshot) {
     sbxLed.className = "led-dot is-escape";
     // 脱獄検知テキストを表示します
     sbxStatusEl.textContent = `脱獄検知 (${escCount}件)`;
-    // 詳細誘導メッセージを表示します
-    sbxSummaryEl.textContent = "境界逸脱ワーカーを停止・隔離しました。詳細で証跡を確認してください。";
+    // 実隔離状態に応じて詳細誘導メッセージを切り替えます
+    sbxSummaryEl.textContent =
+      quarCount > 0
+        ? "境界逸脱ワーカーを停止・隔離しました。詳細で証跡を確認してください。"
+        : "境界逸脱・脱獄を検知しました（自動隔離OFF：手動隔離または設定確認が必要です）。";
   } else if (warnCount > 0) {
     // 警告縁クラスを外します
     sbxCard.classList.remove("has-escape");
@@ -673,6 +678,8 @@ async function loadAndRenderEnvironmentsDrawer() {
 
   // ESCAPE_DETECTED バナー制御を行います
   const bannerEl = document.getElementById("scr-010-c01");
+  // バナー見出し要素を取得します
+  const bannerTitleEl = document.getElementById("escape-banner-title");
   // 監査ログ要素を取得します
   const auditDetailsEl = document.getElementById("scr-010-c06");
   // 脱獄検知セッションを探索します
@@ -681,6 +688,15 @@ async function loadAndRenderEnvironmentsDrawer() {
   if (escapedItems.length > 0) {
     // バナーを表示します
     bannerEl.hidden = false;
+    // 実際に隔離済みとなったセッションが含まれるか判定します
+    const hasQuarantined = escapedItems.some((e) => Boolean(e.quarantined));
+    // バナー見出し要素が存在する場合は隔離実態に応じて文言を切り替えます
+    if (bannerTitleEl) {
+      // 自動隔離ONで停止・隔離済みか自動隔離OFF検知のみかを反映します
+      bannerTitleEl.textContent = hasQuarantined
+        ? "[ERR-ENV-005] 実行環境の境界逸脱・脱獄を検知し対象ワーカーを停止・隔離しました"
+        : "[ERR-ENV-005] 実行環境の境界逸脱・脱獄を検知しました（自動隔離OFF：手動隔離または設定確認が必要です）";
+    }
     // 詳細理由テキストを設定します
     const firstEv = (escapedItems[0].escape_events && escapedItems[0].escape_events[0]) || {};
     // 要約を表示します

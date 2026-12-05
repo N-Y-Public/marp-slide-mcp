@@ -2,9 +2,9 @@
 id: DOC-DD-007
 title: 画面仕様書
 doc_type: detail_design
-version: 1.5.0
+version: 1.6.0
 status: Approved
-date: 2026-12-02
+date: 2026-12-05
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -34,6 +34,7 @@ tags:
 | 1.3.0 | 2026-11-30 | PBI-027 | Apple/Linear風ミニマル計器盤カンバン（3信号計器＋4列カンバン＋最大3行カード）へのv3 UX刷新反映（Approved） |
 | 1.4.0 | 2026-12-01 | PBI-027 | Liquid Glassマテリアルおよび商用利用可能日本語フォント（`IBM Plex Sans JP` / `IBM Plex Mono`, SIL OFL 1.1）採用反映（Approved） |
 | 1.5.0 | 2026-12-02 | PBI-028 | デーモン起動前プリフライト確認・制御・リアルタイムログドロワー（SCR-012）および画面遷移（TRN-013〜TRN-015）の追加（Approved） |
+| 1.6.0 | 2026-12-05 | PBI-031 | `SCR-010-C01` 脱獄警告帯の自動隔離ON/OFF別文言分岐仕様を追加（Approved） |
 
 # 2 画面遷移
 
@@ -501,7 +502,7 @@ flowchart TB
 ### 3.10.2 画面部品
 | 部品ID | 名称 | 種別 | 表示内容の意味 | 形式参照 | 配置 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `SCR-010-C01` | 脱獄警告帯 | インライン通知 | `ESCAPE_DETECTED` 発生時の検知理由・`ERR-ENV-005`・自動停止結果 | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015-F08]] | ドロワー最上部 |
+| `SCR-010-C01` | 脱獄警告帯 | インライン通知 | `ESCAPE_DETECTED` 発生時の検知理由・`ERR-ENV-005`・隔離状態に応じた見出し（「対象ワーカーを停止・隔離しました」または「自動隔離OFF：手動隔離または設定確認が必要です」） | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015-F08]] | ドロワー最上部 |
 | `SCR-010-C02` | 環境3区分サマリー | カード3枚 | `local`・`local-vm`・`cloud` 別の稼働数、隔離数、ポリシー準拠状態 | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015-F05]] | 警告帯直下横3列 |
 | `SCR-010-C03` | 環境・健全性フィルタ | フィルタバー | `すべて`・`正常`・`注意`・`隔離済み` 切替とセッション検索入力 | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015-F01]] | リスト上部 |
 | `SCR-010-C04` | 4層境界ステータスリスト | テーブル | セッションID、リポジトリ・Issue、ロール・モデル、環境区分、マスク相対パス、4層信号ドット一覧 | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015-F09]] | 中央領域（行高 `48px`） |
@@ -512,7 +513,7 @@ flowchart TB
 | 状態 | 表示条件 | 見た目の差分 |
 | :--- | :--- | :--- |
 | 全セッション正常 | `ESCAPE_DETECTED` 件数が0件 | `SCR-010-C01` を非表示（または緑ドット正常1行表示）とし監査ログを初期折りたたみ状態にする |
-| 脱獄・境界逸脱検知 | `health_status === 'ESCAPE_DETECTED'` が1件以上 | `SCR-010-C01` を赤細枠インライン通知として表示し、監査ログを自動展開する |
+| 脱獄・境界逸脱検知 | `health_status === 'ESCAPE_DETECTED'` が1件以上 | `SCR-010-C01` を赤細枠インライン通知として表示（`quarantined === true` 存在時は「対象ワーカーを停止・隔離しました」、全員 `quarantined === false` 時は「自動隔離OFF：手動隔離または設定確認が必要です」）し、監査ログを自動展開する |
 
 ## 3.11 SCR-011 マルチリポジトリ・並行度・運用設定ドロワー
 | 項目 | 内容 |

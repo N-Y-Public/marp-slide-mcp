@@ -2,9 +2,9 @@
 id: DOC-REQ-001
 title: 要件定義書
 doc_type: requirements
-version: 1.15.0
+version: 1.16.0
 status: Approved
-date: 2026-12-04
+date: 2026-12-05
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -46,6 +46,7 @@ tags:
 | 1.13.0 | 2026-12-02 | PBI-028 | 監視GUIデスクトップアプリ風ワンクリック起動およびGUIからのデーモン起動・終了制御要件（REQ-FNC-015）追加およびREQ-NFR-009拡充（Approved） |
 | 1.14.0 | 2026-12-03 | PBI-029 | 生成AI運用時の7区分コミットタイミング・コミットメッセージ規約およびcommit-msgフック検証要件（REQ-FNC-009-AC04〜AC06）の追加（Approved） |
 | 1.15.0 | 2026-12-04 | PBI-030 | 24H365Dデーモンの既存PBI番号衝突による空完了防止（REQ-FNC-013-AC07）およびGUIカンバン作業中リアルタイム可視化（REQ-FNC-014-AC07）の追加（Approved） |
+| 1.16.0 | 2026-12-05 | PBI-031 | host-hybridモードactive_sessionsおよびDocker委譲dodの正当評価と自動隔離・監査証跡ログ三者整合要件（REQ-FNC-014-AC08）の追加（Approved） |
 
 # 2 業務要件
 
@@ -327,6 +328,7 @@ tags:
 | `REQ-FNC-014-AC05` | 商用利用可能OSS調査に基づく方式判断記録（`ADR-008`, `ADR-009`）およびGUIセキュリティ制御が定義された状態 | 採用コンポーネントのライセンスとGUIサーバーのセキュリティ検査を実行 | 依存コンポーネントが100%許容型OSSライセンス（MIT / Apache-2.0 / BSD / ISC）であり、ローカルループバック既定バインド・Origin検証・パストラバーサル防止・ホスト絶対パスおよびPII非出力が満たされること |
 | `REQ-FNC-014-AC06` | `PBI-027` の設計書・実装・テスト・運用取扱説明書更新が完了した状態 | Dockerコンテナ内で `npm run build`、自動テスト、および `verify_rtm.py` を実行 | ビルドエラー0件、追加・既存テスト全件合格、トレーサビリティ断絶0件・構文違反0件で終了コード0となること |
 | `REQ-FNC-014-AC07` | `state_json_path` を指定した常駐デーモンおよび監視GUIサーバー（`SCR-008` / `GET /api/v1/events`）が稼働している状態 | デーモンがIssue選定直後・Stage A・Review Gate・Stage B・DoD実行開始の各工程へ遷移 | 工程遷移ごとに `in_progress_issues` と `active_sessions` が `daemon_state.json` へ原子的にチェックポイント保存され、`dod` 工程の `implement_verify` 写像およびSSE 1秒ファイル更新検知により監視GUIカンバンの作業中レーンへリアルタイム反映され、サイクル終了時にクリアされること |
+| `REQ-FNC-014-AC08` | `AUTONOMOUS_HOST_HYBRID_BRIDGE=1` が設定された `host-hybrid` 環境または `docker compose run --rm app` へ委譲される `dod` ステージ、および `auto_quarantine_on_escape`（`true` / `false`）設定下の `active_sessions` が存在する状態 | 監視GUIサーバー（`build_dashboard_snapshot` / `GET /api/v1/environments`）が4層境界検査を実行 | 正規の `host-hybrid` 稼働中セッションは第2層を `WARNING`、Docker委譲 `dod` セッションは `env_type: "local-vm"` かつ第2層 `OK` として `[ERR-ENV-005]` 誤検知せず、真の境界逸脱検知時は `auto_quarantine_on_escape=true` で1回限りの実隔離・プロセス停止・`escalated_issues` 移動・`sandbox_events` 永続化を行い、`false` では非隔離のまま重複抑止検知イベントを記録してGUI警告バナー文言と実隔離状態を一致させること |
 
 ## 3.15 REQ-FNC-015 監視GUIデスクトップアプリ風ワンクリック起動およびGUIからのデーモン起動・終了制御機能
 | 項目 | 内容 |

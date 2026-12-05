@@ -2,9 +2,9 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.7.0
+version: 1.8.0
 status: Approved
-date: 2026-12-04
+date: 2026-12-05
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -37,6 +37,7 @@ tags:
 | 1.5.0 | 2026-12-01 | PBI-027 | リポジトリ全関数の内部I/F仕様全量列挙および廃止I/F（INT-SRV-003→INT-SRV-009）の整理を実施 |
 | 1.6.0 | 2026-12-02 | PBI-028 | GUIデーモン制御（INT-AUT-087〜092）、デスクトップランチャー（INT-AUT-093〜098）、およびSPA制御（INT-AUT-099〜102）の内部I/Fを追加（Approved） |
 | 1.7.0 | 2026-12-04 | PBI-030 | PBI関連Issue抽出（INT-AUT-103）、衝突回避採番（INT-AUT-104）、Stage B完了検証（INT-AUT-105）、チェックポイント原子的保存（INT-AUT-106）、および状態ファイル更新署名取得（INT-AUT-107）の内部I/Fを追加（Approved） |
+| 1.8.0 | 2026-12-05 | PBI-031 | Docker委譲DoD環境解決（INT-AUT-108）、実効サンドボックスポリシー解決（INT-AUT-109）、自動隔離・監査ログ連動（INT-AUT-110）の追加およびINT-AUT-006/INT-AUT-062/INT-AUT-106の更新（Approved） |
 
 # 2 内部インターフェース
 
@@ -324,7 +325,7 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | ワーカーセッションの実行環境（`local`・`local-vm`・`cloud`）を分類し、4層境界検査と逸脱時の自動停止・隔離を実行する |
+| 目的 | ワーカーセッションの実行環境（`local`・`local-vm`・`cloud`）を分類し、4層境界検査および `policy.auto_quarantine_on_escape`（既定 `True`、`False` 時は `quarantined=False` と引数 `runtime_state` を維持）に基づく判定結果を実行・返却する |
 | 提供元 | `MOD-AUT-002` (`scripts/sandbox_monitor.py`) |
 | 利用元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`), `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
 
@@ -3519,7 +3520,7 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | 脱獄・境界逸脱検知または手動操作に応じてワーカーを停止・隔離し監査ログを記録する関数です |
+| 目的 | 脱獄・境界逸脱検知または手動操作に応じてワーカーを停止（自己PID保護 `skipped_self_pid` およびWindows `OSError` 時の `ERR-NOT-002_already_exited` 正規化を含む）・隔離し監査ログを記録する |
 | 提供元 | `MOD-AUT-002` (`scripts/sandbox_monitor.py`) |
 | 利用元 | `MOD-AUT-002` |
 
@@ -4671,7 +4672,7 @@ tags:
 | :--- | :--- | :--- | :--- | :--- |
 | `INT-AUT-106-IN01` | curr_stateパラメータ | 現在のデーモン状態辞書 | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
 | `INT-AUT-106-IN02` | state_json_pathパラメータ | 永続化先 `daemon_state.json` パス（未指定時はメモリ更新のみ） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
-| `INT-AUT-106-IN03` | セッション遷移メタデータ群 | `repo_id`, `issue_number`, `current_stage`, `stage_status`, `agent_role`, `agent_provider`, `model_name`, `env_type`, `started_at_jst`, `clear_issue` | 必須 | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012]] |
+| `INT-AUT-106-IN03` | セッション遷移メタデータ群 | `repo_id`, `issue_number`, `current_stage`, `stage_status`, `agent_role`, `agent_provider`, `model_name`, `env_type`, `started_at_jst`, `clear_issue`, 任意 `pid`（未指定時は `os.getpid()`） | 必須 | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012]] |
 
 ### 2.179.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
@@ -4708,3 +4709,82 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | 状態ファイル未作成またはstat参照失敗時（`None` 返却で安全継続） | `ERR-NOT-002` |
+
+## 2.181 INT-AUT-108 resolveDodEnvType
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `dod` ステージチェックポイント記録時にホスト稼働かつ `docker compose run --rm app` へ委譲可能な場合の環境区分を `"local-vm"` として解決する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.181.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-108-IN01` | repo_rootパラメータ | リポジトリルートパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-108-IN02` | base_env_typeパラメータ | ベース実行環境区分（`local` / `local-vm` / `cloud`） | 必須 | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015]] |
+| `INT-AUT-108-IN03` | which_fnパラメータ | `docker` コマンド検索注入関数（テスト用） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.181.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-108-OUT01` | 解決済みDoD環境区分 | `'local'` / `'local-vm'` / `'cloud'` の文字列 | 必須 | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015]] |
+
+### 2.181.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| コマンド探索例外発生時（`base_env_type` を返却して安全継続） | `ERR-SYS-999` |
+
+## 2.182 INT-AUT-109 resolveEffectiveSandboxPolicy
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `sandbox_monitor` ポリシー設定へ `AUTONOMOUS_HOST_HYBRID_BRIDGE=1` の実効ホスト許可を統一適用する |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.182.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-109-IN01` | sandbox_policyパラメータ | 設定ファイル由来の環境隔離監視ポリシー辞書 | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
+| `INT-AUT-109-IN02` | env_varsパラメータ | 検査対象環境変数辞書（未指定時は `os.environ`） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.182.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-109-OUT01` | 実効サンドボックスポリシー辞書 | `AUTONOMOUS_HOST_HYBRID_BRIDGE=1` 時に `allow_host_local_mode=True` を補完した辞書 | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
+
+### 2.182.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| ポリシー複製・解決時の想定外例外 | `ERR-SYS-999` |
+
+## 2.183 INT-AUT-110 evaluateSessionsWithAutoQuarantine
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 対象リポジトリの `active_sessions` を4層検査し、`auto_quarantine_on_escape` 設定に従って自動隔離または重複抑止検知イベント永続化を完結する |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.183.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-110-IN01` | 対象リポジトリ・状態情報 | `repo_root`, `repo_id`, `repo_entry`, `repo_state`, `repo_state_path` | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+| `INT-AUT-110-IN02` | ポリシー・日時・稼働情報 | `sandbox_policy`, `current_dt`, `runtime_daemon` | 任意／必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
+
+### 2.183.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-110-OUT01` | 検査・状態更新結果タプル | `(inspected_list, updated_state, active_by_issue, state_mutated)` タプル | 必須 | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015]] |
+
+### 2.183.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 隔離状態永続化失敗または境界逸脱検知時 | `ERR-ENV-005` |

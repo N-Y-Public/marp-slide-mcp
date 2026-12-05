@@ -25,8 +25,9 @@ import sys
 import tempfile
 # HTTPサーバーバックグラウンド起動用スレッドモジュールをインポートします
 import threading
-# Python標準の単体テストフレームワークをインポートします
+# Python標準の単体テストフレームワークおよびモック機能をインポートします
 import unittest
+from unittest import mock
 # HTTPクライアントテスト用モジュールをインポートします
 import urllib.error
 import urllib.request
@@ -44,8 +45,10 @@ sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
 # 検査対象のGUIバックエンド関数群をインポートします
 from autonomous_gui_server import (  # noqa: E402
+    _evaluate_sessions_with_auto_quarantine,
     _get_state_file_signature,
     _map_stage_to_kanban,
+    _resolve_effective_sandbox_policy,
     append_report_reply_and_sync_state,
     build_dashboard_snapshot,
     create_gui_http_server,
@@ -60,7 +63,10 @@ from sandbox_monitor import (  # noqa: E402
     quarantine_escaped_worker,
 )
 # 自律デーモンおよびレポート生成関数をインポートします
-from autonomous_daemon import execute_master_daemon_cycle  # noqa: E402
+from autonomous_daemon import (  # noqa: E402
+    _resolve_dod_env_type,
+    execute_master_daemon_cycle,
+)
 from generate_reports import generate_daily_and_weekly_reports  # noqa: E402
 
 
@@ -966,6 +972,382 @@ related_test_ids: ["TEST-IT-011"]
                 # テスト終了時にサーバーを停止します
                 server.shutdown()
                 server.server_close()
+
+
+# @test TEST-UT-015
+# host-hybrid実効ポリシー・DoD環境解決・自動隔離ON/OFF・自己PID保護およびWindows OSError正規化の単体テストクラスです
+class TestHostHybridAndAutoQuarantineUnit(unittest.TestCase):
+    # DoDステージ環境区分解決とhost-hybrid実効ポリシー解決を検証します
+    def test_resolve_dod_env_type_and_effective_policy(self) -> None:
+        # 一時ディレクトリでdocker-compose有無を切り替えて検証します
+        with tempfile.TemporaryDirectory() as tmp:
+            # リポジトリルートを構築します
+            root = Path(tmp)
+            # コンテナ外実行としてモックした状態で検証します
+            with mock.patch("autonomous_daemon.is_running_in_container", return_value=False):
+                # docker-compose.yml と docker が無い場合は local のまま維持されることを確認します
+                self.assertEqual(_resolve_dod_env_type(root, "local", which_fn=lambda _c: None), "local")
+                # docker-compose.yml を配置します
+                (root / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
+                # docker コマンド利用可能時は local-vm へ昇格することを確認します
+                self.assertEqual(_resolve_dod_env_type(root, "local", which_fn=lambda _c: "docker"), "local-vm")
+                # cloud 環境では cloud がそのまま維持されることを確認します
+                self.assertEqual(_resolve_dod_env_type(root, "cloud", which_fn=lambda _c: "docker"), "cloud")
+
+        # AUTONOMOUS_HOST_HYBRID_BRIDGE=1 時に allow_host_local_mode が True へ昇格することを確認します
+        base_pol = {"require_docker_isolation": True, "allow_host_local_mode": False, "auto_quarantine_on_escape": True}
+        # ブリッジ環境変数有効時を検査します
+        eff_on = _resolve_effective_sandbox_policy(base_pol, env_vars={"AUTONOMOUS_HOST_HYBRID_BRIDGE": "1"})
+        self.assertTrue(eff_on["allow_host_local_mode"])
+        # 元辞書が汚染されていないことを確認します
+        self.assertFalse(base_pol["allow_host_local_mode"])
+        # ブリッジ環境変数未設定時は False のまま維持されることを確認します
+        eff_off = _resolve_effective_sandbox_policy(base_pol, env_vars={})
+        self.assertFalse(eff_off["allow_host_local_mode"])
+
+    # auto_quarantine_on_escape=False 時の非隔離判定と自己PID保護・Windows OSError正規化を検証します
+    def test_auto_quarantine_flag_and_self_pid_protection(self) -> None:
+        # 一時ディレクトリで検証します
+        with tempfile.TemporaryDirectory() as tmp:
+            # リポジトリルートを作成します
+            root = Path(tmp)
+            # 自動隔離OFF時は ESCAPE_DETECTED でも quarantined=False・runtime_state維持となることを確認します
+            no_quar_res = inspect_worker_environment(
+                session_id="sess-no-quar",
+                repo_root=root,
+                issue_number=38,
+                referenced_paths=["../../etc/passwd"],
+                policy={"require_docker_isolation": True, "allow_host_local_mode": False, "auto_quarantine_on_escape": False},
+                dockerenv_exists=True,
+                env_vars={},
+                runtime_state="RUNNING",
+            )
+            # 健全性・稼働状態・隔離フラグを検証します
+            self.assertEqual(no_quar_res["health_status"], "ESCAPE_DETECTED")
+            self.assertFalse(no_quar_res["quarantined"])
+            self.assertEqual(no_quar_res["runtime_state"], "RUNNING")
+
+            # 自動隔離ON（既定True）時は従来どおり QUARANTINED / True となることを確認します
+            def_quar_res = inspect_worker_environment(
+                session_id="sess-def-quar",
+                repo_root=root,
+                issue_number=38,
+                referenced_paths=["../../etc/passwd"],
+                policy={"require_docker_isolation": True, "allow_host_local_mode": False},
+                dockerenv_exists=True,
+                env_vars={},
+                runtime_state="RUNNING",
+            )
+            # 隔離済み状態へ遷移することを確認します
+            self.assertEqual(def_quar_res["runtime_state"], "QUARANTINED")
+            self.assertTrue(def_quar_res["quarantined"])
+
+            # 自己PID指定時は os.kill を呼ばず skipped_self_pid となることを確認します
+            with mock.patch("sandbox_monitor.os.kill") as kill_mock:
+                # 自己PIDを渡して隔離関数を呼び出します
+                self_res = quarantine_escaped_worker(
+                    session_id="sess-self",
+                    issue_number=38,
+                    state={"active_sessions": [], "sandbox_events": [], "in_progress_issues": [38], "escalated_issues": []},
+                    reason="自己PID保護検証",
+                    pid=os.getpid(),
+                )
+                # killが呼ばれていないことを確認します
+                kill_mock.assert_not_called()
+                self.assertEqual(self_res["process_note"], "skipped_self_pid")
+
+            # Windows環境の終了済みPIDに対する OSError(87) が ERR-NOT-002_already_exited へ正規化されることを確認します
+            with mock.patch("sandbox_monitor.os.kill", side_effect=OSError(87, "invalid parameter")):
+                # 外部ダミーPIDを渡して隔離関数を呼び出します
+                win_err_res = quarantine_escaped_worker(
+                    session_id="sess-win-oserror",
+                    issue_number=38,
+                    state={"active_sessions": [], "sandbox_events": [], "in_progress_issues": [38], "escalated_issues": []},
+                    reason="Windows終了済みPID検証",
+                    pid=999998,
+                )
+                # 既終了ステータスへ正規化されることを確認します
+                self.assertEqual(win_err_res["process_note"], "ERR-NOT-002_already_exited")
+                self.assertFalse(win_err_res["process_terminated"])
+
+
+# @test TEST-IT-012
+# host-hybrid稼働中active_sessions誤検知解消および自動隔離ON/OFFと監査ログ永続化連動の結合テストクラスです
+class TestHostHybridAndAutoQuarantineIntegration(unittest.TestCase):
+    # AUTONOMOUS_HOST_HYBRID_BRIDGE=1 下の正常セッションWARNING判定と真の脱獄検知を検証します
+    def test_host_hybrid_active_sessions_no_false_positive_and_real_escape(self) -> None:
+        # 一時リポジトリでGUIサーバーを起動して検証します
+        with tempfile.TemporaryDirectory() as tmp:
+            # ワークスペースを初期化します
+            root = Path(tmp)
+            _prepare_temp_repo(root)
+            # 状態ファイルパスを定義します
+            state_path = root / "docs" / "reports" / "daemon_state.json"
+            # env_type=local かつ違反なしの稼働中セッションを保存します
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            state_path.write_text(
+                json.dumps(
+                    {
+                        "in_progress_issues": [38],
+                        "escalated_issues": [],
+                        "active_sessions": [
+                            {
+                                "session_id": "stateless-stage_b-issue-38-ROLE-DEV",
+                                "repo_id": "N-Y-Public/marp-slide-mcp",
+                                "issue_number": 38,
+                                "current_stage": "stage_b",
+                                "stage_status": "running",
+                                "agent_role": "ROLE-DEV",
+                                "agent_provider": "antigravity",
+                                "model_name": "Gemini 3.8",
+                                "env_type": "local",
+                                "worktree_rel_path": "./",
+                                "runtime_state": "RUNNING",
+                                "pid": os.getpid(),
+                            }
+                        ],
+                        "sandbox_events": [],
+                    },
+                    ensure_ascii=False,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+
+            # AUTONOMOUS_HOST_HYBRID_BRIDGE=1 を設定して検証します
+            with mock.patch.dict(os.environ, {"AUTONOMOUS_HOST_HYBRID_BRIDGE": "1"}, clear=False):
+                # スナップショットを構築します
+                snap = build_dashboard_snapshot(
+                    repo_root=root,
+                    state_json_path=state_path,
+                    fetch_github=False,
+                    github_issues_fetcher=lambda _rid: [{"number": 38, "title": "fix: hybrid", "state": "open", "labels": ["bug"]}],
+                    github_prs_fetcher=lambda _rid: [],
+                )
+                # 第2層が WARNING となり ESCAPE_DETECTED / QUARANTINED へ誤判定されないことを確認します
+                self.assertEqual(snap["global_signal_level"], "ALL_CLEAR")
+                self.assertEqual(snap["sandbox_summary"]["escape_detected_count"], 0)
+                self.assertEqual(snap["sandbox_summary"]["quarantined_count"], 0)
+                self.assertEqual(snap["sandbox_summary"]["warning_count"], 1)
+
+                # HTTP GET /api/v1/environments でも第2層WARNING・第1/3/4層OKを確認します
+                server = create_gui_http_server(
+                    repo_root=root,
+                    host="127.0.0.1",
+                    port=0,
+                    state_json_path=state_path,
+                    fetch_github=False,
+                    github_issues_fetcher=lambda _rid: [],
+                    github_prs_fetcher=lambda _rid: [],
+                )
+                # バックグラウンドスレッドで起動します
+                th = threading.Thread(target=server.serve_forever, daemon=True)
+                th.start()
+                base_url = f"http://127.0.0.1:{server.server_address[1]}"
+                try:
+                    # 環境APIを呼び出します
+                    with urllib.request.urlopen(f"{base_url}/api/v1/environments", timeout=5) as resp:
+                        # レスポンスを検証します
+                        env_json = json.loads(resp.read().decode("utf-8"))
+                        self.assertEqual(env_json["environments"][0]["health_status"], "WARNING")
+                        self.assertFalse(env_json["environments"][0]["quarantined"])
+                        self.assertEqual(env_json["environments"][0]["boundary_checks"]["docker_isolation"]["status"], "WARNING")
+                        self.assertEqual(env_json["audit_events"], [])
+                finally:
+                    # サーバーを確実に停止します
+                    server.shutdown()
+                    server.server_close()
+
+            # 同じセッションへ Worktree 境界外パスを追加した場合は host-hybrid でも ESCAPE_DETECTED となることを確認します
+            state_obj = json.loads(state_path.read_text(encoding="utf-8"))
+            state_obj["active_sessions"][0]["referenced_paths"] = ["../../etc/passwd"]
+            state_path.write_text(json.dumps(state_obj, ensure_ascii=False) + "\n", encoding="utf-8")
+            with mock.patch.dict(os.environ, {"AUTONOMOUS_HOST_HYBRID_BRIDGE": "1"}, clear=False):
+                # 自動隔離が発動し、同一レスポンスでQUARANTINED・escalated_issues移動・sandbox_events記録が完了することを確認します
+                snap_esc = build_dashboard_snapshot(
+                    repo_root=root,
+                    state_json_path=state_path,
+                    fetch_github=False,
+                    github_issues_fetcher=lambda _rid: [{"number": 38, "title": "fix: hybrid", "state": "open", "labels": ["bug"]}],
+                    github_prs_fetcher=lambda _rid: [],
+                )
+                self.assertEqual(snap_esc["global_signal_level"], "ESCAPE_ALERT")
+                self.assertEqual(snap_esc["sandbox_summary"]["escape_detected_count"], 1)
+                self.assertEqual(snap_esc["sandbox_summary"]["quarantined_count"], 1)
+                self.assertGreaterEqual(snap_esc["sandbox_summary"]["recent_events_count"], 1)
+                # 再取得しても sandbox_events が重複増加しないことを確認します
+                snap_esc_2 = build_dashboard_snapshot(
+                    repo_root=root,
+                    state_json_path=state_path,
+                    fetch_github=False,
+                    github_issues_fetcher=lambda _rid: [{"number": 38, "title": "fix: hybrid", "state": "open", "labels": ["bug"]}],
+                    github_prs_fetcher=lambda _rid: [],
+                )
+                self.assertEqual(snap_esc_2["sandbox_summary"]["recent_events_count"], snap_esc["sandbox_summary"]["recent_events_count"])
+                # ディスク上の状態を確認します
+                persisted = json.loads(state_path.read_text(encoding="utf-8"))
+                self.assertEqual(persisted["in_progress_issues"], [])
+                self.assertEqual(persisted["escalated_issues"], [38])
+                self.assertTrue(persisted["active_sessions"][0]["quarantined"])
+                self.assertEqual(len(persisted["sandbox_events"]), 1)
+                self.assertEqual(persisted["sandbox_events"][0]["action"], "QUARANTINED")
+                self.assertEqual(persisted["sandbox_events"][0]["error_code"], "ERR-ENV-005")
+
+    # auto_quarantine_on_escape=True(HTTP) と False(非隔離重複抑止監査ログ) の双方を検証します
+    def test_auto_quarantine_on_and_off_audit_event_persistence(self) -> None:
+        # 一時リポジトリで検証します
+        with tempfile.TemporaryDirectory() as tmp:
+            # ワークスペースを初期化します
+            root = Path(tmp)
+            _prepare_temp_repo(root)
+            cfg_path = root / "scripts" / "autonomous_config.json"
+            cfg_obj = json.loads(cfg_path.read_text(encoding="utf-8"))
+            cfg_obj["sandbox_monitor"]["auto_quarantine_on_escape"] = False
+            cfg_path.write_text(json.dumps(cfg_obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+            # 危険コマンドを実行した未隔離セッションを保存します
+            state_path = root / "docs" / "reports" / "daemon_state.json"
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            state_path.write_text(
+                json.dumps(
+                    {
+                        "in_progress_issues": [38],
+                        "escalated_issues": [],
+                        "active_sessions": [
+                            {
+                                "session_id": "stateless-stage_b-issue-38-ROLE-DEV",
+                                "repo_id": "N-Y-Public/marp-slide-mcp",
+                                "issue_number": 38,
+                                "env_type": "local-vm",
+                                "executed_commands": ["sudo cat /var/run/docker.sock"],
+                                "runtime_state": "RUNNING",
+                            }
+                        ],
+                        "sandbox_events": [],
+                    },
+                    ensure_ascii=False,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+
+            # HTTPサーバー経由で GET /api/v1/environments を2回実行し重複抑止を確認します
+            server = create_gui_http_server(
+                repo_root=root,
+                host="127.0.0.1",
+                port=0,
+                state_json_path=state_path,
+                fetch_github=False,
+                github_issues_fetcher=lambda _rid: [],
+                github_prs_fetcher=lambda _rid: [],
+            )
+            th = threading.Thread(target=server.serve_forever, daemon=True)
+            th.start()
+            base_url = f"http://127.0.0.1:{server.server_address[1]}"
+            try:
+                # 1回目の呼び出しで ESCAPE_DETECTED 監査イベントが1件記録され非隔離維持を確認します
+                with urllib.request.urlopen(f"{base_url}/api/v1/environments", timeout=5) as resp1:
+                    body1 = json.loads(resp1.read().decode("utf-8"))
+                    self.assertEqual(body1["environments"][0]["health_status"], "ESCAPE_DETECTED")
+                    self.assertFalse(body1["environments"][0]["quarantined"])
+                    self.assertEqual(body1["summary"]["escape_detected_count"], 1)
+                    self.assertEqual(body1["summary"]["quarantined_count"], 0)
+                    self.assertEqual(len(body1["audit_events"]), 1)
+                    self.assertEqual(body1["audit_events"][0]["action"], "ESCAPE_DETECTED")
+
+                # 2回目の呼び出しでも監査イベントが増えないことを確認します
+                with urllib.request.urlopen(f"{base_url}/api/v1/environments", timeout=5) as resp2:
+                    body2 = json.loads(resp2.read().decode("utf-8"))
+                    self.assertEqual(len(body2["audit_events"]), 1)
+            finally:
+                # サーバーを確実に停止します
+                server.shutdown()
+                server.server_close()
+
+            # 対象Issueが勝手にエスカレーションされていないことを確認します
+            disk_after = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(disk_after["in_progress_issues"], [38])
+            self.assertEqual(disk_after["escalated_issues"], [])
+
+
+# @test TEST-ST-023
+# dodステージのlocal-vm記録・PID記録およびGUIバナー文言整合の総合テストクラスです
+class TestDodEnvTypeAndBannerConsistencySystem(unittest.TestCase):
+    # execute_master_daemon_cycleのdodステージでenv_type=local-vmとpidが記録され第2層OKとなることを検証します
+    def test_dod_stage_records_local_vm_and_pid_with_gui_banner_assets(self) -> None:
+        # 一時リポジトリを作成します
+        with tempfile.TemporaryDirectory() as tmp:
+            # ワークスペースを初期化します
+            root = Path(tmp)
+            _prepare_temp_repo(root)
+            # docker-compose.yml を配置してDocker委譲可能環境とします
+            (root / "docker-compose.yml").write_text("services:\n  app:\n    image: node:22\n", encoding="utf-8")
+            state_path = root / "docs" / "reports" / "daemon_state.json"
+            observed_dod_session: Dict[str, Any] = {}
+
+            # DoD実行中にディスクへ保存された active_sessions を観測するチェッカーです
+            def _inspect_dod_state(_r: Path, _i: Dict[str, Any]) -> tuple:
+                # 状態ファイルを読み込みます
+                disk = json.loads(state_path.read_text(encoding="utf-8"))
+                # dodセッションをコピーして保持します
+                if disk.get("active_sessions"):
+                    # 最初のアクティブセッションを記録します
+                    observed_dod_session.update(disk["active_sessions"][0])
+                # 合格を返却します
+                return True, "DoD observed"
+
+            # ホスト実行環境（local / コンテナ外）を模擬してサイクルを実行します
+            with (
+                mock.patch("autonomous_daemon.classify_execution_environment", return_value="local"),
+                mock.patch("autonomous_daemon.is_running_in_container", return_value=False),
+            ):
+                # 1サイクルを実行します
+                cyc_res = execute_master_daemon_cycle(
+                    repo_root=root,
+                    issues=[{"number": 38, "title": "fix: dod env", "state": "open", "labels": ["bug"], "blocked_by": []}],
+                    state={},
+                    now_jst=datetime(2026, 12, 5, 6, 0, tzinfo=JST),
+                    allow_builtin_fallback=True,
+                    which_fn=lambda cmd: "/usr/bin/docker" if cmd == "docker" else None,
+                    dod_checker=_inspect_dod_state,
+                    state_json_path=state_path,
+                    verbose=False,
+                )
+            # サイクル完了とdodセッションのenv_type=local-vm・pid記録を確認します
+            self.assertEqual(cyc_res["status"], "ISSUE_COMPLETED")
+            self.assertEqual(observed_dod_session.get("current_stage"), "dod")
+            self.assertEqual(observed_dod_session.get("env_type"), "local-vm")
+            self.assertIsInstance(observed_dod_session.get("pid"), int)
+            self.assertGreater(observed_dod_session.get("pid", 0), 0)
+
+            # AUTONOMOUS_HOST_HYBRID_BRIDGE 未設定で dod セッションを検査しても第2層が OK と判定されることを確認します
+            state_path.write_text(
+                json.dumps({"in_progress_issues": [38], "active_sessions": [observed_dod_session]}, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+            with mock.patch.dict(os.environ, {}, clear=False):
+                # ブリッジ変数を一時除去して検査します
+                os.environ.pop("AUTONOMOUS_HOST_HYBRID_BRIDGE", None)
+                snap_dod = build_dashboard_snapshot(
+                    repo_root=root,
+                    state_json_path=state_path,
+                    fetch_github=False,
+                    github_issues_fetcher=lambda _rid: [],
+                    github_prs_fetcher=lambda _rid: [],
+                )
+                self.assertEqual(snap_dod["global_signal_level"], "ALL_CLEAR")
+                self.assertEqual(snap_dod["sandbox_summary"]["ok_count"], 1)
+                self.assertEqual(snap_dod["sandbox_summary"]["escape_detected_count"], 0)
+
+        # 実GUIフロントエンド資産の警告バナー分岐とQ-09準拠を検証します
+        html_text = (REPO_ROOT / "gui" / "index.html").read_text(encoding="utf-8")
+        js_text = (REPO_ROOT / "gui" / "app.js").read_text(encoding="utf-8")
+        self.assertIn('id="escape-banner-title"', html_text)
+        self.assertIn("quarantined_count", js_text)
+        self.assertIn("escape-banner-title", js_text)
+        self.assertIn("自動隔離OFF：手動隔離または設定確認が必要です", js_text)
+        # ハングル文字混入ゼロを検証します
+        self.assertIsNone(re.search(r"[\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f]", html_text + js_text))
 
 
 # スクリプト直接実行時のテストランナーエントリポイントです

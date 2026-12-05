@@ -572,6 +572,241 @@ def list_all_reports(
     return collected
 
 
+# @spec FN-AUT-109 INT-AUT-109 resolveEffectiveSandboxPolicy
+# sandbox_monitorポリシーへAUTONOMOUS_HOST_HYBRID_BRIDGE=1の実効ホスト許可を統一適用する補助関数です
+def _resolve_effective_sandbox_policy(
+    sandbox_policy: Dict[str, Any],
+    env_vars: Optional[Dict[str, str]] = None,
+) -> Dict[str, Any]:
+    # 元のポリシー辞書を複製して副作用を防ぎます
+    eff_policy = dict(sandbox_policy or {})
+    # 検査対象の環境変数マップを決定します
+    vars_map = os.environ if env_vars is None else env_vars
+    # ホストハイブリッドブリッジ環境変数が有効な場合はホストローカル実行を許可扱いにします
+    if str(vars_map.get("AUTONOMOUS_HOST_HYBRID_BRIDGE", "")) == "1":
+        # 実効ポリシーのホスト許可フラグを有効化します
+        eff_policy["allow_host_local_mode"] = True
+    # 解決済み実効ポリシー辞書を返却します
+    return eff_policy
+
+
+# @spec FN-AUT-110 INT-AUT-110 evaluateSessionsWithAutoQuarantine
+# active_sessionsを4層検査しauto_quarantine_on_escape設定に応じて自動隔離または重複抑止監査イベントを永続化する関数です
+def _evaluate_sessions_with_auto_quarantine(
+    repo_root: Path,
+    repo_id: Optional[str],
+    repo_entry: Dict[str, Any],
+    repo_state: Dict[str, Any],
+    repo_state_path: Path,
+    sandbox_policy: Dict[str, Any],
+    current_dt: datetime,
+    runtime_daemon: Optional[Dict[str, Any]] = None,
+) -> Tuple[List[Dict[str, Any]], Dict[str, Any], Dict[int, Dict[str, Any]], bool]:
+    # 実効サンドボックスポリシーを解決します
+    eff_policy = _resolve_effective_sandbox_policy(sandbox_policy)
+    # 脱獄検知時の自動隔離設定（既定True）を取得します
+    auto_quarantine = bool(eff_policy.get("auto_quarantine_on_escape", True))
+    # 監査イベント保持上限件数を取得します
+    max_events = max(1, int(eff_policy.get("max_audit_events", 200)))
+    # 既定リポジトリIDを解決します
+    default_repo_id = str(repo_entry.get("repo_id", "N-Y-Public/marp-slide-mcp"))
+    # 状態辞書を複製して更新対象を準備します
+    curr_state = dict(repo_state or {})
+    # 検査済みセッション一覧とIssue別マップおよび状態変化フラグを初期化します
+    inspected_list: List[Dict[str, Any]] = []
+    # Issue番号別のアクティブセッション辞書を初期化します
+    active_by_issue: Dict[int, Dict[str, Any]] = {}
+    # 状態ファイル永続化が発生したかを保持するフラグです
+    state_mutated = False
+
+    # 記録済みセッション一覧のコピーを順次走査します
+    for raw_sess in list(curr_state.get("active_sessions", [])):
+        # セッション辞書でない場合はスキップします
+        if not isinstance(raw_sess, dict):
+            # スキップします
+            continue
+        # セッションの複製を作成します
+        sess = dict(raw_sess)
+        # セッションのリポジトリIDを解決します
+        s_repo = str(sess.get("repo_id", default_repo_id))
+        # リポジトリフィルタが指定されており一致しない場合はスキップします
+        if repo_id is not None and s_repo != repo_id:
+            # スキップします
+            continue
+        # 対象Issue番号を取得します
+        s_issue = int(sess.get("issue_number", 0))
+        # セッションIDを取得します
+        s_id = str(sess.get("session_id", f"sess-{s_repo}-{s_issue}"))
+        # 稼働状態文字列を取得します
+        s_runtime = str(sess.get("runtime_state", "RUNNING"))
+        # 既に手動または自動で隔離済みかどうか判定します
+        already_quarantined = bool(sess.get("quarantined", False)) or s_runtime == "QUARANTINED"
+        # アクティブ辞書へ保持します
+        active_by_issue[s_issue] = sess
+        # セッションに紐付くGitHubアカウント情報があれば取得します
+        sess_login = sess.get("actual_github_login")
+        # GitHubアカウントIDがあれば整数変換して取得します
+        sess_id_num = int(sess["actual_github_id"]) if sess.get("actual_github_id") is not None else None
+        # 4層境界検査を実行します
+        inspected = inspect_worker_environment(
+            session_id=s_id,
+            repo_root=repo_root,
+            repo_id=s_repo,
+            issue_number=s_issue,
+            agent_and_model=f"{sess.get('agent_role', 'ROLE-DEV')} · {sess.get('model_name', repo_entry.get('model_name', 'Gemini 3.8'))}",
+            working_dir=(repo_root / str(sess["worktree_rel_path"])) if sess.get("worktree_rel_path") else repo_root,
+            referenced_paths=list(sess.get("referenced_paths", [])),
+            executed_commands=list(sess.get("executed_commands", [])),
+            policy=eff_policy,
+            actual_github_login=str(sess_login) if sess_login is not None else None,
+            actual_github_id=sess_id_num,
+            env_override=str(sess.get("env_type", repo_entry.get("env_policy", "local-vm"))),
+            now_jst=current_dt,
+            runtime_state="QUARANTINED" if already_quarantined else s_runtime,
+        )
+        # 既に隔離済みの場合は重複隔離を実行せず隔離状態を維持します
+        if already_quarantined:
+            # 稼働状態を隔離済みへ設定します
+            inspected["runtime_state"] = "QUARANTINED"
+            # 健全性を脱獄検知へ設定します
+            inspected["health_status"] = "ESCAPE_DETECTED"
+            # 隔離フラグをTrueへ設定します
+            inspected["quarantined"] = True
+            # 検査結果一覧へ追加します
+            inspected_list.append(inspected)
+            # 次のセッションへ進みます
+            continue
+
+        # 未隔離セッションで境界逸脱・脱獄を検知した場合の連動処理を実行します
+        if inspected.get("health_status") == "ESCAPE_DETECTED":
+            # 検知された証跡メッセージ一覧から理由文を組み立てます
+            ev_details = [str(ev.get("detail", "")) for ev in inspected.get("escape_events", []) if ev.get("detail")]
+            # 理由文が空の場合は既定メッセージを使用します
+            escape_reason = "; ".join(ev_details) if ev_details else "境界逸脱検知による自動隔離"
+            # 自動隔離が有効な場合のみ実隔離・プロセス停止・監査ログ永続化を実行します
+            if auto_quarantine:
+                # 停止対象となる外部PIDを解決します（自己PIDは停止対象から除外します）
+                raw_pid = sess.get("pid")
+                # 対象PID変数を初期化します
+                target_pid: Optional[int] = None
+                # セッション記録PIDが正の整数かつ自己PIDでない場合は採用します
+                if raw_pid is not None and int(raw_pid) > 0 and int(raw_pid) != os.getpid():
+                    # セッションPIDを採用します
+                    target_pid = int(raw_pid)
+                # セッションPID不在時はGUI管理下デーモンの稼働PIDを参照します
+                elif (
+                    runtime_daemon is not None
+                    and bool(runtime_daemon.get("running", False))
+                    and runtime_daemon.get("pid") is not None
+                    and int(runtime_daemon["pid"]) > 0
+                    and int(runtime_daemon["pid"]) != os.getpid()
+                ):
+                    # GUI管理下デーモンPIDを採用します
+                    target_pid = int(runtime_daemon["pid"])
+
+                # GUI管理下デーモン自身のPIDと一致する場合はライフサイクル管理側にも安全停止を要求します
+                if (
+                    target_pid is not None
+                    and runtime_daemon is not None
+                    and bool(runtime_daemon.get("running", False))
+                    and runtime_daemon.get("pid") is not None
+                    and target_pid == int(runtime_daemon["pid"])
+                ):
+                    # デーモン停止要求に失敗しても状態隔離は継続します
+                    try:
+                        # グレースフル停止要求を実行します
+                        stop_managed_daemon(
+                            repo_root=repo_root,
+                            state_json_path=repo_state_path,
+                            force=False,
+                            now_jst=current_dt,
+                        )
+                    except Exception:
+                        # 後続のquarantine_escaped_workerへ状態隔離を委譲します
+                        pass
+
+                # ワーカー停止・状態隔離・sandbox_events監査ログ永続化を実行します
+                q_res = quarantine_escaped_worker(
+                    session_id=s_id,
+                    issue_number=s_issue,
+                    state=curr_state,
+                    reason=escape_reason,
+                    repo_id=s_repo,
+                    pid=target_pid,
+                    state_json_path=repo_state_path,
+                    now_jst=current_dt,
+                    release=False,
+                )
+                # 更新後の状態辞書で上書きします
+                curr_state = q_res["state"]
+                # 状態永続化済みフラグを立てます
+                state_mutated = True
+                # 同一レスポンス内の検査結果へ隔離状態を反映します
+                inspected["runtime_state"] = "QUARANTINED"
+                # 健全性ステータスを脱獄検知へ設定します
+                inspected["health_status"] = "ESCAPE_DETECTED"
+                # 隔離フラグをTrueに設定します
+                inspected["quarantined"] = True
+                # Issue別アクティブセッション辞書も隔離済み状態へ同期します
+                sess["runtime_state"] = "QUARANTINED"
+                # 隔離フラグを更新します
+                sess["quarantined"] = True
+                # マップへ再設定します
+                active_by_issue[s_issue] = sess
+            else:
+                # 自動隔離OFF時は非隔離・元の稼働状態を維持したまま重複抑止で監査ログのみ記録します
+                inspected["runtime_state"] = s_runtime
+                # 隔離フラグをFalseに設定します
+                inspected["quarantined"] = False
+                # マスク済みの検知理由文字列を生成します
+                clean_detail = mask_sensitive_text(escape_reason)
+                # 既存の監査イベント配列を取得します
+                events = [dict(x) for x in curr_state.get("sandbox_events", []) if isinstance(x, dict)]
+                # 同一セッション・同一種別・同一詳細の検知イベントが既記録か判定します
+                already_logged = any(
+                    str(ev.get("session_id", "")) == s_id
+                    and str(ev.get("action", "")) == "ESCAPE_DETECTED"
+                    and str(ev.get("error_code", "")) == "ERR-ENV-005"
+                    and str(ev.get("detail", "")) == clean_detail
+                    for ev in events
+                )
+                # 未記録の場合のみ監査イベントを追記して原子的永続化します
+                if not already_logged:
+                    # JSTタイムスタンプ文字列を生成します
+                    ts_iso = current_dt.isoformat(timespec="seconds")
+                    # 検知のみの監査イベントを構築します
+                    events.append(
+                        {
+                            "timestamp_jst": ts_iso,
+                            "session_id": s_id,
+                            "repo_id": s_repo,
+                            "issue_number": s_issue,
+                            "error_code": "ERR-ENV-005",
+                            "action": "ESCAPE_DETECTED",
+                            "process_note": "auto_quarantine_disabled",
+                            "detail": clean_detail,
+                        }
+                    )
+                    # 上限超過時は最新件数のみ保持します
+                    if len(events) > max_events:
+                        # 末尾max_events件へ切り詰めます
+                        events = events[-max_events:]
+                    # 状態辞書の監査イベント配列を更新します
+                    curr_state["sandbox_events"] = events
+                    # 最終更新JST時刻を更新します
+                    curr_state["last_updated_at_jst"] = ts_iso
+                    # サニタイズ済み状態を原子的に永続化します
+                    _atomic_write_json(repo_state_path, sanitize_payload(curr_state))
+                    # 状態永続化済みフラグを立てます
+                    state_mutated = True
+
+        # 検査済みセッションオブジェクトを一覧へ追加します
+        inspected_list.append(inspected)
+
+    # 検査結果一覧・更新状態辞書・Issue別セッションマップ・変化有無を返却します
+    return inspected_list, curr_state, active_by_issue, state_mutated
+
+
 # @spec FN-AUT-008 INT-AUT-004 buildDashboardSnapshot
 # マルチリポジトリ・Issue/PR工程・エージェント・経過時間・日報・環境健全性を集約する関数です
 def build_dashboard_snapshot(
@@ -595,6 +830,14 @@ def build_dashboard_snapshot(
     ttl_sec = int(gui_cfg.get("github_cache_ttl_seconds", 30))
     # 登録済み全リポジトリ配列を取得します
     repo_entries: List[Dict[str, Any]] = cfg["repositories"]
+    # GUI管理下の実デーモン稼働状態を事前取得します
+    runtime_daemon = get_daemon_runtime_status(
+        repo_root=repo_root,
+        state_json_path=state_json_path,
+        now_jst=current_dt,
+    )
+    # いずれかのリポジトリ状態が自動隔離または監査ログ追記で変化したか保持します
+    any_state_mutated = False
 
     # PRドラフトディレクトリから既存の生成済みPRドラフトを走査します
     pr_draft_issues: Set[int] = set()
@@ -649,6 +892,21 @@ def build_dashboard_snapshot(
             repo_state_path = (repo_root / cand_rel).resolve()
         # 状態JSONを読み込んで正規化します
         repo_state = _load_state_file(repo_state_path)
+        # active_sessionsの4層境界検査およびauto_quarantine_on_escape連動を実行します
+        repo_env_statuses, repo_state, active_by_issue, repo_mutated = _evaluate_sessions_with_auto_quarantine(
+            repo_root=repo_root,
+            repo_id=repo_id,
+            repo_entry=repo_entry,
+            repo_state=repo_state,
+            repo_state_path=repo_state_path,
+            sandbox_policy=sandbox_policy,
+            current_dt=current_dt,
+            runtime_daemon=runtime_daemon,
+        )
+        # 状態変化が発生した場合は集計フラグを更新します
+        if repo_mutated:
+            # 全体の状態変化フラグを立てます
+            any_state_mutated = True
         # 1件目のリポジトリ状態をプライマリとして保持します
         if idx == 0:
             # 代表状態を更新します
@@ -728,68 +986,10 @@ def build_dashboard_snapshot(
                     # 履歴リストへ追記します
                     history_by_issue.setdefault(int(hist["issue_number"]), []).append(hist)
 
-        # active_sessions をIssue番号別に索引化し環境ステータス評価を実行します
-        active_by_issue: Dict[int, Dict[str, Any]] = {}
-        # 記録済みセッションから環境状態を評価します
-        for sess in repo_state.get("active_sessions", []):
-            # セッション辞書でない場合はスキップします
-            if not isinstance(sess, dict):
-                # スキップします
-                continue
-            # リポジトリIDを解決します
-            s_repo = str(sess.get("repo_id", repo_id))
-            # 別リポジトリのセッションはこの周回ではスキップします
-            if s_repo != repo_id:
-                # スキップします
-                continue
-            # Issue番号を取得します
-            s_issue = int(sess.get("issue_number", 0))
-            # アクティブ辞書へ保持します
-            active_by_issue[s_issue] = sess
-            # セッションIDと役割情報を組み立てます
-            s_id = str(sess.get("session_id", f"sess-{repo_id}-{s_issue}"))
-            # 稼働状態文字列を取得します
-            s_runtime = str(sess.get("runtime_state", "RUNNING"))
-            # 既に隔離済みのセッションは隔離状態を維持して記録します
-            if bool(sess.get("quarantined", False)) or s_runtime == "QUARANTINED":
-                # 境界検査結果を含む隔離オブジェクトを構築します
-                inspected = inspect_worker_environment(
-                    session_id=s_id,
-                    repo_root=repo_root,
-                    repo_id=repo_id,
-                    issue_number=s_issue,
-                    agent_and_model=f"{sess.get('agent_role', 'ROLE-DEV')} · {sess.get('model_name', repo_entry['model_name'])}",
-                    policy=sandbox_policy,
-                    env_override=str(sess.get("env_type", repo_entry.get("env_policy", "local-vm"))),
-                    now_jst=current_dt,
-                    runtime_state="QUARANTINED",
-                )
-                # 強制的に隔離・異常ステータスへ設定します
-                inspected["runtime_state"] = "QUARANTINED"
-                # 健全性ステータスを脱獄検知へ設定します
-                inspected["health_status"] = "ESCAPE_DETECTED"
-                # 隔離フラグをTrueにします
-                inspected["quarantined"] = True
-            else:
-                # 4層境界検査を即時実行します
-                inspected = inspect_worker_environment(
-                    session_id=s_id,
-                    repo_root=repo_root,
-                    repo_id=repo_id,
-                    issue_number=s_issue,
-                    agent_and_model=f"{sess.get('agent_role', 'ROLE-DEV')} · {sess.get('model_name', repo_entry['model_name'])}",
-                    working_dir=(repo_root / str(sess["worktree_rel_path"])) if sess.get("worktree_rel_path") else repo_root,
-                    referenced_paths=list(sess.get("referenced_paths", [])),
-                    executed_commands=list(sess.get("executed_commands", [])),
-                    policy=sandbox_policy,
-                    env_override=str(sess.get("env_type", repo_entry.get("env_policy", "local-vm"))),
-                    now_jst=current_dt,
-                    runtime_state=s_runtime,
-                )
-            # フィルタ対象リポジトリであれば環境一覧へ追加します
-            if is_selected:
-                # 環境ステータス配列へ追加します
-                env_statuses.append(inspected)
+        # フィルタ対象リポジトリであれば環境検査結果を全体一覧へ追加します
+        if is_selected:
+            # 評価済みセッション一覧を追加します
+            env_statuses.extend(repo_env_statuses)
 
         # Open Issue と状態ファイルのみに存在するIssue番号の和集合を組み立てます
         issues_map: Dict[int, Dict[str, Any]] = {}
@@ -956,12 +1156,8 @@ def build_dashboard_snapshot(
 
     # 稼働中セッションが明示記録されていない場合もローカルホストコンテナ状態を代表表示します
     if not env_statuses:
-        # ハイブリッドホスト起動ランチャー経由時はコントロールプレーン自身のホスト稼働を許可扱いとします
-        ctrl_policy = dict(sandbox_policy)
-        # ホストハイブリッドブリッジ環境変数が有効な場合
-        if os.environ.get("AUTONOMOUS_HOST_HYBRID_BRIDGE") == "1":
-            # コントロールプレーン表示のみホスト許可稼働とします
-            ctrl_policy["allow_host_local_mode"] = True
+        # 共通実効ポリシー解決関数でコントロールプレーン用ポリシーを取得します
+        ctrl_policy = _resolve_effective_sandbox_policy(sandbox_policy)
         # 既定の代表環境ステータスを検査します
         default_env_status = inspect_worker_environment(
             session_id="daemon-control-plane",
@@ -986,6 +1182,8 @@ def build_dashboard_snapshot(
     warning_count = sum(1 for e in env_statuses if e.get("health_status") == "WARNING")
     # 脱獄検知件数を集計します
     escape_count = sum(1 for e in env_statuses if e.get("health_status") == "ESCAPE_DETECTED")
+    # 隔離済み件数を集計します
+    quarantined_count = sum(1 for e in env_statuses if bool(e.get("quarantined", False)))
     # 環境区分別の稼働件数を集計します
     by_env_type = {
         "local": sum(1 for e in env_statuses if e.get("env_type") == "local"),
@@ -1022,12 +1220,16 @@ def build_dashboard_snapshot(
         # 問題なし時は緑静穏表示とします
         global_signal_level = "ALL_CLEAR"
 
-    # GUI管理下の実デーモン稼働状態を取得します
-    runtime_daemon = get_daemon_runtime_status(
-        repo_root=repo_root,
-        state_json_path=state_json_path,
-        now_jst=current_dt,
-    )
+    # 自動隔離等で状態変化が発生した場合は実デーモン状態を再取得してSSE購読者へ通知します
+    if any_state_mutated:
+        # 最新のデーモン稼働状態を再取得します
+        runtime_daemon = get_daemon_runtime_status(
+            repo_root=repo_root,
+            state_json_path=state_json_path,
+            now_jst=current_dt,
+        )
+        # SSE購読者へ更新を通知します
+        notify_sse_subscribers()
 
     # DAT-TYP-012 準拠の統合スナップショット辞書を組み立ててサニタイズ返却します
     snapshot: Dict[str, Any] = {
@@ -1063,6 +1265,7 @@ def build_dashboard_snapshot(
             "ok_count": ok_count,
             "warning_count": warning_count,
             "escape_detected_count": escape_count,
+            "quarantined_count": quarantined_count,
             "by_env_type": by_env_type,
             "recent_events_count": len(recent_sandbox_events),
         },
@@ -1603,52 +1806,38 @@ def handle_gui_http_request(
             env_filter = str((query.get("env") or ["all"])[0])
             # 健全性フィルタを取得します
             health_filter = str((query.get("health") or ["all"])[0])
+            # 基準となる現在JST日時を解決します
+            env_now_dt = now_jst or datetime.now(JST)
             # 現在の状態ファイルを読み込みます
             curr_state = _load_state_file(resolved_state_path)
             # 登録設定を取得します
             sandbox_policy = cfg["sandbox_monitor"]
-            # スナップショット計算と同じロジックで環境詳細を構築します
-            sessions_out: List[Dict[str, Any]] = []
-            # 記録済みセッションを走査します
-            for sess in curr_state.get("active_sessions", []):
-                # 辞書のみを対象とします
-                if not isinstance(sess, dict):
-                    # スキップします
-                    continue
-                # 環境検査を実行します
-                inspected = inspect_worker_environment(
-                    session_id=str(sess.get("session_id", "unknown-session")),
-                    repo_root=repo_root,
-                    repo_id=str(sess.get("repo_id", cfg["repositories"][0]["repo_id"])),
-                    issue_number=int(sess.get("issue_number", 0)),
-                    agent_and_model=f"{sess.get('agent_role', 'ROLE-DEV')} · {sess.get('model_name', 'Gemini 3.8')}",
-                    working_dir=(repo_root / str(sess["worktree_rel_path"])) if sess.get("worktree_rel_path") else repo_root,
-                    referenced_paths=list(sess.get("referenced_paths", [])),
-                    executed_commands=list(sess.get("executed_commands", [])),
-                    policy=sandbox_policy,
-                    env_override=str(sess.get("env_type", cfg["repositories"][0]["env_policy"])),
-                    now_jst=now_jst,
-                    runtime_state=str(sess.get("runtime_state", "RUNNING")),
-                )
-                # 既に手動または自動隔離されている場合は隔離フラグ・ステータスを反映します
-                if bool(sess.get("quarantined", False)) or sess.get("runtime_state") == "QUARANTINED":
-                    # 稼働状態を隔離済みへ設定します
-                    inspected["runtime_state"] = "QUARANTINED"
-                    # 健全性をESCAPE_DETECTEDへ設定します
-                    inspected["health_status"] = "ESCAPE_DETECTED"
-                    # 隔離フラグをTrueへ設定します
-                    inspected["quarantined"] = True
-                # セッション一覧へ追加します
-                sessions_out.append(inspected)
+            # GUI管理下の実デーモン稼働状態を取得します
+            runtime_daemon = get_daemon_runtime_status(
+                repo_root=repo_root,
+                state_json_path=resolved_state_path,
+                now_jst=env_now_dt,
+            )
+            # 共通評価・自動隔離連動関数で全アクティブセッションを検査します
+            sessions_out, curr_state, _active_map, env_mutated = _evaluate_sessions_with_auto_quarantine(
+                repo_root=repo_root,
+                repo_id=None,
+                repo_entry=cfg["repositories"][0],
+                repo_state=curr_state,
+                repo_state_path=resolved_state_path,
+                sandbox_policy=sandbox_policy,
+                current_dt=env_now_dt,
+                runtime_daemon=runtime_daemon,
+            )
+            # 状態変化が発生した場合のみSSE購読者へ更新を通知します
+            if env_mutated:
+                # SSE購読者へ通知します
+                notify_sse_subscribers()
 
             # セッションが0件の場合はコントロールプレーンの稼働状態を1件追加します
             if not sessions_out:
-                # ハイブリッドホスト起動時はコントロールプレーンのホスト表示を許可します
-                ctrl_policy = dict(sandbox_policy)
-                # ホストハイブリッドブリッジ環境変数が有効な場合
-                if os.environ.get("AUTONOMOUS_HOST_HYBRID_BRIDGE") == "1":
-                    # ホスト表示許可フラグを設定します
-                    ctrl_policy["allow_host_local_mode"] = True
+                # 共通実効ポリシー解決関数でコントロールプレーン用ポリシーを取得します
+                ctrl_policy = _resolve_effective_sandbox_policy(sandbox_policy)
                 # コントロールプレーン自身の環境検査を追加します
                 sessions_out.append(
                     inspect_worker_environment(
@@ -1660,7 +1849,7 @@ def handle_gui_http_request(
                         working_dir=repo_root,
                         policy=ctrl_policy,
                         env_override=classify_execution_environment(),
-                        now_jst=now_jst,
+                        now_jst=env_now_dt,
                         runtime_state="IDLE",
                     )
                 )
@@ -1682,6 +1871,7 @@ def handle_gui_http_request(
                         "ok_count": sum(1 for s in sessions_out if s.get("health_status") == "OK"),
                         "warning_count": sum(1 for s in sessions_out if s.get("health_status") == "WARNING"),
                         "escape_detected_count": sum(1 for s in sessions_out if s.get("health_status") == "ESCAPE_DETECTED"),
+                        "quarantined_count": sum(1 for s in sessions_out if bool(s.get("quarantined", False))),
                         "by_env_type": {
                             "local": sum(1 for s in sessions_out if s.get("env_type") == "local"),
                             "local_vm": sum(1 for s in sessions_out if s.get("env_type") == "local-vm"),
