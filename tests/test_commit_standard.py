@@ -13,6 +13,8 @@ import os
 import re
 # 外部プロセス実行用モジュールをインポートします
 import subprocess
+# モジュール検索パス設定用sysモジュールをインポートします
+import sys
 # 一時ディレクトリ・ファイル作成用モジュールをインポートします
 import tempfile
 # 単体テストフレームワークをインポートします
@@ -24,6 +26,10 @@ from typing import Dict, List, Optional
 
 # リポジトリルートのパスを解決します
 REPO_ROOT = Path(__file__).resolve().parents[1]
+# scriptsディレクトリをモジュール検索パスへ追加します
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
+# ワーカーコマンド解決関数をインポートします
+from autonomous_daemon import resolve_worker_command_templates  # noqa: E402
 # 検証対象となるcommit-msgフックのパスを定義します
 COMMIT_MSG_HOOK = REPO_ROOT / ".githooks" / "commit-msg"
 # 検証対象となるpre-commitフックのパスを定義します
@@ -226,10 +232,30 @@ class CommitStandardTest(unittest.TestCase):
                 "python3 .agents/skills/ipa-traceability-validator/scripts/verify_rtm.py",
             ],
         )
-        # worker_commandsのstage_aとstage_bに規約が含まれることを検証します
-        self.assertIn("[A-Plan]", daemon_cfg.get("worker_commands", {}).get("stage_a", ""))
-        # stage_bプロンプトに7区分範囲が含まれることを検証します
-        self.assertIn("[B1-Req]〜[B6-RTM]", daemon_cfg.get("worker_commands", {}).get("stage_b", ""))
+        # トップレベルworker_commandsはユーザーカスタム上書き専用のため既定値が空辞書であることを検証します
+        self.assertEqual(daemon_cfg.get("worker_commands"), {})
+        # デフォルトプロバイダの解決済みコマンドテンプレートを取得します
+        default_tpls = resolve_worker_command_templates(REPO_ROOT)
+        # デフォルト解決結果のstage_aに[A-Plan]規約と必須Issue引用指示が含まれることを検証します
+        self.assertIn("[A-Plan]", default_tpls.get("stage_a", ""))
+        # デフォルト解決結果のstage_aにrelated_issue_numbers指示が含まれることを検証します
+        self.assertIn("related_issue_numbers: [{issue_number}]", default_tpls.get("stage_a", ""))
+        # デフォルト解決結果のstage_aに引用ブロック付与指示が含まれることを検証します
+        self.assertIn("'> 関連 GitHub Issue:'", default_tpls.get("stage_a", ""))
+        # デフォルト解決結果のstage_bに7区分範囲が含まれることを検証します
+        self.assertIn("[B1-Req]〜[B6-RTM]", default_tpls.get("stage_b", ""))
+        # 全組み込み非カスタムプロバイダでも同じ規約指示が含まれることを検証します
+        for provider_name in ("antigravity", "claude-code", "github-copilot", "local-llm"):
+            # プロバイダ別の解決済みコマンドテンプレートを取得します
+            prov_tpls = resolve_worker_command_templates(REPO_ROOT, provider_name)
+            # プロバイダ別stage_aに[A-Plan]規約が含まれることを検証します
+            self.assertIn("[A-Plan]", prov_tpls.get("stage_a", ""), f"Missing [A-Plan] in {provider_name}")
+            # プロバイダ別stage_aにrelated_issue_numbers指示が含まれることを検証します
+            self.assertIn("related_issue_numbers: [{issue_number}]", prov_tpls.get("stage_a", ""), f"Missing related_issue_numbers in {provider_name}")
+            # プロバイダ別stage_aに引用ブロック付与指示が含まれることを検証します
+            self.assertIn("'> 関連 GitHub Issue:'", prov_tpls.get("stage_a", ""), f"Missing quote instruction in {provider_name}")
+            # プロバイダ別stage_bに7区分範囲が含まれることを検証します
+            self.assertIn("[B1-Req]〜[B6-RTM]", prov_tpls.get("stage_b", ""), f"Missing [B1-Req]〜[B6-RTM] in {provider_name}")
 
         # Q-09検査対象ファイル群を定義します
         q09_targets = target_docs + [

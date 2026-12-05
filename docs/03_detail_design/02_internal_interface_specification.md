@@ -2,7 +2,7 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.8.0
+version: 1.9.0
 status: Approved
 date: 2026-12-05
 author: N-Y-Public
@@ -38,6 +38,7 @@ tags:
 | 1.6.0 | 2026-12-02 | PBI-028 | GUIデーモン制御（INT-AUT-087〜092）、デスクトップランチャー（INT-AUT-093〜098）、およびSPA制御（INT-AUT-099〜102）の内部I/Fを追加（Approved） |
 | 1.7.0 | 2026-12-04 | PBI-030 | PBI関連Issue抽出（INT-AUT-103）、衝突回避採番（INT-AUT-104）、Stage B完了検証（INT-AUT-105）、チェックポイント原子的保存（INT-AUT-106）、および状態ファイル更新署名取得（INT-AUT-107）の内部I/Fを追加（Approved） |
 | 1.8.0 | 2026-12-05 | PBI-031 | Docker委譲DoD環境解決（INT-AUT-108）、実効サンドボックスポリシー解決（INT-AUT-109）、自動隔離・監査ログ連動（INT-AUT-110）の追加およびINT-AUT-006/INT-AUT-062/INT-AUT-106の更新（Approved） |
+| 1.9.0 | 2026-12-05 | PBI-032 | INT-AUT-019・INT-AUT-020・INT-AUT-024のプロバイダ別worker_commands正本化およびトップレベル上書き仕様を明文化（Approved） |
 
 # 2 内部インターフェース
 
@@ -2358,7 +2359,7 @@ tags:
 | 上位ID | `MOD-AUT-001` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | 組み込みのCLIエージェントプロバイダ定義辞書を返す補助関数です |
+| 目的 | autonomous_config.jsonと完全一致する全組み込みCLIエージェントプロバイダ定義辞書を返す補助関数です |
 | 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
 | 利用元 | `MOD-AUT-001` |
 
@@ -2383,7 +2384,7 @@ tags:
 | 上位ID | `MOD-AUT-001` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | 自律開発設定ファイル（autonomous_config.json）を読み込む補助関数です |
+| 目的 | 自律開発設定ファイル（autonomous_config.json）を読み込み、不在時はトップレベルworker_commandsを空辞書{}としたフォールバック辞書を返す補助関数です |
 | 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
 | 利用元 | `MOD-AUT-001` |
 
@@ -2486,7 +2487,7 @@ tags:
 | 上位ID | `MOD-AUT-001` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | 設定ファイルと選択されたプロバイダから各ステージのワーカーコマンドテンプレート辞書を解決する関数です |
+| 目的 | プロバイダ固有worker_commandsを正本とし、トップレベルdaemon.worker_commandsによるユーザーカスタム上書き（未指定キーはプロバイダ定義で補完）を適用してテンプレート辞書を解決する関数です |
 | 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
 | 利用元 | `MOD-AUT-001` |
 

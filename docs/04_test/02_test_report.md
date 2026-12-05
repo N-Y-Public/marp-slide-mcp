@@ -2,7 +2,7 @@
 id: DOC-TST-002
 title: テスト成績書
 doc_type: test
-version: 1.13.0
+version: 1.14.0
 status: Approved
 date: 2026-12-05
 author: N-Y-Public
@@ -42,14 +42,15 @@ tags:
 | 1.11.0 | 2026-12-03 | PBI-029 | TEST-UT-013およびTEST-ST-021の実行結果（TRS-UT-013-R01, TRS-ST-021-R01）追加 |
 | 1.12.0 | 2026-12-04 | PBI-030 | TEST-UT-014、TEST-IT-011、およびTEST-ST-022の実行結果（TRS-UT-014-R01, TRS-IT-011-R01, TRS-ST-022-R01）追加 |
 | 1.13.0 | 2026-12-05 | PBI-031 | TEST-UT-015、TEST-IT-012、およびTEST-ST-023の実行結果（TRS-UT-015-R01, TRS-IT-012-R01, TRS-ST-023-R01）追加 |
+| 1.14.0 | 2026-12-05 | PBI-032 | TEST-UT-016およびTEST-ST-024の実行結果（TRS-UT-016-R01, TRS-ST-024-R01）追加 |
 
 # 2 数値サマリー
 
 ## 2.1 サマリー表
 | 指標 | 計画値 | 実測値 | 判定 |
 | :--- | :--- | :--- | :--- |
-| 総テストケース数 | 50 | 50 | 合格（PASS） |
-| 合格件数 | 50 | 50 | 合格（PASS） |
+| 総テストケース数 | 52 | 52 | 合格（PASS） |
+| 合格件数 | 52 | 52 | 合格（PASS） |
 | 不合格件数 | 0 | 0 | 合格（PASS） |
 | トレーサビリティ断絶件数 | 0 | 0 | 合格（PASS） |
 
@@ -73,6 +74,7 @@ tags:
 | `TRS-UT-013-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-013]] | 2026-12-03 | PASS | `.githooks/commit-msg` 7区分×6性質・`N/A`・`Merge`/`Revert`・`SKIP_COMMIT_MSG_CHECK=1`通過・規格違反遮断および `--allow-empty` 両フック連携正常終了 | なし |
 | `TRS-UT-014-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-014]] | 2026-12-04 | PASS | `related_issue_numbers` 必須・書式検証、`> 関連 GitHub Issue:` 引用ブロック欠落・空内容・不整合検証、3段階優先厳密一致（`done/PBI-024`・複数行引用・背景言及・汎用PBI除外）、およびB案採番（再利用/非衝突/衝突時最大+1）正常終了 | なし |
 | `TRS-UT-015-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-015]] | 2026-12-05 | PASS | `_resolve_dod_env_type` のDocker委譲判定、`_resolve_effective_sandbox_policy` のブリッジ解決、`auto_quarantine_on_escape=False` 非隔離判定、自己PID保護（`skipped_self_pid`）、およびWindows `OSError(87)` 正規化正常終了 | なし |
+| `TRS-UT-016-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-016]] | 2026-12-05 | PASS | トップレベル `worker_commands={}` 確認、`antigravity` 既定展開、部分・全カスタム上書き補完、`custom`/非既定プロバイダ解決、および設定不在時フォールバック正常終了 | なし |
 | `TRS-IT-001-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-001]] | 2026-11-04 | PASS | MCPツール連携正常終了 | なし |
 | `TRS-IT-002-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-002]] | 2026-11-04 | PASS | エラーコード全網羅・プロセス正常維持 | なし |
 | `TRS-IT-003-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-003]] | 2026-11-04 | PASS | Issueテンプレート構文検証正常終了 | なし |
@@ -108,6 +110,7 @@ tags:
 | `TRS-ST-021-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-021]] | 2026-12-03 | PASS | 8統制文書・24H365Dデーモンプロンプト7区分整合・`AGENTS`/`GEMINI`一致・24KB上限・`dod_commands`不変・Q-09違反0件正常終了 | なし |
 | `TRS-ST-022-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-022]] | 2026-12-04 | PASS | 実リポジトリ全30件PBIおよびテンプレート `related_issue_numbers`・`> 関連 GitHub Issue:` 引用ブロック完備、`done/PBI-024` 衝突回避採番、本番モード無実装空完了遮断（`DOD_FAILED_SKIPPED`）、およびGit差分0件遮断正常終了 | なし |
 | `TRS-ST-023-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-023]] | 2026-12-05 | PASS | ホスト模擬 `dod` ステージの `env_type: "local-vm"`・`pid` 記録とブリッジ変数未設定下第2層 `OK` 評価、実GUI資産の自動隔離ON/OFFバナー文言分岐、およびQ-09ハングル混入0件検証正常終了 | なし |
+| `TRS-ST-024-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-024]] | 2026-12-05 | PASS | `autonomous_config.json` と `get_default_agent_providers()` の完全一致、全4組み込みプロバイダの `stage_a`/`stage_b` 必須指示包含、およびQ-09違反0件検証正常終了 | なし |
 
 # 4 不具合記録
 

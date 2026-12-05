@@ -2,7 +2,7 @@
 id: DOC-TST-001
 title: テスト仕様書
 doc_type: test
-version: 1.13.0
+version: 1.14.0
 status: Approved
 date: 2026-12-05
 author: N-Y-Public
@@ -42,6 +42,7 @@ tags:
 | 1.11.0 | 2026-12-03 | PBI-029 | 7区分コミットメッセージフック検証単体テスト（TEST-UT-013）および統制文書・デーモン規約整合総合テスト（TEST-ST-021）の追加 |
 | 1.12.0 | 2026-12-04 | PBI-030 | PBI番号衝突防止・厳密一致単体テスト（TEST-UT-014）、工程チェックポイント原子的保存・SSE更新検知結合テスト（TEST-IT-011）、および空完了遮断・全PBI整備総合テスト（TEST-ST-022）の追加（Approved） |
 | 1.13.0 | 2026-12-05 | PBI-031 | host-hybrid実効ポリシー・DoD環境解決・自己PID保護単体テスト（TEST-UT-015）、active_sessions誤検知解消・自動隔離ON/OFF監査ログ連動結合テスト（TEST-IT-012）、およびdod環境記録・GUI警告バナー整合総合テスト（TEST-ST-023）の追加（Approved） |
+| 1.14.0 | 2026-12-05 | PBI-032 | プロバイダ別worker_commands正本化・上書き・フォールバック単体テスト（TEST-UT-016）およびJSON/Python全プロバイダ定義完全同期総合テスト（TEST-ST-024）の追加（Approved） |
 
 # 2 テストケース
 
@@ -63,6 +64,7 @@ tags:
 | `TEST-UT-013` | [[03_program_specification#2.5 PRG-SKL-001 GitHub運用支援スキル\|PRG-SKL-001]] | `.githooks/commit-msg`、`.githooks/pre-commit`、各種規約適合/違反メッセージ、および一時Gitリポジトリが準備されている | `test_commit_msg_hook_validation_and_empty_commit_compatibility` を実行し、全7タイミング記号×6性質記号、CRLF、`Merge `/`Revert `、`SKIP_COMMIT_MSG_CHECK=1`、違反メッセージ群、および `--allow-empty` コミットを検証する | 規約準拠例・除外対象・`--allow-empty` が終了コード0で通過し、記号欠落・未定義記号・空白混入・スコープ付き・理由欠落 `N/A`・`chore` 以外の `N/A` が非ゼロ終了コードで遮断されること | [[01_requirements_specification#3.9 REQ-FNC-009 業界標準GitHub運用・エージェント支援機能\|REQ-FNC-009-AC05]] |
 | `TEST-UT-014` | [[03_program_specification#2.9.26 FN-AUT-104 allocatePbiIdForIssue\|FN-AUT-104]] | `related_issue_numbers` と `> 関連 GitHub Issue:` 引用ブロックを持つPBI・欠落/空内容/不正書式/不整合PBI、Markdownリンク（`[#27]`・`/issues/27`）や複数行引用・背景言及を含むPBI、汎用PBI（`PBI-001_sample`）、および重複/衝突PBI群が準備されている | `evaluate_stage_a_to_b_gate`、`verify_pbi_backlog`、`_pbi_matches_issue`、および `allocate_pbi_id_for_issue` を実行する | `related_issue_numbers` 欠落・書式違反および `> 関連 GitHub Issue:` 引用ブロック欠落・空内容・不整合が検出され、3段階優先厳密一致で誤一致せず、再利用（`in_progress`→`todo`→`done`・連番降順優先）・非衝突時 `PBI-{issue_num:03d}`・衝突時最大連番+1の採番が正しく動作すること | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC07]] |
 | `TEST-UT-015` | [[03_program_specification#2.10.21 FN-AUT-109 resolveEffectiveSandboxPolicy\|FN-AUT-109]] | `docker-compose.yml` 有無環境、`AUTONOMOUS_HOST_HYBRID_BRIDGE=1` 有無、`auto_quarantine_on_escape`（`true`/`false`）設定、自己PID、およびWindows終了済みPID `OSError(87)` モックが準備されている | `_resolve_dod_env_type`、`_resolve_effective_sandbox_policy`、`inspect_worker_environment`、および `quarantine_escaped_worker` を実行する | Docker委譲可能時の `local-vm` 解決、ブリッジ環境変数有効時の実効ホスト許可、自動隔離OFF時の `quarantined=False` 維持、自己PID保護（`skipped_self_pid`）、および `OSError(87)` の `ERR-NOT-002_already_exited` 正規化が正しく動作すること | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014-AC08]] |
+| `TEST-UT-016` | [[03_program_specification#2.9.12 FN-AUT-028 resolveWorkerCommandTemplates\|FN-AUT-028]] | 実リポジトリの `scripts/autonomous_config.json`（既定トップレベル `worker_commands={}`）、部分・全カスタム上書き設定一時ファイル、および設定不在ディレクトリが準備されている | `test_worker_commands_ssot_custom_override_and_fallback` を実行し、既定プロバイダ解決、部分/全カスタム上書き、`custom`・非既定プロバイダ解決、および不在時フォールバックを検証する | 既定時は `agent_providers.antigravity.worker_commands` と完全一致して `related_issue_numbers` と `'> 関連 GitHub Issue:'` と `[A-Plan]` を含み、カスタム上書き時は未指定キーが補完され、設定不在時はトップレベル `{}` かつ既定辞書を返却すること | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC08]] |
 
 ## 2.2 結合テスト
 | テストID | 対象ID | 前提（Given） | 手順（When） | 期待結果（Then） | 上位ID |
@@ -106,6 +108,7 @@ tags:
 | `TEST-ST-021` | [[01_software_structure_design#2.6 MOD-SKL-001 GitHub運用支援スキル体系\|MOD-SKL-001]] | 8つの統制・ガイド文書（`AGENTS.md`, `GEMINI.md`, `ipa-process-gate.md`, `ipa-pbi-orchestrator`, `github-workflows`, `CONTRIBUTING.md`, `IPA_FRAMEWORK_SETUP.md`, `02_coding_standards.md`）および `scripts/autonomous_daemon.py` / `autonomous_config.json` が配置されている | `test_governance_docs_daemon_sync_and_security_compliance` を実行し、`AGENTS.md`/`GEMINI.md` 一致、24,000バイト上限、全7区分記号・`N/A` 明記、24H365D DoD不変・ワーカープロンプト整合、およびQ-09違反0件を検証する | 全対象文書・デーモンプロンプトに7区分コミット規格が矛盾なく反映され、24KB上限および `dod_commands` 不変が維持され、ホスト絶対パス・ハングル混入が0件であること | [[01_requirements_specification#3.9 REQ-FNC-009 業界標準GitHub運用・エージェント支援機能\|REQ-FNC-009-AC04]] |
 | `TEST-ST-022` | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | 実リポジトリ全PBI（`PBI-001`〜`PBI-030`）、`tpl_98_pbi_template.md`、過去の別Issue用 `done/PBI-024` を含む一時Gitリポジトリ、および空Stage Bワーカーが準備されている | 実リポジトリ全PBIとテンプレートの `related_issue_numbers` および `> 関連 GitHub Issue:` 引用ブロック整備検証、本番モードIssue #24実行による衝突回避・空完了遮断、および `verify_stage_b_completion` を実行する | 全PBIとテンプレートが `frontmatter` 定義と `> 関連 GitHub Issue:` 引用ブロックを持ち、`PBI-024` との誤レジュームなしに新規連番採番され、空完了および成果物差分0件がPR非生成・`DOD_FAILED_SKIPPED` で遮断されること | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC07]] |
 | `TEST-ST-023` | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | `docker-compose.yml` と `docker` 検出モックを含む一時リポジトリ、および実GUIフロントエンド資産（`gui/index.html`, `gui/app.js`）が準備されている | ホスト起動模擬下で `execute_master_daemon_cycle` の `dod` ステージチェックポイント記録とGUI検査を実行し、フロントエンド警告バナー分岐およびQ-09準拠を検証する | `dod` セッションに `env_type: "local-vm"` と `pid` が記録されてブリッジ変数未設定下でも第2層が `OK` となり、`gui/index.html` と `gui/app.js` に実隔離状態連動バナー分岐が備わりハングル混入が0件であること | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014-AC08]] |
+| `TEST-ST-024` | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | 実リポジトリの `scripts/autonomous_config.json` および `scripts/autonomous_daemon.py` が配置されている | `test_real_config_and_daemon_provider_definitions_exact_sync` を実行し、JSONとPythonの `agent_providers` 一致、全4組み込みプロバイダのテンプレート解決、およびQ-09準拠を検証する | JSONと `get_default_agent_providers()` が完全一致し、全4プロバイダで `docs/backlog/todo/{pbi_id}_*.md`・`related_issue_numbers`・`'> 関連 GitHub Issue:'`・`[A-Plan]`・`[B1-Req]〜[B6-RTM]` が含まれ、ホスト絶対パスとハングル混入が0件であること | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC08]] |
 
 # 3 実行手順
 

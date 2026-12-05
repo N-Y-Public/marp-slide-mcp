@@ -60,6 +60,10 @@ from autonomous_daemon import (  # noqa: E402
     extract_pbi_issue_numbers,
     # GitHub REST APIからのOpen Issue自動取得関数です
     fetch_open_issues_from_github,
+    # 組み込みCLIエージェントプロバイダ定義取得関数です
+    get_default_agent_providers,
+    # 自律開発設定JSON読み込み関数です
+    load_autonomous_config,
     # 汎用CLIエージェント実行ファイル解決関数です
     resolve_agent_cli_executable,
     # Antigravity CLI実行ファイル解決関数です
@@ -1724,6 +1728,148 @@ related_test_ids: []
             # 差分0件のため遮断されることを確認します
             self.assertFalse(ok_diff)
             self.assertIn("空完了", msg_diff)
+
+
+# @test TEST-UT-016
+# プロバイダ別worker_commands正本化・トップレベルカスタム上書き互換・不在時フォールバックの単体テストクラスです
+class TestWorkerCommandsSsotAndOverride(unittest.TestCase):
+    # AC-1, AC-3, AC-4: 既定解決時のSSOT参照、カスタム上書き補完、および設定不在時フォールバックを検証します
+    def test_worker_commands_ssot_custom_override_and_fallback(self) -> None:
+        # 実リポジトリのautonomous_config.jsonを読み込みます
+        real_cfg = load_autonomous_config(REPO_ROOT)
+        # トップレベルdaemon.worker_commandsの既定値が空辞書であることを確認します
+        self.assertEqual(real_cfg["daemon"].get("worker_commands"), {})
+        # プロバイダ未指定（デフォルトantigravity）でのテンプレート解決を実行します
+        default_tpls = resolve_worker_command_templates(REPO_ROOT)
+        # antigravity明示指定でのテンプレート解決を実行します
+        agy_tpls = resolve_worker_command_templates(REPO_ROOT, "antigravity")
+        # 正本であるagent_providers.antigravity.worker_commandsを取得します
+        expected_agy = real_cfg["daemon"]["agent_providers"]["antigravity"]["worker_commands"]
+        # デフォルト解決結果が正本と完全一致することを確認します
+        self.assertEqual(default_tpls, expected_agy)
+        # antigravity明示指定結果も正本と完全一致することを確認します
+        self.assertEqual(agy_tpls, expected_agy)
+        # stage_aに必要なPBIパス指定が含まれることを確認します
+        self.assertIn("docs/backlog/todo/{pbi_id}_*.md", agy_tpls["stage_a"])
+        # stage_aにFrontmatterのrelated_issue_numbers付与指示が含まれることを確認します
+        self.assertIn("related_issue_numbers: [{issue_number}]", agy_tpls["stage_a"])
+        # stage_aに引用ブロック付与指示が含まれることを確認します
+        self.assertIn("'> 関連 GitHub Issue:'", agy_tpls["stage_a"])
+        # stage_aに[A-Plan]コミット指示が含まれることを確認します
+        self.assertIn("[A-Plan]", agy_tpls["stage_a"])
+
+        # 一時ディレクトリを作成してトップレベルカスタム上書きと設定不在時フォールバックを検証します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートパスを取得します
+            tmp_root = Path(tmp_dir)
+            # scriptsディレクトリを作成します
+            (tmp_root / "scripts").mkdir(parents=True, exist_ok=True)
+
+            # 設定ファイル不在時のフォールバック辞書を取得します
+            fallback_cfg = load_autonomous_config(tmp_root)
+            # フォールバック設定のトップレベルworker_commandsが空辞書であることを確認します
+            self.assertEqual(fallback_cfg["daemon"].get("worker_commands"), {})
+            # 設定ファイル不在時の解決結果がantigravity既定定義と完全一致することを確認します
+            self.assertEqual(
+                resolve_worker_command_templates(tmp_root),
+                get_default_agent_providers()["antigravity"]["worker_commands"],
+            )
+
+            # 部分上書き（stage_aのみトップレベル指定）用の設定を準備します
+            partial_cfg = json.loads((REPO_ROOT / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"))
+            # トップレベルworker_commandsにstage_aのみカスタム値を設定します
+            partial_cfg["daemon"]["worker_commands"] = {"stage_a": "custom_stage_a_cmd"}
+            # 一時リポジトリへ設定ファイルを保存します
+            (tmp_root / "scripts" / "autonomous_config.json").write_text(
+                json.dumps(partial_cfg, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            # デフォルトプロバイダで解決すると明示キーのみ上書きされreview_gate/stage_bは補完されることを確認します
+            partial_agy = resolve_worker_command_templates(tmp_root, "antigravity")
+            # stage_aがカスタム値で上書きされていることを確認します
+            self.assertEqual(partial_agy["stage_a"], "custom_stage_a_cmd")
+            # 未指定のreview_gateがantigravity既定値から補完されていることを確認します
+            self.assertEqual(partial_agy["review_gate"], expected_agy["review_gate"])
+            # 未指定のstage_bがantigravity既定値から補完されていることを確認します
+            self.assertEqual(partial_agy["stage_b"], expected_agy["stage_b"])
+
+            # customプロバイダ指定時はトップレベル指定キーのみが返却されることを確認します
+            custom_only = resolve_worker_command_templates(tmp_root, "custom")
+            # customプロバイダのstage_aがトップレベル値であることを確認します
+            self.assertEqual(custom_only, {"stage_a": "custom_stage_a_cmd"})
+
+            # 非既定プロバイダ（claude-code）指定時はプロバイダ固有定義が優先維持されることを確認します
+            non_default_claude = resolve_worker_command_templates(tmp_root, "claude-code")
+            # claude-codeのstage_aがプロバイダ固有定義のままであることを確認します
+            self.assertEqual(
+                non_default_claude["stage_a"],
+                real_cfg["daemon"]["agent_providers"]["claude-code"]["worker_commands"]["stage_a"],
+            )
+
+            # stage_aとstage_b双方のカスタム上書きを設定します
+            both_cfg = json.loads((REPO_ROOT / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"))
+            # トップレベルworker_commandsにstage_aとstage_bを設定します
+            both_cfg["daemon"]["worker_commands"] = {
+                "stage_a": "custom_a_both",
+                "stage_b": "custom_b_both",
+            }
+            # 一時リポジトリへ保存します
+            (tmp_root / "scripts" / "autonomous_config.json").write_text(
+                json.dumps(both_cfg, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            # デフォルトプロバイダで双方上書きされreview_gateは補完されることを確認します
+            both_agy = resolve_worker_command_templates(tmp_root, "antigravity")
+            # stage_aがカスタム値であることを確認します
+            self.assertEqual(both_agy["stage_a"], "custom_a_both")
+            # stage_bがカスタム値であることを確認します
+            self.assertEqual(both_agy["stage_b"], "custom_b_both")
+            # review_gateが既定値から補完されることを確認します
+            self.assertEqual(both_agy["review_gate"], expected_agy["review_gate"])
+
+
+# @test TEST-ST-024
+# autonomous_config.jsonとautonomous_daemon.pyの全プロバイダ定義完全同期およびQ-09準拠の総合テストクラスです
+class TestProviderConfigExactSyncAndCompliance(unittest.TestCase):
+    # AC-2, AC-5: JSONとPythonのプロバイダ定義完全一致、全4プロバイダ必須指示包含、およびQ-09準拠を検証します
+    def test_real_config_and_daemon_provider_definitions_exact_sync(self) -> None:
+        # 実リポジトリのautonomous_config.jsonを読み込みます
+        real_cfg = json.loads((REPO_ROOT / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"))
+        # JSON内のagent_providers辞書を取得します
+        json_providers = real_cfg["daemon"]["agent_providers"]
+        # Python内の組み込みプロバイダ定義辞書を取得します
+        py_providers = get_default_agent_providers()
+        # JSONとPythonのプロバイダ定義が1文字の差異もなく完全一致することを検証します
+        self.assertEqual(json_providers, py_providers)
+
+        # 全組み込み非カスタム4プロバイダの展開結果を順次検証します
+        for provider_name in ("antigravity", "claude-code", "github-copilot", "local-llm"):
+            # 解決済みテンプレートを取得します
+            tpls = resolve_worker_command_templates(REPO_ROOT, provider_name)
+            # stage_aにPBI保存先パターンが含まれることを検証します
+            self.assertIn("docs/backlog/todo/{pbi_id}_*.md", tpls["stage_a"])
+            # stage_aにrelated_issue_numbers付与指示が含まれることを検証します
+            self.assertIn("related_issue_numbers: [{issue_number}]", tpls["stage_a"])
+            # stage_aに引用ブロック付与指示が含まれることを検証します
+            self.assertIn("'> 関連 GitHub Issue:'", tpls["stage_a"])
+            # stage_aに[A-Plan]コミット指示が含まれることを検証します
+            self.assertIn("[A-Plan]", tpls["stage_a"])
+            # stage_bに7区分コミット指示が含まれることを検証します
+            self.assertIn("[B1-Req]〜[B6-RTM]", tpls["stage_b"])
+
+        # ハングル文字混入を検出する正規表現を定義します
+        hangul_re = re.compile(r"[\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f]")
+        # 検査対象の設定・デーモンファイルを走査します
+        for rel_path in ("scripts/autonomous_config.json", "scripts/autonomous_daemon.py"):
+            # ファイル内容をUTF-8で読み込みます
+            content = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
+            # ホスト絶対パスパターンが混入していないことを検証します
+            self.assertIsNone(
+                re.search("(?:/Us" + "ers/[A-Za-z0-9_-]+|/ho" + "me/[A-Za-z0-9_-]+)", content),
+                f"Host path found in {rel_path}",
+            )
+            # ハングル文字が混入していないことを検証します
+            self.assertIsNone(hangul_re.search(content), f"Hangul found in {rel_path}")
 
 
 # テストスクリプト直接実行時のエントリポイントです

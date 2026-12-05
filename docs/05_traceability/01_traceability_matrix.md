@@ -2,7 +2,7 @@
 id: DOC-RTM-001
 title: 要件追跡マトリクス
 doc_type: traceability
-version: 1.14.0
+version: 1.15.0
 status: Approved
 date: 2026-12-05
 author: N-Y-Public
@@ -44,6 +44,7 @@ tags:
 | 1.12.0 | 2026-12-03 | PBI-029 | 生成AI運用時の7区分コミットタイミング・メッセージ規格およびcommit-msgフック検証（PBI-029, TEST-UT-013, TEST-ST-021）の追跡行追加 |
 | 1.13.0 | 2026-12-04 | PBI-030 | 24H365DデーモンPBI衝突防止・空完了遮断・作業中リアルタイム可視化（PBI-030, FN-AUT-103〜107, TEST-UT-014, TEST-IT-011, TEST-ST-022）の追跡行追加 |
 | 1.14.0 | 2026-12-05 | PBI-031 | host-hybrid誤検知是正・Docker委譲dod環境解決・自動隔離および監査証跡ログ連動（PBI-031, FN-AUT-108〜110, TEST-UT-015, TEST-IT-012, TEST-ST-023）の追跡行追加 |
+| 1.15.0 | 2026-12-05 | PBI-032 | autonomous_config.jsonのトップレベルworker_commands二重定義解消および全組み込みプロバイダ同期（PBI-032, TEST-UT-016, TEST-ST-024）の追跡行追加 |
 
 # 2 追跡表
 
@@ -128,11 +129,13 @@ tags:
 | [[PBI-031_fix_host_hybrid_sandbox_and_quarantine_audit\|PBI-031]] | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013]] | [[02_functional_specification#2.13 FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン機能\|FNC-013]] | [[03_external_interface_specification#2.13 EXT-CLI-005 autonomous_daemon\|EXT-CLI-005]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | [[03_program_specification#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン\|PRG-AUT-003]] | [[03_program_specification#2.9.29 FN-AUT-108 resolveDodEnvType\|FN-AUT-108]] | [[01_test_specification#2.3 総合テスト\|TEST-ST-023]] | [[02_test_report#3.1 結果表\|TRS-ST-023-R01]] |
 | [[PBI-031_fix_host_hybrid_sandbox_and_quarantine_audit\|PBI-031]] | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014]] | [[02_functional_specification#2.14 FNC-014 24H365D自律開発運用GUI監視・レポート返答・環境隔離監視機能\|FNC-014]] | [[03_external_interface_specification#2.17 EXT-AUT-003 environment_sandbox_api\|EXT-AUT-003]] | [[07_screen_specification#3.10 SCR-010 実行環境・隔離および脱獄監視詳細ドロワー\|SCR-010]] | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | [[03_program_specification#2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー\|PRG-AUT-004]] | [[03_program_specification#2.10.21 FN-AUT-109 resolveEffectiveSandboxPolicy\|FN-AUT-109]]<br>[[03_program_specification#2.10.22 FN-AUT-110 evaluateSessionsWithAutoQuarantine\|FN-AUT-110]] | [[01_test_specification#2.2 結合テスト\|TEST-IT-012]] | [[02_test_report#3.1 結果表\|TRS-IT-012-R01]] |
 | [[PBI-031_fix_host_hybrid_sandbox_and_quarantine_audit\|PBI-031]] | [[01_requirements_specification#4.9 REQ-NFR-009 GUI運用監視セキュリティ・隔離境界統制・商用OSS適合性\|REQ-NFR-009]] | [[02_functional_specification#2.14 FNC-014 24H365D自律開発運用GUI監視・レポート返答・環境隔離監視機能\|FNC-014]] | [[03_external_interface_specification#2.17 EXT-AUT-003 environment_sandbox_api\|EXT-AUT-003]] | [[07_screen_specification#3.10 SCR-010 実行環境・隔離および脱獄監視詳細ドロワー\|SCR-010]] | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | [[03_program_specification#2.11 PRG-AUT-005 エージェント実行環境・脱獄境界監視モジュール\|PRG-AUT-005]] | [[03_program_specification#2.11.1 FN-AUT-011 inspectWorkerEnvironment\|FN-AUT-011]]<br>[[03_program_specification#2.11.2 FN-AUT-012 quarantineEscapedWorker\|FN-AUT-012]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-015]] | [[02_test_report#3.1 結果表\|TRS-UT-015-R01]] |
+| [[PBI-032_fix_worker_commands_sync_override\|PBI-032]] | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013]] | [[02_functional_specification#2.13 FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン機能\|FNC-013]] | [[03_external_interface_specification#2.13 EXT-CLI-005 autonomous_daemon\|EXT-CLI-005]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | [[03_program_specification#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン\|PRG-AUT-003]] | [[03_program_specification#2.9.7 FN-AUT-023 getDefaultAgentProviders\|FN-AUT-023]]<br>[[03_program_specification#2.9.8 FN-AUT-024 loadAutonomousConfig\|FN-AUT-024]]<br>[[03_program_specification#2.9.12 FN-AUT-028 resolveWorkerCommandTemplates\|FN-AUT-028]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-016]] | [[02_test_report#3.1 結果表\|TRS-UT-016-R01]] |
+| [[PBI-032_fix_worker_commands_sync_override\|PBI-032]] | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013]] | [[02_functional_specification#2.13 FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン機能\|FNC-013]] | [[03_external_interface_specification#2.13 EXT-CLI-005 autonomous_daemon\|EXT-CLI-005]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | [[03_program_specification#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン\|PRG-AUT-003]] | [[03_program_specification#2.9.12 FN-AUT-028 resolveWorkerCommandTemplates\|FN-AUT-028]] | [[01_test_specification#2.3 総合テスト\|TEST-ST-024]] | [[02_test_report#3.1 結果表\|TRS-ST-024-R01]] |
 
 ## 2.2 集計
 | 追跡指標 | 対象総数 | 追跡完了数 | 断絶数 |
 | :--- | :--- | :--- | :--- |
-| PBI追跡 | 31 | 31 | 0 |
+| PBI追跡 | 32 | 32 | 0 |
 | 機能要件追跡 | 15 | 15 | 0 |
 | 非機能要件追跡 | 9 | 9 | 0 |
 | モジュール追跡 | 9 | 9 | 0 |
@@ -140,4 +143,4 @@ tags:
 | 関数追跡（順方向・逆方向） | 181 | 181 | 0 |
 | 内部I/F追跡（有効181件＋廃止1件） | 182 | 182 | 0 |
 | 実装関数逆方向追跡（タグ付与済宣言関数） | 171 | 171 | 0 |
-| テストケース追跡 | 50 | 50 | 0 |
+| テストケース追跡 | 52 | 52 | 0 |

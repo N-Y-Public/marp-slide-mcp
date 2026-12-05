@@ -185,7 +185,7 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
             "binary_candidates": ["copilot", "github-copilot-cli", "gh", "gh.exe"],
             "install_guide": "GitHub CLI および Copilot 拡張 (`gh extension install github/gh-copilot`) を導入するか、環境変数 COPILOT_CLI_PATH に実行ファイルのパスを指定してください。",
             "worker_commands": {
-                "stage_a": "\"{cli_bin}\" copilot suggest -t shell \"Issue #{issue_number} ({issue_title}) に対して Stage A ({pbi_id} 起票と [A-Plan]docs: ... コミット) を実行せよ\"",
+                "stage_a": "\"{cli_bin}\" copilot suggest -t shell \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票、Frontmatterへの related_issue_numbers: [{issue_number}] 付与、'> 関連 GitHub Issue:' 引用ブロック付与、および [A-Plan]docs: ... コミット) を規約準拠で実行せよ\"",
                 "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
                 "stage_b": "\"{cli_bin}\" copilot suggest -t shell \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] 各フェーズ1コミット・変更なし時は chore: N/A 理由 で設計・実装・テスト・RTM更新) を完遂せよ\"",
             },
@@ -197,7 +197,7 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
             "binary_candidates": ["ollama", "ollama.exe", "llama-cli", "aider"],
             "install_guide": "ローカル生成AIランタイム (`ollama` または `aider`) を導入するか、環境変数 LOCAL_LLM_CLI_PATH に実行ファイルのパスを指定してください。",
             "worker_commands": {
-                "stage_a": "\"{cli_bin}\" run codellama \"Issue #{issue_number} ({issue_title}) に対して Stage A ({pbi_id} 起票と [A-Plan]docs: ... コミット) を実行せよ\"",
+                "stage_a": "\"{cli_bin}\" run codellama \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票、Frontmatterへの related_issue_numbers: [{issue_number}] 付与、'> 関連 GitHub Issue:' 引用ブロック付与、および [A-Plan]docs: ... コミット) を規約準拠で実行せよ\"",
                 "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
                 "stage_b": "\"{cli_bin}\" run codellama \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] 各フェーズ1コミット・変更なし時は chore: N/A 理由 で設計・実装・テスト・RTM更新) を完遂せよ\"",
             },
@@ -264,7 +264,8 @@ def load_autonomous_config(repo_root: Path) -> Dict[str, Any]:
             "pr_drafts_dir": "docs/reports/pr_drafts",
             "active_agent_provider": "antigravity",
             "agent_providers": default_providers,
-            "worker_commands": dict(default_providers["antigravity"]["worker_commands"]),
+            # トップレベルのワーカーコマンド辞書はユーザーカスタム上書き専用のため既定値は空辞書とします
+            "worker_commands": {},
             "dod_commands": [
                 "npm run build",
                 "python3 -m unittest discover -s tests -p \"test_*.py\"",

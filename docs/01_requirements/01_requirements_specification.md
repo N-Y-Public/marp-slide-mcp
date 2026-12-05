@@ -2,7 +2,7 @@
 id: DOC-REQ-001
 title: 要件定義書
 doc_type: requirements
-version: 1.16.0
+version: 1.17.0
 status: Approved
 date: 2026-12-05
 author: N-Y-Public
@@ -47,6 +47,7 @@ tags:
 | 1.14.0 | 2026-12-03 | PBI-029 | 生成AI運用時の7区分コミットタイミング・コミットメッセージ規約およびcommit-msgフック検証要件（REQ-FNC-009-AC04〜AC06）の追加（Approved） |
 | 1.15.0 | 2026-12-04 | PBI-030 | 24H365Dデーモンの既存PBI番号衝突による空完了防止（REQ-FNC-013-AC07）およびGUIカンバン作業中リアルタイム可視化（REQ-FNC-014-AC07）の追加（Approved） |
 | 1.16.0 | 2026-12-05 | PBI-031 | host-hybridモードactive_sessionsおよびDocker委譲dodの正当評価と自動隔離・監査証跡ログ三者整合要件（REQ-FNC-014-AC08）の追加（Approved） |
+| 1.17.0 | 2026-12-05 | PBI-032 | CLIエージェントプロバイダ別worker_commands正本化・トップレベル上書き同期ズレ防止要件（REQ-FNC-013-AC08）の追加（Approved） |
 
 # 2 業務要件
 
@@ -308,6 +309,7 @@ tags:
 | `REQ-FNC-013-AC05` | 常駐オーケストレーター実装および運用取扱説明書スライドの更新が完了した状態 | Dockerコンテナ内でビルド、PDF出力、自動テスト、および `verify_rtm.py` を実行 | ビルドエラー0件、取扱説明書PDFの正常出力、全テスト合格、トレーサビリティ断絶0件・構文違反0件で終了コード0となること |
 | `REQ-FNC-013-AC06` | `scripts/autonomous_config.json` に複数のCLIエージェントプロバイダ（Antigravity `agy`、Claude Code `claude`、GitHub Copilot `gh`、ローカル生成AI `ollama`）および `worker_commands`・`dod_commands` が設定された環境 | 本番モードで常駐オーケストレーターを実行 | 選択されたプロバイダのCLIコマンドおよび `dod_commands` が展開・実行され、CLIバイナリ未導入または非ゼロ終了時は空振り成功（`returncode: 0`）へフォールバックせず導入案内メッセージとともに対象Issueを `escalated_issues` に隔離すること |
 | `REQ-FNC-013-AC07` | PBIのYAML Frontmatterに `related_issue_numbers` 整数配列が定義され、過去の別Issue用完了済みPBIが `docs/backlog/done/` に存在する環境 | 常駐オーケストレーターが新規IssueのPBI採番・既存PBI照合・Stage B完了後検証を実行 | 3段階優先厳密一致判定により別Issue用PBIや汎用PBIへの誤一致を防止し、既存PBI衝突時は全バックログ既存最大連番+1を割り当て、本番モードで対象Issue専用完了済みPBIまたは新規成果物差分が確認できない空完了を `DOD_FAILED_SKIPPED` として遮断・隔離すること |
+| `REQ-FNC-013-AC08` | `scripts/autonomous_config.json` に組み込みCLIエージェントプロバイダ定義（`agent_providers`）およびユーザーカスタム上書き専用トップレベル `daemon.worker_commands`（既定 `{}`）が設定された環境 | デフォルトプロバイダ（`antigravity`）・他組み込みプロバイダ（`claude-code`, `github-copilot`, `local-llm`）・トップレベルカスタム上書き指定・設定ファイル不在フォールバックそれぞれで `resolve_worker_command_templates` を実行 | 既定時はプロバイダ別定義がトップレベル重複定義に上書きされず全組み込み4プロバイダで最新 `stage_a` 指示（`docs/backlog/todo/{pbi_id}_*.md`・`related_issue_numbers`・`'> 関連 GitHub Issue:'` 引用ブロック・`[A-Plan]`）および `stage_b` 指示（`[B1-Req]〜[B6-RTM]`）が展開され、JSONと `get_default_agent_providers()` が完全一致し、トップレベル明示指定時のみユーザーカスタム上書きが優先適用されること |
 
 ## 3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能
 | 項目 | 内容 |

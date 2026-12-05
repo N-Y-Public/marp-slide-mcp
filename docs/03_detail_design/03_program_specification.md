@@ -2,7 +2,7 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.15.0
+version: 1.16.0
 status: Approved
 date: 2026-12-05
 author: N-Y-Public
@@ -47,6 +47,7 @@ tags:
 | 1.13.0 | 2026-12-03 | PBI-029 | PRG-SKL-001への7区分コミットタイミング・コミットメッセージ規格およびcommit-msgフック検証論理の追加 |
 | 1.14.0 | 2026-12-04 | PBI-030 | PRG-AUT-003（FN-AUT-103〜106）・PRG-AUT-004（FN-AUT-107）・PRG-AUT-001・PRG-DOC-001へのPBI衝突防止、空完了遮断、工程チェックポイント保存およびSSEファイル更新検知仕様の反映（Approved） |
 | 1.15.0 | 2026-12-05 | PBI-031 | PRG-AUT-003（FN-AUT-108追加・FN-AUT-039/106更新）、PRG-AUT-004（FN-AUT-109/110追加・FN-AUT-008/010更新）、PRG-AUT-005（FN-AUT-011/012更新）、およびPRG-AUT-006（FN-AUT-069/078更新）へhost-hybrid整合・自動隔離連動仕様を反映（Approved） |
+| 1.16.0 | 2026-12-05 | PBI-032 | PRG-AUT-003（FN-AUT-023/FN-AUT-024/FN-AUT-028）へプロバイダ別worker_commands正本化・JSON完全同期・トップレベル上書き優先解決分岐を反映（Approved） |
 
 # 2 プログラム
 
@@ -2610,7 +2611,7 @@ tags:
 | `FN-AUT-023-OUT01` | 実行結果 | 返却値（`Dict[str, Dict[str, Any]]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.7.3 処理論理
-1. 入力パラメータ（なし）を受け取り、組み込みのCLIエージェントプロバイダ定義辞書を返す補助関数です。
+1. 入力パラメータ（なし）を受け取り、全組み込み非カスタム4プロバイダ（`antigravity`, `claude-code`, `github-copilot`, `local-llm`）および `custom` プロバイダの定義辞書を構築する。各組み込み非カスタムプロバイダの `stage_a` には `docs/backlog/todo/{pbi_id}_*.md` 起票・`related_issue_numbers: [{issue_number}]` 付与・`'> 関連 GitHub Issue:'` 引用ブロック付与・`[A-Plan]docs: ...` コミット指示を定義し、`stage_b` には `[B1-Req]〜[B6-RTM]` 指示を定義して `scripts/autonomous_config.json` と完全一致させる。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.91 INT-AUT-019 getDefaultAgentProviders|INT-AUT-019]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.9.7.4 異常系
@@ -2636,7 +2637,7 @@ tags:
 | `FN-AUT-024-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.8.3 処理論理
-1. 入力パラメータ（`repo_root`）を受け取り、自律開発設定ファイル（autonomous_config.json）を読み込む補助関数です。
+1. 入力パラメータ（`repo_root`）を受け取り、`scripts/autonomous_config.json` が存在する場合はUTF-8で読み込んでJSONパースした辞書を返却する。ファイル不在時は `get_default_agent_providers()` を用いたフォールバック辞書を構築し、トップレベル `daemon.worker_commands` を空辞書 `{}`（ユーザーカスタム上書き専用）として生成する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.92 INT-AUT-020 loadAutonomousConfig|INT-AUT-020]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.9.8.4 異常系
@@ -2744,8 +2745,10 @@ tags:
 | `FN-AUT-028-OUT01` | 実行結果 | 返却値（`Dict[str, str]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.12.3 処理論理
-1. 入力パラメータ（`repo_root`, `agent_provider`）を受け取り、設定ファイルと選択されたプロバイダから各ステージのワーカーコマンドテンプレート辞書を解決する関数です。
-2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.96 INT-AUT-024 resolveWorkerCommandTemplates|INT-AUT-024]] の仕様に沿って呼び出し元へ返却する。
+1. 入力パラメータ（`repo_root`, `agent_provider`）を受け取り、`load_autonomous_config` と `get_default_agent_providers` をマージして対象プロバイダ固有定義（`provider_cmds`）およびトップレベル `daemon.worker_commands`（`top_cmds`）を抽出する。
+2. `active_provider != cfg_default_provider` かつ `provider_cmds` が非空の場合は `top_cmds` をベースに `provider_cmds` を上書きしてプロバイダ固有定義を優先する。
+3. `active_provider == cfg_default_provider` または `provider_cmds` が空（`custom` プロバイダ）の場合は `provider_cmds` をベースに `top_cmds`（ユーザーカスタム上書き）を上書きして返却する。既定時は `top_cmds` が `{}` のためプロバイダ別定義がそのまま展開され、部分指定時は未指定キー（`review_gate`）が `provider_cmds` から補完される。
+4. 処理結果を内部インターフェース [[02_internal_interface_specification#2.96 INT-AUT-024 resolveWorkerCommandTemplates|INT-AUT-024]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.9.12.4 異常系
 | 条件 | エラーコード | 動作 |
