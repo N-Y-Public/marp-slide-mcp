@@ -2,7 +2,7 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.9.0
+version: 1.10.0
 status: Approved
 date: 2026-12-05
 author: N-Y-Public
@@ -39,6 +39,7 @@ tags:
 | 1.7.0 | 2026-12-04 | PBI-030 | PBI関連Issue抽出（INT-AUT-103）、衝突回避採番（INT-AUT-104）、Stage B完了検証（INT-AUT-105）、チェックポイント原子的保存（INT-AUT-106）、および状態ファイル更新署名取得（INT-AUT-107）の内部I/Fを追加（Approved） |
 | 1.8.0 | 2026-12-05 | PBI-031 | Docker委譲DoD環境解決（INT-AUT-108）、実効サンドボックスポリシー解決（INT-AUT-109）、自動隔離・監査ログ連動（INT-AUT-110）の追加およびINT-AUT-006/INT-AUT-062/INT-AUT-106の更新（Approved） |
 | 1.9.0 | 2026-12-05 | PBI-032 | INT-AUT-019・INT-AUT-020・INT-AUT-024のプロバイダ別worker_commands正本化およびトップレベル上書き仕様を明文化（Approved） |
+| 1.10.0 | 2026-12-05 | PBI-033 | リポジトリ相対設定パス安全解決I/F（INT-AUT-111）を追加し、INT-AUT-009・INT-AUT-034・INT-AUT-035の設定ファイル基準パス解決およびパストラバーサル遮断仕様を更新（Approved） |
 
 # 2 内部インターフェース
 
@@ -2155,7 +2156,7 @@ tags:
 | 上位ID | `MOD-AUT-001` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | CLIエントリポイント関数です |
+| 目的 | CLIエントリポイント関数です（`run-daemon` サブコマンドでは `--state-json` 省略時に `daemon.state_file_path` 設定を安全解決する） |
 | 提供元 | `MOD-AUT-001` (`scripts/autonomous_dev_loop.py`) |
 | 利用元 | `MOD-AUT-001` |
 
@@ -2173,6 +2174,7 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | サブコマンド実行失敗時 | `ERR-SYS-999` |
+| 設定パスがリポジトリルート外へ脱出している場合 | `ERR-VAL-006` |
 
 ## 2.84 INT-AUT-012 collectBacklogSummary
 | 項目 | 内容 |
@@ -2813,7 +2815,7 @@ tags:
 | 上位ID | `MOD-AUT-001` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | PRテンプレート（.github/pull_request_template.md）準拠のPRドラフトMarkdownを生成する補助関数です |
+| 目的 | `scripts/autonomous_config.json` の `daemon.pr_drafts_dir`（既定 `docs/reports/pr_drafts`）を安全解決し、PRテンプレート（`.github/pull_request_template.md`）準拠のPRドラフトMarkdownを生成する補助関数です |
 | 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
 | 利用元 | `MOD-AUT-001` |
 
@@ -2834,6 +2836,7 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | PRドラフト書込失敗時 | `ERR-SYS-001` |
+| 設定パスがリポジトリルート外へ脱出している場合 | `ERR-VAL-006` |
 
 ## 2.109 INT-AUT-038 runMasterOrchestratorDaemon
 | 項目 | 内容 |
@@ -2876,7 +2879,7 @@ tags:
 | 上位ID | `MOD-AUT-001` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | CLIエントリポイント関数です |
+| 目的 | CLIエントリポイント関数です（`--state-json` 省略時は `daemon.state_file_path` 設定を安全解決する） |
 | 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
 | 利用元 | `MOD-AUT-001` |
 
@@ -2894,6 +2897,7 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | デーモンCLI起動失敗時 | `ERR-SYS-999` |
+| 設定パスがリポジトリルート外へ脱出している場合 | `ERR-VAL-006` |
 
 ## 2.111 INT-AUT-039 notifySseSubscribers
 | 項目 | 内容 |
@@ -4789,3 +4793,30 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | 隔離状態永続化失敗または境界逸脱検知時 | `ERR-ENV-005` |
+
+## 2.184 INT-AUT-111 resolveConfiguredRepoPath
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 設定ファイルの相対パス（`daemon.state_file_path` / `daemon.pr_drafts_dir`）をリポジトリルート配下へ安全に解決し、絶対パスおよびリポジトリ外脱出パスを `ValueError` で遮断する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.184.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-111-IN01` | repo_rootパラメータ | リポジトリルートパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-111-IN02` | configured_pathパラメータ | 設定ファイル由来の相対パス文字列（未指定時は既定値を使用） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-111-IN03` | default_rel_pathパラメータ | 既定相対パス文字列 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.184.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-111-OUT01` | 解決済みリポジトリ内パス | `repo_root.resolve()` 配下に検証された `Path` オブジェクト | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.184.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 絶対パス指定またはリポジトリルート外へのパストラバーサル検知時 | `ERR-VAL-006` |

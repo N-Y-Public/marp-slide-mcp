@@ -66,6 +66,10 @@ __pycache__/
 .docker/
 docker-data/
 
-# Autonomous GUI daemon runtime lock and stop signal files
+# Autonomous daemon runtime state, temp files, lock/signal, and generated PR drafts
+docs/reports/daemon_state.json
+docs/reports/.tmp_*.json
 docs/reports/daemon.pid.json
 docs/reports/daemon.stop.signal
+docs/reports/pr_drafts/*.md
+!docs/reports/pr_drafts/.gitkeep

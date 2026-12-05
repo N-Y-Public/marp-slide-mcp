@@ -2,7 +2,7 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.16.0
+version: 1.17.0
 status: Approved
 date: 2026-12-05
 author: N-Y-Public
@@ -48,6 +48,7 @@ tags:
 | 1.14.0 | 2026-12-04 | PBI-030 | PRG-AUT-003（FN-AUT-103〜106）・PRG-AUT-004（FN-AUT-107）・PRG-AUT-001・PRG-DOC-001へのPBI衝突防止、空完了遮断、工程チェックポイント保存およびSSEファイル更新検知仕様の反映（Approved） |
 | 1.15.0 | 2026-12-05 | PBI-031 | PRG-AUT-003（FN-AUT-108追加・FN-AUT-039/106更新）、PRG-AUT-004（FN-AUT-109/110追加・FN-AUT-008/010更新）、PRG-AUT-005（FN-AUT-011/012更新）、およびPRG-AUT-006（FN-AUT-069/078更新）へhost-hybrid整合・自動隔離連動仕様を反映（Approved） |
 | 1.16.0 | 2026-12-05 | PBI-032 | PRG-AUT-003（FN-AUT-023/FN-AUT-024/FN-AUT-028）へプロバイダ別worker_commands正本化・JSON完全同期・トップレベル上書き優先解決分岐を反映（Approved） |
+| 1.17.0 | 2026-12-05 | PBI-033 | PRG-AUT-003（FN-AUT-111追加・FN-AUT-007/FN-AUT-038/FN-AUT-040更新）およびPRG-AUT-001（FN-AUT-015更新）へ設定パス安全解決と非Git追跡ランタイム生成物ポリシーを反映（Approved） |
 
 # 2 プログラム
 
@@ -2262,13 +2263,14 @@ tags:
 | `FN-AUT-015-OUT01` | 実行結果 | 返却値（`int` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.7.6.3 処理論理
-1. 入力パラメータ（`argv`）を受け取り、CLIエントリポイント関数です。
+1. 入力パラメータ（`argv`）を受け取り、CLIエントリポイント関数です。`run-daemon` サブコマンドにおいて `--state-json` が省略された場合は `load_autonomous_config(repo_root)` から `daemon.state_file_path` を取得し、`resolve_configured_repo_path`（`FN-AUT-111`）で安全解決した状態ファイルパスを渡す。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.83 INT-AUT-009 autonomousDevLoopMain|INT-AUT-009]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.7.6.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | サブコマンド実行失敗時 | `ERR-SYS-999` | 例外送出または異常ステータス返却により呼び出し元へ通知する |
+| 設定パスがリポジトリルート外へ脱出している場合 | `ERR-VAL-006` | ValueErrorを送出してリポジトリ外書き込みを遮断する |
 ## 2.8 PRG-AUT-002 日報・週報テンプレート生成ツール
 | 項目 | 内容 |
 | :--- | :--- |
@@ -2505,6 +2507,7 @@ tags:
 6. 審査結果が `REJECT` の場合は最大リトライ回数（2回）まで Stage A を再実行し、超過時または `ESCALATE` 時は当該Issueを `escalated_issues` に記録して `active_sessions` と `in_progress_issues` をクリア保存した上で次サイクルで別Issueへ自動遷移する。
 7. 審査結果が `PASS` の場合は、設定ファイルから解決した `stage_b` ワーカーコマンドテンプレートを渡して Stage B ワーカーを新規セッションで起動し、本番モード時は `verifyStageBCompletion`（`FN-AUT-105`）で対象Issue専用完了済みPBIと成果物差分を確認して空完了を遮断した上で、設定ファイルの `dod_commands`（ビルド・テスト・`verify_rtm.py`）および `verify_github_identity_gate` を実行する。
 8. DoD 合格時は `.github/pull_request_template.md` 準拠のPRドラフトを生成して当該Issueを `completed_issues` に記録し、停止せず次の未対応Issueのサイクルへ遷移する。
+9. `state_json_path` 不在時は例外なく空状態辞書から `normalize_daemon_state({})` で初期化し、初回保存時に親ディレクトリを含めて原子的生成する。また `state_json_path` 未指定時の `stop_signal_path` 解決も `daemon.state_file_path` 設定親ディレクトリ基準で行う。
 
 #### 2.9.3.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -3024,13 +3027,14 @@ tags:
 | `FN-AUT-038-OUT01` | 実行結果 | 返却値（`str` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.22.3 処理論理
-1. 入力パラメータ（`repo_root`, `issue_info`, `pbi_id`, `pbi_rel_path`）を受け取り、PRテンプレート（.github/pull_request_template.md）準拠のPRドラフトMarkdownを生成する補助関数です。
+1. 入力パラメータ（`repo_root`, `issue_info`, `pbi_id`, `pbi_rel_path`）を受け取り、`load_autonomous_config(repo_root)` から `daemon.pr_drafts_dir`（既定 `"docs/reports/pr_drafts"`）を取得し、`resolve_configured_repo_path`（`FN-AUT-111`）で安全解決したディレクトリへ `PR_issue_{issue_num}_{pbi_id}.md` を出力し、`repo_root.resolve()` 基準の POSIX 相対パスを返却する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.108 INT-AUT-034 generatePrDraftFile|INT-AUT-034]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.9.22.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | PRドラフト書込失敗時 | `ERR-SYS-001` | 例外送出または異常ステータス返却により呼び出し元へ通知する |
+| 設定パスがリポジトリルート外へ脱出している場合 | `ERR-VAL-006` | ValueErrorを送出してリポジトリ外書き込みを遮断する |
 
 ### 2.9.23 FN-AUT-039 executeMasterDaemonCycle
 | 項目 | 内容 |
@@ -3087,13 +3091,14 @@ tags:
 | `FN-AUT-040-OUT01` | 実行結果 | 返却値（`int` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.24.3 処理論理
-1. 入力パラメータ（`argv`）を受け取り、CLIエントリポイント関数です。
+1. 入力パラメータ（`argv`）を受け取り、CLIエントリポイント関数です。`--state-json` 省略時は `load_autonomous_config(repo_root)` から `daemon.state_file_path`（既定 `"docs/reports/daemon_state.json"`）を取得し、`resolve_configured_repo_path`（`FN-AUT-111`）で安全解決する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.110 INT-AUT-035 autonomousDaemonMain|INT-AUT-035]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.9.24.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | デーモンCLI起動失敗時 | `ERR-SYS-999` | 例外送出または異常ステータス返却により呼び出し元へ通知する |
+| 設定パスがリポジトリルート外へ脱出している場合 | `ERR-VAL-006` | ValueErrorを送出してリポジトリ外書き込みを遮断する |
 
 ### 2.9.25 FN-AUT-103 extractPbiIssueNumbers
 | 項目 | 内容 |
@@ -3234,6 +3239,36 @@ tags:
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | コマンド探索例外発生時 | `ERR-SYS-999` | `base_env_type` を返却して安全継続する |
+
+### 2.9.30 FN-AUT-111 resolveConfiguredRepoPath
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.30.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-111-IN01` | repo_rootパラメータ | リポジトリルートパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-AUT-111-IN02` | configured_pathパラメータ | 設定ファイル由来の相対パス文字列（未指定時は既定値を使用） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-AUT-111-IN03` | default_rel_pathパラメータ | 既定相対パス文字列 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.9.30.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-111-OUT01` | 解決済みリポジトリ内パス | `repo_root.resolve()` 配下に検証された `Path` オブジェクト | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.9.30.3 処理論理
+1. `repo_root.resolve()` を基準ディレクトリとし、`configured_path` が空または未指定の場合は `default_rel_path` を採用する。
+2. 候補パスが絶対パスの場合は `ERR-VAL-006` として `ValueError` を送出する。
+3. `(resolved_root / candidate_path).resolve()` が `resolved_root` 配下（`is_relative_to(resolved_root)`）であることを検証し、リポジトリ外脱出時は `ERR-VAL-006` として `ValueError` を送出する。
+4. 検証を通過した解決済み `Path` を [[02_internal_interface_specification#2.184 INT-AUT-111 resolveConfiguredRepoPath|INT-AUT-111]] に従い返却する。
+
+#### 2.9.30.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 絶対パス指定またはリポジトリルート外へのパストラバーサル検知時 | `ERR-VAL-006` | ValueErrorを送出してリポジトリ外アクセスを遮断する |
 ## 2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー
 | 項目 | 内容 |
 | :--- | :--- |

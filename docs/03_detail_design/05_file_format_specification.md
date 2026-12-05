@@ -2,7 +2,7 @@
 id: DOC-DD-005
 title: ファイル形式仕様書
 doc_type: detail_design
-version: 1.6.0
+version: 1.7.0
 status: Approved
 date: 2026-12-05
 author: N-Y-Public
@@ -34,6 +34,7 @@ tags:
 | 1.4.0 | 2026-11-29 | PBI-027 | `DAT-FIL-005` へのGUI・マルチリポジトリ・環境監視設定追加、`DAT-FIL-006` 週報コメント欄拡張、および `DAT-FIL-007` 追加（Approved） |
 | 1.5.0 | 2026-12-02 | PBI-028 | Web App Manifest（DAT-FIL-008）およびデーモンPID排他ロックファイル（DAT-FIL-009）の追加（Approved） |
 | 1.6.0 | 2026-12-05 | PBI-032 | DAT-FIL-005-F04においてagent_providers.*.worker_commandsを正本としトップレベルdaemon.worker_commandsの既定値を空オブジェクト{}（ユーザーカスタム上書き専用）へ明確化（Approved） |
+| 1.7.0 | 2026-12-05 | PBI-033 | DAT-FIL-005-F04へ設定パス安全解決要件を明記し、DAT-FIL-007へdaemon_state.json・.tmp_*.json・pr_drafts/*.mdの非Git追跡ランタイム生成物ポリシーおよび不在時自動初期化仕様を追記（Approved） |
 
 # 2 ファイル形式
 
@@ -159,7 +160,7 @@ size: 4:3
 | `DAT-FIL-005-F01` | 日報設定 | `daily_report` | `object` | — | スケジュール配列（`07:30`, `11:50`, `18:00`）とテンプレートパス | なし | 必須 |
 | `DAT-FIL-005-F02` | 週報設定 | `weekly_report` | `object` | — | 曜日（`WED`）、時刻（`16:00`）、テンプレートパス | なし | 必須 |
 | `DAT-FIL-005-F03` | マルチエージェント審査設定 | `multi_agent_gate` | `object` | — | 別エージェント審査強制フラグおよび最大リトライ回数 | なし | 必須 |
-| `DAT-FIL-005-F04` | 常駐デーモン設定 | `daemon` | `object` | — | ポーリング間隔秒数、状態ファイルパス、CLIエージェントプロバイダ定義（`active_agent_provider`, `agent_providers`）、ユーザーカスタム上書き専用ワーカーコマンド辞書（`worker_commands`, 既定 `{}`）、DoD検証コマンド配列 | なし | 任意 |
+| `DAT-FIL-005-F04` | 常駐デーモン設定 | `daemon` | `object` | — | ポーリング間隔秒数、状態ファイルパス（`state_file_path`、リポジトリ内相対パスのみ許可）、PRドラフト出力先（`pr_drafts_dir`、リポジトリ内相対パスのみ許可）、CLIエージェントプロバイダ定義（`active_agent_provider`, `agent_providers`）、ユーザーカスタム上書き専用ワーカーコマンド辞書（`worker_commands`, 既定 `{}`）、DoD検証コマンド配列 | なし | 任意 |
 | `DAT-FIL-005-F05` | GUIサーバー設定 | `gui_server` | `object` | — | `bind_host`（既定 `127.0.0.1`）、`port`（既定 `8787`）、`allowed_origins`、`sse_heartbeat_sec` | なし | 任意 |
 | `DAT-FIL-005-F06` | マルチリポジトリ設定配列 | `repositories` | `object[]` | 0〜50 | `repo_id`、`github_repo`、`enabled`、`max_concurrent_issues`、`active_agent_provider`、`env_policy` の定義配列 | なし | 任意 |
 | `DAT-FIL-005-F07` | 実行環境隔離監視設定 | `sandbox_monitor` | `object` | — | `auto_quarantine_on_escape`（既定 `true`）、`allow_host_local_mode`、`audit_log_max_lines` | なし | 任意 |
@@ -216,6 +217,8 @@ generated_by: "report-generator-agent"
 ```
 
 ## 2.7 DAT-FIL-007 DaemonTelemetryStateFile
+> 本ファイル（`docs/reports/daemon_state.json`）、原子的書き込み一時ファイル（`docs/reports/.tmp_*.json`）、および自動生成PRドラフト（`docs/reports/pr_drafts/*.md`）は `.gitignore` 除外対象のランタイム生成物（Git非追跡）であり、クリーンチェックアウト直後の不在状態から実行時に親ディレクトリを含めて自動初期化・生成される。
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | なし |

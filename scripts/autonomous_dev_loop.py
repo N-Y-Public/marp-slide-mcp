@@ -687,8 +687,8 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     # run-daemon コマンドの処理です
     if args.command == "run-daemon":
-        # 同一ディレクトリの常駐デーモン関数を動的にインポートします
-        from autonomous_daemon import run_master_orchestrator_daemon
+        # 同一ディレクトリの常駐デーモン関数群を動的にインポートします
+        from autonomous_daemon import load_autonomous_config, resolve_configured_repo_path, run_master_orchestrator_daemon
         # リポジトリルートを絶対パスへ解決します
         repo_root = args.repo_root.resolve()
         # --issues-json が指定され実在すれば読み込み、未指定時はNone（GitHub自動取得）とします
@@ -697,8 +697,19 @@ def main(argv: Optional[List[str]] = None) -> int:
             if (args.issues_json and args.issues_json.is_file())
             else None
         )
-        # 状態ファイルパスを決定します
-        state_path = args.state_json or (repo_root / "docs" / "reports" / "daemon_state.json")
+        # 引数で明示指定された場合はそのまま使用し、未指定時は設定ファイルから安全解決します
+        if args.state_json is not None:
+            # CLI引数で指定された状態ファイルパスを設定します
+            state_path = args.state_json
+        else:
+            # 設定ファイルを読み込んで状態ファイルパスを安全解決します
+            cfg = load_autonomous_config(repo_root)
+            # daemon.state_file_path をリポジトリルート配下へ検証解決します
+            state_path = resolve_configured_repo_path(
+                repo_root,
+                cfg.get("daemon", {}).get("state_file_path"),
+                "docs/reports/daemon_state.json",
+            )
         # 最大反復回数を決定します
         max_iter = 1 if args.once else args.max_iterations
         # 常駐デーモンを実行します

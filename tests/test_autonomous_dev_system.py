@@ -12,6 +12,10 @@
 # ---------------------------------------------------------------------------
 # 標準ライブラリのインポート
 # ---------------------------------------------------------------------------
+# 標準出力の抑制用モジュールをインポートします
+import contextlib
+# 文字列ストリーム用モジュールをインポートします
+import io
 # 日時およびタイムゾーン生成用モジュールをインポートします
 from datetime import datetime, timedelta, timezone
 # 動的モジュールロード用標準ライブラリをインポートします
@@ -60,6 +64,8 @@ from autonomous_daemon import (  # noqa: E402
     extract_pbi_issue_numbers,
     # GitHub REST APIからのOpen Issue自動取得関数です
     fetch_open_issues_from_github,
+    # PRドラフト生成関数です
+    generate_pr_draft_file,
     # 組み込みCLIエージェントプロバイダ定義取得関数です
     get_default_agent_providers,
     # 自律開発設定JSON読み込み関数です
@@ -68,12 +74,16 @@ from autonomous_daemon import (  # noqa: E402
     resolve_agent_cli_executable,
     # Antigravity CLI実行ファイル解決関数です
     resolve_agy_executable,
+    # リポジトリ内設定パス安全解決関数です
+    resolve_configured_repo_path,
     # プロバイダ別ワーカーコマンド解決関数です
     resolve_worker_command_templates,
     # 設定DoDコマンド順次実行関数です
     run_configured_dod_commands,
     # 常駐オーケストレーターデーモンメインループ関数です
     run_master_orchestrator_daemon,
+    # 常駐デーモンCLIエントリポイントです
+    main as autonomous_daemon_main,
     # 本番モードStage B完了検証関数です
     verify_stage_b_completion,
 )
@@ -83,6 +93,8 @@ from autonomous_dev_loop import (  # noqa: E402
     apply_maintainer_feedback,
     # Stage A→Bゲート審査関数です
     evaluate_stage_a_to_b_gate,
+    # 自律開発オーケストレーターCLIエントリポイントです
+    main as autonomous_dev_loop_main,
     # 優先Issue選定関数です
     select_next_priority_issue,
     # GitHub事前アカウント検証ゲート関数です
@@ -1869,6 +1881,267 @@ class TestProviderConfigExactSyncAndCompliance(unittest.TestCase):
                 f"Host path found in {rel_path}",
             )
             # ハングル文字が混入していないことを検証します
+            self.assertIsNone(hangul_re.search(content), f"Hangul found in {rel_path}")
+
+
+# @test TEST-UT-017
+# 設定ファイル由来のパス安全解決・カスタム出力先反映・リポジトリ外脱出遮断の単体テストクラスです
+class TestConfiguredRuntimePathResolutionAndGuard(unittest.TestCase):
+    # AC-4: resolve_configured_repo_path、generate_pr_draft_file、およびCLIエントリポイントのパス解決と脱出遮断を検証します
+    def test_configured_path_resolution_custom_output_and_traversal_guard(self) -> None:
+        # 一時リポジトリを作成してカスタム設定と脱出設定の双方を検証します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートパスを取得します
+            tmp_root = Path(tmp_dir)
+            # scriptsディレクトリを作成します
+            (tmp_root / "scripts").mkdir(parents=True, exist_ok=True)
+            # テンプレートディレクトリを作成します
+            (tmp_root / "docs" / "templates").mkdir(parents=True, exist_ok=True)
+            # 日報・週報テンプレートを複製します
+            for tpl_name in ("tpl_96_daily_report.md", "tpl_97_weekly_report.md"):
+                # テンプレート本文を書き出します
+                (tmp_root / "docs" / "templates" / tpl_name).write_text(
+                    (REPO_ROOT / "docs" / "templates" / tpl_name).read_text(encoding="utf-8"),
+                    encoding="utf-8",
+                )
+
+            # 1. resolve_configured_repo_path の既定値フォールバックとカスタム相対パス解決を検証します
+            default_resolved = resolve_configured_repo_path(tmp_root, None, "docs/reports/daemon_state.json")
+            # 既定相対パスがリポジトリルート配下へ解決されることを確認します
+            self.assertEqual(default_resolved, (tmp_root / "docs" / "reports" / "daemon_state.json").resolve())
+            # カスタム相対パスの解決結果を取得します
+            custom_resolved = resolve_configured_repo_path(tmp_root, "custom_out/state.json", "docs/reports/daemon_state.json")
+            # カスタム相対パスが期待通りに解決されることを確認します
+            self.assertEqual(custom_resolved, (tmp_root / "custom_out" / "state.json").resolve())
+
+            # 2. 絶対パス指定およびリポジトリ外脱出パスが ValueError で遮断されることを検証します
+            abs_probe = str((tmp_root / "abs_state.json").resolve())
+            # 絶対パス投入時に ValueError が送出されることを確認します
+            with self.assertRaises(ValueError):
+                # 絶対パスを投入します
+                resolve_configured_repo_path(tmp_root, abs_probe, "docs/reports/daemon_state.json")
+            # 相対パストラバーサル投入時に ValueError が送出されることを確認します
+            with self.assertRaises(ValueError):
+                # 親ディレクトリ脱出パスを投入します
+                resolve_configured_repo_path(tmp_root, "../outside_state.json", "docs/reports/daemon_state.json")
+
+            # 3. 有効なカスタム相対パス設定で PR ドラフトと状態ファイルが設定先へ生成されることを検証します
+            cfg = json.loads((REPO_ROOT / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"))
+            # PRドラフト出力先をカスタム相対パスへ設定します
+            cfg["daemon"]["pr_drafts_dir"] = "custom_out/pr_drafts"
+            # 状態ファイル出力先をカスタム相対パスへ設定します
+            cfg["daemon"]["state_file_path"] = "custom_out/state.json"
+            # 設定JSONを書き出します
+            (tmp_root / "scripts" / "autonomous_config.json").write_text(
+                json.dumps(cfg, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            # generate_pr_draft_file がカスタム出力先へ生成することを検証します
+            pr_rel = generate_pr_draft_file(
+                repo_root=tmp_root,
+                issue_info={"issue_number": 40, "title": "fix: custom path"},
+                pbi_id="PBI-033",
+                pbi_rel_path="docs/backlog/done/PBI-033_prevent_daemon_runtime_git_pollution.md",
+            )
+            # 返却相対パスがカスタムディレクトリ配下であることを確認します
+            self.assertEqual(pr_rel, "custom_out/pr_drafts/PR_issue_40_PBI-033.md")
+            # 実ファイルが存在することを確認します
+            self.assertTrue((tmp_root / pr_rel).is_file())
+
+            # autonomous_daemon.main が --state-json 省略時に設定パスへ出力することを検証します
+            with contextlib.redirect_stdout(io.StringIO()):
+                # 1サイクルのみオフライン実行します
+                rc_daemon = autonomous_daemon_main(["--repo-root", str(tmp_root), "--no-github-fetch", "--once", "--quiet"])
+            # 正常終了コードを確認します
+            self.assertEqual(rc_daemon, 0)
+            # カスタム状態ファイルが生成されたことを確認します
+            custom_state_file = tmp_root / "custom_out" / "state.json"
+            # ファイル実在を確認します
+            self.assertTrue(custom_state_file.is_file())
+            # run-daemon 側の検証用に一旦削除します
+            custom_state_file.unlink()
+
+            # autonomous_dev_loop.main (run-daemon) も --state-json 省略時に設定パスへ出力することを検証します
+            with contextlib.redirect_stdout(io.StringIO()):
+                # run-daemon サブコマンドを実行します
+                rc_loop = autonomous_dev_loop_main(
+                    ["run-daemon", "--repo-root", str(tmp_root), "--no-github-fetch", "--once", "--quiet"]
+                )
+            # 正常終了コードを確認します
+            self.assertEqual(rc_loop, 0)
+            # カスタム状態ファイルが再生成されたことを確認します
+            self.assertTrue(custom_state_file.is_file())
+
+            # 4. リポジトリ外脱出パス設定時は全関数・CLIが ValueError で遮断し外部へ書き込まないことを検証します
+            cfg["daemon"]["pr_drafts_dir"] = "../outside_pr_drafts"
+            # 状態ファイルにも脱出パスを設定します
+            cfg["daemon"]["state_file_path"] = "../outside_state.json"
+            # 異常設定JSONを書き出します
+            (tmp_root / "scripts" / "autonomous_config.json").write_text(
+                json.dumps(cfg, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            # generate_pr_draft_file の脱出遮断を検証します
+            with self.assertRaises(ValueError):
+                # 脱出設定でPRドラフト生成を試みます
+                generate_pr_draft_file(
+                    repo_root=tmp_root,
+                    issue_info={"issue_number": 40, "title": "fix: escape"},
+                    pbi_id="PBI-033",
+                    pbi_rel_path="docs/backlog/done/PBI-033_prevent_daemon_runtime_git_pollution.md",
+                )
+            # autonomous_daemon.main の脱出遮断を検証します
+            with self.assertRaises(ValueError):
+                # 脱出設定でデーモンCLI起動を試みます
+                autonomous_daemon_main(["--repo-root", str(tmp_root), "--no-github-fetch", "--once", "--quiet"])
+            # autonomous_dev_loop.main (run-daemon) の脱出遮断を検証します
+            with self.assertRaises(ValueError):
+                # 脱出設定で run-daemon CLI起動を試みます
+                autonomous_dev_loop_main(
+                    ["run-daemon", "--repo-root", str(tmp_root), "--no-github-fetch", "--once", "--quiet"]
+                )
+            # リポジトリ親ディレクトリに脱出ファイルが生成されていないことを確認します
+            self.assertFalse((tmp_root.parent / "outside_state.json").exists())
+            # リポジトリ親ディレクトリに脱出PRディレクトリが生成されていないことを確認します
+            self.assertFalse((tmp_root.parent / "outside_pr_drafts").exists())
+
+
+# @test TEST-ST-025
+# デーモン実行時生成物のGit非汚染化・追跡除外状態・Q-09準拠の総合テストクラスです
+class TestRuntimeArtifactsGitNonPollutionSystem(unittest.TestCase):
+    # AC-1, AC-2, AC-5: 実リポジトリの除外設定・追跡状態と一時Gitリポジトリでの作業ツリー非汚染を検証します
+    def test_runtime_artifacts_excluded_and_git_working_tree_stays_clean(self) -> None:
+        # 1. 実リポジトリの .gitignore に必須のランタイム除外ルールが含まれることを検証します
+        gitignore_text = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
+        # 状態ファイル除外ルールを確認します
+        self.assertIn("docs/reports/daemon_state.json", gitignore_text)
+        # 一時JSON除外ルールを確認します
+        self.assertIn("docs/reports/.tmp_*.json", gitignore_text)
+        # PRドラフト除外ルールを確認します
+        self.assertIn("docs/reports/pr_drafts/*.md", gitignore_text)
+        # .gitkeep 保持ルールを確認します
+        self.assertIn("!docs/reports/pr_drafts/.gitkeep", gitignore_text)
+
+        # 2. 実リポジトリでランタイム生成物が未追跡であり、.gitkeep のみが追跡されていることを検証します
+        ls_proc = subprocess.run(
+            ["git", "-c", "safe.directory=*", "ls-files", "docs/reports/daemon_state.json", "docs/reports/pr_drafts"],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        # 追跡ファイル一覧を行配列として取得します
+        tracked_files = [line.strip() for line in ls_proc.stdout.splitlines() if line.strip()]
+        # daemon_state.json が追跡対象に含まれないことを確認します
+        self.assertNotIn("docs/reports/daemon_state.json", tracked_files)
+        # PR_issue_*.md が追跡対象に含まれないことを確認します
+        self.assertFalse(any("PR_issue_" in item for item in tracked_files))
+        # .gitkeep が追跡されていることを確認します
+        self.assertIn("docs/reports/pr_drafts/.gitkeep", tracked_files)
+
+        # 3. 本リポジトリの .gitignore を適用した一時Gitリポジトリでデーモン1サイクル実行後の非汚染を検証します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートパスを取得します
+            tmp_root = Path(tmp_dir)
+            # 必要ディレクトリを作成します
+            (tmp_root / "scripts").mkdir(parents=True, exist_ok=True)
+            # テンプレートディレクトリを作成します
+            (tmp_root / "docs" / "templates").mkdir(parents=True, exist_ok=True)
+            # バックログディレクトリを作成します
+            (tmp_root / "docs" / "backlog" / "todo").mkdir(parents=True, exist_ok=True)
+            # 進行中バックログディレクトリを作成します
+            (tmp_root / "docs" / "backlog" / "in_progress").mkdir(parents=True, exist_ok=True)
+            # 完了バックログディレクトリを作成します
+            (tmp_root / "docs" / "backlog" / "done").mkdir(parents=True, exist_ok=True)
+            # PRドラフトディレクトリを作成します
+            (tmp_root / "docs" / "reports" / "pr_drafts").mkdir(parents=True, exist_ok=True)
+
+            # 実リポジトリの .gitignore をそのまま複製します
+            (tmp_root / ".gitignore").write_text(gitignore_text, encoding="utf-8")
+            # 実リポジトリの autonomous_config.json を複製します
+            (tmp_root / "scripts" / "autonomous_config.json").write_text(
+                (REPO_ROOT / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            # 日報・週報テンプレートを複製します
+            for tpl_name in ("tpl_96_daily_report.md", "tpl_97_weekly_report.md"):
+                # テンプレート本文を書き出します
+                (tmp_root / "docs" / "templates" / tpl_name).write_text(
+                    (REPO_ROOT / "docs" / "templates" / tpl_name).read_text(encoding="utf-8"),
+                    encoding="utf-8",
+                )
+            # .gitkeep のみを配置し、daemon_state.json と PR_issue_*.md は不在の初期状態にします
+            (tmp_root / "docs" / "reports" / "pr_drafts" / ".gitkeep").write_text("", encoding="utf-8")
+
+            # 一時Gitリポジトリを初期化して初期コミットを作成します
+            subprocess.run(["git", "init"], cwd=str(tmp_root), check=True, capture_output=True)
+            # Gitユーザー名を設定します
+            subprocess.run(["git", "config", "user.name", "N-Y-Public"], cwd=str(tmp_root), check=True, capture_output=True)
+            # Gitメールアドレスを設定します
+            subprocess.run(
+                ["git", "config", "user.email", "330902043+N-Y-Public@users.noreply.github.com"],
+                cwd=str(tmp_root),
+                check=True,
+                capture_output=True,
+            )
+            # 初期ファイルをステージングします
+            subprocess.run(["git", "add", "."], cwd=str(tmp_root), check=True, capture_output=True)
+            # 初期コミットを作成します
+            subprocess.run(["git", "commit", "-m", "init"], cwd=str(tmp_root), check=True, capture_output=True)
+
+            # 状態ファイル出力先を定義します
+            state_json = tmp_root / "docs" / "reports" / "daemon_state.json"
+            # 非定刻の疑似JST時刻（10:00）を指定して1サイクル実行します
+            summary = run_master_orchestrator_daemon(
+                repo_root=tmp_root,
+                issues=[{"number": 40, "title": "fix: runtime cleanup", "state": "open", "labels": ["bug"], "blocked_by": []}],
+                state_json_path=state_json,
+                max_iterations=1,
+                now_jst_provider=lambda _idx: datetime(2026, 12, 5, 10, 0, tzinfo=JST),
+                fetch_github_issues=False,
+                allow_builtin_fallback=True,
+                verbose=False,
+            )
+            # 1サイクルが正常完了したことを確認します
+            self.assertEqual(summary["completed_issues"], [40])
+            # ローカルへ daemon_state.json が生成されていることを確認します
+            self.assertTrue(state_json.is_file())
+            # ローカルへ PR_issue_40_*.md が生成されていることを確認します
+            pr_files = list((tmp_root / "docs" / "reports" / "pr_drafts").glob("PR_issue_40_*.md"))
+            # PRドラフトファイルが1件生成されたことを確認します
+            self.assertEqual(len(pr_files), 1)
+            # 原子的書き込み一時ファイルも除外対象であることを検証するため一時ファイルを配置します
+            (tmp_root / "docs" / "reports" / ".tmp_atomic_probe.json").write_text("{}\n", encoding="utf-8")
+
+            # git status --porcelain を実行してランタイム生成物が1件も含まれないことを検証します
+            st_proc = subprocess.run(
+                ["git", "status", "--porcelain"],
+                cwd=str(tmp_root),
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            # ステータス出力テキストを取得します
+            status_text = st_proc.stdout
+            # daemon_state.json が作業ツリー差分に現れないことを確認します
+            self.assertNotIn("daemon_state.json", status_text)
+            # .tmp_*.json が作業ツリー差分に現れないことを確認します
+            self.assertNotIn(".tmp_", status_text)
+            # PR_issue_*.md が作業ツリー差分に現れないことを確認します
+            self.assertNotIn("PR_issue_", status_text)
+
+        # 4. Q-09 セキュリティチェック（ホスト絶対パスおよびハングル文字混入ゼロ）を実行します
+        hangul_re = re.compile(r"[\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f]")
+        # 変更対象の関連ファイルを順次検査します
+        for rel_path in (".gitignore", "scripts/autonomous_daemon.py", "scripts/autonomous_dev_loop.py"):
+            # ファイル内容をUTF-8で読み込みます
+            content = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
+            # ホスト絶対パスパターンが含まれないことを確認します
+            self.assertIsNone(
+                re.search("(?:/Us" + "ers/[A-Za-z0-9_-]+|/ho" + "me/[A-Za-z0-9_-]+)", content),
+                f"Host path found in {rel_path}",
+            )
+            # ハングル文字が含まれないことを確認します
             self.assertIsNone(hangul_re.search(content), f"Hangul found in {rel_path}")
 
 

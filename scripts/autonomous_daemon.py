@@ -304,6 +304,33 @@ def load_autonomous_config(repo_root: Path) -> Dict[str, Any]:
     }
 
 
+# @spec FN-AUT-111 INT-AUT-111 resolveConfiguredRepoPath
+# 設定ファイル由来の相対パスをリポジトリルート配下へ安全に解決し、絶対パスおよびリポジトリ外脱出を遮断する関数です
+def resolve_configured_repo_path(
+    repo_root: Path,
+    configured_path: Optional[str],
+    default_rel_path: str,
+) -> Path:
+    # リポジトリルートの正規化済み絶対パスを取得します
+    resolved_root = repo_root.resolve()
+    # 設定値が空または未指定の場合は既定の相対パスを採用します
+    raw_rel = str(configured_path or "").strip() or default_rel_path
+    # 候補文字列をPathオブジェクトへ変換します
+    candidate_path = Path(raw_rel)
+    # 絶対パスが指定された場合はERR-VAL-006として例外送出します
+    if candidate_path.is_absolute():
+        # 絶対パス禁止エラーを送出します
+        raise ValueError(f"[ERR-VAL-006] 設定パスに絶対パスは指定できません: {raw_rel}")
+    # リポジトリルート基準で正規化済みターゲットパスを算出します
+    resolved_target = (resolved_root / candidate_path).resolve()
+    # 解決済みパスがリポジトリルート配下でない場合はパストラバーサルとして遮断します
+    if not resolved_target.is_relative_to(resolved_root):
+        # リポジトリ外脱出エラーを送出します
+        raise ValueError(f"[ERR-VAL-006] 設定パスがリポジトリルート外へ脱出しています: {raw_rel}")
+    # 検証済みのパスを返却します
+    return resolved_target
+
+
 # @spec FN-AUT-025 INT-AUT-021 getOsStandardCliPaths
 # OS別の標準インストールディレクトリから指定プロバイダのCLI実行ファイルを探索する内部補助関数です
 def _get_os_standard_cli_paths(provider_name: str) -> List[Path]:
@@ -1712,8 +1739,14 @@ def generate_pr_draft_file(
     issue_num = int(issue_info["issue_number"])
     # Issueタイトルを取得します
     title = str(issue_info.get("title", f"Issue #{issue_num}"))
-    # PRドラフト保存ディレクトリを構築します
-    pr_dir = repo_root / "docs" / "reports" / "pr_drafts"
+    # 設定ファイルを読み込んでPRドラフト出力先ディレクトリを安全解決します
+    cfg = load_autonomous_config(repo_root)
+    # 設定ファイルの daemon.pr_drafts_dir をリポジトリルート配下に検証解決します
+    pr_dir = resolve_configured_repo_path(
+        repo_root,
+        cfg.get("daemon", {}).get("pr_drafts_dir"),
+        "docs/reports/pr_drafts",
+    )
     # ディレクトリを作成します
     pr_dir.mkdir(parents=True, exist_ok=True)
     # PRドラフトファイルパスを構築します
@@ -1745,8 +1778,8 @@ def generate_pr_draft_file(
 """
     # ファイルへUTF-8で書き出します
     pr_path.write_text(pr_body, encoding="utf-8")
-    # リポジトリルートからの相対パス（POSIX形式）を返却します
-    return pr_path.relative_to(repo_root).as_posix()
+    # 正規化済みリポジトリルートからの相対パス（POSIX形式）を返却します
+    return pr_path.relative_to(repo_root.resolve()).as_posix()
 
 
 # @spec FN-AUT-039 INT-AUT-003 executeMasterDaemonCycle
@@ -2524,11 +2557,18 @@ def run_master_orchestrator_daemon(
 ) -> Dict[str, Any]:
     # 停止シグナル受信フラグを保持する辞書を定義します
     stop_flag = {"stop": False}
+    # 設定ファイルを読み込んで監視対象リポジトリ名と停止シグナル親ディレクトリを解決します
+    cfg = load_autonomous_config(repo_root)
     # GUI制御用の停止シグナルファイルパスを決定します
     stop_signal_path = (
         state_json_path.parent / "daemon.stop.signal"
         if state_json_path is not None
-        else (repo_root / "docs" / "reports" / "daemon.stop.signal")
+        else resolve_configured_repo_path(
+            repo_root,
+            cfg.get("daemon", {}).get("state_file_path"),
+            "docs/reports/daemon_state.json",
+        ).parent
+        / "daemon.stop.signal"
     )
 
     # SIGINT/SIGTERM 受信時にグレースフル停止させるハンドラ関数です
@@ -2560,8 +2600,6 @@ def run_master_orchestrator_daemon(
     # 同時並行Issue数上限を設定します
     state["max_concurrent_issues"] = max(1, int(max_concurrent_issues))
 
-    # 設定ファイルを読み込んで監視対象リポジトリ名を解決します
-    cfg = load_autonomous_config(repo_root)
     # 監視対象のGitHubリポジトリ名文字列を決定します
     resolved_repo = github_repo or str(cfg.get("daemon", {}).get("github_repo", "N-Y-Public/marp-slide-mcp"))
     # CLIエージェントプロバイダ解決情報（プリフライト検査）を取得します
@@ -2843,8 +2881,19 @@ def main(argv: Optional[List[str]] = None) -> int:
         if (args.issues_json and args.issues_json.is_file())
         else None
     )
-    # 状態JSONパスを決定します
-    state_path = args.state_json or (repo_root / "docs" / "reports" / "daemon_state.json")
+    # 引数で明示指定された場合はそのまま使用し、未指定時は設定ファイルから安全解決します
+    if args.state_json is not None:
+        # CLI引数で指定された状態ファイルパスを設定します
+        state_path = args.state_json
+    else:
+        # 設定ファイルを読み込んで状態ファイルパスを安全解決します
+        cfg = load_autonomous_config(repo_root)
+        # daemon.state_file_path をリポジトリルート配下へ検証解決します
+        state_path = resolve_configured_repo_path(
+            repo_root,
+            cfg.get("daemon", {}).get("state_file_path"),
+            "docs/reports/daemon_state.json",
+        )
     # 反復回数上限を決定します（--once 指定時は1回）
     max_iter = 1 if args.once else args.max_iterations
 

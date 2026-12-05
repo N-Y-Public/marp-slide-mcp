@@ -2,7 +2,7 @@
 id: DOC-TST-002
 title: テスト成績書
 doc_type: test
-version: 1.14.0
+version: 1.15.0
 status: Approved
 date: 2026-12-05
 author: N-Y-Public
@@ -43,14 +43,15 @@ tags:
 | 1.12.0 | 2026-12-04 | PBI-030 | TEST-UT-014、TEST-IT-011、およびTEST-ST-022の実行結果（TRS-UT-014-R01, TRS-IT-011-R01, TRS-ST-022-R01）追加 |
 | 1.13.0 | 2026-12-05 | PBI-031 | TEST-UT-015、TEST-IT-012、およびTEST-ST-023の実行結果（TRS-UT-015-R01, TRS-IT-012-R01, TRS-ST-023-R01）追加 |
 | 1.14.0 | 2026-12-05 | PBI-032 | TEST-UT-016およびTEST-ST-024の実行結果（TRS-UT-016-R01, TRS-ST-024-R01）追加 |
+| 1.15.0 | 2026-12-05 | PBI-033 | TEST-UT-017、TEST-IT-013、およびTEST-ST-025の実行結果（TRS-UT-017-R01, TRS-IT-013-R01, TRS-ST-025-R01）追加 |
 
 # 2 数値サマリー
 
 ## 2.1 サマリー表
 | 指標 | 計画値 | 実測値 | 判定 |
 | :--- | :--- | :--- | :--- |
-| 総テストケース数 | 52 | 52 | 合格（PASS） |
-| 合格件数 | 52 | 52 | 合格（PASS） |
+| 総テストケース数 | 55 | 55 | 合格（PASS） |
+| 合格件数 | 55 | 55 | 合格（PASS） |
 | 不合格件数 | 0 | 0 | 合格（PASS） |
 | トレーサビリティ断絶件数 | 0 | 0 | 合格（PASS） |
 
@@ -75,6 +76,7 @@ tags:
 | `TRS-UT-014-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-014]] | 2026-12-04 | PASS | `related_issue_numbers` 必須・書式検証、`> 関連 GitHub Issue:` 引用ブロック欠落・空内容・不整合検証、3段階優先厳密一致（`done/PBI-024`・複数行引用・背景言及・汎用PBI除外）、およびB案採番（再利用/非衝突/衝突時最大+1）正常終了 | なし |
 | `TRS-UT-015-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-015]] | 2026-12-05 | PASS | `_resolve_dod_env_type` のDocker委譲判定、`_resolve_effective_sandbox_policy` のブリッジ解決、`auto_quarantine_on_escape=False` 非隔離判定、自己PID保護（`skipped_self_pid`）、およびWindows `OSError(87)` 正規化正常終了 | なし |
 | `TRS-UT-016-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-016]] | 2026-12-05 | PASS | トップレベル `worker_commands={}` 確認、`antigravity` 既定展開、部分・全カスタム上書き補完、`custom`/非既定プロバイダ解決、および設定不在時フォールバック正常終了 | なし |
+| `TRS-UT-017-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-017]] | 2026-12-05 | PASS | `resolve_configured_repo_path`、`generate_pr_draft_file`、`autonomous_daemon.main`、および `autonomous_dev_loop.main`（`run-daemon`）のカスタム相対パス設定出力と絶対・リポジトリ外脱出パス遮断（`ValueError`）正常終了 | なし |
 | `TRS-IT-001-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-001]] | 2026-11-04 | PASS | MCPツール連携正常終了 | なし |
 | `TRS-IT-002-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-002]] | 2026-11-04 | PASS | エラーコード全網羅・プロセス正常維持 | なし |
 | `TRS-IT-003-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-003]] | 2026-11-04 | PASS | Issueテンプレート構文検証正常終了 | なし |
@@ -87,6 +89,7 @@ tags:
 | `TRS-IT-010-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-010]] | 2026-12-02 | PASS | `/healthz` 200応答・`/api/v1/daemon/status`・実プロセス起動（200）・二重起動拒否（409）・不正Origin（403）/不正パラメータ（400）・マスクログ収集・グレースフル安全終了（`STOPPED`復帰）正常終了 | なし |
 | `TRS-IT-011-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-011]] | 2026-12-04 | PASS | 工程遷移チェックポイント原子的保存（5ポイント）・`dod` 85%写像・完了/失敗後クリア・`_get_state_file_signature` 既定パス解決およびSSE 1秒ファイル更新再配信正常終了 | なし |
 | `TRS-IT-012-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-012]] | 2026-12-05 | PASS | `AUTONOMOUS_HOST_HYBRID_BRIDGE=1` 下での `active_sessions` 第2層 `WARNING` 正当評価、真の境界逸脱時 `auto_quarantine_on_escape=True` 1回限り実隔離・`sandbox_events` 永続化・重複抑止、および `False` 時非隔離重複抑止イベント記録正常終了 | なし |
+| `TRS-IT-013-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-013]] | 2026-12-05 | PASS | `daemon_state.json` および `pr_drafts/` 不在環境での `_load_state_file` 空正規化返却、`_get_state_file_signature` `None` 返却、`build_dashboard_snapshot` 例外0件構築、および初回返答同期時の原子的状態ファイル自動生成正常終了 | なし |
 | `TRS-ST-001-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-001]] | 2026-11-04 | PASS | TypeScriptビルドおよびPDF出力正常終了 | なし |
 | `TRS-ST-002-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-002]] | 2026-11-04 | PASS | PPTX変換正常終了（60秒以内） | なし |
 | `TRS-ST-003-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-003]] | 2026-11-04 | PASS | コメント規約・PII・RTM断絶0件 | なし |
@@ -111,6 +114,7 @@ tags:
 | `TRS-ST-022-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-022]] | 2026-12-04 | PASS | 実リポジトリ全30件PBIおよびテンプレート `related_issue_numbers`・`> 関連 GitHub Issue:` 引用ブロック完備、`done/PBI-024` 衝突回避採番、本番モード無実装空完了遮断（`DOD_FAILED_SKIPPED`）、およびGit差分0件遮断正常終了 | なし |
 | `TRS-ST-023-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-023]] | 2026-12-05 | PASS | ホスト模擬 `dod` ステージの `env_type: "local-vm"`・`pid` 記録とブリッジ変数未設定下第2層 `OK` 評価、実GUI資産の自動隔離ON/OFFバナー文言分岐、およびQ-09ハングル混入0件検証正常終了 | なし |
 | `TRS-ST-024-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-024]] | 2026-12-05 | PASS | `autonomous_config.json` と `get_default_agent_providers()` の完全一致、全4組み込みプロバイダの `stage_a`/`stage_b` 必須指示包含、およびQ-09違反0件検証正常終了 | なし |
+| `TRS-ST-025-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-025]] | 2026-12-05 | PASS | `.gitignore` 除外ルール確認、`daemon_state.json`・`PR_issue_*.md` 非追跡および `.gitkeep` 追跡確認、一時Gitリポジトリ1サイクル実行後 `git status --porcelain` 非汚染確認、およびQ-09違反0件検証正常終了 | なし |
 
 # 4 不具合記録
 

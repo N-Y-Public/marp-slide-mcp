@@ -47,6 +47,7 @@ sys.path.insert(0, str(REPO_ROOT / "scripts"))
 from autonomous_gui_server import (  # noqa: E402
     _evaluate_sessions_with_auto_quarantine,
     _get_state_file_signature,
+    _load_state_file,
     _map_stage_to_kanban,
     _resolve_effective_sandbox_policy,
     append_report_reply_and_sync_state,
@@ -1348,6 +1349,71 @@ class TestDodEnvTypeAndBannerConsistencySystem(unittest.TestCase):
         self.assertIn("自動隔離OFF：手動隔離または設定確認が必要です", js_text)
         # ハングル文字混入ゼロを検証します
         self.assertIsNone(re.search(r"[\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f]", html_text + js_text))
+
+
+# @test TEST-IT-013
+# クリーンチェックアウト直後のdaemon_state.json不在状態における監視GUI起動・自動初期化結合テストクラスです
+class TestGuiCleanCheckoutMissingStateIntegration(unittest.TestCase):
+    # AC-3: daemon_state.json 不在時のGUI読み込み・SSE署名・スナップショット構築・初回書き込み自動生成を検証します
+    def test_gui_startup_and_reply_sync_when_daemon_state_missing(self) -> None:
+        # 一時リポジトリを作成します
+        with tempfile.TemporaryDirectory() as tmp:
+            # 一時ルートパスを取得します
+            root = Path(tmp)
+            # 一時リポジトリの基本アセットを初期化します
+            _prepare_temp_repo(root)
+            # 日報（DR-20261205-AM）のみ生成し、daemon_state.json と pr_drafts/ は未作成の状態にします
+            generate_daily_and_weekly_reports(
+                repo_root=root,
+                target_date="2026-12-05",
+                time_jst="07:30",
+                report_mode="daily",
+            )
+            # 既定状態ファイルパスを構築します
+            state_path = root / "docs" / "reports" / "daemon_state.json"
+            # 初期状態で daemon_state.json が物理的に存在しないことを確認します
+            self.assertFalse(state_path.exists())
+
+            # 1. _load_state_file が例外0件で正規化済み空状態辞書を返すことを検証します
+            loaded_empty = _load_state_file(state_path)
+            # completed_issues が空配列であることを確認します
+            self.assertEqual(loaded_empty["completed_issues"], [])
+            # in_progress_issues が空配列であることを確認します
+            self.assertEqual(loaded_empty["in_progress_issues"], [])
+
+            # 2. _get_state_file_signature が例外0件で None を返すことを検証します
+            self.assertIsNone(_get_state_file_signature(root))
+
+            # 3. build_dashboard_snapshot が状態ファイル・pr_drafts不在下でも例外0件で構築できることを検証します
+            snap = build_dashboard_snapshot(
+                repo_root=root,
+                fetch_github=False,
+                github_issues_fetcher=lambda _rid: [],
+                github_prs_fetcher=lambda _rid: [],
+            )
+            # 正常スナップショット構造が返却されることを確認します
+            self.assertIn("issue_cards", snap)
+            # 未進行・未完了のため issue_cards が空配列であることを確認します
+            self.assertEqual(snap["issue_cards"], [])
+
+            # 4. append_report_reply_and_sync_state 初回実行時に daemon_state.json が親ディレクトリごと原子生成されることを検証します
+            rep_res = append_report_reply_and_sync_state(
+                repo_root=root,
+                report_id="DR-20261205-AM",
+                comment_text="[APPROVE: PBI-033] 確認済み",
+                author="ROLE-MAINTAINER",
+                now_jst=datetime(2026, 12, 5, 10, 0, tzinfo=JST),
+            )
+            # 返答ステータスと承認反映を確認します
+            self.assertEqual(rep_res["reply_status"], "replied")
+            # approved_ids に PBI-033 が記録されたことを確認します
+            self.assertIn("PBI-033", rep_res["reply_payload"]["synced_state"]["approved_ids"])
+            # 初回書き込みで daemon_state.json が物理生成されたことを確認します
+            self.assertTrue(state_path.is_file())
+            # 生成後の _get_state_file_signature が (mtime_ns, size) タプルを返すことを確認します
+            sig_after = _get_state_file_signature(root)
+            # 署名タプルが None でないことを確認します
+            self.assertIsNotNone(sig_after)
 
 
 # スクリプト直接実行時のテストランナーエントリポイントです
