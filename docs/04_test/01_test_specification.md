@@ -2,9 +2,9 @@
 id: DOC-TST-001
 title: テスト仕様書
 doc_type: test
-version: 1.15.0
+version: 1.16.0
 status: Approved
-date: 2026-12-05
+date: 2026-12-06
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -44,6 +44,7 @@ tags:
 | 1.13.0 | 2026-12-05 | PBI-031 | host-hybrid実効ポリシー・DoD環境解決・自己PID保護単体テスト（TEST-UT-015）、active_sessions誤検知解消・自動隔離ON/OFF監査ログ連動結合テスト（TEST-IT-012）、およびdod環境記録・GUI警告バナー整合総合テスト（TEST-ST-023）の追加（Approved） |
 | 1.14.0 | 2026-12-05 | PBI-032 | プロバイダ別worker_commands正本化・上書き・フォールバック単体テスト（TEST-UT-016）およびJSON/Python全プロバイダ定義完全同期総合テスト（TEST-ST-024）の追加（Approved） |
 | 1.15.0 | 2026-12-05 | PBI-033 | 設定パス安全解決・脱出遮断単体テスト（TEST-UT-017）、状態ファイル不在時監視GUI起動結合テスト（TEST-IT-013）、およびランタイム生成物Git非汚染総合テスト（TEST-ST-025）の追加（Approved） |
+| 1.16.0 | 2026-12-06 | PBI-041 | テンプレート例示・プレースホルダ除外単体テスト（TEST-UT-018）、旧サンプル日報acknowledged化・実仮定ID検知結合テスト（TEST-IT-014）、および実リポジトリ日報スキャン・Q-09衛生総合テスト（TEST-ST-026）の追加（Approved） |
 
 # 2 テストケース
 
@@ -67,6 +68,7 @@ tags:
 | `TEST-UT-015` | [[03_program_specification#2.10.21 FN-AUT-109 resolveEffectiveSandboxPolicy\|FN-AUT-109]] | `docker-compose.yml` 有無環境、`AUTONOMOUS_HOST_HYBRID_BRIDGE=1` 有無、`auto_quarantine_on_escape`（`true`/`false`）設定、自己PID、およびWindows終了済みPID `OSError(87)` モックが準備されている | `_resolve_dod_env_type`、`_resolve_effective_sandbox_policy`、`inspect_worker_environment`、および `quarantine_escaped_worker` を実行する | Docker委譲可能時の `local-vm` 解決、ブリッジ環境変数有効時の実効ホスト許可、自動隔離OFF時の `quarantined=False` 維持、自己PID保護（`skipped_self_pid`）、および `OSError(87)` の `ERR-NOT-002_already_exited` 正規化が正しく動作すること | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014-AC08]] |
 | `TEST-UT-016` | [[03_program_specification#2.9.12 FN-AUT-028 resolveWorkerCommandTemplates\|FN-AUT-028]] | 実リポジトリの `scripts/autonomous_config.json`（既定トップレベル `worker_commands={}`）、部分・全カスタム上書き設定一時ファイル、および設定不在ディレクトリが準備されている | `test_worker_commands_ssot_custom_override_and_fallback` を実行し、既定プロバイダ解決、部分/全カスタム上書き、`custom`・非既定プロバイダ解決、および不在時フォールバックを検証する | 既定時は `agent_providers.antigravity.worker_commands` と完全一致して `related_issue_numbers` と `'> 関連 GitHub Issue:'` と `[A-Plan]` を含み、カスタム上書き時は未指定キーが補完され、設定不在時はトップレベル `{}` かつ既定辞書を返却すること | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC08]] |
 | `TEST-UT-017` | [[03_program_specification#2.9.30 FN-AUT-111 resolveConfiguredRepoPath\|FN-AUT-111]] | カスタム相対パス設定およびリポジトリ外脱出パス設定の一時リポジトリ環境が準備されている | `resolve_configured_repo_path`、`generate_pr_draft_file`、`autonomous_daemon.main`、および `autonomous_dev_loop.main`（`run-daemon`）を実行する | 有効なリポジトリ内相対パス時は設定値通りの出力先へPRドラフトと状態ファイルが生成され、絶対パスおよびリポジトリ外脱出パス指定時は `ValueError` でリポジトリ外書き込みが遮断されること | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC09]] |
+| `TEST-UT-018` | [[03_program_specification#2.7.3 FN-AUT-003 applyMaintainerFeedback\|FN-AUT-003]] | 日報・週報テンプレート（引用案内行・`[APPROVE: ASM-001]` 例示）、複数行/未閉じHTMLコメント、コードフェンス、インラインコード、プレースホルダ（`ASM-xxx`, `PBI-xxx`, `issue-XXX`）、および実指示テキストが準備されている | `apply_maintainer_feedback` および `scan_and_apply_daily_feedbacks` を実行する | テンプレート引用行・コメント・コードブロック・インラインコード・プレースホルダが1件も誤抽出されず、非引用行の確定ID指示（`ASM-001`, `ASM-002`, `PBI-019`, `PBI-020`, `[22, 15]`）のみが正確に反映されること | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC10]] |
 
 ## 2.2 結合テスト
 | テストID | 対象ID | 前提（Given） | 手順（When） | 期待結果（Then） | 上位ID |
@@ -84,6 +86,7 @@ tags:
 | `TEST-IT-011` | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | `state_json_path` を指定した一時ワークスペース、工程観測ワーカー/DoDチェッカー、およびループバックSSEサーバーが準備されている | `execute_master_daemon_cycle` の工程遷移、`build_dashboard_snapshot`、`_get_state_file_signature`、および `GET /api/v1/events` SSE接続中の外部状態ファイル更新を実行する | 各遷移ポイントで `daemon_state.json` へ原子的保存されて `design_review` / `implement_verify`（`dod` は85%）へ反映し、完了・失敗後にクリアされ、SSE接続中ファイル更新時に再配信されること | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014-AC07]] |
 | `TEST-IT-012` | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | `AUTONOMOUS_HOST_HYBRID_BRIDGE=1` 環境下の一時リポジトリ、正常および境界逸脱を含む `active_sessions`、`auto_quarantine_on_escape` ON/OFF設定、およびループバックGUIサーバーが準備されている | `build_dashboard_snapshot` および `GET /api/v1/environments` を連続実行する | 正規 `host-hybrid` セッションは第2層 `WARNING`（非隔離）となり、境界逸脱時は自動隔離ONで1回限りの `QUARANTINED`・`escalated_issues` 移動・`sandbox_events` 永続化が行われ、OFFでは非隔離のまま重複抑止 `ESCAPE_DETECTED` 監査イベントが記録されること | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014-AC08]] |
 | `TEST-IT-013` | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | `docs/reports/daemon_state.json` および `docs/reports/pr_drafts/` が物理的に存在しない一時リポジトリ（日報のみ生成済み）が準備されている | `_load_state_file`、`_get_state_file_signature`、`build_dashboard_snapshot`、および `append_report_reply_and_sync_state` を順次実行する | ファイル不在による例外が0件であり、初期読み込みは正規化済み空状態辞書を返し、初回レポート返答同期時に親ディレクトリを含めて `daemon_state.json` が原子的に生成されること | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC09]] |
+| `TEST-IT-014` | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | 旧サンプル日報3件（`2026-11-07_*.md`）、保留事項0件のテンプレート生成日報・週報、および表セルに確定仮定ID（`ASM-001`）と要判断語を含む未返答日報を含む一時環境が準備されている | `_parse_report_file` および `build_dashboard_snapshot` を実行する | 保留事項0件の旧サンプル日報および新規生成日報・週報は `escalation_count == 0`・`reply_status == "acknowledged"`・`pending_reports_inbox == []`・`ALL_CLEAR` となり、確定仮定ID表セルを含む未返答日報のみ `pending_decision`・`ACTION_REQUIRED` となること | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014-AC09]] |
 
 ## 2.3 総合テスト
 | テストID | 対象ID | 前提（Given） | 手順（When） | 期待結果（Then） | 上位ID |
@@ -113,6 +116,7 @@ tags:
 | `TEST-ST-023` | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | `docker-compose.yml` と `docker` 検出モックを含む一時リポジトリ、および実GUIフロントエンド資産（`gui/index.html`, `gui/app.js`）が準備されている | ホスト起動模擬下で `execute_master_daemon_cycle` の `dod` ステージチェックポイント記録とGUI検査を実行し、フロントエンド警告バナー分岐およびQ-09準拠を検証する | `dod` セッションに `env_type: "local-vm"` と `pid` が記録されてブリッジ変数未設定下でも第2層が `OK` となり、`gui/index.html` と `gui/app.js` に実隔離状態連動バナー分岐が備わりハングル混入が0件であること | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014-AC08]] |
 | `TEST-ST-024` | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | 実リポジトリの `scripts/autonomous_config.json` および `scripts/autonomous_daemon.py` が配置されている | `test_real_config_and_daemon_provider_definitions_exact_sync` を実行し、JSONとPythonの `agent_providers` 一致、全4組み込みプロバイダのテンプレート解決、およびQ-09準拠を検証する | JSONと `get_default_agent_providers()` が完全一致し、全4プロバイダで `docs/backlog/todo/{pbi_id}_*.md`・`related_issue_numbers`・`'> 関連 GitHub Issue:'`・`[A-Plan]`・`[B1-Req]〜[B6-RTM]` が含まれ、ホスト絶対パスとハングル混入が0件であること | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC08]] |
 | `TEST-ST-025` | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | 実リポジトリの `.gitignore`・Git追跡一覧および `.gitignore` を適用した一時Gitリポジトリが準備されている | 実リポジトリの `.gitignore` と `git ls-files` を検査し、一時Gitリポジトリ上で `run_master_orchestrator_daemon` を1サイクル実行後に `git status --porcelain` とQ-09を検証する | `daemon_state.json` と `PR_issue_*.md` がGit非追跡・`.gitkeep` が追跡済みであり、ローカルへのランタイム生成物および `.tmp_*.json` 出力後も `git status --porcelain` へ1件も残留せずQ-09違反が0件であること | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC09]] |
+| `TEST-ST-026` | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | 実リポジトリの `docs/reports/`（旧サンプル日報 `2026-11-07_*.md` 3件・週報 `2026-W46_weekly_report.md`）および `scripts/autonomous_dev_loop.py` / `scripts/autonomous_gui_server.py` が配置されている | 実リポジトリに対して `scan_and_apply_daily_feedbacks`、`_parse_report_file`、およびQ-09（ホスト絶対パス・ハングル文字混入検査）を実行する | 実リポジトリの全日週報スキャンで承認・差し戻し・優先順位の誤抽出が0件、旧サンプル日報3件および週報が `escalation_count == 0`・`acknowledged` 判定となり、修正スクリプトのQ-09違反が0件であること | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC10]] |
 
 # 3 実行手順
 

@@ -49,6 +49,7 @@ from autonomous_gui_server import (  # noqa: E402
     _get_state_file_signature,
     _load_state_file,
     _map_stage_to_kanban,
+    _parse_report_file,
     _resolve_effective_sandbox_policy,
     append_report_reply_and_sync_state,
     build_dashboard_snapshot,
@@ -1414,6 +1415,108 @@ class TestGuiCleanCheckoutMissingStateIntegration(unittest.TestCase):
             sig_after = _get_state_file_signature(root)
             # 署名タプルが None でないことを確認します
             self.assertIsNotNone(sig_after)
+
+
+# @test TEST-IT-014
+# GUIレポート要対応判定（旧サンプル日報acknowledged化・実仮定ID検知維持）の結合テストクラスです
+class TestReportPendingDecisionAccuracyIntegration(unittest.TestCase):
+    # AC-3: 旧サンプル日報および保留事項0件の日報・週報でpending_reports=0・ALL_CLEARになることを検証します
+    def test_sample_and_zero_escalation_reports_stay_acknowledged_all_clear(self) -> None:
+        # 一時ワークスペースを構築して検証します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートPathを作成します
+            root = Path(tmp_dir)
+            # 基本設定とテンプレートを準備します
+            _prepare_temp_repo(root)
+            # 日報・週報ディレクトリを作成します
+            (root / "docs" / "reports" / "daily").mkdir(parents=True, exist_ok=True)
+            # 週報ディレクトリを作成します
+            (root / "docs" / "reports" / "weekly").mkdir(parents=True, exist_ok=True)
+
+            # 実リポジトリの旧サンプル日報3件を一時環境へ複製します
+            for slot_name in ("morning", "midday", "evening"):
+                # ファイル名を生成します
+                fname = f"2026-11-07_{slot_name}.md"
+                # サンプル日報本文を複製します
+                (root / "docs" / "reports" / "daily" / fname).write_text(
+                    (REPO_ROOT / "docs" / "reports" / "daily" / fname).read_text(encoding="utf-8"),
+                    encoding="utf-8",
+                )
+
+            # 新規に保留事項0件の日報・週報をテンプレートから生成します
+            generate_daily_and_weekly_reports(repo_root=root, target_date="2026-12-02", time_jst="16:00", report_mode="both")
+
+            # 生成された全日報・週報が acknowledged かつ escalation_count=0 であることを確認します
+            for md_file in sorted((root / "docs" / "reports" / "daily").glob("*.md")):
+                # 日報ファイルを解析します
+                parsed_daily = _parse_report_file(md_file, root, "daily", {})
+                # エスカレーション件数が0であることを確認します
+                self.assertEqual(parsed_daily["escalation_count"], 0)
+                # 返答状態が acknowledged であることを確認します
+                self.assertEqual(parsed_daily["reply_status"], "acknowledged")
+            # 週報ファイルを解析します
+            weekly_path = root / "docs" / "reports" / "weekly" / "2026-W49_weekly_report.md"
+            # 週報の解析結果を取得します
+            parsed_weekly = _parse_report_file(weekly_path, root, "weekly", {})
+            # エスカレーション件数が0であることを確認します
+            self.assertEqual(parsed_weekly["escalation_count"], 0)
+            # 返答状態が acknowledged であることを確認します
+            self.assertEqual(parsed_weekly["reply_status"], "acknowledged")
+
+            # host-hybrid環境変数有効下でダッシュボードスナップショットを構築します
+            with mock.patch.dict(os.environ, {"AUTONOMOUS_HOST_HYBRID_BRIDGE": "1"}):
+                # スナップショットを生成します
+                snap = build_dashboard_snapshot(
+                    repo_root=root,
+                    fetch_github=False,
+                    github_issues_fetcher=lambda _rid: [],
+                    github_prs_fetcher=lambda _rid: [],
+                    now_jst=datetime(2026, 12, 6, 9, 0, tzinfo=JST),
+                )
+            # 要対応レポートリストが空であることを確認します
+            self.assertEqual(snap["pending_reports_inbox"], [])
+            # 総合信号レベルが ALL_CLEAR であることを確認します
+            self.assertEqual(snap["global_signal_level"], "ALL_CLEAR")
+
+    # AC-4: テーブル行に確定仮定ID（ASM-001）を含む未返答日報がpending_decision・ACTION_REQUIREDとなることを検証します
+    def test_concrete_escalation_table_row_triggers_pending_decision_and_action_required(self) -> None:
+        # 一時ワークスペースを構築して検証します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートPathを作成します
+            root = Path(tmp_dir)
+            # 基本設定とテンプレートを準備します
+            _prepare_temp_repo(root)
+            # 確定仮定IDと要判断行を含む日報を生成します
+            generate_daily_and_weekly_reports(
+                repo_root=root,
+                target_date="2026-12-06",
+                time_jst="07:30",
+                report_mode="daily",
+                custom_context={"escalation_rows": "| `PBI-041` | `ASM-001` | 要判断承認待ち | 日報スキャン検証 | 案A | 未決 |"},
+            )
+            # 生成された日報ファイルを取得します
+            daily_path = root / "docs" / "reports" / "daily" / "2026-12-06_morning.md"
+            # 日報を解析します
+            parsed = _parse_report_file(daily_path, root, "daily", {})
+            # エスカレーション件数が1件以上であることを確認します
+            self.assertGreaterEqual(parsed["escalation_count"], 1)
+            # 返答状態が pending_decision であることを確認します
+            self.assertEqual(parsed["reply_status"], "pending_decision")
+
+            # host-hybrid環境変数有効下でダッシュボードスナップショットを構築します
+            with mock.patch.dict(os.environ, {"AUTONOMOUS_HOST_HYBRID_BRIDGE": "1"}):
+                # スナップショットを生成します
+                snap = build_dashboard_snapshot(
+                    repo_root=root,
+                    fetch_github=False,
+                    github_issues_fetcher=lambda _rid: [],
+                    github_prs_fetcher=lambda _rid: [],
+                    now_jst=datetime(2026, 12, 6, 9, 0, tzinfo=JST),
+                )
+            # pending_reports_inbox に1件含まれることを確認します
+            self.assertEqual(len(snap["pending_reports_inbox"]), 1)
+            # 総合信号レベルが ACTION_REQUIRED であることを確認します
+            self.assertEqual(snap["global_signal_level"], "ACTION_REQUIRED")
 
 
 # スクリプト直接実行時のテストランナーエントリポイントです

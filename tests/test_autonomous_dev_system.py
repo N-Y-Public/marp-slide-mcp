@@ -82,6 +82,8 @@ from autonomous_daemon import (  # noqa: E402
     run_configured_dod_commands,
     # 常駐オーケストレーターデーモンメインループ関数です
     run_master_orchestrator_daemon,
+    # 日報・週報ディレクトリのメンテナー指示スキャン関数です
+    scan_and_apply_daily_feedbacks,
     # 常駐デーモンCLIエントリポイントです
     main as autonomous_daemon_main,
     # 本番モードStage B完了検証関数です
@@ -100,6 +102,8 @@ from autonomous_dev_loop import (  # noqa: E402
     # GitHub事前アカウント検証ゲート関数です
     verify_github_identity_gate,
 )
+# 監視GUIバックエンドのレポート解析関数をインポートします
+from autonomous_gui_server import _parse_report_file  # noqa: E402
 # 日報・週報テンプレート生成関数をインポートします
 from generate_reports import generate_daily_and_weekly_reports  # noqa: E402
 
@@ -2134,6 +2138,152 @@ class TestRuntimeArtifactsGitNonPollutionSystem(unittest.TestCase):
         hangul_re = re.compile(r"[\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f]")
         # 変更対象の関連ファイルを順次検査します
         for rel_path in (".gitignore", "scripts/autonomous_daemon.py", "scripts/autonomous_dev_loop.py"):
+            # ファイル内容をUTF-8で読み込みます
+            content = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
+            # ホスト絶対パスパターンが含まれないことを確認します
+            self.assertIsNone(
+                re.search("(?:/Us" + "ers/[A-Za-z0-9_-]+|/ho" + "me/[A-Za-z0-9_-]+)", content),
+                f"Host path found in {rel_path}",
+            )
+            # ハングル文字が含まれないことを確認します
+            self.assertIsNone(hangul_re.search(content), f"Hangul found in {rel_path}")
+
+
+# @test TEST-UT-018
+# 日報・週報指示スキャンのテンプレート例示およびプレースホルダ除外の単体テストクラスです
+class TestDailyReportPlaceholderExclusionUnit(unittest.TestCase):
+    # AC-1: テンプレート引用行・HTMLコメント・コードブロックおよび未記入生成レポートで誤検出0件となることを検証します
+    def test_template_quotes_and_unfilled_reports_emit_no_directives(self) -> None:
+        # 日報テンプレート21行目の引用説明文とHTMLコメントを含む入力本文を構築します
+        daily_tpl_text = (REPO_ROOT / "docs" / "templates" / "tpl_96_daily_report.md").read_text(encoding="utf-8")
+        # 週報テンプレート44行目の引用説明文（[APPROVE: ASM-001]例示含む）を含む入力本文を構築します
+        weekly_tpl_text = (REPO_ROOT / "docs" / "templates" / "tpl_97_weekly_report.md").read_text(encoding="utf-8")
+        # 複数行HTMLコメントおよびフェンスコードブロック例示を含む本文を構築します
+        multiline_sample = """
+<!--
+  複数行説明コメント内の例示:
+  [APPROVE: ASM-111] [REJECT: PBI-111] [PRIORITY: #99]
+-->
+```markdown
+[APPROVE: ASM-222] [REJECT: PBI-222] [PRIORITY: #88]
+```
+<!-- 閉じタグ欠落コメント行 [APPROVE: ASM-333]
+> 引用行内の例示: `[APPROVE: ASM-001]`, `[REJECT: PBI-xxx]`, `[PRIORITY: #xx]`
+- **メンテナー指示:** 【未記入】
+"""
+        # 日報テンプレート本文で指示スキャンを実行します
+        daily_state = apply_maintainer_feedback(daily_tpl_text, {})
+        # 承認済みIDが空配列であることを確認します
+        self.assertEqual(daily_state["approved_ids"], [])
+        # 差し戻しIDが空配列であることを確認します
+        self.assertEqual(daily_state["rejected_ids"], [])
+        # 優先順序が空配列であることを確認します
+        self.assertEqual(daily_state["priority_order"], [])
+
+        # 週報テンプレート本文で指示スキャンを実行します
+        weekly_state = apply_maintainer_feedback(weekly_tpl_text, {})
+        # 承認済みIDが空配列であることを確認します
+        self.assertEqual(weekly_state["approved_ids"], [])
+        # 差し戻しIDが空配列であることを確認します
+        self.assertEqual(weekly_state["rejected_ids"], [])
+        # 優先順序が空配列であることを確認します
+        self.assertEqual(weekly_state["priority_order"], [])
+
+        # 複数行コメント・コードフェンス・引用行を含むテキストで指示スキャンを実行します
+        multi_state = apply_maintainer_feedback(multiline_sample, {})
+        # 誤抽出が0件であることを確認します
+        self.assertEqual(multi_state["approved_ids"], [])
+        # 差し戻しIDが空配列であることを確認します
+        self.assertEqual(multi_state["rejected_ids"], [])
+        # 優先順序が空配列であることを確認します
+        self.assertEqual(multi_state["priority_order"], [])
+
+        # 一時リポジトリで生成した未記入の日報・週報を scan_and_apply_daily_feedbacks で走査します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートPathを作成します
+            tmp_root = Path(tmp_dir)
+            # テンプレートディレクトリを作成します
+            (tmp_root / "docs" / "templates").mkdir(parents=True, exist_ok=True)
+            # 日報・週報テンプレートを一時環境へ複製します
+            for tpl_name in ("tpl_96_daily_report.md", "tpl_97_weekly_report.md"):
+                # テンプレート本文を書き出します
+                (tmp_root / "docs" / "templates" / tpl_name).write_text(
+                    (REPO_ROOT / "docs" / "templates" / tpl_name).read_text(encoding="utf-8"),
+                    encoding="utf-8",
+                )
+            # 水曜16:00枠で日報および週報を生成します
+            generate_daily_and_weekly_reports(repo_root=tmp_root, target_date="2026-12-02", time_jst="16:00", report_mode="both")
+            # デーモンの定期スキャン関数を実行します
+            scanned = scan_and_apply_daily_feedbacks(tmp_root, {})
+            # 承認済みIDが空配列であることを確認します
+            self.assertEqual(scanned["approved_ids"], [])
+            # 差し戻しIDが空配列であることを確認します
+            self.assertEqual(scanned["rejected_ids"], [])
+            # 優先順序が空配列であることを確認します
+            self.assertEqual(scanned["priority_order"], [])
+
+    # AC-2: プレースホルダやインラインコード例示と実指示が混在する場合に実指示のみが反映されることを検証します
+    def test_mixed_placeholders_inline_code_and_real_directives(self) -> None:
+        # 引用行・プレースホルダ・インラインコード・実指示・GUI返答行が混在するテキストを構築します
+        mixed_text = """
+> 引用案内: `[APPROVE: ASM-xxx]`, `[REJECT: PBI-xxx]`, `[PRIORITY: #99]`
+非引用行での未置換プレースホルダ: [APPROVE: ASM-xxx, issue-XXX, ASM-NNN] [REJECT: PBI-xxx]
+インラインコード内の例示: `[APPROVE: PBI-999]` と `[REJECT: PBI-888]`
+- **メンテナー指示:** [APPROVE: ASM-001, PBI-019] [REJECT: PBI-020] [PRIORITY: #22, #15]
+- **[2026-12-06 09:00 JST | GUI返答 (ROLE-MAINTAINER)]:** [APPROVE: ASM-002]
+"""
+        # フィードバック解析を実行します
+        state = apply_maintainer_feedback(mixed_text, {})
+        # 実指示の具体IDのみが承認済みへ反映されることを確認します
+        self.assertEqual(state["approved_ids"], ["ASM-001", "ASM-002", "PBI-019"])
+        # 実指示の具体IDのみが差し戻しへ反映されることを確認します
+        self.assertEqual(state["rejected_ids"], ["PBI-020"])
+        # 実指示の優先順序のみが反映されることを確認します
+        self.assertEqual(state["priority_order"], [22, 15])
+
+
+# @test TEST-ST-026
+# 実リポジトリ旧サンプル日報の誤検出解消およびQ-09衛生検証の総合テストクラスです
+class TestRealRepoDailyReportScanAndHygieneSystem(unittest.TestCase):
+    # AC-1 & AC-3: 実リポジトリの日報・週報に対する誤検出0件およびacknowledged判定を検証します
+    def test_real_repo_reports_scan_and_q09_hygiene(self) -> None:
+        # 実リポジトリの docs/reports 配下を scan_and_apply_daily_feedbacks で走査します
+        scanned = scan_and_apply_daily_feedbacks(REPO_ROOT, {})
+        # 誤検出の承認済みIDが0件であることを確認します
+        self.assertEqual(scanned["approved_ids"], [])
+        # 誤検出の差し戻しIDが0件であることを確認します
+        self.assertEqual(scanned["rejected_ids"], [])
+        # 誤検出の優先順序が0件であることを確認します
+        self.assertEqual(scanned["priority_order"], [])
+
+        # 旧サンプル日報3件すべてが escalation_count=0 かつ acknowledged となることを検証します
+        for slot_name in ("morning", "midday", "evening"):
+            # サンプル日報ファイルパスを構築します
+            sample_path = REPO_ROOT / "docs" / "reports" / "daily" / f"2026-11-07_{slot_name}.md"
+            # サンプル日報が存在することを確認します
+            self.assertTrue(sample_path.is_file())
+            # レポート解析を実行します
+            parsed = _parse_report_file(sample_path, REPO_ROOT, "daily", {})
+            # エスカレーション件数が0件であることを確認します
+            self.assertEqual(parsed["escalation_count"], 0)
+            # 返答状態が acknowledged であることを確認します
+            self.assertEqual(parsed["reply_status"], "acknowledged")
+
+        # 週報サンプルファイルパスを構築します
+        weekly_sample = REPO_ROOT / "docs" / "reports" / "weekly" / "2026-W46_weekly_report.md"
+        # 週報サンプルが存在することを確認します
+        self.assertTrue(weekly_sample.is_file())
+        # 週報解析を実行します
+        parsed_weekly = _parse_report_file(weekly_sample, REPO_ROOT, "weekly", {})
+        # エスカレーション件数が0件であることを確認します
+        self.assertEqual(parsed_weekly["escalation_count"], 0)
+        # 返答状態が acknowledged であることを確認します
+        self.assertEqual(parsed_weekly["reply_status"], "acknowledged")
+
+        # Q-09セキュリティ検査（ホスト絶対パスおよびハングル文字混入ゼロ）を実行します
+        hangul_re = re.compile(r"[\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f]")
+        # 変更対象スクリプト2ファイルを検査します
+        for rel_path in ("scripts/autonomous_dev_loop.py", "scripts/autonomous_gui_server.py"):
             # ファイル内容をUTF-8で読み込みます
             content = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
             # ホスト絶対パスパターンが含まれないことを確認します

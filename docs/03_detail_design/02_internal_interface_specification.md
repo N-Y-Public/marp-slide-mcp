@@ -2,9 +2,9 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.10.0
+version: 1.11.0
 status: Approved
-date: 2026-12-05
+date: 2026-12-06
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -40,6 +40,7 @@ tags:
 | 1.8.0 | 2026-12-05 | PBI-031 | Docker委譲DoD環境解決（INT-AUT-108）、実効サンドボックスポリシー解決（INT-AUT-109）、自動隔離・監査ログ連動（INT-AUT-110）の追加およびINT-AUT-006/INT-AUT-062/INT-AUT-106の更新（Approved） |
 | 1.9.0 | 2026-12-05 | PBI-032 | INT-AUT-019・INT-AUT-020・INT-AUT-024のプロバイダ別worker_commands正本化およびトップレベル上書き仕様を明文化（Approved） |
 | 1.10.0 | 2026-12-05 | PBI-033 | リポジトリ相対設定パス安全解決I/F（INT-AUT-111）を追加し、INT-AUT-009・INT-AUT-034・INT-AUT-035の設定ファイル基準パス解決およびパストラバーサル遮断仕様を更新（Approved） |
+| 1.11.0 | 2026-12-06 | PBI-041 | INT-AUT-011（applyMaintainerFeedback）のテンプレート例示・プレースホルダ除外仕様およびINT-AUT-046（parseReportFile）の引用除外・確定仮定ID判定仕様を明文化（Approved） |
 
 # 2 内部インターフェース
 
@@ -2102,7 +2103,7 @@ tags:
 | 上位ID | `MOD-AUT-001` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | 日報やコメントに記述されたメンテナーの非同期指示を解析して状態辞書へ反映する関数です |
+| 目的 | 日報やコメントに記述されたメンテナーの非同期指示からHTMLコメント・コードフェンス・Markdown引用行・インラインコードおよびプレースホルダIDを除外した上で実指示のみを解析して状態辞書へ反映する |
 | 提供元 | `MOD-AUT-001` (`scripts/autonomous_dev_loop.py`) |
 | 利用元 | `MOD-AUT-001` |
 
@@ -3091,7 +3092,7 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | レポートMarkdownファイルのFrontmatter簡易解析および要約メタデータ抽出を行う補助関数です |
+| 目的 | レポートMarkdownファイルのFrontmatter簡易解析を行い、HTMLコメント・コードフェンス・Markdown引用行を除外した実本文基準で未解決エスカレーション件数（確定仮定ID `ASM-\d{3}` 含む）および返答状態を抽出する |
 | 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
 | 利用元 | `MOD-AUT-002` |
 

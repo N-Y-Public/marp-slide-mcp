@@ -488,10 +488,29 @@ def _parse_report_file(
         # 週報の固定ラベルを設定します
         slot_label = "週報 水曜 16:00 JST"
 
-    # 本文から未解決のエスカレーション行・仮定マーカー件数を推定します
-    escalation_hits = len(re.findall(r"(?:ESCALATE|承認待ち|要判断|ASM-\d{3})", raw_text))
-    # 「保留事項なし」や「特になし」のみの場合は0件扱いへ補正します
-    if "保留事項なし" in raw_text and "ASM-" not in raw_text and "要判断" not in raw_text:
+    # コードフェンスブロック（```...```）をエスカレーション判定対象から除外します
+    body_no_fences = re.sub(r"```[\s\S]*?```", "", raw_text)
+    # 単一行および複数行のHTMLコメント（<!-- ... -->）を除外します
+    body_no_comments = re.sub(r"<!--[\s\S]*?-->", "", body_no_fences)
+    # 閉じタグ欠落コメント行およびMarkdown引用説明行（>開始行）を除外した実本文を構築します（表セル内の`ASM-001`は保持）
+    cleaned_body = "\n".join(
+        # 引用行とコメント行以外の実本文行を連結します
+        line
+        for line in body_no_comments.splitlines()
+        if not line.strip().startswith("<!--") and not line.lstrip().startswith(">")
+    )
+    # 実本文から未解決のエスカレーション行・確定仮定ID（ASM-NNN）件数を推定します
+    escalation_hits = len(re.findall(r"(?:ESCALATE|承認待ち|要判断|\bASM-\d{3}\b)", cleaned_body))
+    # 実本文に具体的な仮定ID（ASM-NNN）が存在するか判定します
+    has_concrete_asm = bool(re.search(r"\bASM-\d{3}\b", cleaned_body))
+    # 「保留事項なし」のみが記載され確定仮定IDや要判断語がない場合は0件扱いへ補正します
+    if (
+        "保留事項なし" in cleaned_body
+        and not has_concrete_asm
+        and "要判断" not in cleaned_body
+        and "承認待ち" not in cleaned_body
+        and "ESCALATE" not in cleaned_body
+    ):
         # エスカレーション件数を0とします
         escalation_hits = 0
 
@@ -507,12 +526,12 @@ def _parse_report_file(
     if has_gui_reply or has_manual_reply:
         # 返答済みとします
         reply_status = "replied"
-    elif escalation_hits > 0:
-        # 要判断あり・未返答のため判断待ちとします
+    elif escalation_hits > 0 or has_concrete_asm:
+        # 実本文に要判断事項または確定仮定IDが存在するため判断待ちとします
         reply_status = "pending_decision"
     else:
-        # 日報の場合は未確認・未返答でも閲覧確認用に acknowledged へ分類します
-        reply_status = "pending_decision" if "ASM-" in raw_text else "acknowledged"
+        # 未解決エスカレーションが0件のため閲覧確認用に acknowledged へ分類します
+        reply_status = "acknowledged"
 
     # 相対パスをPOSIX形式で取得します
     rel_path = file_path.relative_to(repo_root).as_posix()

@@ -460,13 +460,21 @@ def apply_maintainer_feedback(
     # 優先Issue番号リストを取得します
     priority_order: List[int] = [int(x) for x in state.get("priority_order", [])]
 
-    # HTMLコメント行（<!-- ... -->）はテンプレートの説明例であるため解析対象から除外します
+    # テンプレート例示のコードブロック（```...```）を解析対象から除外します
+    no_fences = re.sub(r"```[\s\S]*?```", "", feedback_text)
+    # 単一行および複数行のHTMLコメント（<!-- ... -->）を解析対象から除外します
+    no_html_comments = re.sub(r"<!--[\s\S]*?-->", "", no_fences)
+    # 閉じタグ欠落コメント行およびMarkdown引用説明行（>開始行）を除外した有効行を抽出します
     active_lines = [
-        # コメントアウトされていない有効行のみを抽出します
-        line for line in feedback_text.splitlines() if not line.strip().startswith("<!--")
+        # コメント開始行と引用行以外の有効行のみを残します
+        line
+        for line in no_html_comments.splitlines()
+        if not line.strip().startswith("<!--") and not line.lstrip().startswith(">")
     ]
-    # 有効行を結合します
-    clean_text = "\n".join(active_lines)
+    # 有効行を結合した上でインラインコードスパン（`...`）内の例示を除去します
+    clean_text = re.sub(r"`[^`\r\n]*`", "", "\n".join(active_lines))
+    # プレースホルダ書式（ASM-xxx / PBI-xxx / ASM-NNN / #xx 等）を除外する正規表現を定義します
+    placeholder_id_re = re.compile(r"^(?:[A-Za-z]+-[xXnN]{2,}|#?[xX]{2,})$")
 
     # 1. [APPROVE: <ID>] ディレクティブを抽出します
     for match in re.finditer(r"\[APPROVE:\s*([A-Za-z0-9_,\s#-]+)\]", clean_text):
@@ -474,12 +482,14 @@ def apply_maintainer_feedback(
         for token in match.group(1).split(","):
             # 前後の空白を除去します
             item_id = token.strip()
-            # 有効なIDであれば承認集合へ追加し、差し戻し集合から除去します
-            if item_id:
-                # 承認集合へ追加します
-                approved_ids.add(item_id)
-                # 差し戻し集合から削除します
-                rejected_ids.discard(item_id)
+            # 空文字列およびプレースホルダ表記は誤検出防止のためスキップします
+            if not item_id or placeholder_id_re.match(item_id):
+                # 次のトークンへ進みます
+                continue
+            # 承認集合へ追加します
+            approved_ids.add(item_id)
+            # 差し戻し集合から削除します
+            rejected_ids.discard(item_id)
 
     # 2. [REJECT: <ID>] ディレクティブを抽出します
     for match in re.finditer(r"\[REJECT:\s*([A-Za-z0-9_,\s#-]+)\]", clean_text):
@@ -487,12 +497,14 @@ def apply_maintainer_feedback(
         for token in match.group(1).split(","):
             # 前後の空白を除去します
             item_id = token.strip()
-            # 有効なIDであれば差し戻し集合へ追加し、承認集合から除去します
-            if item_id:
-                # 差し戻し集合へ追加します
-                rejected_ids.add(item_id)
-                # 承認集合から削除します
-                approved_ids.discard(item_id)
+            # 空文字列およびプレースホルダ表記は誤検出防止のためスキップします
+            if not item_id or placeholder_id_re.match(item_id):
+                # 次のトークンへ進みます
+                continue
+            # 差し戻し集合へ追加します
+            rejected_ids.add(item_id)
+            # 承認集合から削除します
+            approved_ids.discard(item_id)
 
     # 3. [PRIORITY: #22, #25] ディレクティブを抽出します
     for match in re.finditer(r"\[PRIORITY:\s*([0-9#,\s]+)\]", clean_text):

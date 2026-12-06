@@ -2,9 +2,9 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.17.0
+version: 1.18.0
 status: Approved
-date: 2026-12-05
+date: 2026-12-06
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -49,6 +49,7 @@ tags:
 | 1.15.0 | 2026-12-05 | PBI-031 | PRG-AUT-003（FN-AUT-108追加・FN-AUT-039/106更新）、PRG-AUT-004（FN-AUT-109/110追加・FN-AUT-008/010更新）、PRG-AUT-005（FN-AUT-011/012更新）、およびPRG-AUT-006（FN-AUT-069/078更新）へhost-hybrid整合・自動隔離連動仕様を反映（Approved） |
 | 1.16.0 | 2026-12-05 | PBI-032 | PRG-AUT-003（FN-AUT-023/FN-AUT-024/FN-AUT-028）へプロバイダ別worker_commands正本化・JSON完全同期・トップレベル上書き優先解決分岐を反映（Approved） |
 | 1.17.0 | 2026-12-05 | PBI-033 | PRG-AUT-003（FN-AUT-111追加・FN-AUT-007/FN-AUT-038/FN-AUT-040更新）およびPRG-AUT-001（FN-AUT-015更新）へ設定パス安全解決と非Git追跡ランタイム生成物ポリシーを反映（Approved） |
+| 1.18.0 | 2026-12-06 | PBI-041 | PRG-AUT-001（FN-AUT-003）へHTMLコメント・引用行・コードブロック・インラインコード・プレースホルダID除外論理を反映し、PRG-AUT-004（FN-AUT-048）へ引用行・コードフェンス除外および確定仮定ID（ASM-\d{3}）基準の要対応判定論理を反映（Approved） |
 
 # 2 プログラム
 
@@ -2180,8 +2181,9 @@ tags:
 | `FN-AUT-003-OUT01` | 反映済み状態辞書 | 承認済みID、差し戻しID、優先度リストを持つ状態オブジェクト | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.7.3.3 処理論理
-1. 入力テキストから `[APPROVE: <ID>]`、`[REJECT: <ID>]`、`[PRIORITY: <Issueリスト>]` ディレクティブを正規表現で抽出する。
-2. 抽出した承認・差し戻し・優先度変更を状態管理データへマージし、永続化して返却する。
+1. 入力テキストからフェンスコードブロック（`` ```...``` ``）および複数行を含むHTMLコメント（`<!-- ... -->`）を除去し、さらに閉じタグ欠落コメント行（行頭 `<!--`）とMarkdown引用説明行（行頭 `>`）を行単位で除外した上でインラインコードスパン（`` `...` ``）を除去する。
+2. 前処理済みテキストから `[APPROVE: <ID>]`、`[REJECT: <ID>]`、`[PRIORITY: <Issueリスト>]` ディレクティブを正規表現で抽出する。
+3. `[APPROVE: ...]`・`[REJECT: ...]` で抽出した各IDトークンのうち、プレースホルダ書式（大文字小文字不問で `^[A-Za-z]+-[xXnN]{2,}$` または `^#?[xX]{2,}$` に一致する `ASM-xxx`・`PBI-xxx`・`ISSUE-xxx`・`#xx`）を除外し、有効な確定IDのみを状態辞書へマージして返却する。
 
 #### 2.7.3.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -3578,8 +3580,10 @@ tags:
 | `FN-AUT-048-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.10.11.3 処理論理
-1. 入力パラメータ（`file_path`, `repo_root`, `report_type`, `state`）を受け取り、レポートMarkdownファイルのFrontmatter簡易解析および要約メタデータ抽出を行う補助関数です。
-2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.118 INT-AUT-046 parseReportFile|INT-AUT-046]] の仕様に沿って呼び出し元へ返却する。
+1. 入力パラメータ（`file_path`, `repo_root`, `report_type`, `state`）を受け取り、レポートMarkdownファイルのFrontmatterおよびファイル名から `report_id`・`date_or_week`・`slot_label` を解決する。
+2. エスカレーション判定前に本文からコードフェンスブロック（`` ```...``` ``）、複数行を含むHTMLコメント（`<!-- ... -->`）、閉じタグ欠落コメント行（行頭 `<!--`）、およびMarkdown引用説明行（行頭 `>`）を除外した実本文を生成する（テーブルセル内のバッククォート付き確定仮定ID `` `ASM-001` `` は保持する）。
+3. 実本文に対して `ESCALATE`・`承認待ち`・`要判断`・`\bASM-\d{3}\b` の出現件数を算出し、「保留事項なし」のみかつ確定仮定ID・要判断語・承認待ち・`ESCALATE` 不在時は0件へ補正する。
+4. 返答状態は、GUI返答または手動記入あり時は `replied`、未返答かつ実本文にエスカレーションまたは確定仮定ID（`\bASM-\d{3}\b`）が1件以上存在する場合は `pending_decision`、0件の場合は `acknowledged` へ分類し、[[02_internal_interface_specification#2.118 INT-AUT-046 parseReportFile|INT-AUT-046]] の仕様に沿ってサニタイズ済み辞書を返却する。
 
 #### 2.10.11.4 異常系
 | 条件 | エラーコード | 動作 |

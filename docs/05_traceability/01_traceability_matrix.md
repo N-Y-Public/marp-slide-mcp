@@ -2,9 +2,9 @@
 id: DOC-RTM-001
 title: 要件追跡マトリクス
 doc_type: traceability
-version: 1.16.0
+version: 1.17.0
 status: Approved
-date: 2026-12-05
+date: 2026-12-06
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -46,6 +46,7 @@ tags:
 | 1.14.0 | 2026-12-05 | PBI-031 | host-hybrid誤検知是正・Docker委譲dod環境解決・自動隔離および監査証跡ログ連動（PBI-031, FN-AUT-108〜110, TEST-UT-015, TEST-IT-012, TEST-ST-023）の追跡行追加 |
 | 1.15.0 | 2026-12-05 | PBI-032 | autonomous_config.jsonのトップレベルworker_commands二重定義解消および全組み込みプロバイダ同期（PBI-032, TEST-UT-016, TEST-ST-024）の追跡行追加 |
 | 1.16.0 | 2026-12-05 | PBI-033 | デーモン実行時生成物のGit非汚染化・不在初期化・設定パス安全解決統一（PBI-033, FN-AUT-111, TEST-UT-017, TEST-IT-013, TEST-ST-025）の追跡行追加 |
+| 1.17.0 | 2026-12-06 | PBI-041 | 日報指示スキャンのテンプレート例示誤検出防止およびGUI日報要対応誤判定解消（PBI-041, TEST-UT-018, TEST-IT-014, TEST-ST-026）の追跡行追加 |
 
 # 2 追跡表
 
@@ -135,11 +136,14 @@ tags:
 | [[PBI-033_prevent_daemon_runtime_git_pollution\|PBI-033]] | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013]] | [[02_functional_specification#2.13 FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン機能\|FNC-013]] | [[03_external_interface_specification#2.13 EXT-CLI-005 autonomous_daemon\|EXT-CLI-005]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | [[03_program_specification#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン\|PRG-AUT-003]] | [[03_program_specification#2.9.30 FN-AUT-111 resolveConfiguredRepoPath\|FN-AUT-111]]<br>[[03_program_specification#2.9.22 FN-AUT-038 generatePrDraftFile\|FN-AUT-038]]<br>[[03_program_specification#2.9.24 FN-AUT-040 autonomousDaemonMain\|FN-AUT-040]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-017]] | [[02_test_report#3.1 結果表\|TRS-UT-017-R01]] |
 | [[PBI-033_prevent_daemon_runtime_git_pollution\|PBI-033]] | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013]] | [[02_functional_specification#2.13 FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン機能\|FNC-013]] | [[03_external_interface_specification#2.11 EXT-CLI-003 autonomous_dev_loop\|EXT-CLI-003]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | [[03_program_specification#2.7 PRG-AUT-001 自律開発オーケストレーター\|PRG-AUT-001]] | [[03_program_specification#2.7.6 FN-AUT-015 autonomousDevLoopMain\|FN-AUT-015]] | [[01_test_specification#2.3 総合テスト\|TEST-ST-025]] | [[02_test_report#3.1 結果表\|TRS-ST-025-R01]] |
 | [[PBI-033_prevent_daemon_runtime_git_pollution\|PBI-033]] | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013]] | [[02_functional_specification#2.13 FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン機能\|FNC-013]] | [[03_external_interface_specification#2.15 EXT-AUT-001 get_ops_overview_api\|EXT-AUT-001]] | [[07_screen_specification#3.8 SCR-008 フルHD常時監視コックピット（計器盤カンバン）\|SCR-008]] | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | [[03_program_specification#2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー\|PRG-AUT-004]] | [[03_program_specification#2.10.1 FN-AUT-008 buildDashboardSnapshot\|FN-AUT-008]]<br>[[03_program_specification#2.10.2 FN-AUT-009 appendReportReplyAndSyncState\|FN-AUT-009]] | [[01_test_specification#2.2 結合テスト\|TEST-IT-013]] | [[02_test_report#3.1 結果表\|TRS-IT-013-R01]] |
+| [[PBI-041_fix_daily_report_placeholder_scan\|PBI-041]] | [[01_requirements_specification#3.11 REQ-FNC-011 24H365D自律開発オーケストレーション・階層別定期レポート生成機能\|REQ-FNC-011]] | [[02_functional_specification#2.11 FNC-011 24H365D自律開発統制・日報週報生成機能\|FNC-011]] | [[03_external_interface_specification#2.11 EXT-CLI-003 autonomous_dev_loop\|EXT-CLI-003]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | [[03_program_specification#2.7 PRG-AUT-001 自律開発オーケストレーター\|PRG-AUT-001]] | [[03_program_specification#2.7.3 FN-AUT-003 applyMaintainerFeedback\|FN-AUT-003]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-018]] | [[02_test_report#3.1 結果表\|TRS-UT-018-R01]] |
+| [[PBI-041_fix_daily_report_placeholder_scan\|PBI-041]] | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013]] | [[02_functional_specification#2.13 FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン機能\|FNC-013]] | [[03_external_interface_specification#2.13 EXT-CLI-005 autonomous_daemon\|EXT-CLI-005]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | [[03_program_specification#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン\|PRG-AUT-003]] | [[03_program_specification#2.9.20 FN-AUT-036 scanAndApplyDailyFeedbacks\|FN-AUT-036]] | [[01_test_specification#2.3 総合テスト\|TEST-ST-026]] | [[02_test_report#3.1 結果表\|TRS-ST-026-R01]] |
+| [[PBI-041_fix_daily_report_placeholder_scan\|PBI-041]] | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014]] | [[02_functional_specification#2.14 FNC-014 24H365D自律開発運用GUI監視・レポート返答・環境隔離監視機能\|FNC-014]] | [[03_external_interface_specification#2.15 EXT-AUT-001 get_ops_overview_api\|EXT-AUT-001]] | [[07_screen_specification#3.8 SCR-008 フルHD常時監視コックピット（計器盤カンバン）\|SCR-008]] | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | [[03_program_specification#2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー\|PRG-AUT-004]] | [[03_program_specification#2.10.11 FN-AUT-048 parseReportFile\|FN-AUT-048]]<br>[[03_program_specification#2.10.1 FN-AUT-008 buildDashboardSnapshot\|FN-AUT-008]] | [[01_test_specification#2.2 結合テスト\|TEST-IT-014]] | [[02_test_report#3.1 結果表\|TRS-IT-014-R01]] |
 
 ## 2.2 集計
 | 追跡指標 | 対象総数 | 追跡完了数 | 断絶数 |
 | :--- | :--- | :--- | :--- |
-| PBI追跡 | 33 | 33 | 0 |
+| PBI追跡 | 34 | 34 | 0 |
 | 機能要件追跡 | 15 | 15 | 0 |
 | 非機能要件追跡 | 9 | 9 | 0 |
 | モジュール追跡 | 9 | 9 | 0 |
@@ -147,4 +151,4 @@ tags:
 | 関数追跡（順方向・逆方向） | 182 | 182 | 0 |
 | 内部I/F追跡（有効182件＋廃止1件） | 183 | 183 | 0 |
 | 実装関数逆方向追跡（タグ付与済宣言関数） | 172 | 172 | 0 |
-| テストケース追跡 | 55 | 55 | 0 |
+| テストケース追跡 | 58 | 58 | 0 |

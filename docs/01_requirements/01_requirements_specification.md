@@ -2,9 +2,9 @@
 id: DOC-REQ-001
 title: 要件定義書
 doc_type: requirements
-version: 1.18.0
+version: 1.19.0
 status: Approved
-date: 2026-12-05
+date: 2026-12-06
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -49,6 +49,7 @@ tags:
 | 1.16.0 | 2026-12-05 | PBI-031 | host-hybridモードactive_sessionsおよびDocker委譲dodの正当評価と自動隔離・監査証跡ログ三者整合要件（REQ-FNC-014-AC08）の追加（Approved） |
 | 1.17.0 | 2026-12-05 | PBI-032 | CLIエージェントプロバイダ別worker_commands正本化・トップレベル上書き同期ズレ防止要件（REQ-FNC-013-AC08）の追加（Approved） |
 | 1.18.0 | 2026-12-05 | PBI-033 | デーモン実行時生成物（daemon_state.json・.tmp_*.json・pr_drafts/*.md）のGit非汚染化、状態ファイル不在時初期化、および設定パス解決統一要件（REQ-FNC-013-AC09）の追加（Approved） |
+| 1.19.0 | 2026-12-06 | PBI-041 | 日報・週報指示スキャンのテンプレート例示・プレースホルダ除外要件（REQ-FNC-013-AC10）およびGUIレポート要対応判定の引用除外・確定仮定ID基準化要件（REQ-FNC-014-AC09）の追加（Approved） |
 
 # 2 業務要件
 
@@ -312,6 +313,7 @@ tags:
 | `REQ-FNC-013-AC07` | PBIのYAML Frontmatterに `related_issue_numbers` 整数配列が定義され、過去の別Issue用完了済みPBIが `docs/backlog/done/` に存在する環境 | 常駐オーケストレーターが新規IssueのPBI採番・既存PBI照合・Stage B完了後検証を実行 | 3段階優先厳密一致判定により別Issue用PBIや汎用PBIへの誤一致を防止し、既存PBI衝突時は全バックログ既存最大連番+1を割り当て、本番モードで対象Issue専用完了済みPBIまたは新規成果物差分が確認できない空完了を `DOD_FAILED_SKIPPED` として遮断・隔離すること |
 | `REQ-FNC-013-AC08` | `scripts/autonomous_config.json` に組み込みCLIエージェントプロバイダ定義（`agent_providers`）およびユーザーカスタム上書き専用トップレベル `daemon.worker_commands`（既定 `{}`）が設定された環境 | デフォルトプロバイダ（`antigravity`）・他組み込みプロバイダ（`claude-code`, `github-copilot`, `local-llm`）・トップレベルカスタム上書き指定・設定ファイル不在フォールバックそれぞれで `resolve_worker_command_templates` を実行 | 既定時はプロバイダ別定義がトップレベル重複定義に上書きされず全組み込み4プロバイダで最新 `stage_a` 指示（`docs/backlog/todo/{pbi_id}_*.md`・`related_issue_numbers`・`'> 関連 GitHub Issue:'` 引用ブロック・`[A-Plan]`）および `stage_b` 指示（`[B1-Req]〜[B6-RTM]`）が展開され、JSONと `get_default_agent_providers()` が完全一致し、トップレベル明示指定時のみユーザーカスタム上書きが優先適用されること |
 | `REQ-FNC-013-AC09` | リポジトリの `.gitignore` にランタイム生成物除外ルールが設定され、`docs/reports/daemon_state.json` および `docs/reports/pr_drafts/PR_issue_*.md` がGit追跡対象外である環境 | 常駐オーケストレーターデーモン（1サイクル実行・チェックポイント保存・PRドラフト生成）、監視GUIサーバー（状態不在時起動・SSE更新署名・レポート返答同期）、および設定パス解決（`daemon.state_file_path` / `daemon.pr_drafts_dir`）を実行 | ローカルへランタイム生成物が出力されても `git status --porcelain` へ1件も残留せず、状態ファイル不在時は例外0件で正規化済み空状態へ自動初期化され、リポジトリ内カスタム相対パスは設定値通りに出力されリポジトリ外脱出パスは `ValueError` で遮断されること |
+| `REQ-FNC-013-AC10` | テンプレート由来のMarkdown引用説明行（`>`開始行）・HTMLコメント・コードフェンス・インラインコード内例示およびプレースホルダID（`ASM-xxx`, `PBI-xxx`, `#xx`）を含む日報・週報が存在する状態 | `apply_maintainer_feedback` および `scan_and_apply_daily_feedbacks` を実行 | 例示文字列およびプレースホルダIDが `approved_ids`・`rejected_ids`・`priority_order` へ1件も誤抽出されず、非引用行の確定ID指示（`ASM-001`, `PBI-019`, `#22`）のみが状態辞書へ正確に反映されること |
 
 ## 3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能
 | 項目 | 内容 |
@@ -333,6 +335,7 @@ tags:
 | `REQ-FNC-014-AC06` | `PBI-027` の設計書・実装・テスト・運用取扱説明書更新が完了した状態 | Dockerコンテナ内で `npm run build`、自動テスト、および `verify_rtm.py` を実行 | ビルドエラー0件、追加・既存テスト全件合格、トレーサビリティ断絶0件・構文違反0件で終了コード0となること |
 | `REQ-FNC-014-AC07` | `state_json_path` を指定した常駐デーモンおよび監視GUIサーバー（`SCR-008` / `GET /api/v1/events`）が稼働している状態 | デーモンがIssue選定直後・Stage A・Review Gate・Stage B・DoD実行開始の各工程へ遷移 | 工程遷移ごとに `in_progress_issues` と `active_sessions` が `daemon_state.json` へ原子的にチェックポイント保存され、`dod` 工程の `implement_verify` 写像およびSSE 1秒ファイル更新検知により監視GUIカンバンの作業中レーンへリアルタイム反映され、サイクル終了時にクリアされること |
 | `REQ-FNC-014-AC08` | `AUTONOMOUS_HOST_HYBRID_BRIDGE=1` が設定された `host-hybrid` 環境または `docker compose run --rm app` へ委譲される `dod` ステージ、および `auto_quarantine_on_escape`（`true` / `false`）設定下の `active_sessions` が存在する状態 | 監視GUIサーバー（`build_dashboard_snapshot` / `GET /api/v1/environments`）が4層境界検査を実行 | 正規の `host-hybrid` 稼働中セッションは第2層を `WARNING`、Docker委譲 `dod` セッションは `env_type: "local-vm"` かつ第2層 `OK` として `[ERR-ENV-005]` 誤検知せず、真の境界逸脱検知時は `auto_quarantine_on_escape=true` で1回限りの実隔離・プロセス停止・`escalated_issues` 移動・`sandbox_events` 永続化を行い、`false` では非隔離のまま重複抑止検知イベントを記録してGUI警告バナー文言と実隔離状態を一致させること |
+| `REQ-FNC-014-AC09` | 引用説明行に `ASM-xxx` または `ASM-001` 例示を含む保留事項0件の旧サンプル日報（`docs/reports/daily/2026-11-07_*.md`）および新規生成日報・週報、または表セル内に確定仮定ID（`ASM-001`）や要判断語を含む未返答日報が存在する状態 | `_parse_report_file` および `build_dashboard_snapshot` を実行 | HTMLコメント・コードフェンス・`>`引用説明行を除外した実本文基準で判定され、保留事項0件の日報・週報は `escalation_count == 0`・`reply_status == "acknowledged"`・平常時 `global_signal_level == "ALL_CLEAR"` となり、表セル内に確定仮定IDを含む未返答日報は引き続き `escalation_count >= 1`・`reply_status == "pending_decision"`・`ACTION_REQUIRED` と判定されること |
 
 ## 3.15 REQ-FNC-015 監視GUIデスクトップアプリ風ワンクリック起動およびGUIからのデーモン起動・終了制御機能
 | 項目 | 内容 |
