@@ -16,6 +16,10 @@
 import argparse
 # 日時およびタイムゾーン計算用モジュールをインポートします
 from datetime import datetime, timedelta, timezone
+# POSIX/Windows一時ロックエラーコード判定用モジュールをインポートします
+import errno
+# 起動時コード世代署名およびリポジトリ識別ダイジェスト算出用ハッシュモジュールをインポートします
+import hashlib
 # 定数時間トークン比較用のHMACモジュールをインポートします
 import hmac
 # 標準HTTPサーバークラスをインポートします
@@ -26,6 +30,8 @@ import json
 import os
 # 正規表現マッチングモジュールをインポートします
 import re
+# 再起動時の独立子プロセス起動用モジュールをインポートします
+import subprocess
 # システム検索パス制御モジュールをインポートします
 import sys
 # 一時ファイル生成モジュールをインポートします
@@ -334,17 +340,49 @@ def _get_cached_github_items(
 
 # @spec FN-AUT-045 INT-AUT-043 loadStateFile
 # 状態JSONファイルパスを安全に読み込み正規化する補助関数です
-def _load_state_file(state_path: Path) -> Dict[str, Any]:
-    # ファイルが実在する場合はUTF-8 BOM対応で読み込みます
-    if state_path.is_file():
-        # JSONファイルをパースして正規化します
+def _load_state_file(
+    state_path: Path,
+    max_retries: int = 4,
+    base_delay_sec: float = 0.03,
+    sleep_fn: Optional[Callable[[float], None]] = None,
+) -> Dict[str, Any]:
+    # ファイルが存在しない場合は既定の空状態を正規化して返却します
+    if not state_path.is_file():
+        # 空の状態を返却します
+        return normalize_daemon_state({})
+    # 使用するスリープ関数を決定します
+    sleeper = sleep_fn or time.sleep
+    # リトライ上限回数を0以上に正規化します
+    retries = max(0, int(max_retries))
+    # Windowsの一時ロック競合および部分読取によるデコード失敗に対して短時間再試行します
+    for attempt in range(retries + 1):
+        # UTF-8 BOM対応で状態JSONを読み込みます
         try:
-            # パース結果を正規化関数へ渡します
+            # 読み込んだJSONを正規化関数へ渡して返却します
             return normalize_daemon_state(json.loads(state_path.read_text(encoding="utf-8-sig")))
+        except (OSError, json.JSONDecodeError) as exc:
+            # WindowsのWinError 5/32、POSIXのEACCES/EBUSY、または一時的部分読取エラーかを判定します
+            win_err = getattr(exc, "winerror", None)
+            # errno属性を取得します
+            err_no = getattr(exc, "errno", None)
+            # リトライ対象の瞬間競合エラーか判定します
+            is_transient = (
+                isinstance(exc, (PermissionError, json.JSONDecodeError))
+                or win_err in (5, 32)
+                or err_no in (errno.EACCES, errno.EBUSY)
+            )
+            # 対象外エラーまたは最終試行到達時は既定の空状態へフォールバックします
+            if not is_transient or attempt >= retries:
+                # 既定の初期状態を返却します
+                return normalize_daemon_state({})
+            # 指数バックオフ待機秒数を算出します
+            delay = float(base_delay_sec) * (2 ** attempt)
+            # 競合解消まで短時間待機します
+            sleeper(delay)
         except Exception:
-            # 破損時は既定の初期状態へフォールバックします
+            # 想定外破損時は既定の初期状態へフォールバックします
             return normalize_daemon_state({})
-    # ファイル不在時は空の状態を正規化して返却します
+    # 防御的フォールバックとして空状態を返却します
     return normalize_daemon_state({})
 
 
@@ -592,17 +630,22 @@ def list_all_reports(
 
 
 # @spec FN-AUT-109 INT-AUT-109 resolveEffectiveSandboxPolicy
-# sandbox_monitorポリシーへAUTONOMOUS_HOST_HYBRID_BRIDGE=1の実効ホスト許可を統一適用する補助関数です
+# sandbox_monitorポリシーへAUTONOMOUS_HOST_HYBRID_BRIDGE=1またはhost-hybridモードの実効ホスト許可を統一適用する補助関数です
 def _resolve_effective_sandbox_policy(
     sandbox_policy: Dict[str, Any],
     env_vars: Optional[Dict[str, str]] = None,
+    execution_mode: Optional[str] = None,
 ) -> Dict[str, Any]:
     # 元のポリシー辞書を複製して副作用を防ぎます
     eff_policy = dict(sandbox_policy or {})
     # 検査対象の環境変数マップを決定します
     vars_map = os.environ if env_vars is None else env_vars
-    # ホストハイブリッドブリッジ環境変数が有効な場合はホストローカル実行を許可扱いにします
-    if str(vars_map.get("AUTONOMOUS_HOST_HYBRID_BRIDGE", "")) == "1":
+    # 明示的なhost-hybrid設定許可フラグ（既定True）を取得します
+    allow_hybrid = bool(eff_policy.get("allow_host_hybrid_mode", True))
+    # 実行モード文字列を前後空白除去して正規化します
+    norm_mode = str(execution_mode or "").strip()
+    # ブリッジ変数有効時または明示許可下のhost-hybrid実行モード時はホストローカル実行を許可扱いにします
+    if str(vars_map.get("AUTONOMOUS_HOST_HYBRID_BRIDGE", "")) == "1" or (norm_mode == "host-hybrid" and allow_hybrid):
         # 実効ポリシーのホスト許可フラグを有効化します
         eff_policy["allow_host_local_mode"] = True
     # 解決済み実効ポリシー辞書を返却します
@@ -621,8 +664,10 @@ def _evaluate_sessions_with_auto_quarantine(
     current_dt: datetime,
     runtime_daemon: Optional[Dict[str, Any]] = None,
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any], Dict[int, Dict[str, Any]], bool]:
+    # デーモン稼働情報から現在の実行環境モードを取得します
+    runtime_mode = str(runtime_daemon.get("execution_mode", "")) if isinstance(runtime_daemon, dict) else None
     # 実効サンドボックスポリシーを解決します
-    eff_policy = _resolve_effective_sandbox_policy(sandbox_policy)
+    eff_policy = _resolve_effective_sandbox_policy(sandbox_policy, execution_mode=runtime_mode)
     # 脱獄検知時の自動隔離設定（既定True）を取得します
     auto_quarantine = bool(eff_policy.get("auto_quarantine_on_escape", True))
     # 監査イベント保持上限件数を取得します
@@ -1175,8 +1220,11 @@ def build_dashboard_snapshot(
 
     # 稼働中セッションが明示記録されていない場合もローカルホストコンテナ状態を代表表示します
     if not env_statuses:
-        # 共通実効ポリシー解決関数でコントロールプレーン用ポリシーを取得します
-        ctrl_policy = _resolve_effective_sandbox_policy(sandbox_policy)
+        # 稼働環境モードを付加してコントロールプレーン用実効ポリシーを解決します
+        ctrl_policy = _resolve_effective_sandbox_policy(
+            sandbox_policy,
+            execution_mode=str(runtime_daemon.get("execution_mode", "")),
+        )
         # 既定の代表環境ステータスを検査します
         default_env_status = inspect_worker_environment(
             session_id="daemon-control-plane",
@@ -1596,6 +1644,147 @@ def _update_repositories_config(repo_root: Path, body_obj: Any) -> Dict[str, Any
     return sanitize_payload({"repositories": normalized_repos, "sandbox_monitor": full_cfg["sandbox_monitor"]})
 
 
+# @spec FN-AUT-112 INT-AUT-112 computeGuiServerCodeSignature
+# GUIサーバー主要スクリプトとフロントエンド資産群から起動時コード世代署名を算出する関数です
+def compute_gui_server_code_signature(repo_root: Path) -> str:
+    # ハッシュ計算対象となる監視GUI関連ファイルの相対パス一覧を定義します
+    tracked_rel_paths = (
+        "scripts/autonomous_gui_server.py",
+        "scripts/sandbox_monitor.py",
+        "scripts/daemon_process_manager.py",
+        "scripts/autonomous_dev_loop.py",
+        "gui/index.html",
+        "gui/app.js",
+        "gui/styles.css",
+    )
+    # SHA-256ハッシュ生成器を初期化します
+    hasher = hashlib.sha256()
+    # 正規化済みリポジトリルートを取得します
+    resolved_root = repo_root.resolve()
+    # 各対象ファイルの相対パスとバイト内容を決定論的順序でハッシュへ投入します
+    for rel_path in tracked_rel_paths:
+        # 相対パス区切り文字をハッシュへ書き込みます
+        hasher.update(rel_path.encode("utf-8"))
+        # 境界識別バイトを投入します
+        hasher.update(b":")
+        # 対象ファイルパスを構築します
+        file_path = resolved_root / rel_path
+        # ファイルが存在する場合はバイト列を読み込んでハッシュへ追加します
+        if file_path.is_file():
+            # ファイル内容を投入します
+            hasher.update(file_path.read_bytes())
+        else:
+            # 不在ファイル時は決定論的プレースホルダを投入します
+            hasher.update(b"missing")
+        # レコード終端バイトを投入します
+        hasher.update(b"\n")
+    # 16文字の小文字16進署名を返却します
+    return hasher.hexdigest()[:16]
+
+
+# @spec FN-AUT-113 INT-AUT-113 computeRepoRootDigest
+# 正規化済みリポジトリルートからホスト絶対パス非露出の一意識別ダイジェストを算出する関数です
+def compute_repo_root_digest(repo_root: Path) -> str:
+    # 正規化済みリポジトリルートパス文字列をUTF-8バイト列へ変換してSHA-256先頭16桁を返却します
+    return hashlib.sha256(str(repo_root.resolve()).encode("utf-8")).hexdigest()[:16]
+
+
+# @spec FN-AUT-114 INT-AUT-114 requestGuiServerLifecycleAction
+# GUIサーバー本体の停止または再起動要求をデーモン稼働状態確認付きで検証・実行する関数です
+def request_gui_server_lifecycle_action(
+    action: str,
+    repo_root: Path,
+    raw_params: Optional[Dict[str, Any]],
+    state_json_path: Optional[Path] = None,
+    server_meta: Optional[Dict[str, Any]] = None,
+    lifecycle_callbacks: Optional[Dict[str, Callable[[], None]]] = None,
+    now_jst: Optional[datetime] = None,
+    daemon_status_fn: Optional[Callable[..., Dict[str, Any]]] = None,
+    daemon_stop_fn: Optional[Callable[..., Dict[str, Any]]] = None,
+) -> Tuple[int, Dict[str, Any]]:
+    # 操作種別が許可集合に含まれるか検証します
+    if action not in ("shutdown", "restart"):
+        # 不正アクションエラーを返却します
+        return 400, {"error_code": "ERR-VAL-006", "message": f"未対応のGUIサーバー制御操作です: {action}"}
+    # リクエストボディが辞書型であるか検証します
+    if not isinstance(raw_params, dict):
+        # 不正JSON構造エラーを返却します
+        return 400, {"error_code": "ERR-VAL-006", "message": "GUIサーバー制御リクエストはJSONオブジェクトで指定してください。"}
+
+    # 基準となる現在JST日時を決定します
+    current_dt = now_jst or datetime.now(JST)
+    # 確認フラグを取得します
+    confirmed = bool(raw_params.get("confirmed", False))
+    # 先行デーモン安全停止フラグを取得します
+    stop_daemon_first = bool(raw_params.get("stop_daemon_first", False))
+    # デーモン状態取得関数を決定します
+    status_reader = daemon_status_fn or get_daemon_runtime_status
+    # デーモン停止実行関数を決定します
+    daemon_stopper = daemon_stop_fn or stop_managed_daemon
+    # 現在の24H365Dデーモン稼働状態を取得します
+    daemon_stat = status_reader(repo_root=repo_root, state_json_path=state_json_path, now_jst=current_dt)
+    # デーモン稼働中フラグを取得します
+    daemon_running = bool(daemon_stat.get("running", False))
+
+    # デーモン稼働中に確認フラグなしでGUIサーバー停止・再起動が要求された場合は409で誤停止を防ぎます
+    if daemon_running and not confirmed:
+        # 衝突エラー（ERR-VAL-007）を返却します
+        return (
+            409,
+            {
+                "error_code": "ERR-VAL-007",
+                "message": "24H365Dデーモンが稼働中のため確認フラグ（confirmed=true）なしではGUIサーバーを停止・再起動できません。",
+                "daemon_running": True,
+                "action": action,
+            },
+        )
+
+    # 先行デーモン停止が指示されておりデーモンが稼働中の場合はグレースフル停止を実行します
+    stopped_daemon = False
+    # デーモン先行停止条件を判定します
+    if daemon_running and stop_daemon_first:
+        # グレースフル停止シグナルを送信します
+        daemon_stopper(
+            repo_root=repo_root,
+            state_json_path=state_json_path,
+            force=False,
+            confirmed=False,
+            on_state_change=notify_sse_subscribers,
+            now_jst=current_dt,
+        )
+        # 先行停止実行済みフラグを更新します
+        stopped_daemon = True
+
+    # 非同期のサーバー停止または再起動コールバックが登録されていれば実行します
+    if isinstance(lifecycle_callbacks, dict):
+        # 該当アクション用コールバックを取得します
+        cb = lifecycle_callbacks.get(action)
+        # 呼び出し可能な関数であれば実行します
+        if callable(cb):
+            # 非同期停止または再起動スケジュールを起動します
+            cb()
+
+    # メタ情報辞書を取得します
+    meta = dict(server_meta or {})
+    # 応答ステータスコード名を設定します
+    status_label = "SHUTTING_DOWN" if action == "shutdown" else "RESTARTING"
+    # サニタイズ済みHTTP 200応答辞書を返却します
+    return (
+        200,
+        sanitize_payload(
+            {
+                "status": status_label,
+                "action": action,
+                "pid": int(meta.get("pid") or os.getpid()),
+                "code_signature": str(meta.get("code_signature") or compute_gui_server_code_signature(repo_root)),
+                "repo_root_digest": str(meta.get("repo_root_digest") or compute_repo_root_digest(repo_root)),
+                "daemon_running": daemon_running,
+                "stopped_daemon": stopped_daemon,
+            }
+        ),
+    )
+
+
 # @spec FN-AUT-010 INT-AUT-055 handleGuiHttpRequest
 # GUIのHTTP/SSEリクエストを受け取り認証・Origin・パス検証後に各処理へルーティングする関数です
 def handle_gui_http_request(
@@ -1609,6 +1798,8 @@ def handle_gui_http_request(
     now_jst: Optional[datetime] = None,
     github_issues_fetcher: Optional[Callable[[str], List[Dict[str, Any]]]] = None,
     github_prs_fetcher: Optional[Callable[[str], List[Dict[str, Any]]]] = None,
+    server_meta: Optional[Dict[str, Any]] = None,
+    lifecycle_callbacks: Optional[Dict[str, Callable[[], None]]] = None,
 ) -> Tuple[int, str, bytes, Dict[str, str]]:
     # 統合設定を読み込みます
     cfg = load_gui_config(repo_root)
@@ -1676,17 +1867,57 @@ def handle_gui_http_request(
 
     # 4. REST API エンドポイントへのルーティングを実行します
     try:
-        # GET /healthz (EXT-AUT-005 認証不要の軽量ヘルスチェック)
+        # GET /healthz (EXT-AUT-005 認証不要の軽量ヘルスチェック・鮮度署名応答)
         if upper_method == "GET" and req_path == "/healthz":
-            # 起動確認用の最小ステータスJSONを返却します
+            # 起動時固定メタデータが渡されていない場合は現在値からフォールバック構築します
+            health_dt = now_jst or datetime.now(JST)
+            # 実行環境区分から実行モードを解決します
+            env_tier = classify_execution_environment()
+            # 環境区分に応じたデフォルト実行モード名を設定します
+            default_mode = "cloud" if env_tier == "cloud" else ("docker-isolated" if env_tier == "local-vm" else "host-hybrid")
+            # メタデータ辞書を補完します
+            meta_info = dict(server_meta or {})
+            # 起動確認および鮮度検証用のヘルスJSONを返却します（生ホスト絶対パスは出力しません）
             return _json_response(
                 200,
-                {
-                    "status": "ok",
-                    "service": "autonomous-gui",
-                    "token_auth_enabled": bool(expected_token),
-                },
+                sanitize_payload(
+                    {
+                        "status": "ok",
+                        "service": "autonomous-gui",
+                        "token_auth_enabled": bool(expected_token),
+                        "code_signature": str(meta_info.get("code_signature") or compute_gui_server_code_signature(repo_root)),
+                        "repo_root_digest": str(meta_info.get("repo_root_digest") or compute_repo_root_digest(repo_root)),
+                        "pid": int(meta_info.get("pid") or os.getpid()),
+                        "execution_mode": str(meta_info.get("execution_mode") or default_mode),
+                        "started_at_jst": str(meta_info.get("started_at_jst") or health_dt.isoformat(timespec="seconds")),
+                        "shutdown_supported": bool(meta_info.get("shutdown_supported", True)),
+                    }
+                ),
             )
+
+        # POST /api/v1/server/shutdown および POST /api/v1/server/restart (EXT-AUT-005)
+        if upper_method == "POST" and req_path in ("/api/v1/server/shutdown", "/api/v1/server/restart"):
+            # パス末尾から制御操作種別を抽出します
+            srv_action = "shutdown" if req_path.endswith("/shutdown") else "restart"
+            # リクエストボディJSONをパースします
+            try:
+                # 空ボディ時は空辞書としてUTF-8パースします
+                srv_body = json.loads(body_bytes.decode("utf-8") or "{}")
+            except Exception:
+                # 不正JSON時は ERR-VAL-006 を返却します
+                return _json_response(400, {"error_code": "ERR-VAL-006", "message": "GUIサーバー制御リクエストJSONの解析に失敗しました。"})
+            # デーモン稼働確認付きライフサイクル制御を実行します
+            srv_status, srv_payload = request_gui_server_lifecycle_action(
+                action=srv_action,
+                repo_root=repo_root,
+                raw_params=srv_body,
+                state_json_path=resolved_state_path,
+                server_meta=server_meta,
+                lifecycle_callbacks=lifecycle_callbacks,
+                now_jst=now_jst,
+            )
+            # 結果JSONレスポンスを返却します
+            return _json_response(srv_status, srv_payload)
 
         # GET /api/v1/daemon/status (EXT-AUT-005)
         if upper_method == "GET" and req_path == "/api/v1/daemon/status":
@@ -1855,8 +2086,11 @@ def handle_gui_http_request(
 
             # セッションが0件の場合はコントロールプレーンの稼働状態を1件追加します
             if not sessions_out:
-                # 共通実効ポリシー解決関数でコントロールプレーン用ポリシーを取得します
-                ctrl_policy = _resolve_effective_sandbox_policy(sandbox_policy)
+                # 稼働環境モードを付加してコントロールプレーン用実効ポリシーを解決します
+                ctrl_policy = _resolve_effective_sandbox_policy(
+                    sandbox_policy,
+                    execution_mode=str(runtime_daemon.get("execution_mode", "")),
+                )
                 # コントロールプレーン自身の環境検査を追加します
                 sessions_out.append(
                     inspect_worker_environment(
@@ -2078,6 +2312,112 @@ def create_gui_http_server(
 ) -> ThreadingHTTPServer:
     # 解決済みリポジトリルートを保持します
     resolved_root = repo_root.resolve()
+    # 起動時点の実行環境区分を判定します
+    startup_tier = classify_execution_environment()
+    # 起動時点の実行モードを決定します
+    startup_mode = "cloud" if startup_tier == "cloud" else ("docker-isolated" if startup_tier == "local-vm" else "host-hybrid")
+    # 起動時にコード世代署名とリポジトリ識別ダイジェストをメモリへ固定します
+    startup_meta: Dict[str, Any] = {
+        "code_signature": compute_gui_server_code_signature(resolved_root),
+        "repo_root_digest": compute_repo_root_digest(resolved_root),
+        "pid": os.getpid(),
+        "execution_mode": startup_mode,
+        "started_at_jst": datetime.now(JST).isoformat(timespec="seconds"),
+        "shutdown_supported": True,
+    }
+    # サーバー参照ホルダーを初期化します
+    server_holder: Dict[str, Any] = {"server": None}
+
+    # HTTP応答送信完了後にサーバーを安全停止する非同期コールバックを定義します
+    def _schedule_server_shutdown() -> None:
+        # サーバーインスタンス参照を取得します
+        srv = server_holder.get("server")
+        # サーバーが生成済みであれば短時間後にグレースフル停止を呼び出します
+        if srv is not None:
+            # 応答フラッシュ完了を待ってからshutdownを実行するタイマーを起動します
+            timer = threading.Timer(0.15, srv.shutdown)
+            # デーモンスレッドとしてプロセス終了を妨げないようにします
+            timer.daemon = True
+            # タイマーを開始します
+            timer.start()
+
+    # HTTP応答送信完了後に同一パラメータで新規GUIサーバーを起動して自身を停止するコールバックを定義します
+    def _schedule_server_restart() -> None:
+        # サーバーインスタンス参照を取得します
+        srv = server_holder.get("server")
+        # 実際にリッスン中のアドレスとポートを解決します
+        bound_host, bound_port = srv.server_address[:2] if srv is not None else (host, int(port))
+        # 再起動用環境変数を複製します
+        sub_env = dict(os.environ)
+        # host-hybrid環境では明示ブリッジ変数を引き継ぎます
+        if startup_mode == "host-hybrid":
+            # ホストハイブリッドブリッジ変数を有効化します
+            sub_env["AUTONOMOUS_HOST_HYBRID_BRIDGE"] = "1"
+        # UTF-8入出力環境変数を設定します
+        sub_env["PYTHONIOENCODING"] = "utf-8"
+        # Python UTF-8モードを設定します
+        sub_env["PYTHONUTF8"] = "1"
+        # 新規起動用のGUIサーバーコマンド引数を構築します
+        restart_cmd = [
+            sys.executable,
+            str(resolved_root / "scripts" / "autonomous_gui_server.py"),
+            "--repo-root",
+            str(resolved_root),
+            "--host",
+            str(bound_host),
+            "--port",
+            str(int(bound_port)),
+        ]
+        # 状態ファイルパスが明示されていた場合は引数を引き継ぎます
+        if state_json_path is not None:
+            # 状態ファイルパス引数を追加します
+            restart_cmd.extend(["--state-json", str(state_json_path)])
+        # GitHub自動取得無効化フラグが指定されていた場合は引き継ぎます
+        if not fetch_github:
+            # 無効化オプションを追加します
+            restart_cmd.append("--no-github-fetch")
+        # ソケット解放を待ってから新規GUIサーバーを起動するインラインブートストラップコードを構築します
+        delay_runner = (
+            "import json, subprocess, sys, time; "
+            "time.sleep(0.4); "
+            "cfg = json.loads(sys.argv[1]); "
+            "subprocess.Popen(cfg['cmd'], **cfg['kwargs'])"
+        )
+        # 子プロセス起動オプション辞書を構築します
+        child_kwargs: Dict[str, Any] = {
+            "cwd": str(resolved_root),
+            "stdin": subprocess.DEVNULL,
+            "stdout": subprocess.DEVNULL,
+            "stderr": subprocess.DEVNULL,
+            "shell": False,
+        }
+        # Windows環境では新規プロセスグループかつウィンドウ非表示で起動します
+        if os.name == "nt":
+            # 独立プロセスグループおよび非表示フラグを付与します
+            child_kwargs["creationflags"] = (
+                getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+                | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+            )
+        else:
+            # POSIX環境では新セッションへ分離します
+            child_kwargs["start_new_session"] = True
+        # 起動遅延ラッパープロセスをデタッチ起動します
+        launcher_kwargs = dict(child_kwargs)
+        # 引き継ぎ環境変数を設定します
+        launcher_kwargs["env"] = sub_env
+        # 遅延再起動ヘルパープロセスを起動します
+        subprocess.Popen(
+            [sys.executable, "-c", delay_runner, json.dumps({"cmd": restart_cmd, "kwargs": child_kwargs})],
+            **launcher_kwargs,
+        )
+        # 現在の旧プロセスを安全停止します
+        _schedule_server_shutdown()
+
+    # ライフサイクル制御コールバックマップを構築します
+    lifecycle_map: Dict[str, Callable[[], None]] = {
+        "shutdown": _schedule_server_shutdown,
+        "restart": _schedule_server_restart,
+    }
 
     # リクエストを処理するHTTPハンドラクラスを定義します
     class AutonomousGuiRequestHandler(BaseHTTPRequestHandler):
@@ -2240,6 +2580,8 @@ def create_gui_http_server(
                 fetch_github=fetch_github,
                 github_issues_fetcher=github_issues_fetcher,
                 github_prs_fetcher=github_prs_fetcher,
+                server_meta=startup_meta,
+                lifecycle_callbacks=lifecycle_map,
             )
             # ステータスコードを送信します
             self.send_response(status_code)
@@ -2280,8 +2622,14 @@ def create_gui_http_server(
 
     # アドレス再利用を許可してThreadingHTTPServerを生成します
     ThreadingHTTPServer.allow_reuse_address = True
-    # サーバーインスタンスを生成して返却します
-    return ThreadingHTTPServer((host, int(port)), AutonomousGuiRequestHandler)
+    # サーバーインスタンスを生成します
+    httpd = ThreadingHTTPServer((host, int(port)), AutonomousGuiRequestHandler)
+    # 停止・再起動コールバック参照用にサーバーインスタンスを登録します
+    server_holder["server"] = httpd
+    # 起動時メタデータを参照属性として保持します
+    setattr(httpd, "server_meta", startup_meta)
+    # 生成済みサーバーインスタンスを返却します
+    return httpd
 
 
 # @spec FN-AUT-055 INT-AUT-053 serveGui

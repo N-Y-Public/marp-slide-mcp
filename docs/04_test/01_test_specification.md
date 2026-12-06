@@ -2,9 +2,9 @@
 id: DOC-TST-001
 title: テスト仕様書
 doc_type: test
-version: 1.16.0
+version: 1.17.0
 status: Approved
-date: 2026-12-06
+date: 2026-12-07
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -45,6 +45,7 @@ tags:
 | 1.14.0 | 2026-12-05 | PBI-032 | プロバイダ別worker_commands正本化・上書き・フォールバック単体テスト（TEST-UT-016）およびJSON/Python全プロバイダ定義完全同期総合テスト（TEST-ST-024）の追加（Approved） |
 | 1.15.0 | 2026-12-05 | PBI-033 | 設定パス安全解決・脱出遮断単体テスト（TEST-UT-017）、状態ファイル不在時監視GUI起動結合テスト（TEST-IT-013）、およびランタイム生成物Git非汚染総合テスト（TEST-ST-025）の追加（Approved） |
 | 1.16.0 | 2026-12-06 | PBI-041 | テンプレート例示・プレースホルダ除外単体テスト（TEST-UT-018）、旧サンプル日報acknowledged化・実仮定ID検知結合テスト（TEST-IT-014）、および実リポジトリ日報スキャン・Q-09衛生総合テスト（TEST-ST-026）の追加（Approved） |
+| 1.17.0 | 2026-12-07 | PBI-042 | 原子的JSON競合リトライ・GUIサーバー鮮度検知単体テスト（TEST-UT-019）、鮮度/healthz・停止再起動API・host-hybrid結合テスト（TEST-IT-015）、およびSCR-012-C07・ヘルパースクリプト・Q-09衛生総合テスト（TEST-ST-027）の追加（Approved） |
 
 # 2 テストケース
 
@@ -69,6 +70,7 @@ tags:
 | `TEST-UT-016` | [[03_program_specification#2.9.12 FN-AUT-028 resolveWorkerCommandTemplates\|FN-AUT-028]] | 実リポジトリの `scripts/autonomous_config.json`（既定トップレベル `worker_commands={}`）、部分・全カスタム上書き設定一時ファイル、および設定不在ディレクトリが準備されている | `test_worker_commands_ssot_custom_override_and_fallback` を実行し、既定プロバイダ解決、部分/全カスタム上書き、`custom`・非既定プロバイダ解決、および不在時フォールバックを検証する | 既定時は `agent_providers.antigravity.worker_commands` と完全一致して `related_issue_numbers` と `'> 関連 GitHub Issue:'` と `[A-Plan]` を含み、カスタム上書き時は未指定キーが補完され、設定不在時はトップレベル `{}` かつ既定辞書を返却すること | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC08]] |
 | `TEST-UT-017` | [[03_program_specification#2.9.30 FN-AUT-111 resolveConfiguredRepoPath\|FN-AUT-111]] | カスタム相対パス設定およびリポジトリ外脱出パス設定の一時リポジトリ環境が準備されている | `resolve_configured_repo_path`、`generate_pr_draft_file`、`autonomous_daemon.main`、および `autonomous_dev_loop.main`（`run-daemon`）を実行する | 有効なリポジトリ内相対パス時は設定値通りの出力先へPRドラフトと状態ファイルが生成され、絶対パスおよびリポジトリ外脱出パス指定時は `ValueError` でリポジトリ外書き込みが遮断されること | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC09]] |
 | `TEST-UT-018` | [[03_program_specification#2.7.3 FN-AUT-003 applyMaintainerFeedback\|FN-AUT-003]] | 日報・週報テンプレート（引用案内行・`[APPROVE: ASM-001]` 例示）、複数行/未閉じHTMLコメント、コードフェンス、インラインコード、プレースホルダ（`ASM-xxx`, `PBI-xxx`, `issue-XXX`）、および実指示テキストが準備されている | `apply_maintainer_feedback` および `scan_and_apply_daily_feedbacks` を実行する | テンプレート引用行・コメント・コードブロック・インラインコード・プレースホルダが1件も誤抽出されず、非引用行の確定ID指示（`ASM-001`, `ASM-002`, `PBI-019`, `PBI-020`, `[22, 15]`）のみが正確に反映されること | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC10]] |
+| `TEST-UT-019` | [[03_program_specification#2.11.8 FN-AUT-062 atomicWriteJson\|FN-AUT-062]] | 一時 `PermissionError`・上限超過・`FileNotFoundError` 置換モック、一時ロック・部分JSON・恒久破損状態ファイル、`host-hybrid` / `docker-isolated` / `cloud` ポリシー、および旧世代/最新世代GUIヘルスモックが準備されている | `_atomic_write_json`、`_load_state_file`、`_resolve_effective_sandbox_policy`、`compute_gui_server_code_signature`、`compute_repo_root_digest`、および `ensure_gui_server_running` を実行する | 競合リトライ後の正常保存/復元・上限超過や対象外エラー時の一時ファイル完全削除・`host-hybrid` 実効ポリシー昇格・16桁署名決定性・旧世代自動停止再起動・非停止時警告が仕様通り動作すること | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC11]] |
 
 ## 2.2 結合テスト
 | テストID | 対象ID | 前提（Given） | 手順（When） | 期待結果（Then） | 上位ID |
@@ -87,6 +89,7 @@ tags:
 | `TEST-IT-012` | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | `AUTONOMOUS_HOST_HYBRID_BRIDGE=1` 環境下の一時リポジトリ、正常および境界逸脱を含む `active_sessions`、`auto_quarantine_on_escape` ON/OFF設定、およびループバックGUIサーバーが準備されている | `build_dashboard_snapshot` および `GET /api/v1/environments` を連続実行する | 正規 `host-hybrid` セッションは第2層 `WARNING`（非隔離）となり、境界逸脱時は自動隔離ONで1回限りの `QUARANTINED`・`escalated_issues` 移動・`sandbox_events` 永続化が行われ、OFFでは非隔離のまま重複抑止 `ESCAPE_DETECTED` 監査イベントが記録されること | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014-AC08]] |
 | `TEST-IT-013` | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | `docs/reports/daemon_state.json` および `docs/reports/pr_drafts/` が物理的に存在しない一時リポジトリ（日報のみ生成済み）が準備されている | `_load_state_file`、`_get_state_file_signature`、`build_dashboard_snapshot`、および `append_report_reply_and_sync_state` を順次実行する | ファイル不在による例外が0件であり、初期読み込みは正規化済み空状態辞書を返し、初回レポート返答同期時に親ディレクトリを含めて `daemon_state.json` が原子的に生成されること | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC09]] |
 | `TEST-IT-014` | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | 旧サンプル日報3件（`2026-11-07_*.md`）、保留事項0件のテンプレート生成日報・週報、および表セルに確定仮定ID（`ASM-001`）と要判断語を含む未返答日報を含む一時環境が準備されている | `_parse_report_file` および `build_dashboard_snapshot` を実行する | 保留事項0件の旧サンプル日報および新規生成日報・週報は `escalation_count == 0`・`reply_status == "acknowledged"`・`pending_reports_inbox == []`・`ALL_CLEAR` となり、確定仮定ID表セルを含む未返答日報のみ `pending_decision`・`ACTION_REQUIRED` となること | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014-AC09]] |
+| `TEST-IT-015` | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | Bearer認証有効ループバックGUIサーバー、デーモン稼働/停止モック、および `AUTONOMOUS_HOST_HYBRID_BRIDGE` 未設定一時ワークスペースが準備されている | `GET /healthz`、`POST /api/v1/server/{shutdown,restart}`（未認証・不正Origin・デーモン稼働中未確認409）、`gui_desktop_launcher.py stop`、および `_evaluate_sessions_with_auto_quarantine` を実行する | `/healthz` が非PIIの鮮度署名とダイジェストを返し、401/403/409（`ERR-VAL-007`）保護下でCLI `stop` が正常停止し、`host-hybrid` セッション誤隔離防止と `docker-isolated` 時 `ERR-ENV-005` 検知が成立すること | [[01_requirements_specification#3.15 REQ-FNC-015 監視GUIデスクトップアプリ風ワンクリック起動およびGUIからのデーモン起動・終了制御機能\|REQ-FNC-015-AC07]] |
 
 ## 2.3 総合テスト
 | テストID | 対象ID | 前提（Given） | 手順（When） | 期待結果（Then） | 上位ID |
@@ -117,6 +120,7 @@ tags:
 | `TEST-ST-024` | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | 実リポジトリの `scripts/autonomous_config.json` および `scripts/autonomous_daemon.py` が配置されている | `test_real_config_and_daemon_provider_definitions_exact_sync` を実行し、JSONとPythonの `agent_providers` 一致、全4組み込みプロバイダのテンプレート解決、およびQ-09準拠を検証する | JSONと `get_default_agent_providers()` が完全一致し、全4プロバイダで `docs/backlog/todo/{pbi_id}_*.md`・`related_issue_numbers`・`'> 関連 GitHub Issue:'`・`[A-Plan]`・`[B1-Req]〜[B6-RTM]` が含まれ、ホスト絶対パスとハングル混入が0件であること | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC08]] |
 | `TEST-ST-025` | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | 実リポジトリの `.gitignore`・Git追跡一覧および `.gitignore` を適用した一時Gitリポジトリが準備されている | 実リポジトリの `.gitignore` と `git ls-files` を検査し、一時Gitリポジトリ上で `run_master_orchestrator_daemon` を1サイクル実行後に `git status --porcelain` とQ-09を検証する | `daemon_state.json` と `PR_issue_*.md` がGit非追跡・`.gitkeep` が追跡済みであり、ローカルへのランタイム生成物および `.tmp_*.json` 出力後も `git status --porcelain` へ1件も残留せずQ-09違反が0件であること | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC09]] |
 | `TEST-ST-026` | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | 実リポジトリの `docs/reports/`（旧サンプル日報 `2026-11-07_*.md` 3件・週報 `2026-W46_weekly_report.md`）および `scripts/autonomous_dev_loop.py` / `scripts/autonomous_gui_server.py` が配置されている | 実リポジトリに対して `scan_and_apply_daily_feedbacks`、`_parse_report_file`、およびQ-09（ホスト絶対パス・ハングル文字混入検査）を実行する | 実リポジトリの全日週報スキャンで承認・差し戻し・優先順位の誤抽出が0件、旧サンプル日報3件および週報が `escalation_count == 0`・`acknowledged` 判定となり、修正スクリプトのQ-09違反が0件であること | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC10]] |
+| `TEST-ST-027` | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | 実リポジトリの `gui/index.html`・`gui/app.js`・`gui/styles.css`・`dev.ps1`・`dev.sh`・`scripts/launch_gui_desktop.{ps1,sh}`・`scripts/*.py` が配置されている | `SCR-012-C07` 画面要素・`handleGuiServerControlClick`・`gui-stop` / `gui-restart` / `--restart` 定義、および変更対象全ファイルのQ-09（ホスト絶対パス・ハングル混入）を検証する | すべてのGUIサーバー制御UI要素・CLI/ヘルパースクリプト定義が整合し、変更対象全ファイルのQ-09違反が0件であること | [[01_requirements_specification#3.15 REQ-FNC-015 監視GUIデスクトップアプリ風ワンクリック起動およびGUIからのデーモン起動・終了制御機能\|REQ-FNC-015-AC07]] |
 
 # 3 実行手順
 

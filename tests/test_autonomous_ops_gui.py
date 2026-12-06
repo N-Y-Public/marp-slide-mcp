@@ -53,17 +53,22 @@ from autonomous_gui_server import (  # noqa: E402
     _resolve_effective_sandbox_policy,
     append_report_reply_and_sync_state,
     build_dashboard_snapshot,
+    compute_gui_server_code_signature,
+    compute_repo_root_digest,
     create_gui_http_server,
     load_gui_config,
 )
 # 検査対象の環境監視・隔離関数群をインポートします
 from sandbox_monitor import (  # noqa: E402
     JST,
+    _atomic_write_json,
     classify_execution_environment,
     inspect_worker_environment,
     mask_sensitive_text,
     quarantine_escaped_worker,
 )
+# 検査対象のデスクトップランチャー関数群をインポートします
+from gui_desktop_launcher import ensure_gui_server_running  # noqa: E402
 # 自律デーモンおよびレポート生成関数をインポートします
 from autonomous_daemon import (  # noqa: E402
     _resolve_dod_env_type,
@@ -1517,6 +1522,259 @@ class TestReportPendingDecisionAccuracyIntegration(unittest.TestCase):
             self.assertEqual(len(snap["pending_reports_inbox"]), 1)
             # 総合信号レベルが ACTION_REQUIRED であることを確認します
             self.assertEqual(snap["global_signal_level"], "ACTION_REQUIRED")
+
+
+# @test TEST-UT-019
+# Windows原子的JSON競合リトライ・読取リトライ・host-hybrid判定堅牢化・GUIサーバー鮮度検知の単体テストクラスです
+class TestAtomicWriteRetryAndServerFreshnessUnit(unittest.TestCase):
+    # _atomic_write_json が一時的なPermissionErrorから指数バックオフで回復し上限超過や非リトライエラー時は一時ファイルを削除することを検証します
+    def test_atomic_write_json_retry_recovery_and_temp_cleanup(self) -> None:
+        # 一時作業ディレクトリを作成してテストします
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 対象JSONファイルパスを構築します
+            target_path = Path(tmp_dir) / "daemon_state.json"
+            # 1. 一時的なPermissionError（WinError 5相当）が3回続いた後に成功するケースを検証します
+            attempts = {"count": 0}
+            # 待機時間の記録配列を初期化します
+            sleep_delays = []
+
+            # 3回目までPermissionErrorを送出し4回目で実置換を実行するモック関数です
+            def _flaky_replace(src: str, dst: str) -> None:
+                # 試行回数を加算します
+                attempts["count"] += 1
+                # 先頭3回はWindows共有競合を模擬してPermissionErrorを送出します
+                if attempts["count"] <= 3:
+                    # PermissionErrorを送出します
+                    raise PermissionError(13, "WinError 5 simulated access denied")
+                # 4回目は正規のos.replaceを実行します
+                os.replace(src, dst)
+
+            # リトライ付き原子的書込を実行します
+            _atomic_write_json(
+                target_path,
+                {"ok": True, "cycle": 1},
+                max_retries=8,
+                base_delay_sec=0.05,
+                sleep_fn=sleep_delays.append,
+                replace_fn=_flaky_replace,
+            )
+            # 計4回試行されたことを確認します
+            self.assertEqual(attempts["count"], 4)
+            # 指数バックオフ待機秒数が期待通りであることを確認します
+            self.assertEqual(sleep_delays, [0.05, 0.1, 0.2])
+            # 保存先JSON内容が正しく永続化されていることを確認します
+            self.assertEqual(json.loads(target_path.read_text(encoding="utf-8"))["cycle"], 1)
+            # 残存一時ファイル（.tmp_*.json）が0件であることを確認します
+            self.assertEqual(list(Path(tmp_dir).glob(".tmp_*.json")), [])
+
+            # 2. 最大リトライ上限超過時は残存一時ファイルを削除してPermissionErrorを再送出することを検証します
+            exhaust_calls = {"count": 0}
+            # 待機記録を初期化します
+            exhaust_sleeps = []
+
+            # 常にPermissionErrorを送出するモック置換関数です
+            def _always_locked(_src: str, _dst: str) -> None:
+                # 呼び出し回数を加算します
+                exhaust_calls["count"] += 1
+                # PermissionErrorを送出します
+                raise PermissionError(13, "persistent lock")
+
+            # 上限超過時にPermissionErrorが送出されることを検証します
+            with self.assertRaises(PermissionError):
+                # 最大8回リトライ（計9回試行）で上限超過させます
+                _atomic_write_json(
+                    target_path,
+                    {"ok": False},
+                    max_retries=8,
+                    base_delay_sec=0.05,
+                    sleep_fn=exhaust_sleeps.append,
+                    replace_fn=_always_locked,
+                )
+            # 初回+8回リトライの計9回試行されたことを確認します
+            self.assertEqual(exhaust_calls["count"], 9)
+            # 待機時間が0.5秒上限でキャップされていることを確認します
+            self.assertEqual(exhaust_sleeps, [0.05, 0.1, 0.2, 0.4, 0.5, 0.5, 0.5, 0.5])
+            # 失敗後も残存一時ファイルが0件であることを確認します
+            self.assertEqual(list(Path(tmp_dir).glob(".tmp_*.json")), [])
+
+            # 3. リトライ対象外エラー（FileNotFoundError）は即座に失敗し一時ファイルを削除することを検証します
+            non_retry_calls = {"count": 0}
+
+            # FileNotFoundErrorを送出するモック置換関数です
+            def _missing_parent(_src: str, _dst: str) -> None:
+                # 呼び出し回数を加算します
+                non_retry_calls["count"] += 1
+                # FileNotFoundErrorを送出します
+                raise FileNotFoundError(2, "missing target")
+
+            # FileNotFoundErrorがリトライなしで即座に送出されることを検証します
+            with self.assertRaises(FileNotFoundError):
+                # 対象外エラーで書込を呼び出します
+                _atomic_write_json(
+                    target_path,
+                    {"ok": False},
+                    max_retries=8,
+                    base_delay_sec=0.05,
+                    sleep_fn=lambda _s: None,
+                    replace_fn=_missing_parent,
+                )
+            # 1回のみ試行されたことを確認します
+            self.assertEqual(non_retry_calls["count"], 1)
+            # 残存一時ファイルが0件であることを確認します
+            self.assertEqual(list(Path(tmp_dir).glob(".tmp_*.json")), [])
+
+    # _load_state_file が一時的な読取ロック・部分JSON競合からリトライ回復することを検証します
+    def test_load_state_file_retry_and_fallback(self) -> None:
+        # 一時作業ディレクトリを作成してテストします
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 状態ファイルパスを定義します
+            state_path = Path(tmp_dir) / "daemon_state.json"
+            # 1. 不在時は空状態を返すことを確認します
+            self.assertEqual(_load_state_file(state_path)["completed_issues"], [])
+
+            # 2. 有効な状態JSONを書き込み、先頭2回の読取失敗後に正常復元されることを検証します
+            state_path.write_text(json.dumps({"completed_issues": [47], "last_cycle_number": 9}), encoding="utf-8")
+            # 元メソッドの参照を退避します
+            orig_read_text = Path.read_text
+            # 試行カウンタを初期化します
+            read_attempts = {"count": 0}
+            # 待機時間記録を初期化します
+            load_sleeps = []
+
+            # 1回目はPermissionError、2回目は部分JSON、3回目で実内容を読むモックです
+            def _flaky_read(self_path: Path, *args: Any, **kwargs: Any) -> str:
+                # 対象状態ファイル以外には干渉しません
+                if self_path == state_path:
+                    # カウンタを更新します
+                    read_attempts["count"] += 1
+                    # 1回目はロック競合を模擬します
+                    if read_attempts["count"] == 1:
+                        # PermissionErrorを送出します
+                        raise PermissionError(13, "transient read lock")
+                    # 2回目は途切れJSONを模擬します
+                    if read_attempts["count"] == 2:
+                        # 不完全JSON文字列を返却します
+                        return '{"completed_issues": ['
+                # 元のread_textを実行します
+                return orig_read_text(self_path, *args, **kwargs)
+
+            # Path.read_textを一時モックしてリトライ回復を確認します
+            with mock.patch.object(Path, "read_text", autospec=True, side_effect=_flaky_read):
+                # 状態ファイルを読み込みます
+                loaded = _load_state_file(state_path, max_retries=4, base_delay_sec=0.03, sleep_fn=load_sleeps.append)
+            # 3回目で実状態が復元されたことを確認します
+            self.assertEqual(loaded["completed_issues"], [47])
+            self.assertEqual(loaded["last_cycle_number"], 9)
+            # 待機間隔を確認します
+            self.assertEqual(load_sleeps, [0.03, 0.06])
+
+            # 3. 恒久破損JSON時はリトライ上限後に既定の空状態へフォールバックすることを確認します
+            corrupt_path = Path(tmp_dir) / "corrupt.json"
+            # 破損文字列を書き込みます
+            corrupt_path.write_text("{broken-json", encoding="utf-8")
+            # フォールバック結果を検証します
+            corrupt_sleeps = []
+            # 破損ファイルを読み込みます
+            fallback_state = _load_state_file(corrupt_path, max_retries=2, base_delay_sec=0.01, sleep_fn=corrupt_sleeps.append)
+            # 空状態へフォールバックすることを確認します
+            self.assertEqual(fallback_state["completed_issues"], [])
+            # 2回リトライ待機が行われたことを確認します
+            self.assertEqual(corrupt_sleeps, [0.01, 0.02])
+
+    # _resolve_effective_sandbox_policy のhost-hybrid環境変数非依存昇格とdocker-isolated/cloud厳格維持を検証します
+    def test_resolve_effective_sandbox_policy_execution_mode_matrix(self) -> None:
+        # ベースポリシー辞書を定義します
+        base_pol = {"require_docker_isolation": True, "allow_host_local_mode": False, "auto_quarantine_on_escape": True}
+        # 1. 環境変数未設定でも execution_mode="host-hybrid" 時は許可昇格されることを確認します
+        eff_hybrid = _resolve_effective_sandbox_policy(base_pol, env_vars={}, execution_mode="host-hybrid")
+        # ホストローカルモードが有効化されることを確認します
+        self.assertTrue(eff_hybrid["allow_host_local_mode"])
+        # 元辞書が変更されていないことを確認します
+        self.assertFalse(base_pol["allow_host_local_mode"])
+
+        # 2. allow_host_hybrid_mode=False の明示設定時は昇格されないことを確認します
+        deny_pol = dict(base_pol, allow_host_hybrid_mode=False)
+        # 実効ポリシーを解決します
+        eff_deny = _resolve_effective_sandbox_policy(deny_pol, env_vars={}, execution_mode="host-hybrid")
+        # 昇格されないことを確認します
+        self.assertFalse(eff_deny["allow_host_local_mode"])
+
+        # 3. docker-isolated・cloud・省略時は環境変数未設定ならFalseのまま維持されることを確認します
+        for mode_val in (None, "docker-isolated", "cloud"):
+            # 各実行モードで解決します
+            eff_strict = _resolve_effective_sandbox_policy(base_pol, env_vars={}, execution_mode=mode_val)
+            # 許可されないことを確認します
+            self.assertFalse(eff_strict["allow_host_local_mode"])
+
+    # compute_gui_server_code_signature・compute_repo_root_digest・ensure_gui_server_runningの鮮度再起動を検証します
+    def test_code_signature_and_stale_server_auto_restart(self) -> None:
+        # 1. 実リポジトリでのコード世代署名とリポジトリダイジェストが16桁16進で決定的であることを確認します
+        sig1 = compute_gui_server_code_signature(REPO_ROOT)
+        # 再計算して一致確認します
+        sig2 = compute_gui_server_code_signature(REPO_ROOT)
+        # リポジトリダイジェストを計算します
+        digest = compute_repo_root_digest(REPO_ROOT)
+        # 16文字の小文字16進数であることを検証します
+        self.assertRegex(sig1, r"^[0-9a-f]{16}$")
+        self.assertEqual(sig1, sig2)
+        self.assertRegex(digest, r"^[0-9a-f]{16}$")
+
+        # 2. 最新署名かつ同一リポジトリ稼働中は再利用されることを確認します
+        spawn_calls = []
+        # 停止呼び出し記録配列です
+        stop_calls = []
+        # 最新状態の確保を実行します
+        fresh_res = ensure_gui_server_running(
+            repo_root=REPO_ROOT,
+            mode="host",
+            health_info_fn=lambda _h, _p: {"status": "ok", "code_signature": sig1, "repo_root_digest": digest},
+            stop_fn=lambda **kw: stop_calls.append(kw) or {"stopped": True},
+            popen_fn=lambda *a, **kw: spawn_calls.append(a),
+            sleep_fn=lambda _s: None,
+        )
+        # 既起動再利用かつ再起動なしであることを検証します
+        self.assertTrue(fresh_res["already_running"])
+        self.assertFalse(fresh_res["restarted"])
+        self.assertFalse(fresh_res["stale_detected"])
+        self.assertEqual(len(stop_calls), 0)
+        self.assertEqual(len(spawn_calls), 0)
+
+        # 3. 旧世代署名（または署名欠落）検知時は安全停止後に最新サーバーが再起動されることを確認します
+        seq_iter = iter([
+            {"status": "ok", "code_signature": "0000000000000000", "repo_root_digest": digest},
+            None,
+            {"status": "ok", "code_signature": sig1, "repo_root_digest": digest},
+        ])
+        # 旧世代からの自動再起動を実行します
+        restarted_res = ensure_gui_server_running(
+            repo_root=REPO_ROOT,
+            mode="host",
+            health_info_fn=lambda _h, _p: next(seq_iter, {"status": "ok", "code_signature": sig1, "repo_root_digest": digest}),
+            stop_fn=lambda **kw: stop_calls.append(kw) or {"stopped": True, "method": "rest_shutdown_api"},
+            popen_fn=lambda *a, **kw: spawn_calls.append(a),
+            sleep_fn=lambda _s: None,
+        )
+        # 旧世代検知・停止・新規起動・再起動フラグを検証します
+        self.assertTrue(restarted_res["stale_detected"])
+        self.assertTrue(restarted_res["restarted"])
+        self.assertTrue(restarted_res["started_new_server"])
+        self.assertFalse(restarted_res["already_running"])
+        self.assertEqual(len(stop_calls), 1)
+        self.assertEqual(len(spawn_calls), 1)
+
+        # 4. 自動停止不能な旧世代サーバー時は警告を返却してクラッシュしないことを確認します
+        warn_res = ensure_gui_server_running(
+            repo_root=REPO_ROOT,
+            mode="host",
+            health_info_fn=lambda _h, _p: {"status": "ok"},
+            stop_fn=lambda **_kw: {"stopped": False, "legacy_server_detected": True, "warning": "旧世代サーバー警告"},
+            popen_fn=lambda *a, **kw: spawn_calls.append(a),
+            sleep_fn=lambda _s: None,
+        )
+        # 警告付きで返却されることを確認します
+        self.assertTrue(warn_res["stale_detected"])
+        self.assertFalse(warn_res["restarted"])
+        self.assertIn("旧世代サーバー警告", warn_res["warning"])
 
 
 # スクリプト直接実行時のテストランナーエントリポイントです

@@ -2,9 +2,9 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.18.0
+version: 1.19.0
 status: Approved
-date: 2026-12-06
+date: 2026-12-07
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -50,6 +50,7 @@ tags:
 | 1.16.0 | 2026-12-05 | PBI-032 | PRG-AUT-003（FN-AUT-023/FN-AUT-024/FN-AUT-028）へプロバイダ別worker_commands正本化・JSON完全同期・トップレベル上書き優先解決分岐を反映（Approved） |
 | 1.17.0 | 2026-12-05 | PBI-033 | PRG-AUT-003（FN-AUT-111追加・FN-AUT-007/FN-AUT-038/FN-AUT-040更新）およびPRG-AUT-001（FN-AUT-015更新）へ設定パス安全解決と非Git追跡ランタイム生成物ポリシーを反映（Approved） |
 | 1.18.0 | 2026-12-06 | PBI-041 | PRG-AUT-001（FN-AUT-003）へHTMLコメント・引用行・コードブロック・インラインコード・プレースホルダID除外論理を反映し、PRG-AUT-004（FN-AUT-048）へ引用行・コードフェンス除外および確定仮定ID（ASM-\d{3}）基準の要対応判定論理を反映（Approved） |
+| 1.19.0 | 2026-12-07 | PBI-042 | PRG-AUT-005（FN-AUT-062）・PRG-AUT-004（FN-AUT-045/008/010/054/109/110更新、FN-AUT-112〜114追加）・PRG-AUT-006（FN-AUT-100更新、FN-AUT-117追加）・PRG-AUT-008（FN-AUT-093/094/096/098更新、FN-AUT-115〜116追加）を反映（Approved） |
 
 # 2 プログラム
 
@@ -3300,7 +3301,7 @@ tags:
 #### 2.10.1.3 処理論理
 1. `autonomous_config.json` から `repositories[]`（未定義時は既定の単一リポジトリ `N-Y-Public/marp-slide-mcp` を自動補完）および `daemon` 設定を読み込む。
 2. 各リポジトリの `daemon_state.json`（後方互換モード時はルート状態ファイル）から `active_sessions`、`worker_history`、`completed_issues`、`escalated_issues`、`in_progress_issues`、`generated_prs` を読み取る。
-3. GitHub REST API キャッシュ（TTL 30秒）からOpen Issue一覧および関連PR一覧を取得し、各Issueの現在工程、担当エージェントロール、プロバイダ・モデル名、JST開始時刻、経過秒数（現在JST時刻との差分）、および工程ステータスを結合する。また、`resolveEffectiveSandboxPolicy`（`FN-AUT-109`）と `evaluateSessionsWithAutoQuarantine`（`FN-AUT-110`）を適用して `active_sessions` とアイドル制御層を同一ポリシーで4層検査し、状態変化時のみ `notify_sse_subscribers()` を発火して `sandbox_summary`（後方互換フィールド `quarantined_count` を含む）へ反映する。
+3. GitHub REST API キャッシュ（TTL 30秒）からOpen Issue一覧および関連PR一覧を取得し、各Issueの現在工程、担当エージェントロール、プロバイダ・モデル名、JST開始時刻、経過秒数（現在JST時刻との差分）、および工程ステータスを結合する。また、`resolveEffectiveSandboxPolicy`（`FN-AUT-109` へ `runtime_daemon["execution_mode"]` を伝搬）と `evaluateSessionsWithAutoQuarantine`（`FN-AUT-110`）を適用して `active_sessions` とアイドル制御層を同一ポリシーで4層検査し、状態変化時のみ `notify_sse_subscribers()` を発火して `sandbox_summary`（後方互換フィールド `quarantined_count` を含む）へ反映する。
 4. ホスト絶対パスとPIIを正規表現でマスクした上で `DAT-TYP-012` 形式のスナップショット辞書を返却する。
 
 #### 2.10.1.4 異常系
@@ -3357,7 +3358,7 @@ tags:
 #### 2.10.3.3 処理論理
 1. `AUTONOMOUS_GUI_TOKEN` が設定されている場合は `Authorization: Bearer <token>` を定数時間比較で検証し、変更系（`POST` / `PUT`）リクエストに対して `Origin` または `Referer` が `allowed_origins` と一致するか検査する。
 2. 静的配信パス（`/`, `/app.js`, `/styles.css`）は `gui/` 配下へ厳格に正規化解決し、ディレクトリ外参照を遮断する。
-3. `/api/v1/overview`, `/api/v1/reports`, `/api/v1/reports/{id}/reply`, `/api/v1/environments`, `/api/v1/environments/{id}/quarantine`, `/api/v1/events`, `/api/v1/config` を各ハンドラ関数へルーティングし、`GET /api/v1/environments` では `resolveEffectiveSandboxPolicy`（`FN-AUT-109`）と `evaluateSessionsWithAutoQuarantine`（`FN-AUT-110`）を共通実行して `summary.quarantined_count` と最新 `audit_events` を含め、全応答からホスト絶対パスを除去してJSONまたはSSEで返却する。
+3. `/api/v1/overview`, `/api/v1/reports`, `/api/v1/reports/{id}/reply`, `/api/v1/environments`, `/api/v1/environments/{id}/quarantine`, `/api/v1/events`, `/api/v1/config`, `/healthz`, `/api/v1/daemon/*`, `/api/v1/server/shutdown`, `/api/v1/server/restart` を各ハンドラ関数へルーティングし、`GET /healthz` は起動時固定 `code_signature`・不可逆 `repo_root_digest`・`pid`・`execution_mode`・`started_at_jst`・`shutdown_supported`（ホスト絶対パス0件）を返却し、`GET /api/v1/environments` では `runtime_daemon["execution_mode"]` を伝搬した `resolveEffectiveSandboxPolicy`（`FN-AUT-109`）と `evaluateSessionsWithAutoQuarantine`（`FN-AUT-110`）を共通実行して `summary.quarantined_count` と最新 `audit_events` を含め、`POST /api/v1/server/{shutdown,restart}` は `requestGuiServerLifecycleAction`（`FN-AUT-114`）へ委譲し、全応答からホスト絶対パスを除去してJSONまたはSSEで返却する。
 
 #### 2.10.3.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -3496,8 +3497,9 @@ tags:
 | `FN-AUT-045-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.10.8.3 処理論理
-1. 入力パラメータ（`state_path`）を受け取り、状態JSONファイルパスを安全に読み込み正規化する補助関数です。
-2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.115 INT-AUT-043 loadStateFile|INT-AUT-043]] の仕様に沿って呼び出し元へ返却する。
+1. 入力パラメータ（`state_path`, `max_retries=4`, `base_delay_sec=0.03`, `sleep_fn`）を受け取り、ファイルが存在する場合はUTF-8 BOM対応でJSONを読み込み `normalize_daemon_state` で正規化する。
+2. 読込時の `PermissionError`・`winerror in (5, 32)`・`errno in (EACCES, EBUSY)` または部分読取時の `json.JSONDecodeError` 発生時は最大4回（指数バックオフ `base_delay_sec * (2 ** attempt)` 秒）再試行し、ファイル不在時または全試行失敗時のみ既定の空状態辞書へフォールバックする。
+3. 処理結果を内部インターフェース [[02_internal_interface_specification#2.115 INT-AUT-043 loadStateFile|INT-AUT-043]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.10.8.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -3751,7 +3753,7 @@ tags:
 | `FN-AUT-054-OUT01` | 実行結果 | 返却値（`ThreadingHTTPServer` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.10.17.3 処理論理
-1. 入力パラメータ（`repo_root`, `host`, `port`, `state_json_path`, `fetch_github`, `github_issues_fetcher`, `github_prs_fetcher`）を受け取り、スレッド対応GUI HTTP/SSEサーバーを生成するファクトリ関数です。
+1. 入力パラメータ（`repo_root`, `host`, `port`, `state_json_path`, `fetch_github`, `github_issues_fetcher`, `github_prs_fetcher`）を受け取り、起動時固定の `server_meta`（`code_signature`, `repo_root_digest`, `pid`, `execution_mode`, `started_at_jst`, `shutdown_supported=True`）および非同期 `shutdown` / `restart` コールバックを備えたスレッド対応GUI HTTP/SSEサーバーを生成する。
 2. `GET /api/v1/events` のSSEループでは `getStateFileSignature`（`FN-AUT-107`）を用いて1秒間隔で `daemon_state.json` の更新署名 `(st_mtime_ns, st_size)` を監視し、別プロセス更新検知時に `event: snapshot` を即時プッシュし、変化なしの期間は既定ハートビート間隔（`hb_sec`）で `: heartbeat` を維持する。
 3. 処理結果を内部インターフェース [[02_internal_interface_specification#2.125 INT-AUT-052 createGuiHttpServer|INT-AUT-052]] の仕様に沿って呼び出し元へ返却する。
 
@@ -3854,15 +3856,15 @@ tags:
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `FN-AUT-109-IN01` | sandbox_policyパラメータ | 設定ファイル由来のサンドボックス監視ポリシー辞書 | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
-| `FN-AUT-109-IN02` | env_varsパラメータ | 環境変数辞書（未指定時は `os.environ`） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-AUT-109-IN02` | env_vars・execution_modeパラメータ | 環境変数辞書（未指定時は `os.environ`）および任意実行モード文字列 | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.10.21.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `FN-AUT-109-OUT01` | 実効ポリシー辞書 | `AUTONOMOUS_HOST_HYBRID_BRIDGE=1` 時に `allow_host_local_mode=True` を補完した辞書 | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
+| `FN-AUT-109-OUT01` | 実効ポリシー辞書 | `AUTONOMOUS_HOST_HYBRID_BRIDGE=1` または `execution_mode == "host-hybrid"`（`allow_host_hybrid_mode != False`）時に `allow_host_local_mode=True` を補完した辞書 | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
 
 #### 2.10.21.3 処理論理
-1. `sandbox_policy` を複製し、`AUTONOMOUS_HOST_HYBRID_BRIDGE == "1"` の場合のみ `allow_host_local_mode = True` を設定する。
+1. `sandbox_policy` を複製し、`AUTONOMOUS_HOST_HYBRID_BRIDGE == "1"` または（`execution_mode == "host-hybrid"` かつ `allow_host_hybrid_mode != False`）の場合に `allow_host_local_mode = True` を設定する（`execution_mode` 省略時および `docker-isolated` / `cloud` 時は昇格させない）。
 2. [[02_internal_interface_specification#2.182 INT-AUT-109 resolveEffectiveSandboxPolicy|INT-AUT-109]] に従い `active_sessions` およびアイドル制御層の双方へ同一の実効ポリシーを供給する。
 
 #### 2.10.21.4 異常系
@@ -3888,7 +3890,7 @@ tags:
 | `FN-AUT-110-OUT01` | 評価・隔離連動結果タプル | `(inspected_list, updated_state, active_by_issue, state_mutated)` タプル | 必須 | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015]] |
 
 #### 2.10.22.3 処理論理
-1. `resolveEffectiveSandboxPolicy` で実効ポリシーを解決し、`active_sessions` の各未隔離セッションへ `inspectWorkerEnvironment` を実行する。
+1. `runtime_daemon["execution_mode"]` を渡して `resolveEffectiveSandboxPolicy` で実効ポリシーを解決し、`active_sessions` の各未隔離セッションへ `inspectWorkerEnvironment` を実行する。
 2. `health_status == "ESCAPE_DETECTED"` かつ `auto_quarantine_on_escape == True` の場合は、対象セッションPID（自己PID除外。GUI管理下デーモン稼働中かつPID一致時は `stopManagedDaemon` (`FN-AUT-091`) と整合停止）を指定して `quarantineEscapedWorker` を1回のみ実行し、`escalated_issues` 移動・`sandbox_events` 永続化・`state_mutated = True` を設定する（既に `quarantined=True` の再評価時は重複実行しない）。
 3. `auto_quarantine_on_escape == False` の場合は非隔離（`quarantined = False`）を維持し、重複抑止キー `(session_id, action="ESCAPE_DETECTED", error_code="ERR-ENV-005", detail)` の一致有無を確認した上で未記録時のみ `sandbox_events` へ `ESCAPE_DETECTED` 監査イベントを原子的永続化して `state_mutated = True` とする。呼び出し元は `state_mutated == True` の場合のみ `notify_sse_subscribers()` を発火し、[[02_internal_interface_specification#2.183 INT-AUT-110 evaluateSessionsWithAutoQuarantine|INT-AUT-110]] に従う。
 
@@ -3896,6 +3898,85 @@ tags:
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | 境界逸脱検知および状態永続化失敗時 | `ERR-ENV-005` | 隔離または監査イベント記録を行い状態保存失敗時は例外通知する |
+
+### 2.10.23 FN-AUT-112 computeGuiServerCodeSignature
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー|PRG-AUT-004]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.10.23.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-112-IN01` | repo_rootパラメータ | リポジトリルートパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.10.23.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-112-OUT01` | コード世代署名 | SHA-256先頭16桁文字列 | 必須 | [[06_data_structure_specification#2.19 DAT-TYP-019 GuiServerHealthStatus|DAT-TYP-019-F04]] |
+
+#### 2.10.23.3 処理論理
+1. GUIサーバー対象スクリプト群（`autonomous_gui_server.py`, `sandbox_monitor.py`, `daemon_process_manager.py`, `autonomous_dev_loop.py`）およびフロントエンド資産群（`gui/index.html`, `gui/app.js`, `gui/styles.css`）の相対パスとバイト列を順にSHA-256ハッシュ化する。
+2. 先頭16桁の小文字16進文字列を [[02_internal_interface_specification#2.185 INT-AUT-112 computeGuiServerCodeSignature|INT-AUT-112]] に沿って返却する。
+
+#### 2.10.23.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 署名算出時の想定外I/O例外 | `ERR-SYS-999` | 例外送出により呼び出し元へ通知する |
+
+### 2.10.24 FN-AUT-113 computeRepoRootDigest
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー|PRG-AUT-004]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.10.24.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-113-IN01` | repo_rootパラメータ | リポジトリルートパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.10.24.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-113-OUT01` | リポジトリ識別ダイジェスト | SHA-256先頭16桁文字列 | 必須 | [[06_data_structure_specification#2.19 DAT-TYP-019 GuiServerHealthStatus|DAT-TYP-019-F05]] |
+
+#### 2.10.24.3 処理論理
+1. `repo_root.resolve()` の文字列表現をUTF-8符号化し、生絶対パスを非露出のままSHA-256ハッシュの先頭16桁を算出して [[02_internal_interface_specification#2.186 INT-AUT-113 computeRepoRootDigest|INT-AUT-113]] に沿って返却する。
+
+#### 2.10.24.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| パス解決または算出失敗時 | `ERR-SYS-999` | 例外送出により呼び出し元へ通知する |
+
+### 2.10.25 FN-AUT-114 requestGuiServerLifecycleAction
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー|PRG-AUT-004]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.10.25.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-114-IN01` | actionおよび制御リクエスト | 操作種別（`shutdown` / `restart`）、`repo_root`、`raw_params`（`confirmed`, `stop_daemon_first`）、`server_meta`、および `lifecycle_callbacks` | 必須 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
+
+#### 2.10.25.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-114-OUT01` | ステータスコードおよび応答辞書 | `(status_code, response_dict)` タプル | 必須 | [[06_data_structure_specification#2.19 DAT-TYP-019 GuiServerHealthStatus|DAT-TYP-019]] |
+
+#### 2.10.25.3 処理論理
+1. `action` が `shutdown` または `restart` であり `raw_params` が辞書型であることを検証する（不正時はHTTP `400` / `ERR-VAL-006`）。
+2. `getDaemonRuntimeStatus` でデーモン稼働有無を確認し、稼働中かつ `confirmed == False` の場合はHTTP `409`（`ERR-VAL-007`）を返却して誤停止を防ぐ。
+3. 稼働中かつ `stop_daemon_first == True` の場合は先に `stopManagedDaemon` でグレースフル停止を実行し、続いて `lifecycle_callbacks[action]` を起動してHTTP `200` のサニタイズ済み応答を [[02_internal_interface_specification#2.187 INT-AUT-114 requestGuiServerLifecycleAction|INT-AUT-114]] に沿って返却する。
+
+#### 2.10.25.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 不正リクエスト時 | `ERR-VAL-006` | HTTP `400` 構造化エラーを返却する |
+| デーモン稼働中未確認時 | `ERR-VAL-007` | HTTP `409` 衝突エラーを返却する |
 ## 2.11 PRG-AUT-005 エージェント実行環境・脱獄境界監視モジュール
 | 項目 | 内容 |
 | :--- | :--- |
@@ -4113,8 +4194,9 @@ tags:
 | `FN-AUT-062-OUT01` | 実行結果 | なし（副作用または状態更新のみ） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.11.8.3 処理論理
-1. 入力パラメータ（`target_path`, `data`）を受け取り、状態JSONファイルを一時ファイル経由で原子的に保存する補助関数です。
-2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.133 INT-AUT-061 atomicWriteJson|INT-AUT-061]] の仕様に沿って呼び出し元へ返却する。
+1. 入力パラメータ（`target_path`, `data`, `max_retries=8`, `base_delay_sec=0.05`, `sleep_fn`, `replace_fn`）を受け取り、同一ディレクトリ内の一時ファイル（`.tmp_*.json`）へUTF-8 JSONを書き込み、OSファイル記述子を確実に閉じた上で置換を実行する。
+2. 置換時の `PermissionError`・`winerror in (5, 32)`・`errno in (EACCES, EBUSY)` 発生時は上限付き指数バックオフ（`min(base_delay_sec * (2 ** attempt), 0.5)` 秒、最大8回リトライ＝計9回試行）で再試行し、対象外エラー・中断・上限超過時は残存一時ファイルを確実に削除した上で元の例外を再送出する。
+3. 処理結果を内部インターフェース [[02_internal_interface_specification#2.133 INT-AUT-061 atomicWriteJson|INT-AUT-061]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.11.8.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -4798,7 +4880,7 @@ tags:
 | `FN-AUT-100-OUT01` | 実行結果 | SCR-012 ドロワー描画結果 | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
 
 #### 2.12.26.3 処理論理
-1. `GET /api/v1/daemon/status` を呼び出し、プリフライト診断カード、起動設定フォーム、ボタン活性状態、およびマスク済み最新ログ（最大200行）を描画する。
+1. `GET /api/v1/daemon/status` と `GET /healthz` を呼び出し、プリフライト診断カード、起動設定フォーム、ボタン活性状態、監視GUIサーバー本体情報（PID・コード世代署名・実行モード）、およびマスク済み最新ログ（最大200行）を描画する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.173 INT-AUT-100 loadAndRenderDaemonDrawer|INT-AUT-100]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.12.26.4 異常系
@@ -4857,6 +4939,33 @@ tags:
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | 未確認強制停止またはAPI通信失敗時 | `ERR-VAL-006` | エラーメッセージをフィードバック領域へ赤表示する |
+
+### 2.12.29 FN-AUT-117 handleGuiServerControlClick
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.12 PRG-AUT-006 24H365D運用監視GUIフロントエンドSPA|PRG-AUT-006]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.12.29.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-117-IN01` | actionパラメータ | 操作種別（`'restart'` または `'shutdown'`） | 必須 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
+
+#### 2.12.29.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-117-OUT01` | 実行結果 | GUIサーバー停止通知または再起動後の再接続・画面更新結果 | 必須 | [[06_data_structure_specification#2.19 DAT-TYP-019 GuiServerHealthStatus|DAT-TYP-019]] |
+
+#### 2.12.29.3 処理論理
+1. デーモン稼働中は `chk-gui-server-confirm` チェックを検証した上で `POST /api/v1/server/{action}`（`confirmed`, `stop_daemon_first` を含む）を呼び出す。
+2. `restart` 時は `/healthz` 再接続ポーリング完了後にドロワーとコックピットを再描画し、[[02_internal_interface_specification#2.190 INT-AUT-117 handleGuiServerControlClick|INT-AUT-117]] に従う。
+
+#### 2.12.29.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| デーモン稼働中未確認時 | `ERR-VAL-007` | 確認チェック要求メッセージを赤表示しAPI送信を中止する |
+| API通信失敗時 | `ERR-VAL-006` | エラー詳細をフィードバック領域へ赤表示する |
 
 ## 2.13 PRG-AUT-007 デーモンプロセスライフサイクル管理モジュール
 | 項目 | 内容 |
@@ -5054,7 +5163,7 @@ tags:
 | `FN-AUT-093-OUT01` | 疎通判定結果 | 正常応答時に `true` | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.14.1.3 処理論理
-1. `GET /healthz` へHTTPリクエストを送信し、ステータス200かつ `status === "ok"` であれば `True`、接続失敗時は `False` を返す。
+1. `getGuiServerHealthInfo`（`FN-AUT-115`）を呼び出して `GET /healthz` からステータス200かつ `status === "ok"` の詳細辞書を取得できた場合のみ `True`、失敗時は `False` を返す。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.166 INT-AUT-093 checkGuiServerHealth|INT-AUT-093]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.14.1.4 異常系
@@ -5072,16 +5181,17 @@ tags:
 #### 2.14.2.1 入力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `FN-AUT-094-IN01` | repoRootModeパラメータ | リポジトリルート、起動モード、待機秒数 | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
+| `FN-AUT-094-IN01` | repoRootModeパラメータ | リポジトリルート、起動モード、待機秒数、`restart` フラグ、および任意DI関数（`health_fn`, `health_info_fn`, `stop_fn`） | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
 
 #### 2.14.2.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `FN-AUT-094-OUT01` | サーバー確保情報 | URLと新規起動フラグ辞書 | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
+| `FN-AUT-094-OUT01` | サーバー確保情報 | URL・新規起動フラグ・再起動フラグ（`restarted`）・旧世代検知フラグ（`stale_detected`）辞書 | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
 
 #### 2.14.2.3 処理論理
-1. 既起動時は二重起動せず即座に返し、未起動時は `host` または `docker` モードでGUIサーバーをデタッチ起動してヘルスチェック通過まで最大30秒待機する。
-2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.167 INT-AUT-094 ensureGuiServerRunning|INT-AUT-094]] の仕様に沿って呼び出し元へ返却する。
+1. `bool` を返すカスタム `health_fn` 注入時の後方互換を維持しつつ、標準経路では `getGuiServerHealthInfo` により稼働中サーバーの `code_signature` と `repo_root_digest` を検証する。
+2. 署名一致かつ `restart=False` の場合は二重起動せず即座に再利用結果を返し、`code_signature` 欠落・不一致、別リポジトリ一致、または `restart=True` 時は `stopGuiServer`（`docker` 時は `--force-recreate`）で安全停止した上で最新サーバーを起動し、ヘルスチェック通過まで最大30秒待機する。
+3. 処理結果を内部インターフェース [[02_internal_interface_specification#2.167 INT-AUT-094 ensureGuiServerRunning|INT-AUT-094]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.14.2.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -5132,7 +5242,7 @@ tags:
 | `FN-AUT-096-OUT01` | 起動サマリー辞書 | 接続URL・ブラウザ方式・新規起動フラグ | 必須 | [[05_file_format_specification#2.8 DAT-FIL-008 GuiWebAppManifestFile|DAT-FIL-008]] |
 
 #### 2.14.4.3 処理論理
-1. `ensureGuiServerRunning` でサーバー準備完了を確認後、`detectAppModeBrowser` で決定したアプリウィンドウを起動する。
+1. `ensureGuiServerRunning`（`restart` フラグを含む）でサーバー準備完了を確認後、`detectAppModeBrowser` で決定したアプリウィンドウを起動する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.169 INT-AUT-096 launchGuiDesktopApp|INT-AUT-096]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.14.4.4 異常系
@@ -5184,10 +5294,62 @@ tags:
 | `FN-AUT-098-OUT01` | 終了コード | 正常時 `0`、異常時 `1` | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.14.6.3 処理論理
-1. `launch`・`health`・`install-shortcut` サブコマンドを解析・実行し、結果をJSON形式で標準出力へ返却する。
+1. `launch`（`--restart` 対応）・`health`・`stop`・`install-shortcut` サブコマンドを解析・実行し、結果をJSON形式で標準出力へ返却する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.171 INT-AUT-098 guiDesktopLauncherMain|INT-AUT-098]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.14.6.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | ランチャー処理失敗時 | `ERR-ENV-004` | エラー詳細を標準エラー出力へ出し終了コード `1` を返す |
+
+### 2.14.7 FN-AUT-115 getGuiServerHealthInfo
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.14 PRG-AUT-008 デスクトップアプリ風GUIランチャー・ショートカット導入モジュール|PRG-AUT-008]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.14.7.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-115-IN01` | hostPortTimeoutパラメータ | `host`、`port`、`timeout_sec`、および任意 `urlopen_fn` | 任意 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
+
+#### 2.14.7.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-115-OUT01` | ヘルス詳細辞書 | `DAT-TYP-019` 準拠辞書または未起動時 `None` | 任意 | [[06_data_structure_specification#2.19 DAT-TYP-019 GuiServerHealthStatus|DAT-TYP-019]] |
+
+#### 2.14.7.3 処理論理
+1. `GET /healthz` へ問い合わせ、HTTP 200 かつ `status == "ok"` のJSON辞書を [[02_internal_interface_specification#2.188 INT-AUT-115 getGuiServerHealthInfo|INT-AUT-115]] に沿って返却し、接続不能時は `None` を返す。
+
+#### 2.14.7.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 接続拒否・タイムアウト時 | `ERR-ENV-004` | 安全に `None` を返却し未起動扱いとする |
+
+### 2.14.8 FN-AUT-116 stopGuiServer
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.14 PRG-AUT-008 デスクトップアプリ風GUIランチャー・ショートカット導入モジュール|PRG-AUT-008]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.14.8.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-116-IN01` | stopOptionsパラメータ | `repo_root`, `host`, `port`, `mode`, `confirmed`, `stop_daemon_first`, `timeout_seconds` | 必須 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
+
+#### 2.14.8.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-116-OUT01` | 停止結果辞書 | `stopped`, `method`, `legacy_server_detected` を含む辞書 | 必須 | [[06_data_structure_specification#2.19 DAT-TYP-019 GuiServerHealthStatus|DAT-TYP-019]] |
+
+#### 2.14.8.3 処理論理
+1. `mode == "docker"` 時は `docker compose stop autonomous-gui`、`mode == "host"` 時は `POST /api/v1/server/shutdown` を送信し、HTTP `404`（旧世代サーバー）時は安全シグナル停止または手動再起動案内を返却する。
+2. `/healthz` の応答消失まで待機し、[[02_internal_interface_specification#2.189 INT-AUT-116 stopGuiServer|INT-AUT-116]] に沿って停止結果を返却する。
+
+#### 2.14.8.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| デーモン稼働中未確認（HTTP 409）時 | `ERR-VAL-007` | 確認要求メッセージ付きの `RuntimeError` を送出する |
+| 停止タイムアウト超過時 | `ERR-ENV-004` | タイムアウトエラーを送出する |

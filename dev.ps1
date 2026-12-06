@@ -111,6 +111,108 @@ switch ($Command.ToLower()) {
             & (Join-Path $PSScriptRoot "scripts\launch_gui_desktop.ps1")
         }
     }
+    "gui-restart" {
+        # 稼働中の監視GUIサーバーを安全停止してから最新コードで再起動します
+        Write-Host "🔄 Restarting 24H365D Autonomous Ops GUI Server & Desktop App..." -ForegroundColor Cyan
+        # 再起動スイッチを有効化したパラメーターハッシュテーブルを初期化します
+        $guiRestartParams = @{ Restart = $true }
+        # 追加引数が指定されている場合のみオプションを解析します
+        if ($null -ne $RemainingArgs -and $RemainingArgs.Count -gt 0) {
+            # 引数配列を順番に走査します
+            for ($i = 0; $i -lt $RemainingArgs.Count; $i++) {
+                # 現在の引数を取得します
+                $arg = $RemainingArgs[$i]
+                # -Mode / --mode オプションを判定します
+                if ($arg -match "^-{1,2}mode$") {
+                    # 後続の値引数が存在するか確認します
+                    if ($i + 1 -ge $RemainingArgs.Count) {
+                        # 値欠落時はエラーを送出します
+                        throw "Option '$arg' requires a value (<host|docker>)."
+                    }
+                    # インデックスを進めてモード値を取得します
+                    $i++
+                    # ハッシュテーブルへ Mode を登録します
+                    $guiRestartParams["Mode"] = $RemainingArgs[$i]
+                } elseif ($arg -match "^-{1,2}host(-?address)?$") {
+                    # 後続の値引数が存在するか確認します
+                    if ($i + 1 -ge $RemainingArgs.Count) {
+                        # 値欠落時はエラーを送出します
+                        throw "Option '$arg' requires a value (<host-address>)."
+                    }
+                    # インデックスを進めてホストアドレス値を取得します
+                    $i++
+                    # ハッシュテーブルへ HostAddress を登録します
+                    $guiRestartParams["HostAddress"] = $RemainingArgs[$i]
+                } elseif ($arg -match "^-{1,2}port$") {
+                    # 後続の値引数が存在するか確認します
+                    if ($i + 1 -ge $RemainingArgs.Count) {
+                        # 値欠落時はエラーを送出します
+                        throw "Option '$arg' requires a value (<port>)."
+                    }
+                    # インデックスを進めてポート番号を整数として取得します
+                    $i++
+                    # ハッシュテーブルへ Port を登録します
+                    $guiRestartParams["Port"] = [int]$RemainingArgs[$i]
+                } elseif ($arg -match "^(host|docker)$") {
+                    # 位置指定されたモード名を Mode として登録します
+                    $guiRestartParams["Mode"] = $arg.ToLower()
+                } else {
+                    # 未対応オプション時はサポート一覧を案内してエラー終了します
+                    throw "Unsupported option for gui-restart: '$arg'. Supported options: -Mode <host|docker>, -HostAddress <ip>, -Port <int>"
+                }
+            }
+        }
+        # 再起動スイッチ付きでGUIランチャーを実行します
+        & (Join-Path $PSScriptRoot "scripts\launch_gui_desktop.ps1") @guiRestartParams
+    }
+    "gui-stop" {
+        # 常駐中の監視GUIサーバー本体を安全に停止します
+        Write-Host "🛑 Stopping 24H365D Autonomous Ops GUI Server..." -ForegroundColor Yellow
+        # Pythonランチャーへ渡す停止引数配列を初期化します
+        $stopArgs = @((Join-Path $PSScriptRoot "scripts\gui_desktop_launcher.py"), "stop", "--repo-root", $PSScriptRoot)
+        # 追加引数が指定されている場合のみオプションを転送します
+        if ($null -ne $RemainingArgs -and $RemainingArgs.Count -gt 0) {
+            # 引数配列を順番に走査します
+            for ($i = 0; $i -lt $RemainingArgs.Count; $i++) {
+                # 現在の引数を取得します
+                $arg = $RemainingArgs[$i]
+                # -Mode / --mode オプションを判定します
+                if ($arg -match "^-{1,2}mode$") {
+                    # 値欠落時はエラーを送出します
+                    if ($i + 1 -ge $RemainingArgs.Count) { throw "Option '$arg' requires a value (<host|docker>)." }
+                    # インデックスを進めてモード値を追加します
+                    $i++; $stopArgs += @("--mode", $RemainingArgs[$i])
+                } elseif ($arg -match "^-{1,2}host(-?address)?$") {
+                    # 値欠落時はエラーを送出します
+                    if ($i + 1 -ge $RemainingArgs.Count) { throw "Option '$arg' requires a value (<host-address>)." }
+                    # インデックスを進めてホスト値を追加します
+                    $i++; $stopArgs += @("--host", $RemainingArgs[$i])
+                } elseif ($arg -match "^-{1,2}port$") {
+                    # 値欠落時はエラーを送出します
+                    if ($i + 1 -ge $RemainingArgs.Count) { throw "Option '$arg' requires a value (<port>)." }
+                    # インデックスを進めてポート値を追加します
+                    $i++; $stopArgs += @("--port", $RemainingArgs[$i])
+                } elseif ($arg -match "^-{1,2}confirmed$") {
+                    # 確認フラグを追加します
+                    $stopArgs += "--confirmed"
+                } elseif ($arg -match "^-{1,2}stop-daemon$") {
+                    # デーモン先行停止フラグを追加します
+                    $stopArgs += "--stop-daemon"
+                } else {
+                    # 未対応オプション時はエラー終了します
+                    throw "Unsupported option for gui-stop: '$arg'. Supported options: -Mode <host|docker>, -HostAddress <ip>, -Port <int>, -Confirmed, -StopDaemon"
+                }
+            }
+        }
+        # UTF-8モードを有効化してPython停止CLIを実行します
+        $env:PYTHONUTF8 = "1"
+        # 標準入出力をUTF-8へ固定します
+        $env:PYTHONIOENCODING = "utf-8"
+        # ランチャーのstopサブコマンドを実行します
+        python @stopArgs
+        # 非ゼロ終了時は終了コードを伝搬します
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
     "install-shortcut" {
         # デスクトップ上に監視GUIショートカットを作成します
         Write-Host "🔗 Installing 24H365D Autonomous Ops GUI Desktop Shortcut..." -ForegroundColor Cyan
@@ -170,6 +272,8 @@ switch ($Command.ToLower()) {
         Write-Host "  .\dev.ps1 run <cmd>        - Run command inside container"
         Write-Host "  .\dev.ps1 daemon [args]    - Run 24H365D autonomous orchestrator daemon with host CLI agent"
         Write-Host "  .\dev.ps1 gui-app          - Launch 24H365D Ops GUI in desktop app mode"
+        Write-Host "  .\dev.ps1 gui-restart      - Stop stale GUI server and relaunch desktop app"
+        Write-Host "  .\dev.ps1 gui-stop         - Gracefully stop the background GUI server"
         Write-Host "  .\dev.ps1 install-shortcut - Create desktop shortcut icon for 24H365D Ops GUI"
         Write-Host "  .\dev.ps1 unlock-worktrees - Release branch locks across worktrees for IDE checkout"
     }

@@ -2,9 +2,9 @@
 id: DOC-DD-007
 title: 画面仕様書
 doc_type: detail_design
-version: 1.6.0
+version: 1.7.0
 status: Approved
-date: 2026-12-05
+date: 2026-12-07
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -35,6 +35,7 @@ tags:
 | 1.4.0 | 2026-12-01 | PBI-027 | Liquid Glassマテリアルおよび商用利用可能日本語フォント（`IBM Plex Sans JP` / `IBM Plex Mono`, SIL OFL 1.1）採用反映（Approved） |
 | 1.5.0 | 2026-12-02 | PBI-028 | デーモン起動前プリフライト確認・制御・リアルタイムログドロワー（SCR-012）および画面遷移（TRN-013〜TRN-015）の追加（Approved） |
 | 1.6.0 | 2026-12-05 | PBI-031 | `SCR-010-C01` 脱獄警告帯の自動隔離ON/OFF別文言分岐仕様を追加（Approved） |
+| 1.7.0 | 2026-12-07 | PBI-042 | `SCR-012-C07` 監視GUIサーバー本体制御パネル（PID・コード世代署名・実行モード表示および停止・再起動操作）の追加と `TRN-015` 更新（Approved） |
 
 # 2 画面遷移
 
@@ -82,7 +83,7 @@ stateDiagram-v2
 | `TRN-012` | `SCR-008` | `SCR-008` | SSEリアルタイムイベント受信による信号ランプ・進捗バー・経過時間の自動更新 | SSE接続確立中 | `FNC-014` |
 | `TRN-013` | `SCR-008` | `SCR-012` | ヘッダーデーモン状態ピルまたは稼働パイプライン計器（`SCR-008-C03`）の制御ボタン押下 | GUIサーバー稼働時 | `FNC-015` |
 | `TRN-014` | `SCR-012` | `SCR-008` | 閉じるボタン押下または `Esc` キー押下 | ドロワー表示中 | `FNC-015` |
-| `TRN-015` | `SCR-012` | `SCR-012` | デーモン開始・安全終了・強制終了またはログ手動更新後の状態再描画 | ドロワー表示中 | `FNC-015` |
+| `TRN-015` | `SCR-012` | `SCR-012` | デーモン開始・安全終了・強制終了、GUIサーバー本体停止・再起動、またはログ手動更新後の状態再描画 | ドロワー表示中 | `FNC-015` |
 
 # 3 画面仕様
 
@@ -587,6 +588,7 @@ flowchart TB
         OPT12["SCR-012-C03 起動パラメータ設定フォーム (プロバイダ・間隔・並行数・シミュレーション)"]
         ACT12["SCR-012-C04 1クリック制御ボタン帯 (開始 / 安全終了 / タイムアウト時確認付き強制終了)"]
         INF12["SCR-012-C05 バックグラウンド継続稼働案内バナー"]
+        SRV12["SCR-012-C07 監視GUIサーバー本体制御パネル (PID / コード世代 / 停止・再起動)"]
         LOG12["SCR-012-C06 折りたたみ式マスク済みリアルタイムデーモンログ (最大200行)"]
     end
 ```
@@ -599,6 +601,7 @@ flowchart TB
 | `SCR-012-C03` | 起動パラメータフォーム | フォーム | CLIプロバイダ選択、ポーリング間隔秒数、最大並行Issue数、シミュレーション試験モード切替、GitHub監視有無 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] | 第2セクション |
 | `SCR-012-C04` | 制御アクション帯 | ボタン群 | 「24H365D デーモンを開始」「安全に終了（グレースフル停止）」「強制終了（15秒超過確認後）」 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017-F01]] | 第3セクション |
 | `SCR-012-C05` | バックグラウンド継続案内 | 情報バナー | GUIウィンドウを閉じてもバックグラウンドデーモンが稼働継続し、アイコン再クリックで再接続できる旨の案内 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017-F04]] | 第4セクション |
+| `SCR-012-C07` | 監視GUIサーバー本体制御パネル | 制御セクション | GUIサーバーのPID・`code_signature`・`execution_mode` 表示、デーモン稼働中確認チェック、デーモン先行停止チェック、「GUIサーバーを再起動」「GUIサーバーを終了」ボタン | [[06_data_structure_specification#2.19 DAT-TYP-019 GuiServerHealthStatus|DAT-TYP-019]] | 第5セクション |
 | `SCR-012-C06` | 折りたたみログパネル | ログ枠 | ホスト絶対パス・トークンをマスク済みの最新デーモンログ（最大200行）と更新ボタン | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017-F09]] | ドロワー下部 |
 
 ### 3.12.3 表示状態

@@ -2,9 +2,9 @@
 id: DOC-DD-006
 title: データ構造仕様書
 doc_type: detail_design
-version: 1.7.0
+version: 1.8.0
 status: Approved
-date: 2026-12-05
+date: 2026-12-07
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -36,6 +36,7 @@ tags:
 | 1.5.0 | 2026-11-30 | PBI-027 | フルHD常時監視コックピットUX刷新に伴う `DAT-TYP-012-F07`（総合信号レベル）・`DAT-TYP-012-F08`（要対応レポートインボックス）の追加（Approved） |
 | 1.6.0 | 2026-12-02 | PBI-028 | GUIデーモン制御状態（DAT-TYP-017）および起動・停止リクエスト（DAT-TYP-018）の追加（Approved） |
 | 1.7.0 | 2026-12-05 | PBI-031 | `DAT-TYP-012-F06`（`sandbox_summary.quarantined_count`）および `DAT-TYP-015-F10`（`auto_quarantine_on_escape=false` 時挙動・セッション任意 `pid`）の更新（Approved） |
+| 1.8.0 | 2026-12-07 | PBI-042 | `DAT-TYP-016-F07`（`allow_host_hybrid_mode`）・`DAT-TYP-018-F07`（`stop_daemon_first`）の追加およびGUIサーバー鮮度状態構造体（`DAT-TYP-019 GuiServerHealthStatus`）の追加（Approved） |
 
 # 2 データ構造
 
@@ -329,7 +330,7 @@ tags:
 | `DAT-TYP-016-F04` | 許可Origin一覧 | `allowed_origins` | `string[]` | 1〜20 | `http://127.0.0.1:8787`, `http://localhost:8787` 配列 | `['http://127.0.0.1:8787']` | 必須 |
 | `DAT-TYP-016-F05` | SSEハートビート秒数 | `sse_heartbeat_sec` | `number` | 1〜3 | `5`〜`60` 秒 | `15` | 必須 |
 | `DAT-TYP-016-F06` | 監視対象リポジトリ設定配列 | `repositories` | `object[]` | 1〜50 | `owner/repo`・並行上限・プロバイダ・環境ポリシー一覧 | なし | 必須 |
-| `DAT-TYP-016-F07` | 脱獄自動隔離ポリシー | `sandbox_policy` | `object` | — | `auto_quarantine_on_escape`（既定 `true`）、`allow_host_local_mode`（既定 `false`） | なし | 必須 |
+| `DAT-TYP-016-F07` | 脱獄自動隔離ポリシー | `sandbox_policy` | `object` | — | `auto_quarantine_on_escape`（既定 `true`）、`allow_host_local_mode`（既定 `false`）、`allow_host_hybrid_mode`（既定 `true`） | なし | 必須 |
 
 ## 2.17 DAT-TYP-017 DaemonControlStatus
 | 項目 | 内容 |
@@ -369,3 +370,25 @@ tags:
 | `DAT-TYP-018-F04` | シミュレーション許可 | `simulate_workers` | `boolean` | 4〜5 | `true` または `false` | `false` | 任意 |
 | `DAT-TYP-018-F05` | GitHub監視有効 | `fetch_github` | `boolean` | 4〜5 | `true` または `false` | `true` | 任意 |
 | `DAT-TYP-018-F06` | 強制終了・確認フラグ | `force_and_confirmed` | `object` | — | `force`（真偽値）および `confirmed`（真偽値） | `false` | 任意 |
+| `DAT-TYP-018-F07` | デーモン先行停止フラグ | `stop_daemon_first` | `boolean` | 4〜5 | `true` または `false` | `false` | 任意 |
+
+## 2.19 DAT-TYP-019 GuiServerHealthStatus
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | なし |
+| 状態 | Approved |
+| 後継ID | なし |
+| 実装上の宣言位置 | `scripts/autonomous_gui_server.py` |
+
+### 2.19.1 フィールド
+| フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `DAT-TYP-019-F01` | ヘルス状態値 | `status` | `string` | 2〜16 | `'ok'` | `'ok'` | 必須 |
+| `DAT-TYP-019-F02` | サービス識別名 | `service` | `string` | 14 | `'autonomous-gui'` | `'autonomous-gui'` | 必須 |
+| `DAT-TYP-019-F03` | トークン認証有効フラグ | `token_auth_enabled` | `boolean` | 4〜5 | `true` または `false` | `false` | 必須 |
+| `DAT-TYP-019-F04` | コード世代署名 | `code_signature` | `string` | 16 | `^[0-9a-f]{16}$`（起動時メモリ固定SHA-256先頭16桁） | なし | 必須 |
+| `DAT-TYP-019-F05` | リポジトリ識別ダイジェスト | `repo_root_digest` | `string` | 16 | `^[0-9a-f]{16}$`（不可逆SHA-256先頭16桁・生絶対パス非出力） | なし | 必須 |
+| `DAT-TYP-019-F06` | GUIサーバープロセスID | `pid` | `number` | 1〜10 | 1以上の整数 | なし | 必須 |
+| `DAT-TYP-019-F07` | 実行環境モード | `execution_mode` | `string` | 5〜20 | `'host-hybrid' \| 'docker-isolated' \| 'cloud'` | `'host-hybrid'` | 必須 |
+| `DAT-TYP-019-F08` | 起動JST時刻 | `started_at_jst` | `string` | 19〜25 | ISO8601 JST文字列 | なし | 必須 |
+| `DAT-TYP-019-F09` | 停止API対応フラグ | `shutdown_supported` | `boolean` | 4〜5 | `true` または `false` | `true` | 必須 |

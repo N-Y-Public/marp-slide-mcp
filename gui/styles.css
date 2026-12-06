@@ -1723,3 +1723,33 @@ body {
   /* フォントサイズを設定します */
   font-size: 11px;
 }
+
+/* SCR-012-C07 監視GUIサーバー本体制御セクションの余白設定です */
+.gui-server-control-section {
+  /* 内部要素を縦並びに配置します */
+  display: flex;
+  /* 縦方向フレックスにします */
+  flex-direction: column;
+  /* 要素間の間隔を設定します */
+  gap: 12px;
+}
+
+/* GUIサーバーメタ情報3列グリッド配置です */
+.gui-server-meta-grid {
+  /* 3列等幅グリッドを設定します */
+  display: grid;
+  /* 均等3列にします */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* タイル間隔を設定します */
+  gap: 12px;
+}
+
+/* GUIサーバー停止確認チェックボックス群の縦並び配置です */
+.gui-server-confirm-group {
+  /* 縦並びフレックスにします */
+  display: flex;
+  /* 縦方向に積みます */
+  flex-direction: column;
+  /* 行間を設定します */
+  gap: 6px;
+}

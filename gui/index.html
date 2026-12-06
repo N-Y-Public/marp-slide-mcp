@@ -448,6 +448,40 @@
         <strong>バックグラウンド継続稼働:</strong> このアプリウィンドウを閉じても起動中の 24H365D デーモンは停止しません。デスクトップアイコンを再度クリックすると稼働中のダッシュボードへ即座に再接続します。
       </section>
 
+      <!-- SCR-012-C07: 監視 GUI サーバー本体制御パネル -->
+      <section id="scr-012-c07" class="settings-section gui-server-control-section">
+        <h3>監視 GUI サーバー本体制御</h3>
+        <div class="gui-server-meta-grid">
+          <div class="info-tile">
+            <span class="info-tile-label">GUI サーバー PID</span>
+            <span id="gui-server-pid" class="mono-num">-</span>
+          </div>
+          <div class="info-tile">
+            <span class="info-tile-label">コード世代署名</span>
+            <span id="gui-server-code-sig" class="mono-num">-</span>
+          </div>
+          <div class="info-tile">
+            <span class="info-tile-label">GUI 実行モード</span>
+            <span id="gui-server-exec-mode" class="mono-num">-</span>
+          </div>
+        </div>
+        <div class="gui-server-confirm-group">
+          <label class="check-row">
+            <input type="checkbox" id="chk-gui-server-confirm" />
+            <span>デーモン稼働中であっても GUI サーバー本体の停止・再起動を許可する</span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" id="chk-gui-server-stop-daemon" />
+            <span>停止・再起動の前に稼働中 24H365D デーモンも安全に終了する</span>
+          </label>
+        </div>
+        <div class="daemon-action-buttons">
+          <button type="button" id="btn-gui-server-restart" class="secondary-glass-btn">↻ GUI サーバーを再起動</button>
+          <button type="button" id="btn-gui-server-shutdown" class="warn-glass-btn">⏻ GUI サーバーを終了</button>
+        </div>
+        <span id="gui-server-control-feedback" class="submit-feedback"></span>
+      </section>
+
       <!-- SCR-012-C06: 折りたたみ式マスク済みリアルタイムデーモンログ -->
       <details id="scr-012-c06" class="audit-details">
         <summary class="audit-summary">

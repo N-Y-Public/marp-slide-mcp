@@ -14,6 +14,8 @@
 # ---------------------------------------------------------------------------
 # 日時およびタイムゾーン計算用モジュールをインポートします
 from datetime import datetime, timedelta, timezone
+# POSIX/Windows一時ロックエラーコード判定用モジュールをインポートします
+import errno
 # JSON入出力モジュールをインポートします
 import json
 # OS環境変数・プロセス操作モジュールをインポートします
@@ -26,10 +28,12 @@ import signal
 import sys
 # 一時ファイル生成モジュールをインポートします
 import tempfile
+# リトライバックオフ待機用モジュールをインポートします
+import time
 # ファイルパス操作用のPathクラスをインポートします
 from pathlib import Path
 # 型ヒント定義用のコレクション型をインポートします
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 # 同一スクリプトディレクトリをモジュール検索パスへ追加します
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -182,7 +186,14 @@ def _to_safe_rel_worktree(working_dir: Optional[Path], repo_root: Path) -> str:
 
 # @spec FN-AUT-062 INT-AUT-061 atomicWriteJson
 # 状態JSONファイルを一時ファイル経由で原子的に保存する補助関数です
-def _atomic_write_json(target_path: Path, data: Dict[str, Any]) -> None:
+def _atomic_write_json(
+    target_path: Path,
+    data: Dict[str, Any],
+    max_retries: int = 8,
+    base_delay_sec: float = 0.05,
+    sleep_fn: Optional[Callable[[float], None]] = None,
+    replace_fn: Optional[Callable[[str, str], None]] = None,
+) -> None:
     # 出力先親ディレクトリを作成します
     target_path.parent.mkdir(parents=True, exist_ok=True)
     # JSON文字列をUTF-8で整形生成します
@@ -191,19 +202,57 @@ def _atomic_write_json(target_path: Path, data: Dict[str, Any]) -> None:
     fd, tmp_name = tempfile.mkstemp(prefix=".tmp_", suffix=".json", dir=str(target_path.parent))
     # 一時ファイルPathオブジェクトを生成します
     tmp_path = Path(tmp_name)
+    # 使用するスリープ関数と置換関数を決定します
+    sleeper = sleep_fn or time.sleep
+    # 一時ファイル置換用の実行関数を決定します
+    replacer = replace_fn or os.replace
+    # リトライ上限回数を0以上に正規化します
+    retries = max(0, int(max_retries))
     # ファイル記述子を確実に閉じてアトミック置換を実行します
     try:
         # OSファイル記述子をテキストストリームへ変換して書き込みます
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             # 整形済みJSONテキストを書き込みます
             handle.write(serialized)
-        # 一時ファイルを対象ファイルへ原子的に置換します
-        os.replace(str(tmp_path), str(target_path))
+            # バッファ内容をOSへフラッシュします
+            handle.flush()
+        # Windowsの一時的な共有・アクセス競合に対して指数バックオフで置換を再試行します
+        for attempt in range(retries + 1):
+            # アトミックファイル置換を実行します
+            try:
+                # 一時ファイルを対象ファイルへ原子的に置換します
+                replacer(str(tmp_path), str(target_path))
+                # 置換に成功したため直ちに処理を完了します
+                return
+            except OSError as exc:
+                # WindowsのWinError 5/32およびPOSIXのEACCES/EBUSYを一時ロック競合として判定します
+                win_err = getattr(exc, "winerror", None)
+                # errno属性を取得します
+                err_no = getattr(exc, "errno", None)
+                # リトライ対象のロック競合エラーか判定します
+                is_lock_conflict = (
+                    isinstance(exc, PermissionError)
+                    or win_err in (5, 32)
+                    or err_no in (errno.EACCES, errno.EBUSY)
+                )
+                # 対象外エラーまたは最終試行到達時は再試行せず例外を再送出します
+                if not is_lock_conflict or attempt >= retries:
+                    # 元の例外をそのまま送出します
+                    raise
+                # 上限0.5秒の指数バックオフ待機秒数を算出します
+                delay = min(float(base_delay_sec) * (2 ** attempt), 0.5)
+                # 競合解消まで短時間待機します
+                sleeper(delay)
     except Exception:
-        # 例外発生時は残存一時ファイルを削除してから再送出します
+        # 例外発生時は残存一時ファイルを安全に削除してから再送出します
         if tmp_path.exists():
-            # 一時ファイルを安全に除去します
-            tmp_path.unlink(missing_ok=True)
+            # 削除自体の失敗で元の例外を隠蔽しないよう保護します
+            try:
+                # 一時ファイルを安全に除去します
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                # 一時ファイル削除エラー時は無音で後続処理へ進みます
+                pass
         # 例外を呼び出し元へ通知します
         raise
 

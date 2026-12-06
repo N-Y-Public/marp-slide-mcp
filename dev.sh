@@ -44,6 +44,19 @@ case "$COMMAND" in
         echo "🖥️ Launching 24H365D Autonomous Ops GUI Desktop App..."
         bash scripts/launch_gui_desktop.sh "$@"
         ;;
+    gui-restart)
+        # 稼働中の監視GUIサーバーを安全停止してから最新コードで再起動します
+        echo "🔄 Restarting 24H365D Autonomous Ops GUI Server & Desktop App..."
+        MODE="${1:-host}"
+        HOST="${2:-127.0.0.1}"
+        PORT="${3:-8787}"
+        bash scripts/launch_gui_desktop.sh "${MODE}" "${HOST}" "${PORT}" --restart
+        ;;
+    gui-stop)
+        # 常駐中の監視GUIサーバー本体を安全に停止します
+        echo "🛑 Stopping 24H365D Autonomous Ops GUI Server..."
+        python3 scripts/gui_desktop_launcher.py stop "$@"
+        ;;
     install-shortcut)
         # デスクトップ上に監視GUIショートカットを作成します
         echo "🔗 Installing 24H365D Autonomous Ops GUI Desktop Shortcut..."
@@ -67,6 +80,8 @@ case "$COMMAND" in
         echo "  ./dev.sh marp <args>      - Run marp inside container"
         echo "  ./dev.sh daemon [args]    - Run 24H365D autonomous orchestrator daemon with host CLI agent"
         echo "  ./dev.sh gui-app          - Launch 24H365D Ops GUI in desktop app mode"
+        echo "  ./dev.sh gui-restart      - Stop stale GUI server and relaunch desktop app"
+        echo "  ./dev.sh gui-stop         - Gracefully stop the background GUI server"
         echo "  ./dev.sh install-shortcut - Create desktop shortcut icon for 24H365D Ops GUI"
         echo "  ./dev.sh unlock-worktrees - Release branch locks across worktrees for IDE checkout"
         ;;

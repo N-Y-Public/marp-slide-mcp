@@ -25,8 +25,9 @@ import tempfile
 import threading
 # 待機処理用タイムモジュールをインポートします
 import time
-# Python標準の単体テストフレームワークをインポートします
+# Python標準の単体テストフレームワークおよびモック機能をインポートします
 import unittest
+from unittest import mock
 # HTTPクライアントテスト用モジュールをインポートします
 import urllib.error
 import urllib.request
@@ -56,10 +57,22 @@ from gui_desktop_launcher import (  # noqa: E402
     check_gui_server_health,
     detect_app_mode_browser,
     ensure_gui_server_running,
+    get_gui_server_health_info,
     launch_gui_desktop_app,
+    main as launcher_main,
+    stop_gui_server,
 )
-# 検査対象のGUIサーバーファクトリをインポートします
-from autonomous_gui_server import create_gui_http_server  # noqa: E402
+# 検査対象のGUIサーバー関数群をインポートします
+from autonomous_gui_server import (  # noqa: E402
+    _evaluate_sessions_with_auto_quarantine,
+    compute_gui_server_code_signature,
+    compute_repo_root_digest,
+    create_gui_http_server,
+)
+# 検査対象の環境監視定数をインポートします
+from sandbox_monitor import JST  # noqa: E402
+# 日時およびタイムゾーン生成用モジュールをインポートします
+from datetime import datetime  # noqa: E402
 
 
 # 結合テスト用の一時ワークスペースを準備する補助関数です
@@ -622,6 +635,275 @@ class TestDesktopLauncherAndDaemonControlSystem(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertIn("【運用GUI③】", manual_text)
         self.assertIn("SCR-012", manual_text)
+
+
+# @test TEST-IT-015
+# GUIサーバー鮮度/healthz・停止再起動API保護・ランチャーstop統合・host-hybrid実効ポリシー連動の結合テストクラスです
+class TestGuiServerLifecycleAndHostHybridIntegration(unittest.TestCase):
+    # テスト前にレジストリ状態を初期化します
+    def setUp(self) -> None:
+        # レジストリロックを取得します
+        with _REGISTRY.lock:
+            # 既存プロセスハンドルを初期化します
+            _REGISTRY.process = None
+            # リポジトリルートを初期化します
+            _REGISTRY.repo_root = None
+            # 起動オプションを初期化します
+            _REGISTRY.options = {}
+            # 停止要求状態をクリアします
+            _REGISTRY.stop_requested_monotonic = None
+
+    # /healthz 鮮度メタデータ非PII応答、停止/再起動APIの認証・Origin・409保護、およびランチャーstop統合を検証します
+    def test_healthz_freshness_and_server_shutdown_restart_api_and_cli(self) -> None:
+        # 一時ワークスペースを構築して検証します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートを作成します
+            root = Path(tmp_dir)
+            # 最小設定ファイルを配置します
+            _setup_temp_workspace(root)
+
+            # トークン認証有効状態でループバックGUIサーバーを起動します
+            with mock.patch.dict(os.environ, {"AUTONOMOUS_GUI_TOKEN": "test-gui-token-47"}, clear=False):
+                # サーバーインスタンスを生成します
+                server = create_gui_http_server(
+                    repo_root=root,
+                    host="127.0.0.1",
+                    port=0,
+                    fetch_github=False,
+                    github_issues_fetcher=lambda _rid: [],
+                    github_prs_fetcher=lambda _rid: [],
+                )
+                # 割り当てポートを取得します
+                port_num = int(server.server_address[1])
+                # ベースURLを構築します
+                base_url = f"http://127.0.0.1:{port_num}"
+                # バックグラウンドスレッドで待受を開始します
+                srv_thread = threading.Thread(target=server.serve_forever, daemon=True)
+                # スレッドを開始します
+                srv_thread.start()
+                try:
+                    # 1. GET /healthz が鮮度署名と非PIIダイジェストを返しホスト絶対パスを含まないことを検証します
+                    health_info = get_gui_server_health_info(host="127.0.0.1", port=port_num)
+                    # 非None辞書であることを確認します
+                    self.assertIsNotNone(health_info)
+                    # 必須フィールドと鮮度署名を検証します
+                    self.assertEqual(health_info["status"], "ok")
+                    self.assertTrue(health_info["token_auth_enabled"])
+                    self.assertTrue(health_info["shutdown_supported"])
+                    self.assertEqual(health_info["code_signature"], compute_gui_server_code_signature(root))
+                    self.assertEqual(health_info["repo_root_digest"], compute_repo_root_digest(root))
+                    # 生のワークスペースパスが露出していないことを確認します
+                    self.assertNotIn(str(root), json.dumps(health_info, ensure_ascii=False))
+
+                    # 2. 未認証POST /api/v1/server/shutdown が HTTP 401 (ERR-VAL-006) で拒否されることを検証します
+                    unauth_req = urllib.request.Request(
+                        f"{base_url}/api/v1/server/shutdown",
+                        data=b'{"confirmed": true}',
+                        headers={"Content-Type": "application/json", "Origin": base_url},
+                        method="POST",
+                    )
+                    # 401エラー送出を確認します
+                    with self.assertRaises(urllib.error.HTTPError) as ctx_401:
+                        # リクエストを送信します
+                        urllib.request.urlopen(unauth_req, timeout=3)
+                    # ステータス401を検証します
+                    self.assertEqual(ctx_401.exception.code, 401)
+
+                    # 3. 不正Origin POST /api/v1/server/restart が HTTP 403 (ERR-VAL-006) で拒否されることを検証します
+                    bad_origin_req = urllib.request.Request(
+                        f"{base_url}/api/v1/server/restart",
+                        data=b'{"confirmed": true}',
+                        headers={
+                            "Content-Type": "application/json",
+                            "Authorization": "Bearer test-gui-token-47",
+                            "Origin": "https://evil.example.com",
+                        },
+                        method="POST",
+                    )
+                    # 403エラー送出を確認します
+                    with self.assertRaises(urllib.error.HTTPError) as ctx_403:
+                        # リクエストを送信します
+                        urllib.request.urlopen(bad_origin_req, timeout=3)
+                    # ステータス403を検証します
+                    self.assertEqual(ctx_403.exception.code, 403)
+
+                    # 4. デーモン稼働中かつ confirmed=False の停止・再起動が HTTP 409 (ERR-VAL-007) で遮断されることを検証します
+                    with mock.patch(
+                        "autonomous_gui_server.get_daemon_runtime_status",
+                        return_value={"running": True, "state": "RUNNING", "pid": 424242, "execution_mode": "host-hybrid"},
+                    ):
+                        # 未確認停止リクエストを構築します
+                        conflict_req = urllib.request.Request(
+                            f"{base_url}/api/v1/server/shutdown",
+                            data=b'{"confirmed": false}',
+                            headers={
+                                "Content-Type": "application/json",
+                                "Authorization": "Bearer test-gui-token-47",
+                                "Origin": base_url,
+                            },
+                            method="POST",
+                        )
+                        # 409衝突エラーを検証します
+                        with self.assertRaises(urllib.error.HTTPError) as ctx_409:
+                            # リクエストを送信します
+                            urllib.request.urlopen(conflict_req, timeout=3)
+                        # ステータス409とエラーコードERR-VAL-007を確認します
+                        self.assertEqual(ctx_409.exception.code, 409)
+                        # 応答本文のJSONを解析します
+                        err_body = json.loads(ctx_409.exception.read().decode("utf-8"))
+                        # ERR-VAL-007であることを検証します
+                        self.assertEqual(err_body["error_code"], "ERR-VAL-007")
+
+                    # 5. gui_desktop_launcher CLIの stop サブコマンドが稼働中GUIサーバーを安全停止することを検証します
+                    rc = launcher_main(["stop", "--repo-root", str(root), "--host", "127.0.0.1", "--port", str(port_num), "--confirmed", "--timeout", "5"])
+                    # 終了コード0で停止完了することを確認します
+                    self.assertEqual(rc, 0)
+                    # /healthz が応答停止していることを確認します
+                    self.assertIsNone(get_gui_server_health_info(host="127.0.0.1", port=port_num, timeout_sec=0.5))
+                finally:
+                    # サーバーが万一稼働中なら確実に停止します
+                    server.shutdown()
+                    # ソケットを解放します
+                    server.server_close()
+
+    # runtime_daemonのexecution_mode=="host-hybrid"連動による誤隔離防止と厳格検査維持を検証します
+    def test_evaluate_sessions_uses_runtime_execution_mode_for_host_hybrid(self) -> None:
+        # 一時ワークスペースを構築して検証します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートを作成します
+            root = Path(tmp_dir)
+            # 設定を初期化します
+            _setup_temp_workspace(root)
+            # 状態ファイルパスを定義します
+            state_path = root / "docs" / "reports" / "daemon_state.json"
+            # 正常localセッション定義を準備します
+            base_state = {
+                "active_sessions": [
+                    {
+                        "session_id": "stateless-stage_a-issue-47-ROLE-PM",
+                        "repo_id": "N-Y-Public/marp-slide-mcp",
+                        "issue_number": 47,
+                        "env_type": "local",
+                        "worktree_rel_path": "./",
+                        "runtime_state": "RUNNING",
+                        "pid": os.getpid(),
+                    }
+                ],
+                "in_progress_issues": [47],
+                "escalated_issues": [],
+                "sandbox_events": [],
+            }
+            # サンドボックスポリシーを定義します
+            policy = {"require_docker_isolation": True, "allow_host_local_mode": False, "auto_quarantine_on_escape": True}
+            # リポジトリエントリを定義します
+            repo_entry = {"repo_id": "N-Y-Public/marp-slide-mcp", "model_name": "Gemini 3.8"}
+
+            # 1. ブリッジ変数未設定でも runtime_daemon.execution_mode=="host-hybrid" 時は第2層WARNINGとなり誤隔離しないことを検証します
+            with mock.patch.dict(os.environ, {}, clear=False):
+                # ブリッジ変数を一時除去します
+                os.environ.pop("AUTONOMOUS_HOST_HYBRID_BRIDGE", None)
+                # セッションを評価します
+                inspected_hybrid, _st1, _act1, mutated1 = _evaluate_sessions_with_auto_quarantine(
+                    repo_root=root,
+                    repo_id="N-Y-Public/marp-slide-mcp",
+                    repo_entry=repo_entry,
+                    repo_state=base_state,
+                    repo_state_path=state_path,
+                    sandbox_policy=policy,
+                    current_dt=datetime(2026, 12, 7, 1, 0, tzinfo=JST),
+                    runtime_daemon={"execution_mode": "host-hybrid", "running": False},
+                )
+                # 第2層がWARNINGとなり非隔離であることを確認します
+                self.assertEqual(inspected_hybrid[0]["health_status"], "WARNING")
+                self.assertFalse(inspected_hybrid[0]["quarantined"])
+                self.assertFalse(mutated1)
+
+                # 2. docker-isolated 実行モード時は無許可localが引き続きERR-ENV-005で隔離されることを検証します
+                inspected_docker, updated_docker, _act2, mutated2 = _evaluate_sessions_with_auto_quarantine(
+                    repo_root=root,
+                    repo_id="N-Y-Public/marp-slide-mcp",
+                    repo_entry=repo_entry,
+                    repo_state=base_state,
+                    repo_state_path=state_path,
+                    sandbox_policy=policy,
+                    current_dt=datetime(2026, 12, 7, 1, 0, tzinfo=JST),
+                    runtime_daemon={"execution_mode": "docker-isolated", "running": False},
+                )
+                # 脱獄検知および隔離されることを確認します
+                self.assertEqual(inspected_docker[0]["health_status"], "ESCAPE_DETECTED")
+                self.assertTrue(inspected_docker[0]["quarantined"])
+                self.assertTrue(mutated2)
+                self.assertEqual(updated_docker["sandbox_events"][0]["error_code"], "ERR-ENV-005")
+
+
+# @test TEST-ST-027
+# SCR-012-C07・dev.ps1/dev.sh・ランチャー再起動オプション・Q-09衛生の総合テストクラスです
+class TestGuiServerControlUiAndScriptsSystem(unittest.TestCase):
+    # SCR-012-C07 UI要素、dev.ps1/dev.shのgui-stop/gui-restart、および全変更対象ファイルのQ-09準拠を検証します
+    def test_scr012_gui_server_controls_helper_scripts_and_q09_compliance(self) -> None:
+        # 1. gui/index.html と gui/app.js と gui/styles.css に SCR-012-C07 の全UI要素・制御関数が存在することを検証します
+        html_body = (REPO_ROOT / "gui" / "index.html").read_text(encoding="utf-8")
+        # JS全文を読み込みます
+        js_body = (REPO_ROOT / "gui" / "app.js").read_text(encoding="utf-8")
+        # CSS全文を読み込みます
+        css_body = (REPO_ROOT / "gui" / "styles.css").read_text(encoding="utf-8")
+        # 必須HTML要素IDの存在を検査します
+        for elem_id in (
+            "scr-012-c07",
+            "gui-server-pid",
+            "gui-server-code-sig",
+            "gui-server-exec-mode",
+            "chk-gui-server-confirm",
+            "chk-gui-server-stop-daemon",
+            "btn-gui-server-restart",
+            "btn-gui-server-shutdown",
+            "gui-server-control-feedback",
+        ):
+            # HTML内に要素IDが含まれることを確認します
+            self.assertIn(elem_id, html_body)
+        # JSに専用制御関数と両APIエンドポイントが含まれることを確認します
+        self.assertIn("handleGuiServerControlClick", js_body)
+        self.assertIn("/api/v1/server/", js_body)
+        # CSSにレイアウトクラスが含まれることを確認します
+        self.assertIn(".gui-server-meta-grid", css_body)
+
+        # 2. dev.ps1 と dev.sh に gui-stop / gui-restart、launch_gui_desktop.ps1 / .sh に再起動オプションが存在することを検証します
+        for dev_rel in ("dev.ps1", "dev.sh"):
+            # スクリプト本文を読み込みます
+            dev_text = (REPO_ROOT / dev_rel).read_text(encoding="utf-8")
+            # gui-stop と gui-restart が定義されていることを確認します
+            self.assertIn("gui-stop", dev_text)
+            self.assertIn("gui-restart", dev_text)
+        # PowerShellランチャーの-Restartスイッチを確認します
+        self.assertIn("$Restart", (REPO_ROOT / "scripts" / "launch_gui_desktop.ps1").read_text(encoding="utf-8"))
+        # BashランチャーのEXTRA_FLAGS引き継ぎを確認します
+        self.assertIn("EXTRA_FLAGS", (REPO_ROOT / "scripts" / "launch_gui_desktop.sh").read_text(encoding="utf-8"))
+
+        # 3. 変更対象全ファイルにホスト絶対パスおよびハングル文字が混入していないことを検証します
+        host_path_re = re.compile(r"(?:/Us" + r"ers/|/ho" + r"me/[A-Za-z]|[A-Za-z]:\\Users\\)")
+        # ハングル文字検出用正規表現を定義します
+        hangul_re = re.compile(r"[\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f]")
+        # 検査対象ファイル相対パス一覧を定義します
+        checked_files = (
+            "scripts/sandbox_monitor.py",
+            "scripts/autonomous_gui_server.py",
+            "scripts/gui_desktop_launcher.py",
+            "scripts/launch_gui_desktop.ps1",
+            "scripts/launch_gui_desktop.sh",
+            "dev.ps1",
+            "dev.sh",
+            "gui/index.html",
+            "gui/app.js",
+            "gui/styles.css",
+        )
+        # 各ファイルのQ-09違反ゼロを検証します
+        for rel_path in checked_files:
+            # ファイル全文をUTF-8で読み込みます
+            content = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
+            # ホスト絶対パス非混入を検証します
+            self.assertIsNone(host_path_re.search(content), f"{rel_path} にホスト絶対パスが検出されました")
+            # ハングル非混入を検証します
+            self.assertIsNone(hangul_re.search(content), f"{rel_path} にハングル文字が検出されました")
 
 
 # スクリプト直接実行時のテストランナーエントリポイントです

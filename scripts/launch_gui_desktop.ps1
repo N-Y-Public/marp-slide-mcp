@@ -15,7 +15,10 @@ param(
     [string]$HostAddress = "127.0.0.1",
 
     # GUIサーバーポート番号
-    [int]$Port = 8787
+    [int]$Port = 8787,
+
+    # 稼働中GUIサーバーを安全停止してから再起動するスイッチ
+    [switch]$Restart
 )
 
 # エラー発生時にダイアログ表示するため停止動作を設定します
@@ -80,13 +83,20 @@ try {
     # 外部コマンドの標準エラー出力で即時中断せず終了コードと出力を捕捉します
     $ErrorActionPreference = "Continue"
     try {
+        # ランチャーへ渡す共通引数配列を構築します
+        $launcherArgs = @($LauncherPy, "launch", "--repo-root", $RepoRoot, "--host", $HostAddress, "--port", $Port, "--mode", $Mode)
+        # 再起動スイッチ指定時は --restart オプションを付与します
+        if ($Restart) {
+            # --restart オプションを追加します
+            $launcherArgs += "--restart"
+        }
         # 前置引数の有無に応じてスプラッティング空配列問題を回避しながらランチャーを実行します
         if ($PythonPrefixArgs.Count -gt 0) {
             # 前置引数（-3 等）付きで Python ランチャーを実行し出力を捕捉します
-            $cmdOutput = (& $PythonExe @PythonPrefixArgs $LauncherPy launch --repo-root $RepoRoot --host $HostAddress --port $Port --mode $Mode 2>&1 | Out-String).Trim()
+            $cmdOutput = (& $PythonExe @PythonPrefixArgs @launcherArgs 2>&1 | Out-String).Trim()
         } else {
             # 単一バイナリで Python ランチャーを実行し出力を捕捉します
-            $cmdOutput = (& $PythonExe $LauncherPy launch --repo-root $RepoRoot --host $HostAddress --port $Port --mode $Mode 2>&1 | Out-String).Trim()
+            $cmdOutput = (& $PythonExe @launcherArgs 2>&1 | Out-String).Trim()
         }
         # 終了コードを直ちに退避します
         $exitCode = $LASTEXITCODE

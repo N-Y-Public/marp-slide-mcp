@@ -2,9 +2,9 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.11.0
+version: 1.12.0
 status: Approved
-date: 2026-12-06
+date: 2026-12-07
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -41,6 +41,7 @@ tags:
 | 1.9.0 | 2026-12-05 | PBI-032 | INT-AUT-019・INT-AUT-020・INT-AUT-024のプロバイダ別worker_commands正本化およびトップレベル上書き仕様を明文化（Approved） |
 | 1.10.0 | 2026-12-05 | PBI-033 | リポジトリ相対設定パス安全解決I/F（INT-AUT-111）を追加し、INT-AUT-009・INT-AUT-034・INT-AUT-035の設定ファイル基準パス解決およびパストラバーサル遮断仕様を更新（Approved） |
 | 1.11.0 | 2026-12-06 | PBI-041 | INT-AUT-011（applyMaintainerFeedback）のテンプレート例示・プレースホルダ除外仕様およびINT-AUT-046（parseReportFile）の引用除外・確定仮定ID判定仕様を明文化（Approved） |
+| 1.12.0 | 2026-12-07 | PBI-042 | INT-AUT-043・INT-AUT-061のWindows一時ロック競合リトライ、INT-AUT-094・INT-AUT-098の鮮度検知・停止再起動、INT-AUT-109・INT-AUT-110のhost-hybrid判定堅牢化、およびINT-AUT-112〜117の追加（Approved） |
 
 # 2 内部インターフェース
 
@@ -3014,14 +3015,14 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | 状態JSONファイルパスを安全に読み込み正規化する補助関数です |
+| 目的 | 状態JSONファイルパスを安全に読み込み正規化する補助関数です（Windows一時ロックおよび部分読取 `JSONDecodeError` 発生時は最大4回・初期0.03秒の指数バックオフで再試行する） |
 | 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
 | 利用元 | `MOD-AUT-002` |
 
 ### 2.115.1 入力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `INT-AUT-043-IN01` | state_pathパラメータ | 入力パラメータ `state_path` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-043-IN01` | state_pathパラメータ | 入力パラメータ `state_path`、および任意リトライ設定（`max_retries=4`, `base_delay_sec=0.03`, `sleep_fn`） | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 ### 2.115.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
@@ -3500,7 +3501,7 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | 状態JSONファイルを一時ファイル経由で原子的に保存する補助関数です |
+| 目的 | 状態JSONファイルを一時ファイル経由で原子的に保存する補助関数です（`PermissionError` / `winerror in (5, 32)` / `EACCES` / `EBUSY` 発生時は上限付き指数バックオフで最大8回再試行し、失敗時は `.tmp_*.json` を削除する） |
 | 提供元 | `MOD-AUT-002` (`scripts/sandbox_monitor.py`) |
 | 利用元 | `MOD-AUT-002` |
 
@@ -3508,7 +3509,7 @@ tags:
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `INT-AUT-061-IN01` | target_pathパラメータ | 入力パラメータ `target_path` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
-| `INT-AUT-061-IN02` | dataパラメータ | 入力パラメータ `data` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-061-IN02` | dataおよびリトライパラメータ | 入力パラメータ `data`、`max_retries=8`、`base_delay_sec=0.05`、`sleep_fn`、`replace_fn` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 ### 2.133.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
@@ -4364,19 +4365,19 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | GUIサーバーが未起動の場合に指定モード（`host` または `docker`）で起動して最大30秒間ヘルスチェックを待機し、既起動時は二重起動せず接続情報を返す |
+| 目的 | GUIサーバーが未起動の場合に指定モード（`host` または `docker`）で起動して最大30秒間ヘルスチェックを待機し、既起動時は鮮度検証（`code_signature`・`repo_root_digest`）を行い最新なら二重起動せず接続情報を返し、旧世代・別リポジトリ検知時または `restart=True` 時は安全停止後に再起動する（`bool` 返却 `health_fn` 互換維持） |
 | 提供元 | `MOD-AUT-002` (`scripts/gui_desktop_launcher.py`) |
 | 利用元 | `MOD-AUT-002` |
 
 ### 2.167.1 入力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `INT-AUT-094-IN01` | repoRootModeパラメータ | リポジトリルート、起動モード、待機タイムアウト秒数 | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
+| `INT-AUT-094-IN01` | repoRootModeパラメータ | リポジトリルート、起動モード、待機タイムアウト秒数、`restart` フラグ、および任意DI関数（`health_fn`, `health_info_fn`, `stop_fn`） | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
 
 ### 2.167.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `INT-AUT-094-OUT01` | サーバー確保結果 | URL・新規起動有無・準備完了状態辞書 | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
+| `INT-AUT-094-OUT01` | サーバー確保結果 | URL・新規起動有無・再起動有無（`restarted`）・旧世代検知（`stale_detected`）・準備完了状態辞書 | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
 
 ### 2.167.3 例外
 | 発生条件 | 送出エラーコード |
@@ -4464,7 +4465,7 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | デスクトップランチャーCLIの引数解析とサブコマンド（`launch` / `health` / `install-shortcut`）の振り分けを実行する |
+| 目的 | デスクトップランチャーCLIの引数解析とサブコマンド（`launch` [`--restart`] / `health` / `stop` / `install-shortcut`）の振り分けを実行する |
 | 提供元 | `MOD-AUT-002` (`scripts/gui_desktop_launcher.py`) |
 | 利用元 | `MOD-AUT-002` |
 
@@ -4749,7 +4750,7 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | `sandbox_monitor` ポリシー設定へ `AUTONOMOUS_HOST_HYBRID_BRIDGE=1` の実効ホスト許可を統一適用する |
+| 目的 | `sandbox_monitor` ポリシー設定へ `AUTONOMOUS_HOST_HYBRID_BRIDGE=1` または `execution_mode == "host-hybrid"`（かつ `allow_host_hybrid_mode != False`）の実効ホスト許可を統一適用する |
 | 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
 | 利用元 | `MOD-AUT-002` |
 
@@ -4757,12 +4758,12 @@ tags:
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `INT-AUT-109-IN01` | sandbox_policyパラメータ | 設定ファイル由来の環境隔離監視ポリシー辞書 | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
-| `INT-AUT-109-IN02` | env_varsパラメータ | 検査対象環境変数辞書（未指定時は `os.environ`） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-109-IN02` | env_vars・execution_modeパラメータ | 検査対象環境変数辞書（未指定時は `os.environ`）および任意実行モード文字列（`host-hybrid` / `docker-isolated` / `cloud`） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 ### 2.182.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `INT-AUT-109-OUT01` | 実効サンドボックスポリシー辞書 | `AUTONOMOUS_HOST_HYBRID_BRIDGE=1` 時に `allow_host_local_mode=True` を補完した辞書 | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
+| `INT-AUT-109-OUT01` | 実効サンドボックスポリシー辞書 | `AUTONOMOUS_HOST_HYBRID_BRIDGE=1` または `execution_mode == "host-hybrid"`（`allow_host_hybrid_mode != False`）時に `allow_host_local_mode=True` を補完した辞書 | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
 
 ### 2.182.3 例外
 | 発生条件 | 送出エラーコード |
@@ -4775,7 +4776,7 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | 対象リポジトリの `active_sessions` を4層検査し、`auto_quarantine_on_escape` 設定に従って自動隔離または重複抑止検知イベント永続化を完結する |
+| 目的 | 対象リポジトリの `active_sessions` を4層検査し、`runtime_daemon["execution_mode"]` を `INT-AUT-109` へ伝搬した実効ポリシーおよび `auto_quarantine_on_escape` 設定に従って自動隔離または重複抑止検知イベント永続化を完結する |
 | 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
 | 利用元 | `MOD-AUT-002` |
 
@@ -4821,3 +4822,156 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | 絶対パス指定またはリポジトリルート外へのパストラバーサル検知時 | `ERR-VAL-006` |
+
+## 2.185 INT-AUT-112 computeGuiServerCodeSignature
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | GUIサーバー関連スクリプトおよびフロントエンド資産群から起動時コード世代署名（SHA-256先頭16桁）を算出する |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.185.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-112-IN01` | repo_rootパラメータ | リポジトリルートパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.185.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-112-OUT01` | コード世代署名文字列 | 16桁の小文字16進ハッシュ文字列 | 必須 | [[06_data_structure_specification#2.19 DAT-TYP-019 GuiServerHealthStatus|DAT-TYP-019-F04]] |
+
+### 2.185.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 署名算出時の想定外I/O例外 | `ERR-SYS-999` |
+
+## 2.186 INT-AUT-113 computeRepoRootDigest
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 正規化済み `repo_root` パスからホスト絶対パスを非露出のまま一意識別可能な不可逆SHA-256ダイジェスト（先頭16桁）を生成する |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.186.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-113-IN01` | repo_rootパラメータ | リポジトリルートパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.186.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-113-OUT01` | リポジトリ識別ダイジェスト | 16桁の小文字16進ハッシュ文字列 | 必須 | [[06_data_structure_specification#2.19 DAT-TYP-019 GuiServerHealthStatus|DAT-TYP-019-F05]] |
+
+### 2.186.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| パス解決またはハッシュ算出失敗時 | `ERR-SYS-999` |
+
+## 2.187 INT-AUT-114 requestGuiServerLifecycleAction
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | GUIサーバー本体の停止（`shutdown`）または再起動（`restart`）要求をデーモン稼働中確認ガードおよび先行安全停止オプション付きで検証・実行する |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.187.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-114-IN01` | actionおよび制御リクエスト | 操作種別（`shutdown` / `restart`）、`repo_root`、`confirmed`、`stop_daemon_first`、および任意DIコールバック | 必須 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
+
+### 2.187.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-114-OUT01` | HTTPステータスおよび応答辞書 | `(status_code, response_dict)` タプル（ホスト絶対パス・秘密値ゼロ） | 必須 | [[06_data_structure_specification#2.19 DAT-TYP-019 GuiServerHealthStatus|DAT-TYP-019]] |
+
+### 2.187.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 不正操作種別・JSON構造違反時 | `ERR-VAL-006` |
+| デーモン稼働中かつ未確認（`confirmed=False`）時 | `ERR-VAL-007` |
+
+## 2.188 INT-AUT-115 getGuiServerHealthInfo
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `GET /healthz` からGUIサーバーの鮮度メタデータを含む詳細ヘルス辞書を取得する |
+| 提供元 | `MOD-AUT-002` (`scripts/gui_desktop_launcher.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.188.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-115-IN01` | hostPortTimeoutパラメータ | `host`、`port`、`timeout_sec`、および任意 `urlopen_fn` | 任意 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
+
+### 2.188.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-115-OUT01` | ヘルス応答辞書またはNone | 正常時 `DAT-TYP-019` 準拠辞書、未起動・異常時 `None` | 任意 | [[06_data_structure_specification#2.19 DAT-TYP-019 GuiServerHealthStatus|DAT-TYP-019]] |
+
+### 2.188.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 接続拒否・タイムアウト・不正JSON時 | `ERR-ENV-004` |
+
+## 2.189 INT-AUT-116 stopGuiServer
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 稼働中の常駐GUIサーバーをREST停止API（またはDocker停止・旧世代ループバック安全終了）により停止し停止完了を確認する |
+| 提供元 | `MOD-AUT-002` (`scripts/gui_desktop_launcher.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.189.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-116-IN01` | stopOptionsパラメータ | `repo_root`、`host`、`port`、`mode`、`confirmed`、`stop_daemon_first`、`timeout_seconds` | 必須 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
+
+### 2.189.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-116-OUT01` | 停止結果辞書 | `stopped`、`method`、`legacy_server_detected`、および状態情報辞書 | 必須 | [[06_data_structure_specification#2.19 DAT-TYP-019 GuiServerHealthStatus|DAT-TYP-019]] |
+
+### 2.189.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| デーモン稼働中未確認でHTTP 409返却時 | `ERR-VAL-007` |
+| 停止待機タイムアウト超過時 | `ERR-ENV-004` |
+
+## 2.190 INT-AUT-117 handleGuiServerControlClick
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `SCR-012-C07` からGUIサーバー本体の再起動または終了APIを呼び出し、デーモン稼働中の確認検証および再起動後の再接続ポーリングを実行する |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.190.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-117-IN01` | actionパラメータ | `'restart'` または `'shutdown'` | 必須 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
+
+### 2.190.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-117-OUT01` | 実行結果 | GUIサーバー停止または再起動後の画面更新結果 | 必須 | [[06_data_structure_specification#2.19 DAT-TYP-019 GuiServerHealthStatus|DAT-TYP-019]] |
+
+### 2.190.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| デーモン稼働中未確認時 | `ERR-VAL-007` |
+| API通信または権限エラー時 | `ERR-VAL-006` |

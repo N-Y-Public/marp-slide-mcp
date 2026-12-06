@@ -2,9 +2,9 @@
 id: DOC-RTM-001
 title: 要件追跡マトリクス
 doc_type: traceability
-version: 1.17.0
+version: 1.18.0
 status: Approved
-date: 2026-12-06
+date: 2026-12-07
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -47,6 +47,7 @@ tags:
 | 1.15.0 | 2026-12-05 | PBI-032 | autonomous_config.jsonのトップレベルworker_commands二重定義解消および全組み込みプロバイダ同期（PBI-032, TEST-UT-016, TEST-ST-024）の追跡行追加 |
 | 1.16.0 | 2026-12-05 | PBI-033 | デーモン実行時生成物のGit非汚染化・不在初期化・設定パス安全解決統一（PBI-033, FN-AUT-111, TEST-UT-017, TEST-IT-013, TEST-ST-025）の追跡行追加 |
 | 1.17.0 | 2026-12-06 | PBI-041 | 日報指示スキャンのテンプレート例示誤検出防止およびGUI日報要対応誤判定解消（PBI-041, TEST-UT-018, TEST-IT-014, TEST-ST-026）の追跡行追加 |
+| 1.18.0 | 2026-12-07 | PBI-042 | Windows原子的JSON競合リトライ・GUIサーバー鮮度検知停止再起動・host-hybrid判定堅牢化（PBI-042, FN-AUT-112〜117, TEST-UT-019, TEST-IT-015, TEST-ST-027）の追跡行追加 |
 
 # 2 追跡表
 
@@ -139,16 +140,19 @@ tags:
 | [[PBI-041_fix_daily_report_placeholder_scan\|PBI-041]] | [[01_requirements_specification#3.11 REQ-FNC-011 24H365D自律開発オーケストレーション・階層別定期レポート生成機能\|REQ-FNC-011]] | [[02_functional_specification#2.11 FNC-011 24H365D自律開発統制・日報週報生成機能\|FNC-011]] | [[03_external_interface_specification#2.11 EXT-CLI-003 autonomous_dev_loop\|EXT-CLI-003]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | [[03_program_specification#2.7 PRG-AUT-001 自律開発オーケストレーター\|PRG-AUT-001]] | [[03_program_specification#2.7.3 FN-AUT-003 applyMaintainerFeedback\|FN-AUT-003]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-018]] | [[02_test_report#3.1 結果表\|TRS-UT-018-R01]] |
 | [[PBI-041_fix_daily_report_placeholder_scan\|PBI-041]] | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013]] | [[02_functional_specification#2.13 FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン機能\|FNC-013]] | [[03_external_interface_specification#2.13 EXT-CLI-005 autonomous_daemon\|EXT-CLI-005]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | [[03_program_specification#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン\|PRG-AUT-003]] | [[03_program_specification#2.9.20 FN-AUT-036 scanAndApplyDailyFeedbacks\|FN-AUT-036]] | [[01_test_specification#2.3 総合テスト\|TEST-ST-026]] | [[02_test_report#3.1 結果表\|TRS-ST-026-R01]] |
 | [[PBI-041_fix_daily_report_placeholder_scan\|PBI-041]] | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014]] | [[02_functional_specification#2.14 FNC-014 24H365D自律開発運用GUI監視・レポート返答・環境隔離監視機能\|FNC-014]] | [[03_external_interface_specification#2.15 EXT-AUT-001 get_ops_overview_api\|EXT-AUT-001]] | [[07_screen_specification#3.8 SCR-008 フルHD常時監視コックピット（計器盤カンバン）\|SCR-008]] | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | [[03_program_specification#2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー\|PRG-AUT-004]] | [[03_program_specification#2.10.11 FN-AUT-048 parseReportFile\|FN-AUT-048]]<br>[[03_program_specification#2.10.1 FN-AUT-008 buildDashboardSnapshot\|FN-AUT-008]] | [[01_test_specification#2.2 結合テスト\|TEST-IT-014]] | [[02_test_report#3.1 結果表\|TRS-IT-014-R01]] |
+| [[PBI-042_fix_win_atomic_write_and_gui_lifecycle\|PBI-042]] | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013]] | [[02_functional_specification#2.13 FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン機能\|FNC-013]] | [[03_external_interface_specification#2.13 EXT-CLI-005 autonomous_daemon\|EXT-CLI-005]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | [[03_program_specification#2.11 PRG-AUT-005 エージェント実行環境・脱獄境界監視モジュール\|PRG-AUT-005]] | [[03_program_specification#2.11.8 FN-AUT-062 atomicWriteJson\|FN-AUT-062]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-019]] | [[02_test_report#3.1 結果表\|TRS-UT-019-R01]] |
+| [[PBI-042_fix_win_atomic_write_and_gui_lifecycle\|PBI-042]] | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014]] | [[02_functional_specification#2.14 FNC-014 24H365D自律開発運用GUI監視・レポート返答・環境隔離監視機能\|FNC-014]] | [[03_external_interface_specification#2.17 EXT-AUT-003 environment_sandbox_api\|EXT-AUT-003]] | [[07_screen_specification#3.10 SCR-010 実行環境・隔離および脱獄監視詳細ドロワー\|SCR-010]] | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | [[03_program_specification#2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー\|PRG-AUT-004]] | [[03_program_specification#2.10.8 FN-AUT-045 loadStateFile\|FN-AUT-045]]<br>[[03_program_specification#2.10.21 FN-AUT-109 resolveEffectiveSandboxPolicy\|FN-AUT-109]]<br>[[03_program_specification#2.10.22 FN-AUT-110 evaluateSessionsWithAutoQuarantine\|FN-AUT-110]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-019]]<br>[[01_test_specification#2.2 結合テスト\|TEST-IT-015]] | [[02_test_report#3.1 結果表\|TRS-UT-019-R01]]<br>[[02_test_report#3.1 結果表\|TRS-IT-015-R01]] |
+| [[PBI-042_fix_win_atomic_write_and_gui_lifecycle\|PBI-042]] | [[01_requirements_specification#3.15 REQ-FNC-015 監視GUIデスクトップアプリ風ワンクリック起動およびGUIからのデーモン起動・終了制御機能\|REQ-FNC-015]] | [[02_functional_specification#2.15 FNC-015 監視GUIデスクトップワンクリック起動およびデーモン起動・終了制御機能\|FNC-015]] | [[03_external_interface_specification#2.20 EXT-AUT-005 daemon_lifecycle_control_api\|EXT-AUT-005]]<br>[[03_external_interface_specification#2.19 EXT-CLI-007 gui_desktop_launcher_and_shortcut\|EXT-CLI-007]] | [[07_screen_specification#3.12 SCR-012 デーモン起動前プリフライト確認・制御・リアルタイムログドロワー\|SCR-012]] | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | [[03_program_specification#2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー\|PRG-AUT-004]]<br>[[03_program_specification#2.12 PRG-AUT-006 24H365D運用監視GUIフロントエンドSPA\|PRG-AUT-006]]<br>[[03_program_specification#2.14 PRG-AUT-008 デスクトップアプリ風GUIランチャー・ショートカット導入モジュール\|PRG-AUT-008]] | [[03_program_specification#2.10.3 FN-AUT-010 handleGuiHttpRequest\|FN-AUT-010]]<br>[[03_program_specification#2.10.17 FN-AUT-054 createGuiHttpServer\|FN-AUT-054]]<br>[[03_program_specification#2.10.23 FN-AUT-112 computeGuiServerCodeSignature\|FN-AUT-112]]<br>[[03_program_specification#2.10.24 FN-AUT-113 computeRepoRootDigest\|FN-AUT-113]]<br>[[03_program_specification#2.10.25 FN-AUT-114 requestGuiServerLifecycleAction\|FN-AUT-114]]<br>[[03_program_specification#2.12.26 FN-AUT-100 loadAndRenderDaemonDrawer\|FN-AUT-100]]<br>[[03_program_specification#2.12.29 FN-AUT-117 handleGuiServerControlClick\|FN-AUT-117]]<br>[[03_program_specification#2.14.1 FN-AUT-093 checkGuiServerHealth\|FN-AUT-093]]<br>[[03_program_specification#2.14.2 FN-AUT-094 ensureGuiServerRunning\|FN-AUT-094]]<br>[[03_program_specification#2.14.4 FN-AUT-096 launchGuiDesktopApp\|FN-AUT-096]]<br>[[03_program_specification#2.14.6 FN-AUT-098 guiDesktopLauncherMain\|FN-AUT-098]]<br>[[03_program_specification#2.14.7 FN-AUT-115 getGuiServerHealthInfo\|FN-AUT-115]]<br>[[03_program_specification#2.14.8 FN-AUT-116 stopGuiServer\|FN-AUT-116]] | [[01_test_specification#2.2 結合テスト\|TEST-IT-015]]<br>[[01_test_specification#2.3 総合テスト\|TEST-ST-027]] | [[02_test_report#3.1 結果表\|TRS-IT-015-R01]]<br>[[02_test_report#3.1 結果表\|TRS-ST-027-R01]] |
 
 ## 2.2 集計
 | 追跡指標 | 対象総数 | 追跡完了数 | 断絶数 |
 | :--- | :--- | :--- | :--- |
-| PBI追跡 | 34 | 34 | 0 |
+| PBI追跡 | 35 | 35 | 0 |
 | 機能要件追跡 | 15 | 15 | 0 |
 | 非機能要件追跡 | 9 | 9 | 0 |
 | モジュール追跡 | 9 | 9 | 0 |
 | プログラム追跡 | 14 | 14 | 0 |
-| 関数追跡（順方向・逆方向） | 182 | 182 | 0 |
-| 内部I/F追跡（有効182件＋廃止1件） | 183 | 183 | 0 |
-| 実装関数逆方向追跡（タグ付与済宣言関数） | 172 | 172 | 0 |
-| テストケース追跡 | 58 | 58 | 0 |
+| 関数追跡（順方向・逆方向） | 188 | 188 | 0 |
+| 内部I/F追跡（有効188件＋廃止1件） | 189 | 189 | 0 |
+| 実装関数逆方向追跡（タグ付与済宣言関数） | 178 | 178 | 0 |
+| テストケース追跡 | 61 | 61 | 0 |

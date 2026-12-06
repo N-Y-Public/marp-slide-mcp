@@ -23,6 +23,8 @@ const appState = {
   eventSource: null,
   // SSE切断時のフォールバックポーリングタイマーIDです
   fallbackTimerId: null,
+  // 24H365Dデーモンの最新稼働状態フラグです
+  daemonRunning: false,
 };
 
 // @spec FN-AUT-063 INT-AUT-063 escapeHtml
@@ -1029,6 +1031,20 @@ function initAutonomousOpsGui() {
     // クリック時に確認付き強制終了を実行します
     forceStopBtn.addEventListener("click", () => handleDaemonStopClick(true).catch(() => {}));
   }
+  // SCR-012-C07 GUIサーバー再起動ボタンへ再起動ハンドラを登録します
+  const restartGuiBtn = document.getElementById("btn-gui-server-restart");
+  // ボタンが存在する場合のみイベント登録します
+  if (restartGuiBtn) {
+    // クリック時にGUIサーバー再起動処理を実行します
+    restartGuiBtn.addEventListener("click", () => handleGuiServerControlClick("restart").catch(() => {}));
+  }
+  // SCR-012-C07 GUIサーバー終了ボタンへ停止ハンドラを登録します
+  const shutdownGuiBtn = document.getElementById("btn-gui-server-shutdown");
+  // ボタンが存在する場合のみイベント登録します
+  if (shutdownGuiBtn) {
+    // クリック時にGUIサーバー停止処理を実行します
+    shutdownGuiBtn.addEventListener("click", () => handleGuiServerControlClick("shutdown").catch(() => {}));
+  }
   // SCR-012 ログ更新ボタンで最新ログを再読込します
   const refreshLogsBtn = document.getElementById("btn-daemon-refresh-logs");
   // ボタンが存在する場合のみイベント登録します
@@ -1280,12 +1296,39 @@ function renderDaemonControlStatus(daemonStatus) {
 // @spec FN-AUT-100 INT-AUT-100 loadAndRenderDaemonDrawer
 // SCR-012 デーモン起動前プリフライト診断・制御フォーム・マスク済みログを描画する関数です
 async function loadAndRenderDaemonDrawer() {
-  // デーモン制御ステータスAPIから最新状態を取得します
-  const data = await apiFetchJson("/api/v1/daemon/status");
+  // デーモン制御ステータスAPIおよびGUIサーバーヘルス情報を並列取得します
+  const [data, healthData] = await Promise.all([
+    apiFetchJson("/api/v1/daemon/status"),
+    apiFetchJson("/healthz").catch(() => null),
+  ]);
   // 状態コードを取得します
   const stateCode = String(data.state || "STOPPED");
+  // クライアント状態へデーモン稼働有無を反映します
+  appState.daemonRunning = Boolean(data.running);
   // ヘッダーピルと計器ボタン表示も同期更新します
   renderDaemonControlStatus(data);
+
+  // SCR-012-C07 監視GUIサーバー本体情報（PID・コード世代・実行モード）を更新します
+  const guiPidEl = document.getElementById("gui-server-pid");
+  // コード世代署名表示要素を取得します
+  const guiSigEl = document.getElementById("gui-server-code-sig");
+  // GUI実行モード表示要素を取得します
+  const guiModeEl = document.getElementById("gui-server-exec-mode");
+  // PID要素が存在する場合は値を反映します
+  if (guiPidEl) {
+    // PID数値を設定します
+    guiPidEl.textContent = healthData && healthData.pid ? String(healthData.pid) : "-";
+  }
+  // コード世代署名要素が存在する場合は値を反映します
+  if (guiSigEl) {
+    // 署名文字列を設定します
+    guiSigEl.textContent = healthData && healthData.code_signature ? String(healthData.code_signature) : "-";
+  }
+  // 実行モード要素が存在する場合は値を反映します
+  if (guiModeEl) {
+    // 実行モードを設定します
+    guiModeEl.textContent = healthData && healthData.execution_mode ? String(healthData.execution_mode) : "-";
+  }
 
   // ドロワーヘッダー内の状態バッジを更新します
   const dPill = document.getElementById("daemon-drawer-state-pill");
@@ -1471,6 +1514,82 @@ async function handleDaemonStopClick(forceFlag) {
     fbEl.className = "submit-feedback is-error";
     // エラー詳細を表示します
     fbEl.textContent = err.message || "デーモン停止に失敗しました";
+  }
+}
+
+// @spec FN-AUT-117 INT-AUT-117 handleGuiServerControlClick
+// SCR-012-C07からGUIサーバー本体の再起動または安全停止を実行する関数です
+async function handleGuiServerControlClick(action) {
+  // フィードバック表示要素を取得します
+  const fbEl = document.getElementById("gui-server-control-feedback");
+  // 誤停止防止確認チェック状態を取得します
+  const confirmChecked = Boolean(document.getElementById("chk-gui-server-confirm")?.checked);
+  // デーモン先行停止チェック状態を取得します
+  const stopDaemonChecked = Boolean(document.getElementById("chk-gui-server-stop-daemon")?.checked);
+  // デーモン稼働中に確認チェックがオフの場合は送信せず確認要求を表示します
+  if (appState.daemonRunning && !confirmChecked && !stopDaemonChecked) {
+    // エラー色を設定します
+    fbEl.className = "submit-feedback is-error";
+    // 誤停止防止案内メッセージを表示します
+    fbEl.textContent = "デーモン稼働中のため、GUIサーバー制御を許可する確認チェックをオンにしてください。";
+    // API呼び出しを行わず終了します
+    return;
+  }
+  // 操作に応じた送信ペイロードを構築します
+  const payload = {
+    confirmed: Boolean(confirmChecked || stopDaemonChecked || !appState.daemonRunning),
+    stop_daemon_first: stopDaemonChecked,
+  };
+  // GUIサーバー制御APIを呼び出します
+  try {
+    // POST /api/v1/server/{action} を送信します
+    const res = await apiFetchJson(`/api/v1/server/${action}`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    // 正常フィードバック色を設定します
+    fbEl.className = "submit-feedback";
+    // 再起動操作時は新サーバーの起動完了まで /healthz を再接続ポーリングします
+    if (action === "restart") {
+      // 再起動待機メッセージを表示します
+      fbEl.textContent = `GUI サーバーを再起動しています (旧PID: ${res.pid || "-"})...`;
+      // 最大15秒間（0.6秒×25回）再接続を試行します
+      for (let attempt = 0; attempt < 25; attempt += 1) {
+        // 新プロセスの起動完了まで待機します
+        await new Promise((resolve) => window.setTimeout(resolve, 600));
+        // 新サーバーへ疎通確認します
+        try {
+          // ヘルスチェックJSONを取得します
+          const nextHealth = await apiFetchJson("/healthz");
+          // 新プロセスIDに切り替わったか確認します
+          if (nextHealth && nextHealth.status === "ok" && (!res.pid || nextHealth.pid !== res.pid || attempt >= 2)) {
+            // 再起動完了メッセージを表示します
+            fbEl.textContent = `GUI サーバーを再起動しました (PID: ${nextHealth.pid || "-"}, 署名: ${nextHealth.code_signature || "-"})`;
+            // 確認チェックをリセットします
+            const chkConfirm = document.getElementById("chk-gui-server-confirm");
+            // 要素があればオフへ戻します
+            if (chkConfirm) { chkConfirm.checked = false; }
+            // ドロワーとコックピット表示を最新化します
+            await Promise.all([loadAndRenderDaemonDrawer(), refreshOverview()]);
+            // 処理を完了します
+            return;
+          }
+        } catch (_retryErr) {
+          // 起動移行中の接続拒否は無視して次試行へ進みます
+        }
+      }
+      // 待機上限到達時の案内を表示します
+      fbEl.textContent = "再起動を要求しました。数秒後に画面を再読込してください。";
+      // 処理を終了します
+      return;
+    }
+    // 終了操作時はサーバー停止完了メッセージを案内します
+    fbEl.textContent = "GUI サーバーを安全に終了しました。再接続するにはランチャーから再度起動してください。";
+  } catch (err) {
+    // エラー色を設定します
+    fbEl.className = "submit-feedback is-error";
+    // エラー詳細を表示します
+    fbEl.textContent = err.message || "GUI サーバーの制御に失敗しました";
   }
 }
 
