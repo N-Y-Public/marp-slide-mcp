@@ -2,7 +2,7 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.20.0
+version: 1.21.0
 status: Approved
 date: 2026-12-07
 author: N-Y-Public
@@ -52,6 +52,7 @@ tags:
 | 1.18.0 | 2026-12-06 | PBI-041 | PRG-AUT-001（FN-AUT-003）へHTMLコメント・引用行・コードブロック・インラインコード・プレースホルダID除外論理を反映し、PRG-AUT-004（FN-AUT-048）へ引用行・コードフェンス除外および確定仮定ID（ASM-\d{3}）基準の要対応判定論理を反映（Approved） |
 | 1.19.0 | 2026-12-07 | PBI-042 | PRG-AUT-005（FN-AUT-062）・PRG-AUT-004（FN-AUT-045/008/010/054/109/110更新、FN-AUT-112〜114追加）・PRG-AUT-006（FN-AUT-100更新、FN-AUT-117追加）・PRG-AUT-008（FN-AUT-093/094/096/098更新、FN-AUT-115〜116追加）を反映（Approved） |
 | 1.20.0 | 2026-12-07 | PBI-043 | PRG-AUT-003（FN-AUT-006/007/023/039/040/106更新、FN-AUT-118〜120追加）・PRG-AUT-004（FN-AUT-008/010/042/053更新）・PRG-AUT-006（FN-AUT-072/079/080/085/086/100/101更新、FN-AUT-121〜122追加）・PRG-AUT-007（FN-AUT-087〜090更新）を反映（Approved） |
+| 1.21.0 | 2026-12-07 | PBI-044 | PRG-SRV-001へパストラバーサル検証関数（FN-SRV-019〜FN-SRV-021）を追加し、FN-SRV-002〜FN-SRV-008・FN-SRV-016・FN-SRV-017の処理論理・異常系を更新（Approved） |
 
 # 2 プログラム
 
@@ -112,16 +113,16 @@ tags:
 
 #### 2.1.2.3 処理論理
 1. 入力パラメータをZodスキーマ（`SlideDeckSchema`）で検証する。
-2. ファイル名接頭辞が未指定の場合は日時UUID形式で採番する。
-3. 出力ディレクトリ（`slides/<filename>/`）を作成する。
+2. `filenamePrefix` が指定された場合は `validateSafeIdentifier` で検証し、未指定時のみ既定値 `slide` を採用した上でランダム8桁16進数を連結して `fileId` を確定し、`validateSafeIdentifier` で再検証する。
+3. `saveDeckAndRebuild` を呼び出し、`SLIDES_DIR` 境界包含検証後に出力ディレクトリ（`slides/<fileId>/`）を作成する。
 4. `generateMarpMarkdown` を呼出し、Marp互換Markdownテキストを生成する。
-5. 生成したテキストを `<filename>.md` として保存し、同時に `<filename>.json` を保存する。
+5. 生成したテキストを `<fileId>.md` として保存し、同時に `<fileId>.json`・HTML・PDFを保存する。
 6. 生成結果メッセージを返却する。
 
 #### 2.1.2.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
-| パラメータ検証違反 | `ERR-VAL-001` | スキーマ検証エラーメッセージを返却する |
+| パラメータ検証または `filenamePrefix`・境界検証違反 | `ERR-VAL-001` | ホスト絶対パスを含まない検証エラーメッセージを返却する |
 | ディレクトリ作成失敗 | `ERR-SYS-001` | ファイルシステムエラーを返却する |
 
 ### 2.1.3 FN-SRV-003 getSlideDeck
@@ -142,15 +143,15 @@ tags:
 | `FN-SRV-003-OUT01` | スライド構造データ | 解析されたスライド構成データ | 必須 | [[06_data_structure_specification#2.1 DAT-TYP-001 SlideDeck|DAT-TYP-001]] |
 
 #### 2.1.3.3 処理論理
-1. 指定ファイルの存在を確認し、非同期で読み込む。
-2. `parseMarpMarkdown` を呼出し、フロントマターとスライド単位のMarkdownブロックを抽出する。
-3. 各スライドのタイトル、主張、本文を抽出し構造化オブジェクトとして返却する。
+1. `validateSafeIdentifier` で `fileId` の形式を検証する。
+2. `loadDeck` を呼び出し、`SLIDES_DIR` / `OUTPUT_DIR` 境界包含検証済みのJSONマスターデータを非同期で読み込む。
+3. 各スライドのタイトル、主張、本文、およびクラスをサマリーオブジェクトとして返却する。
 
 #### 2.1.3.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
+| 不正 `fileId`・パストラバーサル・境界外参照 | `ERR-VAL-001` | ホスト絶対パスを含まない検証エラーを返却する |
 | 対象ファイル不在 | `ERR-NOT-001` | ファイル不在エラーメッセージを返却する |
-| パース失敗 | `ERR-VAL-001` | 構文解析エラーを返却する |
 
 ### 2.1.4 FN-SRV-004 insertSlide
 | 項目 | 内容 |
@@ -172,14 +173,15 @@ tags:
 | `FN-SRV-004-OUT01` | 処理結果メッセージ | 挿入完了通知メッセージ | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.1.4.3 処理論理
-1. 対象ファイルを読み込み、スライド境界で分割する。
-2. 指定インデックスの妥当性を検証する（表紙位置への不当操作を防止）。
-3. 指定位置に新規スライドのMarkdownテキストを挿入する。
-4. ファイルを再結合してアトミックに書き戻す。
+1. `validateSafeIdentifier` で `fileId` の形式を検証する。
+2. `loadDeck` を呼び出して `SLIDES_DIR` / `OUTPUT_DIR` 境界包含検証済みのデッキデータを読み込む。
+3. 指定インデックスに基づき挿入位置を算出し、新規スライドを配列へ挿入する。
+4. `saveDeckAndRebuild` を呼び出し、境界検証のうえでJSON・Markdown・HTML・PDFを再生成する。
 
 #### 2.1.4.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
+| 不正 `fileId`・パストラバーサル・境界外参照 | `ERR-VAL-001` | ホスト絶対パスを含まない検証エラーを返却する |
 | インデックス範囲外 | `ERR-VAL-002` | 不正位置エラーメッセージを返却する |
 | 書込失敗 | `ERR-SYS-001` | ファイル書込エラーを返却する |
 
@@ -203,14 +205,15 @@ tags:
 | `FN-SRV-005-OUT01` | 処理結果メッセージ | 更新完了通知メッセージ | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.1.5.3 処理論理
-1. 対象ファイルを読み込み、スライド境界で分割する。
-2. 指定インデックスが存在するか確認する。
-3. 対象スライドを指定データから生成した新しいMarkdownで置換する。
-4. ファイルを再結合してアトミックに書き戻す。
+1. `validateSafeIdentifier` で `fileId` の形式を検証し、`loadDeck` でデッキデータを読み込む。
+2. 指定ページ番号（2以上）が有効範囲内か検証する。
+3. 対象インデックスのスライドデータを更新後スライドで置換する。
+4. `saveDeckAndRebuild` で境界検証を実施した上でJSON・Markdown・HTML・PDFを再ビルドする。
 
 #### 2.1.5.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
+| 不正 `fileId`・パストラバーサル・境界外参照 | `ERR-VAL-001` | ホスト絶対パスを含まない検証エラーを返却する |
 | インデックス範囲外 | `ERR-VAL-002` | 存在しないスライド位置エラーを返却する |
 | 書込失敗 | `ERR-SYS-001` | ファイル書込エラーを返却する |
 
@@ -233,14 +236,15 @@ tags:
 | `FN-SRV-006-OUT01` | 処理結果メッセージ | 削除完了通知メッセージ | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.1.6.3 処理論理
-1. 対象ファイルを読み込み、スライド境界で分割する。
-2. 指定インデックスを検証する（表紙の削除は不可）。
+1. `validateSafeIdentifier` で `fileId` の形式を検証し、`loadDeck` でデッキデータを読み込む。
+2. 指定ページ番号（2以上）を検証する（表紙の削除は不可）。
 3. 指定位置のスライドを配列から除去する。
-4. ファイルを再結合してアトミックに書き戻す。
+4. `saveDeckAndRebuild` で境界検証を実施した上でJSON・Markdown・HTML・PDFを再ビルドする。
 
 #### 2.1.6.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
+| 不正 `fileId`・パストラバーサル・境界外参照 | `ERR-VAL-001` | ホスト絶対パスを含まない検証エラーを返却する |
 | 表紙削除指定または範囲外 | `ERR-VAL-002` | 削除不可位置エラーを返却する |
 | 書込失敗 | `ERR-SYS-001` | ファイル書込エラーを返却する |
 
@@ -263,14 +267,15 @@ tags:
 | `FN-SRV-007-OUT01` | 出力先情報 | 生成されたPDFファイルのパス情報 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.1.7.3 処理論理
-1. 入力Markdownファイルの存在を確認する。
-2. 出力パスが未指定の場合、拡張子を `.pdf` に変換したパスを設定する。
-3. Marp CLIプロセスを起動し、PDF変換処理を実行する。
-4. 処理成功時は生成ファイルのパスを返却する。
+1. `fileId !== undefined` および `markdownPath !== undefined` で引数の有無を厳密判定し、両方未指定または両方同時指定の場合は `[ERR-VAL-001]` を送出する。
+2. `fileId` 指定時は `validateSafeIdentifier` で識別子検証を行い、`SLIDES_DIR` および `OUTPUT_DIR` の3経路候補（`slides/<fileId>/<fileId>.md`、`output/<fileId>.md`、`slides/<fileId>.md`）および各出力パスを `fs.access` の `try/catch` ブロック外で `assertPathWithinBase` により事前検証した上で存在経路を選択する。
+3. `markdownPath` 指定時は `resolveSafeMarkdownPath` で `ROOT_DIR` 境界包含・シンボリックリンク脱出・`.md`/`.markdown` 拡張子検証を行い、同階層の `.pdf`・`.html` 出力パスも `assertPathWithinBase(..., ROOT_DIR, "ROOT_DIR")` で検証する。
+4. 検証通過後にのみ `ensureOutputDir` および `renderMarkdownToHtmlAndPdf` を実行し、生成ファイルパスを返却する。
 
 #### 2.1.7.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
+| 不正 `fileId`・`markdownPath` パストラバーサル・境界外参照・シンボリックリンク脱出・非許可拡張子・引数排他違反 | `ERR-VAL-001` | 変換を起動せずホスト絶対パス非露出の検証エラーを返却する |
 | 入力ファイル不在 | `ERR-NOT-001` | 不在エラーメッセージを返却する |
 | レンダリング失敗 | `ERR-SYS-001` | 未定義エラーとして例外を通知する |
 
@@ -293,14 +298,15 @@ tags:
 | `FN-SRV-008-OUT01` | 出力先情報 | 生成されたPPTXファイルのパス情報 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.1.8.3 処理論理
-1. `fileId` または `markdownPath` から対象Markdownファイルの存在を確認する。
-2. 出力パスが未指定の場合、拡張子を `.pptx` に変換したパスを設定する。
-3. PPTX変換スクリプト（`pptx_converter/convert.js`）を実行する。
-4. 処理成功時は生成PPTXファイルのパス情報を返却する。
+1. `fileId !== undefined` および `markdownPath !== undefined` で引数の有無を厳密判定し、両方未指定または両方同時指定の場合は `[ERR-VAL-001]` を送出する。
+2. `fileId` 指定時は `validateSafeIdentifier` および `assertPathWithinBase`（`fs.access` の `try/catch` ブロック外）により `SLIDES_DIR` / `OUTPUT_DIR` 配下の3経路候補と `.pptx` 出力パスを事前検証した上で存在経路を選択する。
+3. `markdownPath` 指定時は `resolveSafeMarkdownPath` で `ROOT_DIR` 境界包含・シンボリックリンク脱出・`.md`/`.markdown` 拡張子検証を行い、同階層の `.pptx` 出力パスも `assertPathWithinBase(..., ROOT_DIR, "ROOT_DIR")` で検証する。
+4. 検証通過後にのみ `ensureOutputDir` および PPTX変換スクリプト（`pptx_converter/convert.js`）を実行し、生成PPTXファイルのパス情報を返却する。
 
 #### 2.1.8.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
+| 不正 `fileId`・`markdownPath` パストラバーサル・境界外参照・シンボリックリンク脱出・非許可拡張子・引数排他違反 | `ERR-VAL-001` | 変換を起動せずホスト絶対パス非露出の検証エラーを返却する |
 | 対象ファイル不在 | `ERR-NOT-002` | 対象不在エラーメッセージを返却する |
 | 変換失敗 | `ERR-SYS-999` | 例外エラーメッセージを返却する |
 
@@ -514,12 +520,14 @@ tags:
 | `FN-SRV-016-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.1.16.3 処理論理
-1. 入力パラメータ（`fileId`, `deck`）を受け取り、JSONマスター保存とPDF/HTML再ビルド共通処理関数です。
-2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.28 INT-SRV-008 saveDeckAndRebuild|INT-SRV-008]] の仕様に沿って呼び出し元へ返却する。
+1. `validateSafeIdentifier` で `fileId` を検証し、`deckDir`・JSON・Markdown・PDF・HTML の全出力パスに対して `assertPathWithinBase(..., SLIDES_DIR, "SLIDES_DIR")` を事前検証する。
+2. 検証通過後にのみ `ensureOutputDir` で `slides/<fileId>/` を作成し、JSON・Markdown保存および `renderMarkdownToHtmlAndPdf` を実行する。
+3. 処理結果を内部インターフェース [[02_internal_interface_specification#2.28 INT-SRV-008 saveDeckAndRebuild|INT-SRV-008]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.1.16.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
+| 不正 `fileId`・パストラバーサル・`SLIDES_DIR` 外参照時 | `ERR-VAL-001` | ディレクトリ作成前にホスト絶対パス非露出の検証エラーを送出する |
 | スライドファイル保存または再構築失敗時 | `ERR-SYS-001` | 例外送出または異常ステータス返却により呼び出し元へ通知する |
 
 ### 2.1.17 FN-SRV-017 loadDeck
@@ -540,12 +548,14 @@ tags:
 | `FN-SRV-017-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.1.17.3 処理論理
-1. 入力パラメータ（`fileId`）を受け取り、保存されたJSONマスターデータからスライドデッキを読み込む関数です。
-2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.159 INT-SRV-009 loadDeck|INT-SRV-009]] の仕様に沿って呼び出し元へ返却する。
+1. `validateSafeIdentifier` で `fileId` を検証する。
+2. 探索候補3経路（`slides/<fileId>/<fileId>.json`、`slides/<fileId>.json`、`output/<fileId>.json`）のすべてについて、`fs.access` の `try/catch` ブロック外で `assertPathWithinBase`（`SLIDES_DIR` / `OUTPUT_DIR`）を事前検証する。
+3. 検証通過後にフォールバック順で存在確認およびJSON読込を実行し、結果を [[02_internal_interface_specification#2.159 INT-SRV-009 loadDeck|INT-SRV-009]] の仕様に沿って返却する。
 
 #### 2.1.17.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
+| 不正 `fileId`・パストラバーサル・境界外参照・シンボリックリンク脱出時 | `ERR-VAL-001` | フォールバックで握りつぶさず検証エラーを送出する |
 | 対象スライドファイル不在時 | `ERR-NOT-001` | 例外送出または異常ステータス返却により呼び出し元へ通知する |
 
 ### 2.1.18 FN-SRV-018 mcpServerMain
@@ -573,6 +583,91 @@ tags:
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | MCPサーバー起動またはトランスポート接続失敗時 | `ERR-SYS-999` | 例外送出または異常ステータス返却により呼び出し元へ通知する |
+
+### 2.1.19 FN-SRV-019 validateSafeIdentifier
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.1 PRG-SRV-001 MCPサーバー本体|PRG-SRV-001]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.1.19.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-SRV-019-IN01` | valueパラメータ | 検証対象の `fileId` または `filenamePrefix` 文字列 | 必須 | [[06_data_structure_specification#2.1 DAT-TYP-001 SlideDeck|DAT-TYP-001-F01]] |
+| `FN-SRV-019-IN02` | fieldNameパラメータ | 検証対象の項目名（`fileId` または `filenamePrefix`） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.1.19.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-SRV-019-OUT01` | 検証済み識別子 | 形式および予約名チェックを通過した識別子文字列 | 必須 | [[06_data_structure_specification#2.1 DAT-TYP-001 SlideDeck|DAT-TYP-001-F01]] |
+
+#### 2.1.19.3 処理論理
+1. 入力値 `value` が文字列型であり、長さが1文字以上かつ上限長（`filenamePrefix`: 100文字、`fileId`: 128文字）以内であることを検証する。
+2. Unicode安全文字集合 `^[\p{L}\p{N}_-]+$`（Unicode文字・数字・アンダースコア・ハイフンのみ許可、`/`, `\`, `.`, `..`, 空白, NUL文字, 制御文字, Windows禁止文字をすべて拒否）への一致を検証する。
+3. Windows予約デバイス名（`CON`, `PRN`, `AUX`, `NUL`, `COM1`〜`COM9`, `LPT1`〜`LPT9` の大小文字非区別一致）でないことを検証し、結果を [[02_internal_interface_specification#2.196 INT-SRV-020 validateSafeIdentifier|INT-SRV-020]] の仕様に沿って返却する。
+
+#### 2.1.19.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 空文字・上限超過・不許可文字混入・Windows予約デバイス名一致時 | `ERR-VAL-001` | 入力生文字列とホストパスを含まない `[ERR-VAL-001]` エラーを送出する |
+
+### 2.1.20 FN-SRV-020 assertPathWithinBase
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.1 PRG-SRV-001 MCPサーバー本体|PRG-SRV-001]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.1.20.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-SRV-020-IN01` | targetPathパラメータ | 検証対象のファイルまたはディレクトリパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-SRV-020-IN02` | baseDirパラメータ | 許可境界となるベースディレクトリパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-SRV-020-IN03` | boundaryLabelパラメータ | エラー通知用境界ラベル | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.1.20.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-SRV-020-OUT01` | 解決済み安全パス | 正規化・境界検証・実パス検証を通過した絶対パス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.1.20.3 処理論理
+1. `targetPath` が非空文字列であり制御文字（`[\x00-\x1f\x7f]`）を含まないことを検証し、`path.resolve` で `resolvedBase` と `resolvedTarget` を求める。
+2. `path.relative(resolvedBase, resolvedTarget)` により字句上の厳密包含（`rel !== ""` かつ `rel !== ".."` かつ `../`・`..\` 開始でなく、`!path.isAbsolute(rel)`）を検証する。
+3. `fs.realpath(resolvedBase)` を解決し（ベース未作成時の `ENOENT` のみ `resolvedTarget` を返却）、相対セグメントを先頭から `fs.lstat` で走査してシンボリックリンク検出時は `fs.realpath` によりリンク先が `realBase` 配下へ収まること（および壊れたシンボリックリンクでないこと）を検証する。
+4. 最寄り既存親ディレクトリの `realpath` へ残余セグメントを再結合した実効パスが `realBase` 配下に厳密包含されることを検証し、[[02_internal_interface_specification#2.197 INT-SRV-021 assertPathWithinBase|INT-SRV-021]] の仕様に沿って `resolvedTarget` を返却する。
+
+#### 2.1.20.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 制御文字混入・許可ディレクトリ外参照・シンボリックリンク脱出・壊れたシンボリックリンク検出時 | `ERR-VAL-001` | ホスト絶対パスを含まない `[ERR-VAL-001]` エラーを送出する |
+
+### 2.1.21 FN-SRV-021 resolveSafeMarkdownPath
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.1 PRG-SRV-001 MCPサーバー本体|PRG-SRV-001]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.1.21.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-SRV-021-IN01` | markdownPathパラメータ | 外部から指定されたMarkdownファイルパス | 必須 | [[05_file_format_specification#2.1 DAT-FIL-001 MarpMarkdownFile|DAT-FIL-001]] |
+
+#### 2.1.21.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-SRV-021-OUT01` | 検証済みMarkdownパス | `ROOT_DIR` 配下および `.md`/`.markdown` 検証を通過した絶対パス | 必須 | [[05_file_format_specification#2.1 DAT-FIL-001 MarpMarkdownFile|DAT-FIL-001]] |
+
+#### 2.1.21.3 処理論理
+1. `markdownPath` が空白のみの空文字列や制御文字（`[\x00-\x1f\x7f]`）を含まないことを検証する。
+2. 絶対パスは `path.resolve(markdownPath)`、相対パスは `path.resolve(ROOT_DIR, markdownPath)` で正規化し、`assertPathWithinBase(candidate, ROOT_DIR, "ROOT_DIR")` で境界包含およびシンボリックリンク脱出防止を検証する。
+3. 拡張子（`path.extname(safePath).toLowerCase()`）が `.md` または `.markdown` であることを検証し、[[02_internal_interface_specification#2.198 INT-SRV-022 resolveSafeMarkdownPath|INT-SRV-022]] の仕様に沿って `safePath` を返却する。
+
+#### 2.1.21.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 空文字・制御文字・`ROOT_DIR` 外参照・シンボリックリンク脱出・非Markdown拡張子指定時 | `ERR-VAL-001` | ホスト絶対パスを含まない `[ERR-VAL-001]` エラーを送出する |
 ## 2.2 PRG-ENG-001 カスタムMarpエンジン
 | 項目 | 内容 |
 | :--- | :--- |

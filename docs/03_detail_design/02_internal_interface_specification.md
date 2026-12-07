@@ -2,7 +2,7 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.13.0
+version: 1.14.0
 status: Approved
 date: 2026-12-07
 author: N-Y-Public
@@ -43,6 +43,7 @@ tags:
 | 1.11.0 | 2026-12-06 | PBI-041 | INT-AUT-011（applyMaintainerFeedback）のテンプレート例示・プレースホルダ除外仕様およびINT-AUT-046（parseReportFile）の引用除外・確定仮定ID判定仕様を明文化（Approved） |
 | 1.12.0 | 2026-12-07 | PBI-042 | INT-AUT-043・INT-AUT-061のWindows一時ロック競合リトライ、INT-AUT-094・INT-AUT-098の鮮度検知・停止再起動、INT-AUT-109・INT-AUT-110のhost-hybrid判定堅牢化、およびINT-AUT-112〜117の追加（Approved） |
 | 1.13.0 | 2026-12-07 | PBI-043 | INT-AUT-051・INT-AUT-087〜090・INT-AUT-100〜101・INT-AUT-106へのモデル・思考レベル伝播とカタログ配信・ホワイトリスト検証反映、およびINT-AUT-118〜122の追加（Approved） |
+| 1.14.0 | 2026-12-07 | PBI-044 | MCPパストラバーサル防御用内部I/F（INT-SRV-020〜INT-SRV-022）を追加し、INT-SRV-008・INT-SRV-009・INT-SRV-012〜INT-SRV-018のERR-VAL-001例外仕様を更新（Approved） |
 
 # 2 内部インターフェース
 
@@ -397,7 +398,7 @@ tags:
 ### 2.14.3 例外
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
-| スキーマ検証違反時 | `ERR-VAL-001` |
+| スキーマ検証違反または不正 `filenamePrefix`・パストラバーサル・`SLIDES_DIR` 外参照時 | `ERR-VAL-001` |
 
 ## 2.15 INT-SRV-013 getSlideDeck
 | 項目 | 内容 |
@@ -422,6 +423,7 @@ tags:
 ### 2.15.3 例外
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
+| 不正 `fileId`・パストラバーサル・許可ディレクトリ外参照時 | `ERR-VAL-001` |
 | 対象ファイル不在時 | `ERR-NOT-001` |
 
 ## 2.16 INT-SRV-014 insertSlide
@@ -449,6 +451,7 @@ tags:
 ### 2.16.3 例外
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
+| 不正 `fileId`・パストラバーサル・許可ディレクトリ外参照時 | `ERR-VAL-001` |
 | 挿入位置範囲外時 | `ERR-RNG-003` |
 
 ## 2.17 INT-SRV-015 updateSlide
@@ -476,6 +479,7 @@ tags:
 ### 2.17.3 例外
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
+| 不正 `fileId`・パストラバーサル・許可ディレクトリ外参照時 | `ERR-VAL-001` |
 | 更新位置範囲外時 | `ERR-RNG-003` |
 
 ## 2.18 INT-SRV-016 deleteSlide
@@ -502,6 +506,7 @@ tags:
 ### 2.18.3 例外
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
+| 不正 `fileId`・パストラバーサル・許可ディレクトリ外参照時 | `ERR-VAL-001` |
 | 削除位置範囲外時 | `ERR-RNG-003` |
 
 ## 2.19 INT-SRV-017 exportToPdf
@@ -528,6 +533,7 @@ tags:
 ### 2.19.3 例外
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
+| 不正 `fileId`・`markdownPath` パストラバーサル・境界外参照・シンボリックリンク脱出・非許可拡張子・引数排他違反時 | `ERR-VAL-001` |
 | PDF描画失敗時 | `ERR-ENV-004` |
 
 ## 2.20 INT-SRV-018 exportToPptx
@@ -554,6 +560,7 @@ tags:
 ### 2.20.3 例外
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
+| 不正 `fileId`・`markdownPath` パストラバーサル・境界外参照・シンボリックリンク脱出・非許可拡張子・引数排他違反時 | `ERR-VAL-001` |
 | PPTX変換失敗時 | `ERR-SYS-999` |
 
 ## 2.21 INT-SRV-019 resolveSectionDividerSlide
@@ -758,6 +765,7 @@ tags:
 ### 2.28.3 例外
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
+| 不正 `fileId`・パストラバーサル・`SLIDES_DIR` 外参照時 | `ERR-VAL-001` |
 | スライドファイル保存または再構築失敗時 | `ERR-SYS-001` |
 
 ## 2.29 INT-SRV-010 mcpServerMain
@@ -4179,6 +4187,7 @@ tags:
 ### 2.159.3 例外
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
+| 不正 `fileId`・パストラバーサル・許可ディレクトリ外参照時 | `ERR-VAL-001` |
 | 対象スライドファイル不在時 | `ERR-NOT-001` |
 
 ## 2.160 INT-AUT-087 validateDaemonStartParams
@@ -5104,3 +5113,81 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | カード内セレクト要素未存在時 | `ERR-NOT-002` |
+
+## 2.196 INT-SRV-020 validateSafeIdentifier
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-SRV-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `fileId` および `filenamePrefix` がパストラバーサル文字・制御文字・Windows予約デバイス名を含まない安全な識別子であることを検証する |
+| 提供元 | `MOD-SRV-001` (`src/index.ts`) |
+| 利用元 | `MOD-SRV-001` |
+
+### 2.196.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-020-IN01` | 検証対象文字列 | 外部から渡された `fileId` または `filenamePrefix` | 必須 | [[06_data_structure_specification#2.1 DAT-TYP-001 SlideDeck|DAT-TYP-001-F01]] |
+| `INT-SRV-020-IN02` | フィールド種別名 | 検証対象の識別子種別（`fileId` または `filenamePrefix`） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.196.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-020-OUT01` | 検証済み識別子 | 安全形式検証を通過した識別子文字列 | 必須 | [[06_data_structure_specification#2.1 DAT-TYP-001 SlideDeck|DAT-TYP-001-F01]] |
+
+### 2.196.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 空文字・文字数上限超過・不許可文字混入・Windows予約デバイス名一致時 | `ERR-VAL-001` |
+
+## 2.197 INT-SRV-021 assertPathWithinBase
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-SRV-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 対象パスが許可ベースディレクトリ配下に厳密包含されることおよびシンボリックリンク経由の境界脱出・壊れたシンボリックリンクが存在しないことを検証する |
+| 提供元 | `MOD-SRV-001` (`src/index.ts`) |
+| 利用元 | `MOD-SRV-001` |
+
+### 2.197.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-021-IN01` | 対象パス | 検証対象の絶対または相対ファイルパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-SRV-021-IN02` | ベースディレクトリ | 許可境界のルートディレクトリパス（`SLIDES_DIR`・`OUTPUT_DIR`・`ROOT_DIR`） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-SRV-021-IN03` | 境界ラベル | ホスト絶対パスを露出せずにエラー通知するための境界識別名 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.197.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-021-OUT01` | 検証済み解決パス | 正規化および境界包含検証を通過した絶対パス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.197.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 制御文字混入・許可ディレクトリ外参照・シンボリックリンク境界脱出・壊れたシンボリックリンク検出時 | `ERR-VAL-001` |
+
+## 2.198 INT-SRV-022 resolveSafeMarkdownPath
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-SRV-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 外部指定された `markdownPath` を `ROOT_DIR` 基準で安全解決し、境界包含と `.md`/`.markdown` 拡張子を検証する |
+| 提供元 | `MOD-SRV-001` (`src/index.ts`) |
+| 利用元 | `MOD-SRV-001` |
+
+### 2.198.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-022-IN01` | Markdownパス | 相対またはリポジトリ内絶対のMarkdownファイルパス | 必須 | [[05_file_format_specification#2.1 DAT-FIL-001 MarpMarkdownFile|DAT-FIL-001]] |
+
+### 2.198.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-SRV-022-OUT01` | 検証済みMarkdownパス | 境界および拡張子検証を通過したMarkdown絶対パス | 必須 | [[05_file_format_specification#2.1 DAT-FIL-001 MarpMarkdownFile|DAT-FIL-001]] |
+
+### 2.198.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 空文字・制御文字混入・`ROOT_DIR` 外参照・シンボリックリンク脱出・非Markdown拡張子指定時 | `ERR-VAL-001` |

@@ -92,6 +92,209 @@ const ROOT_DIR = path.resolve(__dirname, "..");
 const SLIDES_DIR = path.join(ROOT_DIR, "slides");
 // 生成されたスライド成果物を保存する出力ディレクトリパスです（互換性維持用）
 const OUTPUT_DIR = path.join(ROOT_DIR, "output");
+// fileIdおよびfilenamePrefixで許可するUnicode安全識別子の正規表現です
+const SAFE_IDENTIFIER_PATTERN = /^[\p{L}\p{N}_-]+$/u;
+// Windows予約デバイス名（大小文字非区別）を検出する正規表現です
+const WINDOWS_RESERVED_NAME_PATTERN = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i;
+// NUL文字を含む制御文字（ASCII 0x00〜0x1f および 0x7f）を検出する正規表現です
+const CONTROL_CHAR_PATTERN = /[\x00-\x1f\x7f]/;
+// filenamePrefixの最大許容文字数です
+const MAX_FILENAME_PREFIX_LENGTH = 100;
+// fileIdの最大許容文字数です
+const MAX_FILE_ID_LENGTH = 128;
+// markdownPathで許可するファイル拡張子集合です
+const ALLOWED_MARKDOWN_EXTENSIONS = new Set([".md", ".markdown"]);
+
+// @spec FN-SRV-019 INT-SRV-020 validateSafeIdentifier
+// 外部入力されたfileIdまたはfilenamePrefixが安全な識別子形式であることを検証する関数です
+export function validateSafeIdentifier(value: string, fieldName: "fileId" | "filenamePrefix"): string {
+  // フィールド種別に応じた最大許容文字数を決定します
+  const maxLen = fieldName === "filenamePrefix" ? MAX_FILENAME_PREFIX_LENGTH : MAX_FILE_ID_LENGTH;
+  // 文字列型・文字数範囲・許可文字集合・Windows予約デバイス名のすべてを検証します
+  if (
+    typeof value !== "string" ||
+    value.length < 1 ||
+    value.length > maxLen ||
+    !SAFE_IDENTIFIER_PATTERN.test(value) ||
+    WINDOWS_RESERVED_NAME_PATTERN.test(value)
+  ) {
+    // 入力生文字列やホストパスを露出せず定義済み入力検証エラーを送出します
+    throw new Error(
+      `[ERR-VAL-001] 不正な ${fieldName} が指定されました（使用可能文字: Unicode英数字・ハイフン・アンダースコア、最大${maxLen}文字、予約語不可）。`
+    );
+  }
+  // 検証を通過した識別子文字列をそのまま返却します
+  return value;
+}
+
+// @spec FN-SRV-020 INT-SRV-021 assertPathWithinBase
+// 解決対象パスが許可ベースディレクトリ配下に厳密包含され、シンボリックリンク脱出がないことを検証する関数です
+export async function assertPathWithinBase(targetPath: string, baseDir: string, boundaryLabel: string): Promise<string> {
+  // 非文字列・空文字・NUL文字等の制御文字を入口で遮断します
+  if (typeof targetPath !== "string" || targetPath.length === 0 || CONTROL_CHAR_PATTERN.test(targetPath)) {
+    // ホスト絶対パスを露出せず境界検証エラーを送出します
+    throw new Error(`[ERR-VAL-001] 許可ディレクトリ（${boundaryLabel}）外のパス操作は許可されていません。`);
+  }
+  // ベースディレクトリを正規化された絶対パスへ解決します
+  const resolvedBase = path.resolve(baseDir);
+  // 検証対象パスを正規化された絶対パスへ解決します
+  const resolvedTarget = path.resolve(targetPath);
+  // ベースディレクトリからの相対パスを算出して字句上の厳密包含を検証します
+  const rel = path.relative(resolvedBase, resolvedTarget);
+  // 同一ディレクトリ自身・親脱出・他ドライブ絶対パスの場合は拒否します
+  if (
+    rel === "" ||
+    rel === ".." ||
+    rel.startsWith(`..${path.sep}`) ||
+    rel.startsWith("../") ||
+    rel.startsWith("..\\") ||
+    path.isAbsolute(rel)
+  ) {
+    // ホスト絶対パスを露出せず境界検証エラーを送出します
+    throw new Error(`[ERR-VAL-001] 許可ディレクトリ（${boundaryLabel}）外のパス操作は許可されていません。`);
+  }
+
+  // ベースディレクトリのシンボリックリンク解決先を格納する変数です
+  let realBase = "";
+  // ベースディレクトリの実パス取得を試みます
+  try {
+    // ベースディレクトリのシンボリックリンクを展開した実パスを取得します
+    realBase = await fs.realpath(resolvedBase);
+  // エラー時の分岐です
+  } catch (err: unknown) {
+    // Node.jsファイルシステムエラーコードを取得します
+    const code = (err as NodeJS.ErrnoException)?.code;
+    // ベースディレクトリ自体が未作成（例: output/）の場合のみ字句検証通過済みパスを返却します
+    if (code === "ENOENT") {
+      // 未作成ベースディレクトリ配下の正規パスを返却します
+      return resolvedTarget;
+    }
+    // その他の実パス解決失敗は境界検証エラーとして拒否します
+    throw new Error(`[ERR-VAL-001] 許可ディレクトリ（${boundaryLabel}）外のパス操作は許可されていません。`);
+  }
+
+  // 相対パスを区切り文字で分割し空セグメントを除去します
+  const segments = rel.split(/[\\/]+/).filter((seg) => seg.length > 0);
+  // 走査中の現在パスをベースディレクトリで初期化します
+  let currentPath = resolvedBase;
+  // 最寄り既存親ディレクトリをベースディレクトリで初期化します
+  let nearestExisting = resolvedBase;
+  // 残余未存在セグメント開始位置を全セグメント数で初期化します
+  let remainingStartIdx = segments.length;
+
+  // 各パスセグメントを先頭から順に辿りシンボリックリンク脱出および壊れたリンクを検査します
+  for (let i = 0; i < segments.length; i++) {
+    // 次段セグメントを連結した検査パスを構築します
+    currentPath = path.join(currentPath, segments[i]);
+    // 現在のパスエントリに対するメタ情報取得を試みます
+    try {
+      // シンボリックリンク自体を判定するためlstatを実行します
+      const stat = await fs.lstat(currentPath);
+      // シンボリックリンクである場合はリンク先の境界包含を検証します
+      if (stat.isSymbolicLink()) {
+        // シンボリックリンクの解決先実パスを格納する変数です
+        let resolvedSym = "";
+        // シンボリックリンクのターゲット実パス解決を試みます
+        try {
+          // リンク先の実パスを取得します（壊れたリンク時はENOENTを送出します）
+          resolvedSym = await fs.realpath(currentPath);
+        // 壊れたシンボリックリンクや解決不能時は安全側で拒否します
+        } catch {
+          // シンボリックリンク脱出または壊れたリンクとして境界エラーを送出します
+          throw new Error(`[ERR-VAL-001] 許可ディレクトリ（${boundaryLabel}）外のパス操作は許可されていません。`);
+        }
+        // 実ベースディレクトリからリンク先実パスへの相対パスを算出します
+        const symRel = path.relative(realBase, resolvedSym);
+        // リンク先が実ベースディレクトリ外へ脱出している場合は拒否します
+        if (
+          symRel === ".." ||
+          symRel.startsWith(`..${path.sep}`) ||
+          symRel.startsWith("../") ||
+          symRel.startsWith("..\\") ||
+          path.isAbsolute(symRel)
+        ) {
+          // 境界外シンボリックリンクとしてエラーを送出します
+          throw new Error(`[ERR-VAL-001] 許可ディレクトリ（${boundaryLabel}）外のパス操作は許可されていません。`);
+        }
+      }
+      // 存在するエントリを最寄り既存親ディレクトリとして更新します
+      nearestExisting = currentPath;
+    // エントリ未存在または非ディレクトリ途上時の分岐です
+    } catch (err: unknown) {
+      // 明示的に送出したERR-VAL-001エラーはそのまま再送出します
+      if (err instanceof Error && err.message.includes("[ERR-VAL-001]")) {
+        // 境界違反エラーを上位へ伝播します
+        throw err;
+      }
+      // ファイルシステムエラーコードを取得します
+      const code = (err as NodeJS.ErrnoException)?.code;
+      // 対象パスが未作成（ENOENT/ENOTDIR）の場合は残余開始位置を記録して探索を終了します
+      if (code === "ENOENT" || code === "ENOTDIR") {
+        // 未存在セグメントの開始インデックスを記録します
+        remainingStartIdx = i;
+        // セグメント走査ループを終了します
+        break;
+      }
+      // 予期しないファイルシステム状態も安全側で境界検証エラーとして拒否します
+      throw new Error(`[ERR-VAL-001] 許可ディレクトリ（${boundaryLabel}）外のパス操作は許可されていません。`);
+    }
+  }
+
+  // 最寄り既存親ディレクトリの展開済み実パスを格納する変数です
+  let realAncestor = "";
+  // 最寄り既存親ディレクトリの実パス取得を試みます
+  try {
+    // 既存祖先パスのシンボリックリンクを展開した実パスを取得します
+    realAncestor = await fs.realpath(nearestExisting);
+  // 解決失敗時は安全側で拒否します
+  } catch {
+    // 境界検証エラーを送出します
+    throw new Error(`[ERR-VAL-001] 許可ディレクトリ（${boundaryLabel}）外のパス操作は許可されていません。`);
+  }
+  // 未存在の残余セグメント配列を切り出します
+  const remainingSegments = segments.slice(remainingStartIdx);
+  // 実パス解決済み祖先へ残余セグメントを再結合して実効パスを構築します
+  const effectiveTarget = remainingSegments.length > 0 ? path.resolve(realAncestor, ...remainingSegments) : realAncestor;
+  // 実ベースディレクトリから実効パスへの相対パスを算出します
+  const realRel = path.relative(realBase, effectiveTarget);
+  // 実効パスが実ベースディレクトリの厳密配下に収まっていない場合は拒否します
+  if (
+    realRel === "" ||
+    realRel === ".." ||
+    realRel.startsWith(`..${path.sep}`) ||
+    realRel.startsWith("../") ||
+    realRel.startsWith("..\\") ||
+    path.isAbsolute(realRel)
+  ) {
+    // ホスト絶対パスを露出せず境界検証エラーを送出します
+    throw new Error(`[ERR-VAL-001] 許可ディレクトリ（${boundaryLabel}）外のパス操作は許可されていません。`);
+  }
+  // すべての検証を通過した正規化済みパスを返却します
+  return resolvedTarget;
+}
+
+// @spec FN-SRV-021 INT-SRV-022 resolveSafeMarkdownPath
+// 外部入力されたmarkdownPathをROOT_DIR配下に安全解決し拡張子を検証する関数です
+export async function resolveSafeMarkdownPath(markdownPath: string): Promise<string> {
+  // 空文字・空白のみ・制御文字を含むmarkdownPathを拒否します
+  if (typeof markdownPath !== "string" || markdownPath.trim().length === 0 || CONTROL_CHAR_PATTERN.test(markdownPath)) {
+    // 定義済み入力検証エラーを送出します
+    throw new Error("[ERR-VAL-001] 不正な markdownPath が指定されました（空文字・制御文字は使用できません）。");
+  }
+  // 絶対パスまたはROOT_DIR基準の相対パスを絶対パスへ正規化します
+  const candidate = path.isAbsolute(markdownPath) ? path.resolve(markdownPath) : path.resolve(ROOT_DIR, markdownPath);
+  // ROOT_DIR配下への厳密包含およびシンボリックリンク脱出防御を検証します
+  const safePath = await assertPathWithinBase(candidate, ROOT_DIR, "ROOT_DIR");
+  // ファイル拡張子を小文字で取得します
+  const ext = path.extname(safePath).toLowerCase();
+  // 許可されたMarkdown拡張子（.md または .markdown）であるか検証します
+  if (!ALLOWED_MARKDOWN_EXTENSIONS.has(ext)) {
+    // 非許可拡張子として入力検証エラーを送出します
+    throw new Error("[ERR-VAL-001] markdownPath には .md または .markdown ファイルのみ指定できます。");
+  }
+  // 検証を通過した安全なMarkdown絶対パスを返却します
+  return safePath;
+}
 
 // @spec FN-SRV-010 INT-SRV-004 ensureOutputDir
 // 出力先ディレクトリが存在しない場合に自動生成する関数です
@@ -656,19 +859,21 @@ async function renderMarkdownToPptx(mdFilepath: string, pptxFilepath: string) {
 // @spec FN-SRV-016 INT-SRV-008 saveDeckAndRebuild
 // JSONマスター保存とPDF/HTML再ビルド共通処理関数です
 async function saveDeckAndRebuild(fileId: string, deck: SlideDeck) {
-  // 資料ごとの専用ディレクトリ（slides/<fileId>/）を確保します
-  const deckDir = path.join(SLIDES_DIR, fileId);
-  // ディレクトリが存在しない場合は自動作成します
-  await ensureOutputDir(deckDir);
+  // 保存対象fileIdが安全な識別子形式であることを検証します
+  const safeFileId = validateSafeIdentifier(fileId, "fileId");
+  // 資料ごとの専用ディレクトリ（slides/<fileId>/）がSLIDES_DIR配下に収まることを検証します
+  const deckDir = await assertPathWithinBase(path.join(SLIDES_DIR, safeFileId), SLIDES_DIR, "SLIDES_DIR");
+  // 保存先JSONファイルパスを構築してSLIDES_DIR配下包含を検証します
+  const jsonFilepath = await assertPathWithinBase(path.join(deckDir, `${safeFileId}.json`), SLIDES_DIR, "SLIDES_DIR");
+  // 保存先Markdownファイルパスを構築してSLIDES_DIR配下包含を検証します
+  const mdFilepath = await assertPathWithinBase(path.join(deckDir, `${safeFileId}.md`), SLIDES_DIR, "SLIDES_DIR");
+  // 保存先PDFファイルパスを構築してSLIDES_DIR配下包含を検証します
+  const pdfFilepath = await assertPathWithinBase(path.join(deckDir, `${safeFileId}.pdf`), SLIDES_DIR, "SLIDES_DIR");
+  // 保存先HTMLファイルパスを構築してSLIDES_DIR配下包含を検証します
+  const htmlFilepath = await assertPathWithinBase(path.join(deckDir, `${safeFileId}.html`), SLIDES_DIR, "SLIDES_DIR");
 
-  // 保存先JSONファイルパスを構築します
-  const jsonFilepath = path.join(deckDir, `${fileId}.json`);
-  // 保存先Markdownファイルパスを構築します
-  const mdFilepath = path.join(deckDir, `${fileId}.md`);
-  // 保存先PDFファイルパスを構築します
-  const pdfFilepath = path.join(deckDir, `${fileId}.pdf`);
-  // 保存先HTMLファイルパスを構築します
-  const htmlFilepath = path.join(deckDir, `${fileId}.html`);
+  // 境界検証通過後にのみ出力先ディレクトリを自動作成します
+  await ensureOutputDir(deckDir);
 
   // 1. JSON保存（マスターデータ）
   await fs.writeFile(jsonFilepath, JSON.stringify(deck, null, 2), "utf-8");
@@ -682,22 +887,33 @@ async function saveDeckAndRebuild(fileId: string, deck: SlideDeck) {
   await renderMarkdownToHtmlAndPdf(mdFilepath, htmlFilepath, pdfFilepath);
 
   // 各種生成パス情報をオブジェクトとして返却します
-  return { fileId, deckDir, jsonFilepath, mdFilepath, pdfFilepath, htmlFilepath };
+  return { fileId: safeFileId, deckDir, jsonFilepath, mdFilepath, pdfFilepath, htmlFilepath };
 }
 
 // @spec FN-SRV-017 INT-SRV-009 loadDeck
 // 保存されたJSONマスターデータからスライドデッキを読み込む関数です
 async function loadDeck(fileId: string): Promise<SlideDeck> {
-  // 1. 専用ディレクトリ slides/<fileId>/<fileId>.json を優先探索します
-  let jsonFilepath = path.join(SLIDES_DIR, fileId, `${fileId}.json`);
+  // 読込対象fileIdが安全な識別子形式であることを検証します
+  const safeFileId = validateSafeIdentifier(fileId, "fileId");
+  // 1. 専用ディレクトリ slides/<fileId>/<fileId>.json の境界包含をcatch外で事前検証します
+  const primaryJson = await assertPathWithinBase(
+    path.join(SLIDES_DIR, safeFileId, `${safeFileId}.json`),
+    SLIDES_DIR,
+    "SLIDES_DIR"
+  );
+  // 2. 従来の平坦配置 slides/<fileId>.json の境界包含をcatch外で事前検証します
+  const fallbackSlides = await assertPathWithinBase(path.join(SLIDES_DIR, `${safeFileId}.json`), SLIDES_DIR, "SLIDES_DIR");
+  // 3. 従来の output/<fileId>.json の境界包含をcatch外で事前検証します
+  const fallbackOutput = await assertPathWithinBase(path.join(OUTPUT_DIR, `${safeFileId}.json`), OUTPUT_DIR, "OUTPUT_DIR");
+
+  // 最終採用JSONパスを専用ディレクトリ優先で初期化します
+  let jsonFilepath = primaryJson;
   // 専用ディレクトリ内の存在確認を試みます
   try {
     // ファイルへのアクセス可否を確認します
     await fs.access(jsonFilepath);
   // 見つからない場合は従来の平坦配置へフォールバックします
   } catch {
-    // 2. 従来の平坦配置 slides/<fileId>.json または output/<fileId>.json へのフォールバックパスです
-    const fallbackSlides = path.join(SLIDES_DIR, `${fileId}.json`);
     // 平坦配置でのアクセス確認を試みます
     try {
       // ファイルへのアクセス可否を確認します
@@ -707,7 +923,7 @@ async function loadDeck(fileId: string): Promise<SlideDeck> {
     // それでも見つからない場合は従来のoutputディレクトリを参照します
     } catch {
       // outputディレクトリ配下のパスを設定します
-      jsonFilepath = path.join(OUTPUT_DIR, `${fileId}.json`);
+      jsonFilepath = fallbackOutput;
     }
   }
   // JSONファイルを非同期で読み込みます
@@ -750,10 +966,10 @@ server.tool(
   async ({ titleSlide, normalSlides, size, logoPath, themeColor, filenamePrefix }) => {
     // 処理ブロックを開始します
     try {
-      // プレフィックスを決定します（未指定時は 'slide'）
-      const prefix = filenamePrefix || "slide";
-      // ランダム文字列を付与してユニークなファイルIDを生成します
-      const fileId = `${prefix}-${crypto.randomBytes(4).toString("hex")}`;
+      // filenamePrefix指定時は安全識別子検証を行い、未指定時のみ既定値 'slide' を採用します
+      const prefix = filenamePrefix === undefined ? "slide" : validateSafeIdentifier(filenamePrefix, "filenamePrefix");
+      // ランダム文字列を付与したファイルIDを生成しfileId形式でも再検証します
+      const fileId = validateSafeIdentifier(`${prefix}-${crypto.randomBytes(4).toString("hex")}`, "fileId");
       // デッキオブジェクトを構築します
       const deck: SlideDeck = { size: size || "4:3", logoPath, themeColor, titleSlide, normalSlides };
       // マスター保存とMarpレンダリングを実行します
@@ -790,12 +1006,14 @@ server.tool(
   async ({ fileId }) => {
     // 処理ブロックを開始します
     try {
+      // 入力されたfileIdが安全な識別子形式であることを検証します
+      const safeFileId = validateSafeIdentifier(fileId, "fileId");
       // 指定されたIDのデッキデータをロードします
-      const deck = await loadDeck(fileId);
+      const deck = await loadDeck(safeFileId);
       // スライド全体のサマリーオブジェクトを構築します
       const summary = {
         // スライドIDです
-        slideId: fileId,
+        slideId: safeFileId,
         // スライド比率です
         size: deck.size || "4:3",
         // ロゴパスです
@@ -858,14 +1076,16 @@ server.tool(
   async ({ fileId, insertAfterPage, newSlide }) => {
     // 処理ブロックを開始します
     try {
+      // 入力されたfileIdが安全な識別子形式であることを検証します
+      const safeFileId = validateSafeIdentifier(fileId, "fileId");
       // デッキデータをロードします
-      const deck = await loadDeck(fileId);
+      const deck = await loadDeck(safeFileId);
       // 配列内の挿入インデックスを算出します
       const targetIndex = Math.max(0, Math.min(insertAfterPage - 1, deck.normalSlides.length));
       // スライド配列に新しいスライドを挿入します
       deck.normalSlides.splice(targetIndex, 0, newSlide);
       // マスター保存とMarp再レンダリングを実行します
-      const res = await saveDeckAndRebuild(fileId, deck);
+      const res = await saveDeckAndRebuild(safeFileId, deck);
 
       // 完了レスポンスを返却します
       return {
@@ -900,8 +1120,10 @@ server.tool(
   async ({ fileId, targetPageNumber, updatedSlide }) => {
     // 処理ブロックを開始します
     try {
+      // 入力されたfileIdが安全な識別子形式であることを検証します
+      const safeFileId = validateSafeIdentifier(fileId, "fileId");
       // デッキデータをロードします
-      const deck = await loadDeck(fileId);
+      const deck = await loadDeck(safeFileId);
       // 配列のインデックス番号を算出します（ページ番号 - 2）
       const targetIndex = targetPageNumber - 2;
       // 範囲外のページ番号が指定された場合はエラーを投げます
@@ -912,7 +1134,7 @@ server.tool(
       // 指定インデックスのスライド内容を上書き更新します
       deck.normalSlides[targetIndex] = updatedSlide;
       // マスター保存とMarp再レンダリングを実行します
-      const res = await saveDeckAndRebuild(fileId, deck);
+      const res = await saveDeckAndRebuild(safeFileId, deck);
 
       // 完了レスポンスを返却します
       return {
@@ -945,8 +1167,10 @@ server.tool(
   async ({ fileId, targetPageNumber }) => {
     // 処理ブロックを開始します
     try {
+      // 入力されたfileIdが安全な識別子形式であることを検証します
+      const safeFileId = validateSafeIdentifier(fileId, "fileId");
       // デッキデータをロードします
-      const deck = await loadDeck(fileId);
+      const deck = await loadDeck(safeFileId);
       // 配列のインデックス番号を算出します
       const targetIndex = targetPageNumber - 2;
       // 範囲外のページ番号が指定された場合はエラーを投げます
@@ -957,7 +1181,7 @@ server.tool(
       // 対象スライドを配列から削除します
       deck.normalSlides.splice(targetIndex, 1);
       // マスター保存とMarp再レンダリングを実行します
-      const res = await saveDeckAndRebuild(fileId, deck);
+      const res = await saveDeckAndRebuild(safeFileId, deck);
 
       // 完了レスポンスを返却します
       return {
@@ -997,8 +1221,10 @@ server.tool(
   async ({ fileId, size, logoPath, banner, themeColor, titleSlide }) => {
     // 処理ブロックを開始します
     try {
+      // 入力されたfileIdが安全な識別子形式であることを検証します
+      const safeFileId = validateSafeIdentifier(fileId, "fileId");
       // デッキデータをロードします
-      const deck = await loadDeck(fileId);
+      const deck = await loadDeck(safeFileId);
       // 各設定値が存在する場合のみ上書きします
       if (size !== undefined) deck.size = size;
       // ロゴパスを更新します
@@ -1010,7 +1236,7 @@ server.tool(
       // 表紙情報を更新します
       if (titleSlide !== undefined) deck.titleSlide = titleSlide;
       // マスター保存とMarp再レンダリングを実行します
-      const res = await saveDeckAndRebuild(fileId, deck);
+      const res = await saveDeckAndRebuild(safeFileId, deck);
 
       // 完了レスポンスを返却します
       return {
@@ -1048,8 +1274,21 @@ server.tool(
   async ({ fileId, markdownPath }) => {
     // 処理ブロックを開始します
     try {
-      // 出力ディレクトリを確保します
-      await ensureOutputDir();
+      // fileId引数が明示指定されているか判定します
+      const hasFileId = fileId !== undefined;
+      // markdownPath引数が明示指定されているか判定します
+      const hasMarkdownPath = markdownPath !== undefined;
+      // 両方未指定の場合は入力検証エラーを送出します
+      if (!hasFileId && !hasMarkdownPath) {
+        // 定義済みエラーを送出します
+        throw new Error("[ERR-VAL-001] fileId または markdownPath のいずれかを指定してください。");
+      }
+      // 両方同時指定された場合は排他エラーを送出します
+      if (hasFileId && hasMarkdownPath) {
+        // 定義済みエラーを送出します
+        throw new Error("[ERR-VAL-001] fileId と markdownPath は同時に指定できません。");
+      }
+
       // Markdownファイルパス変数を初期化します
       let targetMdPath = "";
       // PDFファイルパス変数を初期化します
@@ -1058,15 +1297,38 @@ server.tool(
       let targetHtmlPath = "";
 
       // スライドIDが指定された場合
-      if (fileId) {
-        // slides/<fileId>/ 配下の専用ディレクトリを優先探索します
-        const deckDir = path.join(SLIDES_DIR, fileId);
-        // 専用ディレクトリ配下のMarkdownパスを構築します
-        targetMdPath = path.join(deckDir, `${fileId}.md`);
-        // 専用ディレクトリ配下のPDF出力パスを構築します
-        targetPdfPath = path.join(deckDir, `${fileId}.pdf`);
-        // 専用ディレクトリ配下のHTML出力パスを構築します
-        targetHtmlPath = path.join(deckDir, `${fileId}.html`);
+      if (hasFileId) {
+        // fileIdが安全な識別子形式であることを検証します
+        const safeFileId = validateSafeIdentifier(fileId, "fileId");
+        // slides/<fileId>/ 配下の専用ディレクトリ境界を事前検証します
+        const deckDir = await assertPathWithinBase(path.join(SLIDES_DIR, safeFileId), SLIDES_DIR, "SLIDES_DIR");
+        // 専用ディレクトリ配下のMarkdownパス境界を事前検証します
+        const primaryMd = await assertPathWithinBase(path.join(deckDir, `${safeFileId}.md`), SLIDES_DIR, "SLIDES_DIR");
+        // 専用ディレクトリ配下のPDF出力パス境界を事前検証します
+        const primaryPdf = await assertPathWithinBase(path.join(deckDir, `${safeFileId}.pdf`), SLIDES_DIR, "SLIDES_DIR");
+        // 専用ディレクトリ配下のHTML出力パス境界を事前検証します
+        const primaryHtml = await assertPathWithinBase(path.join(deckDir, `${safeFileId}.html`), SLIDES_DIR, "SLIDES_DIR");
+        // 従来の output/ 配下候補の境界をcatch外で事前検証します
+        const outputMd = await assertPathWithinBase(path.join(OUTPUT_DIR, `${safeFileId}.md`), OUTPUT_DIR, "OUTPUT_DIR");
+        // output/ 配下PDF候補の境界を事前検証します
+        const outputPdf = await assertPathWithinBase(path.join(OUTPUT_DIR, `${safeFileId}.pdf`), OUTPUT_DIR, "OUTPUT_DIR");
+        // output/ 配下HTML候補の境界を事前検証します
+        const outputHtml = await assertPathWithinBase(path.join(OUTPUT_DIR, `${safeFileId}.html`), OUTPUT_DIR, "OUTPUT_DIR");
+        // 平坦な slides/ 配下候補の境界をcatch外で事前検証します
+        const flatMd = await assertPathWithinBase(path.join(SLIDES_DIR, `${safeFileId}.md`), SLIDES_DIR, "SLIDES_DIR");
+        // 平坦な slides/ 配下PDF候補の境界を事前検証します
+        const flatPdf = await assertPathWithinBase(path.join(SLIDES_DIR, `${safeFileId}.pdf`), SLIDES_DIR, "SLIDES_DIR");
+        // 平坦な slides/ 配下HTML候補の境界を事前検証します
+        const flatHtml = await assertPathWithinBase(path.join(SLIDES_DIR, `${safeFileId}.html`), SLIDES_DIR, "SLIDES_DIR");
+
+        // すべての境界検証通過後にのみ既定出力ディレクトリを確保します
+        await ensureOutputDir();
+        // 専用ディレクトリパスを初期候補として設定します
+        targetMdPath = primaryMd;
+        // 専用ディレクトリPDFパスを初期候補として設定します
+        targetPdfPath = primaryPdf;
+        // 専用ディレクトリHTMLパスを初期候補として設定します
+        targetHtmlPath = primaryHtml;
 
         // 専用ディレクトリ内のMarkdown存在確認を試みます
         try {
@@ -1076,8 +1338,6 @@ server.tool(
           await ensureOutputDir(deckDir);
         // 存在しない場合は従来のoutputまたは平坦slidesディレクトリへフォールバックします
         } catch {
-          // 従来の output/ 配下のMarkdownパスです
-          const outputMd = path.join(OUTPUT_DIR, `${fileId}.md`);
           // output配下のアクセス確認を試みます
           try {
             // ファイルへのアクセス可否を確認します
@@ -1085,33 +1345,31 @@ server.tool(
             // output配下のMarkdownパスを採用します
             targetMdPath = outputMd;
             // output配下のPDFパスを設定します
-            targetPdfPath = path.join(OUTPUT_DIR, `${fileId}.pdf`);
+            targetPdfPath = outputPdf;
             // output配下のHTMLパスを設定します
-            targetHtmlPath = path.join(OUTPUT_DIR, `${fileId}.html`);
+            targetHtmlPath = outputHtml;
           // outputにも存在しない場合は平坦なslidesディレクトリを参照します
           } catch {
             // 平坦slides配下のMarkdownパスを設定します
-            targetMdPath = path.join(SLIDES_DIR, `${fileId}.md`);
+            targetMdPath = flatMd;
             // 平坦slides配下のPDFパスを設定します
-            targetPdfPath = path.join(SLIDES_DIR, `${fileId}.pdf`);
+            targetPdfPath = flatPdf;
             // 平坦slides配下のHTMLパスを設定します
-            targetHtmlPath = path.join(SLIDES_DIR, `${fileId}.html`);
+            targetHtmlPath = flatHtml;
           }
         }
       // Markdownパスが直接指定された場合
-      } else if (markdownPath) {
-        // 絶対パスまたはROOT_DIR基準の絶対パスに解決します
-        targetMdPath = path.isAbsolute(markdownPath) ? markdownPath : path.resolve(ROOT_DIR, markdownPath);
+      } else {
+        // ROOT_DIR境界・シンボリックリンク・拡張子を検証してMarkdownパスを解決します
+        targetMdPath = await resolveSafeMarkdownPath(markdownPath as string);
         // パスを要素分解します
         const parsed = path.parse(targetMdPath);
-        // 入力Markdownと同階層にPDF出力パスを設定します
-        targetPdfPath = path.join(parsed.dir, `${parsed.name}.pdf`);
-        // 入力Markdownと同階層にHTML出力パスを設定します
-        targetHtmlPath = path.join(parsed.dir, `${parsed.name}.html`);
-      // どちらも未指定の場合はエラーを投げます
-      } else {
-        // 例外をスローします
-        throw new Error("fileId または markdownPath のいずれかを指定してください。");
+        // 入力Markdownと同階層のPDF出力パスもROOT_DIR配下であることを検証します
+        targetPdfPath = await assertPathWithinBase(path.join(parsed.dir, `${parsed.name}.pdf`), ROOT_DIR, "ROOT_DIR");
+        // 入力Markdownと同階層のHTML出力パスもROOT_DIR配下であることを検証します
+        targetHtmlPath = await assertPathWithinBase(path.join(parsed.dir, `${parsed.name}.html`), ROOT_DIR, "ROOT_DIR");
+        // 出力ディレクトリを確保します
+        await ensureOutputDir();
       }
 
       // Marp CLI によるレンダリングを実行します
@@ -1153,21 +1411,51 @@ server.tool(
   async ({ fileId, markdownPath }) => {
     // 処理ブロックを開始します
     try {
-      // 出力ディレクトリを確保します
-      await ensureOutputDir();
+      // fileId引数が明示指定されているか判定します
+      const hasFileId = fileId !== undefined;
+      // markdownPath引数が明示指定されているか判定します
+      const hasMarkdownPath = markdownPath !== undefined;
+      // 両方未指定の場合は入力検証エラーを送出します
+      if (!hasFileId && !hasMarkdownPath) {
+        // 定義済みエラーを送出します
+        throw new Error("[ERR-VAL-001] fileId または markdownPath のいずれかを指定してください。");
+      }
+      // 両方同時指定された場合は排他エラーを送出します
+      if (hasFileId && hasMarkdownPath) {
+        // 定義済みエラーを送出します
+        throw new Error("[ERR-VAL-001] fileId と markdownPath は同時に指定できません。");
+      }
+
       // Markdownファイルパス変数を初期化します
       let targetMdPath = "";
       // PPTXファイルパス変数を初期化します
       let targetPptxPath = "";
 
       // スライドIDが指定された場合
-      if (fileId) {
-        // slides/<fileId>/ 配下の専用ディレクトリを優先探索します
-        const deckDir = path.join(SLIDES_DIR, fileId);
-        // 専用ディレクトリ配下のMarkdownパスを構築します
-        targetMdPath = path.join(deckDir, `${fileId}.md`);
-        // 専用ディレクトリ配下のPPTX出力パスを構築します
-        targetPptxPath = path.join(deckDir, `${fileId}.pptx`);
+      if (hasFileId) {
+        // fileIdが安全な識別子形式であることを検証します
+        const safeFileId = validateSafeIdentifier(fileId, "fileId");
+        // slides/<fileId>/ 配下の専用ディレクトリ境界を事前検証します
+        const deckDir = await assertPathWithinBase(path.join(SLIDES_DIR, safeFileId), SLIDES_DIR, "SLIDES_DIR");
+        // 専用ディレクトリ配下のMarkdownパス境界を事前検証します
+        const primaryMd = await assertPathWithinBase(path.join(deckDir, `${safeFileId}.md`), SLIDES_DIR, "SLIDES_DIR");
+        // 専用ディレクトリ配下のPPTX出力パス境界を事前検証します
+        const primaryPptx = await assertPathWithinBase(path.join(deckDir, `${safeFileId}.pptx`), SLIDES_DIR, "SLIDES_DIR");
+        // 従来の output/ 配下候補の境界をcatch外で事前検証します
+        const outputMd = await assertPathWithinBase(path.join(OUTPUT_DIR, `${safeFileId}.md`), OUTPUT_DIR, "OUTPUT_DIR");
+        // output/ 配下PPTX候補の境界を事前検証します
+        const outputPptx = await assertPathWithinBase(path.join(OUTPUT_DIR, `${safeFileId}.pptx`), OUTPUT_DIR, "OUTPUT_DIR");
+        // 平坦な slides/ 配下候補の境界をcatch外で事前検証します
+        const flatMd = await assertPathWithinBase(path.join(SLIDES_DIR, `${safeFileId}.md`), SLIDES_DIR, "SLIDES_DIR");
+        // 平坦な slides/ 配下PPTX候補の境界を事前検証します
+        const flatPptx = await assertPathWithinBase(path.join(SLIDES_DIR, `${safeFileId}.pptx`), SLIDES_DIR, "SLIDES_DIR");
+
+        // すべての境界検証通過後にのみ既定出力ディレクトリを確保します
+        await ensureOutputDir();
+        // 専用ディレクトリパスを初期候補として設定します
+        targetMdPath = primaryMd;
+        // 専用ディレクトリPPTXパスを初期候補として設定します
+        targetPptxPath = primaryPptx;
 
         // 専用ディレクトリ内のMarkdown存在確認を試みます
         try {
@@ -1177,8 +1465,6 @@ server.tool(
           await ensureOutputDir(deckDir);
         // 存在しない場合は従来のoutputまたは平坦slidesディレクトリへフォールバックします
         } catch {
-          // 従来の output/ 配下のMarkdownパスです
-          const outputMd = path.join(OUTPUT_DIR, `${fileId}.md`);
           // output配下のアクセス確認を試みます
           try {
             // ファイルへのアクセス可否を確認します
@@ -1186,27 +1472,25 @@ server.tool(
             // output配下のMarkdownパスを採用します
             targetMdPath = outputMd;
             // output配下のPPTXパスを設定します
-            targetPptxPath = path.join(OUTPUT_DIR, `${fileId}.pptx`);
+            targetPptxPath = outputPptx;
           // outputにも存在しない場合は平坦なslidesディレクトリを参照します
           } catch {
             // 平坦slides配下のMarkdownパスを設定します
-            targetMdPath = path.join(SLIDES_DIR, `${fileId}.md`);
+            targetMdPath = flatMd;
             // 平坦slides配下のPPTXパスを設定します
-            targetPptxPath = path.join(SLIDES_DIR, `${fileId}.pptx`);
+            targetPptxPath = flatPptx;
           }
         }
       // Markdownパスが直接指定された場合
-      } else if (markdownPath) {
-        // 絶対パスまたはROOT_DIR基準の絶対パスに解決します
-        targetMdPath = path.isAbsolute(markdownPath) ? markdownPath : path.resolve(ROOT_DIR, markdownPath);
+      } else {
+        // ROOT_DIR境界・シンボリックリンク・拡張子を検証してMarkdownパスを解決します
+        targetMdPath = await resolveSafeMarkdownPath(markdownPath as string);
         // パスを要素分解します
         const parsed = path.parse(targetMdPath);
-        // 入力Markdownと同階層にPPTX出力パスを設定します
-        targetPptxPath = path.join(parsed.dir, `${parsed.name}.pptx`);
-      // どちらも未指定の場合はエラーを投げます
-      } else {
-        // 例外をスローします
-        throw new Error("fileId または markdownPath のいずれかを指定してください。");
+        // 入力Markdownと同階層のPPTX出力パスもROOT_DIR配下であることを検証します
+        targetPptxPath = await assertPathWithinBase(path.join(parsed.dir, `${parsed.name}.pptx`), ROOT_DIR, "ROOT_DIR");
+        // 出力ディレクトリを確保します
+        await ensureOutputDir();
       }
 
       // カスタムPPTXコンバーターによるネイティブPPTX生成を実行します

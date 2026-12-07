@@ -12,6 +12,7 @@
     "test:toc-wrap": "node tests/verify_toc_wrap.js",
     "test:cover-overflow": "node tests/verify_cover_title_overflow.js",
     "test:pptx-export": "node tests/verify_pptx_export.js",
+    "test:path-traversal": "node tests/verify_mcp_path_traversal.js",
     "pdf": "marp --config-file marp.config.js --theme-set themes/business-slide-theme.css --allow-local-files --no-stdin",
     "pptx": "node pptx_converter/convert.js"
   },

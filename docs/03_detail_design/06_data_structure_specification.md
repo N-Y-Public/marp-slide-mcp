@@ -2,7 +2,7 @@
 id: DOC-DD-006
 title: データ構造仕様書
 doc_type: detail_design
-version: 1.9.0
+version: 1.10.0
 status: Approved
 date: 2026-12-07
 author: N-Y-Public
@@ -38,6 +38,7 @@ tags:
 | 1.7.0 | 2026-12-05 | PBI-031 | `DAT-TYP-012-F06`（`sandbox_summary.quarantined_count`）および `DAT-TYP-015-F10`（`auto_quarantine_on_escape=false` 時挙動・セッション任意 `pid`）の更新（Approved） |
 | 1.8.0 | 2026-12-07 | PBI-042 | `DAT-TYP-016-F07`（`allow_host_hybrid_mode`）・`DAT-TYP-018-F07`（`stop_daemon_first`）の追加およびGUIサーバー鮮度状態構造体（`DAT-TYP-019 GuiServerHealthStatus`）の追加（Approved） |
 | 1.9.0 | 2026-12-07 | PBI-043 | `DAT-TYP-013-F13`（`thinking_level`）、`DAT-TYP-016-F06`・`DAT-TYP-017-F07/F08`（プロバイダ別モデル・思考レベルカタログ）、および `DAT-TYP-018-F08/F09`（`model_name`, `thinking_level`）の追加（Approved） |
+| 1.10.0 | 2026-12-07 | PBI-044 | `DAT-TYP-001-F01`（`filenamePrefix`）の値域・書式を日本語識別子互換の安全文字集合へ統一（Approved） |
 
 # 2 データ構造
 
@@ -52,7 +53,7 @@ tags:
 ### 2.1.1 フィールド
 | フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `DAT-TYP-001-F01` | ファイル識別子 | `filenamePrefix` | `string` | 1〜100 | `^[A-Za-z0-9_-]+$` | `DOC-YYYYMMDD-UUID` | 任意 |
+| `DAT-TYP-001-F01` | ファイル識別子 | `filenamePrefix` | `string` | 1〜100 | `^[\p{L}\p{N}_-]+$`（Windows予約デバイス名不可） | `'slide'` | 任意 |
 | `DAT-TYP-001-F02` | スライドサイズ | `size` | `string` | 3〜4 | `'4:3'` または `'16:9'` | `'4:3'` | 任意 |
 | `DAT-TYP-001-F03` | プライマリカラー | `themeColor` | `string` | 7 | `^#[0-9a-fA-F]{6}$` | `'#1f497d'` | 任意 |
 | `DAT-TYP-001-F04` | ロゴ画像パス | `logoPath` | `string` | 1〜255 | 相対パス | なし | 任意 |

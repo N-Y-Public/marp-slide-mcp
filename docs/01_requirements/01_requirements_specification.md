@@ -2,7 +2,7 @@
 id: DOC-REQ-001
 title: 要件定義書
 doc_type: requirements
-version: 1.21.0
+version: 1.22.0
 status: Approved
 date: 2026-12-07
 author: N-Y-Public
@@ -52,6 +52,7 @@ tags:
 | 1.19.0 | 2026-12-06 | PBI-041 | 日報・週報指示スキャンのテンプレート例示・プレースホルダ除外要件（REQ-FNC-013-AC10）およびGUIレポート要対応判定の引用除外・確定仮定ID基準化要件（REQ-FNC-014-AC09）の追加（Approved） |
 | 1.20.0 | 2026-12-07 | PBI-042 | Windows原子的JSON書込・読込リトライ耐性（REQ-FNC-013-AC11）、環境変数非依存host-hybrid実効ポリシー解決（REQ-FNC-014-AC10）、および常駐GUIサーバー鮮度検知・停止再起動制御要件（REQ-FNC-015-AC07）の追加（Approved） |
 | 1.21.0 | 2026-12-07 | PBI-043 | CLIエージェントプロバイダ別AIモデル・思考レベルカタログ定義とワーカーCLI伝播（REQ-FNC-013-AC12）、監視設定・カンバン表示拡張（REQ-FNC-014-AC11）、およびGUI起動設定のモデル・思考レベル選択制御要件（REQ-FNC-015-AC08）の追加（Approved） |
+| 1.22.0 | 2026-12-07 | PBI-044 | MCPサーバー（src/index.ts）におけるfileId・filenamePrefix・markdownPathのパストラバーサル検証および許可ディレクトリ境界検査要件（REQ-FNC-006-AC03, REQ-NFR-005拡充）の追加（Approved） |
 
 # 2 業務要件
 
@@ -189,6 +190,7 @@ tags:
 | :--- | :--- | :--- | :--- |
 | `REQ-FNC-006-AC01` | JSON-RPC Stdio接続 | `generate_slide_deck` を呼出 | 指定された構造のMarkdownおよびPDFが正常に出力されること |
 | `REQ-FNC-006-AC02` | 既存のスライドデッキ | `update_slide` や `insert_slide` を呼出 | 指定ページの内容が更新され整合性が保たれること |
+| `REQ-FNC-006-AC03` | MCPサーバー本体（`src/index.ts`）の全8ツールおよび `saveDeckAndRebuild` / `loadDeck` が稼働している状態 | `filenamePrefix`・`fileId` へパストラバーサル文字や予約名、または `markdownPath` へ `ROOT_DIR` 外パス・シンボリックリンク脱出パス・非Markdown拡張子を指定 | 許可ディレクトリ外へのファイル操作および変換プロセス起動を行わず、ホスト絶対パスを含まない `ERR-VAL-001` で拒否され、既存の日本語スライドIDおよび `ROOT_DIR` 内正規Markdownパスとの互換性が維持されること |
 
 ## 3.7 REQ-FNC-007 AI協調プロンプト資産
 | 項目 | 内容 |
@@ -413,7 +415,7 @@ tags:
 | 状態 | Approved |
 | 後継ID | なし |
 | 大分類 | セキュリティ |
-| 要求レベル | 個人実名、ホスト固有絶対パス、秘密鍵の混入0件、Gitフック遮断 |
+| 要求レベル | 個人実名、ホスト固有絶対パス、秘密鍵の混入0件、Gitフック遮断、およびMCPサーバー入力（`fileId`・`filenamePrefix`・`markdownPath`）の識別子検証・許可ディレクトリ境界包含・シンボリックリンク脱出防御とエラー応答へのホスト絶対パス非露出 |
 | 検証基準 | 静的スキャンおよびGitフック検証 |
 
 ## 4.6 REQ-NFR-006 システム環境・互換性

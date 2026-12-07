@@ -2,7 +2,7 @@
 id: DOC-BD-003
 title: 外部I/F仕様書
 doc_type: basic_design
-version: 1.7.0
+version: 1.8.0
 status: Approved
 date: 2026-12-07
 author: N-Y-Public
@@ -39,6 +39,7 @@ tags:
 | 1.5.0 | 2026-12-02 | PBI-028 | GUIデスクトップランチャーCLI（EXT-CLI-007）、デーモン制御API（EXT-AUT-005）、および二重起動競合エラー（ERR-VAL-007）の追加（Approved） |
 | 1.6.0 | 2026-12-07 | PBI-042 | EXT-CLI-007（`stop`・`launch --restart`・`dev.ps1`/`dev.sh`の`gui-stop`/`gui-restart`）、EXT-AUT-005（`/healthz`鮮度メタデータ・GUIサーバー停止再起動API）、およびERR-VAL-007適用範囲拡張（Approved） |
 | 1.7.0 | 2026-12-07 | PBI-043 | EXT-CLI-005（`--model-name`・`--thinking-level`）、EXT-AUT-004（`agent_providers_catalog`配信・`model_name`/`thinking_level`検証保存）、およびEXT-AUT-005（`?provider=`プリフライト照会・`provider_catalog`応答・起動モデル/思考レベル指定）拡張（Approved） |
+| 1.8.0 | 2026-12-07 | PBI-044 | ERR-VAL-001発生条件へMCPツールのfileId・filenamePrefix・markdownPathパストラバーサル・境界外パス・シンボリックリンク脱出・非許可拡張子・排他引数拒否を追記（Approved） |
 
 # 2 外部インターフェース
 
@@ -439,7 +440,7 @@ tags:
 ## 3.1 エラーコード表
 | エラーコード | 名称 | 発生条件 | 利用者への表示 | 対象I/F |
 | :--- | :--- | :--- | :--- | :--- |
-| `ERR-VAL-001` | 入力検証エラー | Zodスキーマ検証失敗、必須項目欠落 | バリデーション詳細メッセージ | 全MCPツール |
+| `ERR-VAL-001` | 入力検証エラー | Zodスキーマ検証失敗、必須項目欠落、またはMCPツール引数（`fileId`・`filenamePrefix`・`markdownPath`）の不正識別子・パストラバーサル・許可ディレクトリ外参照・シンボリックリンク脱出・非許可拡張子・排他引数違反 | バリデーション詳細メッセージ（ホスト絶対パス・PII非露出） | 全MCPツール |
 | `ERR-NOT-002` | リソース不在エラー | 指定されたファイルIDまたはスライドが存在しない | 対象ファイルが見つかりません | 全MCPツール |
 | `ERR-RNG-003` | 範囲外エラー | ページ番号がスライド総数を超過または2未満 | ページ番号が範囲外です | `insert_slide`, `update_slide`, `delete_slide` |
 | `ERR-ENV-004` | 環境実行エラー | Chromiumバイナリの探索失敗 | ブラウザ実行環境が見つかりません | `export_to_pdf`, `EXT-CLI-002` |
