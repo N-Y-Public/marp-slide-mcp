@@ -2,9 +2,9 @@
 id: DOC-BD-003
 title: 外部I/F仕様書
 doc_type: basic_design
-version: 1.8.0
+version: 1.9.0
 status: Approved
-date: 2026-12-07
+date: 2026-12-08
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -40,6 +40,7 @@ tags:
 | 1.6.0 | 2026-12-07 | PBI-042 | EXT-CLI-007（`stop`・`launch --restart`・`dev.ps1`/`dev.sh`の`gui-stop`/`gui-restart`）、EXT-AUT-005（`/healthz`鮮度メタデータ・GUIサーバー停止再起動API）、およびERR-VAL-007適用範囲拡張（Approved） |
 | 1.7.0 | 2026-12-07 | PBI-043 | EXT-CLI-005（`--model-name`・`--thinking-level`）、EXT-AUT-004（`agent_providers_catalog`配信・`model_name`/`thinking_level`検証保存）、およびEXT-AUT-005（`?provider=`プリフライト照会・`provider_catalog`応答・起動モデル/思考レベル指定）拡張（Approved） |
 | 1.8.0 | 2026-12-07 | PBI-044 | ERR-VAL-001発生条件へMCPツールのfileId・filenamePrefix・markdownPathパストラバーサル・境界外パス・シンボリックリンク脱出・非許可拡張子・排他引数拒否を追記（Approved） |
+| 1.9.0 | 2026-12-08 | PBI-046 | 生データリアルタイム監視API（`EXT-AUT-006`: `GET /api/v1/raw-telemetry`）の追加および `ERR-VAL-006` 対象I/F拡充（Approved） |
 
 # 2 外部インターフェース
 
@@ -435,6 +436,25 @@ tags:
 | `EXT-AUT-005-OUT01` | デーモン状態・ログ応答 | 稼働状態、PID、実行環境モード、プリフライト診断結果（`provider_catalog` 含む）、起動済みオプション（`model_name`, `thinking_level` 含む）、およびマスク済み最新ログ配列（最大200行） | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
 | `EXT-AUT-005-OUT02` | GUIサーバー鮮度・制御応答 | `/healthz` の `code_signature`・`repo_root_digest`・`pid`・`execution_mode`・`started_at_jst`・`shutdown_supported`、およびGUIサーバー停止・再起動応答JSON | 必須 | [[06_data_structure_specification#2.19 DAT-TYP-019 GuiServerHealthStatus|DAT-TYP-019]] |
 
+## 2.21 EXT-AUT-006 raw_telemetry_monitoring_api
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `FNC-016` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 読み取り専用エンドポイント `GET /api/v1/raw-telemetry` を通じて、実実行コマンド台帳・生コンソール出力・Docker詳細ステータス・生成AI/Git履歴/GitHub API実レスポンス時刻・ホストPCステータス・7軸真実性クロスチェック結果および全プローブ証跡を返す |
+| 前提条件 | GUIサーバーが稼働しており、任意Bearerトークン設定時は有効な認証ヘッダを付与し、設定パスがリポジトリ境界内に収まっていること |
+
+### 2.21.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `EXT-AUT-006-IN01` | 生データ照会クエリパラメータ | 取得対象セクション（`sections=all` または `summary,commands,console,docker,ai,host` のカンマ区切り）、コンソール取得行数（`console_lines=1..1000`, 既定 `200`）、およびコマンド履歴件数（`command_limit=1..500`, 既定 `100`） | 任意 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020]] |
+
+### 2.21.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `EXT-AUT-006-OUT01` | 生データ統合スナップショット | 7軸真実性クロスチェック配列（`DAT-TYP-021`）、コマンド台帳、生コンソールログ、Docker/AI/Git/GitHub API/ホストPC生データ、およびプローブ実行証跡（ホスト絶対パス・シークレットは常時マスク済み） | 必須 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020]] |
+
 # 3 エラー体系
 
 ## 3.1 エラーコード表
@@ -445,7 +465,7 @@ tags:
 | `ERR-RNG-003` | 範囲外エラー | ページ番号がスライド総数を超過または2未満 | ページ番号が範囲外です | `insert_slide`, `update_slide`, `delete_slide` |
 | `ERR-ENV-004` | 環境実行エラー | Chromiumバイナリの探索失敗 | ブラウザ実行環境が見つかりません | `export_to_pdf`, `EXT-CLI-002` |
 | `ERR-VAL-005` | 自己承認・ゲート審査違反エラー | Stage A起票エージェントとStage A→B審査エージェントが同一、またはPBI審査基準不適合 | 独立レビュアーによるゲート審査要件を満たしていません | `EXT-CLI-003` |
-| `ERR-VAL-006` | GUIアクセス・入力検証違反エラー | 認証トークン不一致、不許可Origin/CSRF検出、またはレポートID・パスへのトラバーサル試行 | アクセスが拒否されました（認証または入力値が不正です） | `EXT-AUT-001`〜`EXT-AUT-005` |
+| `ERR-VAL-006` | GUIアクセス・入力検証違反エラー | 認証トークン不一致、不許可Origin/CSRF検出、不正クエリ値、またはレポートID・設定パスへのトラバーサル試行 | アクセスが拒否されました（認証または入力値が不正です） | `EXT-AUT-001`〜`EXT-AUT-006` |
 | `ERR-ENV-005` | 実行環境境界逸脱・脱獄検知エラー | Worktree外パス参照、Docker隔離不整合、危険コマンド検知、またはアカウント検証ゲート違反 | 実行環境の境界逸脱を検知したためワーカーを停止・隔離しました | `EXT-CLI-005`, `EXT-AUT-003` |
 | `ERR-VAL-007` | デーモン二重起動・状態競合エラー | デーモン稼働中または停止処理中に `POST /api/v1/daemon/start` で重複起動が要求された場合、またはデーモン稼働中に確認フラグなしで `POST /api/v1/server/shutdown`・`POST /api/v1/server/restart` が要求された場合 | デーモンが既に稼働中のため操作が競合しました（確認フラグが必要です） | `EXT-AUT-005` |
 | `ERR-SYS-999` | 上記以外（未定義エラー） | 上記のいずれにも該当しない想定外の例外 | 内部エラーが発生しました | 全I/F |

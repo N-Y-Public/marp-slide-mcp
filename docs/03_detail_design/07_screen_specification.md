@@ -2,9 +2,9 @@
 id: DOC-DD-007
 title: 画面仕様書
 doc_type: detail_design
-version: 1.8.0
+version: 1.9.0
 status: Approved
-date: 2026-12-07
+date: 2026-12-08
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -37,6 +37,7 @@ tags:
 | 1.6.0 | 2026-12-05 | PBI-031 | `SCR-010-C01` 脱獄警告帯の自動隔離ON/OFF別文言分岐仕様を追加（Approved） |
 | 1.7.0 | 2026-12-07 | PBI-042 | `SCR-012-C07` 監視GUIサーバー本体制御パネル（PID・コード世代署名・実行モード表示および停止・再起動操作）の追加と `TRN-015` 更新（Approved） |
 | 1.8.0 | 2026-12-07 | PBI-043 | `SCR-012-C03` および `SCR-011-C02` へのプロバイダ連動AIモデル・思考レベル選択UI追加、`SCR-008-C06` の思考レベル併記表示を反映（Approved） |
+| 1.9.0 | 2026-12-08 | PBI-046 | 生データリアルタイム監視・真実性検証ドロワー（`SCR-013`）および画面遷移（`TRN-016`〜`TRN-018`）を追加（Approved） |
 
 # 2 画面遷移
 
@@ -64,6 +65,9 @@ stateDiagram-v2
         SCR_008_計器盤カンバン --> SCR_012_デーモン制御ドロワー : ヘッダー状態ピルまたは稼働パイプライン制御ボタン押下
         SCR_012_デーモン制御ドロワー --> SCR_008_計器盤カンバン : 閉じる・Esc
         SCR_012_デーモン制御ドロワー --> SCR_012_デーモン制御ドロワー : デーモン開始・安全終了・強制終了後の即時状態更新
+        SCR_008_計器盤カンバン --> SCR_013_生データ検証ドロワー : ヘッダー生データ検証ボタン押下
+        SCR_013_生データ検証ドロワー --> SCR_008_計器盤カンバン : 閉じる・Esc
+        SCR_013_生データ検証ドロワー --> SCR_013_生データ検証ドロワー : タブ切替・手動更新・自動更新
     }
 ```
 
@@ -85,6 +89,9 @@ stateDiagram-v2
 | `TRN-013` | `SCR-008` | `SCR-012` | ヘッダーデーモン状態ピルまたは稼働パイプライン計器（`SCR-008-C03`）の制御ボタン押下 | GUIサーバー稼働時 | `FNC-015` |
 | `TRN-014` | `SCR-012` | `SCR-008` | 閉じるボタン押下または `Esc` キー押下 | ドロワー表示中 | `FNC-015` |
 | `TRN-015` | `SCR-012` | `SCR-012` | デーモン開始・安全終了・強制終了、GUIサーバー本体停止・再起動、またはログ手動更新後の状態再描画 | ドロワー表示中 | `FNC-015` |
+| `TRN-016` | `SCR-008` | `SCR-013` | ヘッダー帯の「生データ検証」ボタン、または `SCR-010`/`SCR-012` の生データ検証導線押下 | GUIサーバー稼働時 | `FNC-016` |
+| `TRN-017` | `SCR-013` | `SCR-008` | 閉じるボタン押下または `Esc` キー押下（自動更新タイマーを停止） | ドロワー表示中 | `FNC-016` |
+| `TRN-018` | `SCR-013` | `SCR-013` | 5領域タブ切替、手動更新、または自動更新周期到達による再描画 | ドロワー表示中 | `FNC-016` |
 
 # 3 画面仕様
 
@@ -612,3 +619,53 @@ flowchart TB
 | 稼働中 (`RUNNING`) | `state === 'RUNNING'` | PID・起動時刻・選択オプションを表示し、開始ボタンを無効、安全終了ボタンを有効化 |
 | 停止処理中 (`STOPPING`) | `state === 'STOPPING'` | 進行中サイクル完了待機中を表示し、15秒超過時（`can_force_stop === true`）のみ確認チェック付き強制終了ボタンを有効化 |
 | CLI未検出・Docker/Cloud環境 | `preflight.cli_available === false` | CLI未検出理由と導入案内を表示し、シミュレーション試験モードへのワンクリック切替を強調表示 |
+
+## 3.13 SCR-013 生データリアルタイム監視・真実性検証ドロワー
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `FNC-016` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `SCR-008` の簡潔さを損なわず、GUI表示が実体と一致しているかをメンテナーが生データ（コマンド台帳・PowerShell/コンソール出力・Docker諸条件・生成AI/Git履歴/GitHub API時刻・ホストPC負荷/プロセス/通信）および7軸クロスチェック・プローブ証跡から直接判断できるようにする |
+| 表示条件 | `SCR-008-C01` ヘッダーの「生データ検証」ボタン、または `SCR-010`/`SCR-012` の生データ検証ボタン押下時 |
+
+### 3.13.1 画面の見た目
+
+#### 3.13.1.1 寸法と余白
+| 項目 | 値 |
+| :--- | :--- |
+| 画面サイズ | フルHD `1920px × 1080px` 上の右スライドオーバードロワー（既定幅 `88%`、全幅 `100%` 切替可能） |
+| 余白 | ドロワー内周余白 `28px`、ヘッダー高さ `56px`、7軸クロスチェックグリッド間隔 `10px`、等幅ターミナル最大高さ `440px` |
+| 配色・フォント | Liquid Glassドロワー仕様: 半透明すりガラス面 `rgba(255,255,255,0.88)`（`backdrop-filter: blur(32px) saturate(190%)`）、ダークターミナル背景 `rgba(15,23,42,0.94)`＋`'IBM Plex Mono', monospace`、判定バッジ（`MATCH` 緑 `#10b981`・`WARN` 黄 `#f59e0b`・`MISMATCH` 赤 `#ef4444`・`UNAVAILABLE` 灰 `#64748b`） |
+
+#### 3.13.1.2 配置図
+```mermaid
+flowchart TB
+    subgraph S13 ["SCR-013 生データリアルタイム監視・真実性検証ドロワー (右88%幅 / 全幅切替)"]
+        HDR13["SCR-013-C01 ドロワーヘッダー (手動更新・自動更新周期・JSON保存・全幅切替・閉じるEsc)"]
+        CHK13["SCR-013-C02 7軸真実性クロスチェック表 (CHK-01〜CHK-07)"]
+        TAB13["SCR-013-C03 5領域タブ切替 & キーワード検索バー"]
+        CMD13["SCR-013-C04 実実行コマンド台帳 (stdout/stderr展開)"]
+        CON13["SCR-013-C05 PowerShell・コンソール生出力ターミナル (チャネル絞込・Tail Follow・コピー)"]
+        DOC_AI13["SCR-013-C06 Docker諸条件 & 生成AI・Git・GitHub API鮮度インスペクタ"]
+        HST13["SCR-013-C07 ホストPC実行スコープ警告・CPU/メモリ・プロセス・通信インスペクタ"]
+    end
+```
+
+### 3.13.2 画面部品
+| 部品ID | 名称 | 種別 | 表示内容の意味 | 形式参照 | 配置 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `SCR-013-C01` | ドロワーヘッダー・制御帯 | ヘッダー | タイトル「生データリアルタイム監視・真実性検証」、実行スコープピル、最終収集JST時刻、手動更新、自動更新セレクト（OFF/5s/10s/30s）、JSONエクスポート、全幅切替、`✕ 閉じる Esc` | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020]] | ドロワー最上部（高さ `56px`） |
+| `SCR-013-C02` | 7軸真実性クロスチェック表 | カードグリッド | `CHK-01`〜`CHK-07`（PID実在＆`--simulate-workers`、`state` 鮮度、モデル/思考レベル3点照合、Docker隔離諸条件、ホスト安全性、直近 `git log` vs カンバン、GitHub API実レスポンス時刻）の一致/乖離判定とクリック時該当タブ誘導 | [[06_data_structure_specification#2.21 DAT-TYP-021 TruthVerificationCheckItem|DAT-TYP-021]] | 第1セクション |
+| `SCR-013-C03` | タブ・検索制御帯 | タブバー | 5領域タブ（実行コマンド / コンソール生出力 / Docker生状態 / 生成AI・Git・GitHub API / ホストPC）と即時キーワードフィルタ入力 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020]] | 第2セクション |
+| `SCR-013-C04` | 実実行コマンド台帳パネル | テーブル・展開枠 | 時刻・カテゴリ・状態・PID・`rc`・所要ms・マスク済み実コマンド列と、行ごとの生 `stdout`/`stderr` 展開領域 | [[05_file_format_specification#2.10 DAT-FIL-010 RawCommandAuditJsonlFile|DAT-FIL-010]] | コマンドタブ内 |
+| `SCR-013-C05` | コンソール生出力ターミナル | ログターミナル | `daemon`/`worker`/`dod`/`launcher` チャネル別フィルタ、Tail Follow切替、コピー機能付きのダーク等幅生ログビュー | [[05_file_format_specification#2.11 DAT-FIL-011 RawConsoleOutputLogFile|DAT-FIL-011]] | コンソールタブ内 |
+| `SCR-013-C06` | Docker・生成AI・Git・APIインスペクタ | インスペクタ | Docker `info`/`ps`/`top`/`stats`/`inspect` 諸条件（`Privileged`・`docker.sock` 強調）、生成AI 3点照合、直近 `git log -n 10`・Worktree・GitHub API実レスポンス時刻・各プローブ証跡 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020-F06]] | Dockerタブ / AIタブ内 |
+| `SCR-013-C07` | ホストPC生データインスペクタ | インスペクタ | `execution_scope`（`docker-container` 時はホストモード案内バナー表示）、CPU/メモリ実測値、上位100プロセス（`CommandLine` 制限区別）、`LISTEN` と外部 `ESTABLISHED` ネットワーク接続一覧・プローブ証跡 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020-F08]] | ホストPCタブ内 |
+
+### 3.13.3 表示状態
+| 状態 | 表示条件 | 見た目の差分 |
+| :--- | :--- | :--- |
+| 全軸一致 (`MATCH`) | `CHK-01`〜`CHK-07` に `MISMATCH`/`WARN` がない | クロスチェックカードが緑基調で表示され、全プローブ証跡が `OK` バッジになる |
+| 乖離・警戒検知 (`MISMATCH` / `WARN`) | いずれかの軸が `MISMATCH` または `WARN` | 該当カードを赤または黄枠で強調し、GUI主張値と実測生根拠値を並べて表示する |
+| コンテナ隔離スコープ (`docker-container`) | `execution_scope === 'docker-container'` | ホストPCタブおよびヘッダーに「コンテナ内取得のためホスト本体監視は `-Mode host` で起動」の案内バナーを表示する |

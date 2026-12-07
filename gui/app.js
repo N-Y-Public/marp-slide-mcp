@@ -27,6 +27,12 @@ const appState = {
   daemonRunning: false,
   // プロバイダ別の利用可能AIモデル・思考レベルカタログ辞書です
   providerCatalog: {},
+  // SCR-013で取得した最新の生データスナップショットです
+  rawTelemetry: null,
+  // SCR-013で現在選択中のタブ識別子です
+  rawTelemetryTab: "commands",
+  // SCR-013の自動更新タイマーIDです
+  rawTelemetryTimerId: null,
 };
 
 // @spec FN-AUT-063 INT-AUT-063 escapeHtml
@@ -1131,12 +1137,17 @@ async function openDrawer(drawerId) {
   } else if (drawerId === "scr-012") {
     // デーモン起動前プリフライト診断と制御パネルを読み込みます
     await loadAndRenderDaemonDrawer();
+  } else if (drawerId === "scr-013") {
+    // 生データ監視・真実性検証スナップショットを読み込みます
+    await loadAndRenderRawTelemetry();
   }
 }
 
 // @spec FN-AUT-082 INT-AUT-082 closeAllDrawers
 // 開いている全ドロワーを閉じてSCR-008へ戻る関数です
 function closeAllDrawers() {
+  // 生データドロワーのバックグラウンド自動更新タイマーを確実に停止します
+  stopRawTelemetryAutoRefresh();
   // 背景オーバーレイを隠します
   document.getElementById("drawer-backdrop").hidden = true;
   // すべてのドロワー要素を非表示にします
@@ -1362,6 +1373,144 @@ function initAutonomousOpsGui() {
       closeAllDrawers();
     }
   });
+  // SCR-008 ヘッダー・SCR-010・SCR-012 からの生データ検証ドロワー起動を登録します
+  const btnOpenRaw = document.getElementById("btn-open-raw-telemetry");
+  // ヘッダーボタンが存在する場合にクリックイベントを登録します
+  if (btnOpenRaw) {
+    // クリック時にSCR-013を開きます
+    btnOpenRaw.addEventListener("click", () => openRawTelemetryDrawer("commands").catch(() => {}));
+  }
+  // SCR-010内の生データ導線ボタンを取得します
+  const btnOpenRawEnv = document.getElementById("btn-open-raw-from-env");
+  // ボタンが存在する場合にクリックイベントを登録します
+  if (btnOpenRawEnv) {
+    // クリック時にSCR-013のホスト/Docker検証を開きます
+    btnOpenRawEnv.addEventListener("click", () => openRawTelemetryDrawer("host").catch(() => {}));
+  }
+  // SCR-012内の生データ導線ボタンを取得します
+  const btnOpenRawDaemon = document.getElementById("btn-open-raw-from-daemon");
+  // ボタンが存在する場合にクリックイベントを登録します
+  if (btnOpenRawDaemon) {
+    // summary開閉を阻害せずSCR-013のコマンドタブを開きます
+    btnOpenRawDaemon.addEventListener("click", (evt) => {
+      // デフォルト動作を抑止します
+      evt.preventDefault();
+      // 伝播を停止します
+      evt.stopPropagation();
+      // SCR-013のコマンドタブを開きます
+      openRawTelemetryDrawer("commands").catch(() => {});
+    });
+  }
+  // SCR-013 手動更新ボタンを登録します
+  const btnRawRefresh = document.getElementById("btn-raw-refresh");
+  // ボタンが存在する場合のみイベント登録します
+  if (btnRawRefresh) {
+    // クリック時に生データスナップショットを再取得します
+    btnRawRefresh.addEventListener("click", () => loadAndRenderRawTelemetry().catch(() => {}));
+  }
+  // SCR-013 JSONエクスポートボタンを登録します
+  const btnRawExport = document.getElementById("btn-raw-export");
+  // ボタンが存在する場合のみイベント登録します
+  if (btnRawExport) {
+    // クリック時にJSONダウンロードを実行します
+    btnRawExport.addEventListener("click", () => exportRawTelemetryJson());
+  }
+  // SCR-013 全幅切替ボタンを登録します
+  const btnRawFullscreen = document.getElementById("btn-raw-fullscreen");
+  // ボタンが存在する場合のみイベント登録します
+  if (btnRawFullscreen) {
+    // クリック時にdrawer-fullscreenクラスをトグルします
+    btnRawFullscreen.addEventListener("click", () => {
+      // SCR-013要素を取得します
+      const scr13 = document.getElementById("scr-013");
+      // 要素が存在すれば全幅クラスを切り替えます
+      if (scr13) {
+        // 全幅クラスをトグルします
+        scr13.classList.toggle("drawer-fullscreen");
+      }
+    });
+  }
+  // SCR-013 自動更新セレクトボックスを登録します
+  const rawAutoSelect = document.getElementById("raw-auto-refresh-select");
+  // セレクトが存在する場合のみイベント登録します
+  if (rawAutoSelect) {
+    // 間隔変更時にタイマーを再設定します
+    rawAutoSelect.addEventListener("change", (evt) => {
+      // 既存タイマーをまず停止します
+      stopRawTelemetryAutoRefresh();
+      // 選択秒数を数値化します
+      const sec = Number(evt.target.value || "0");
+      // 1秒以上かつSCR-013表示中の場合のみ定期タイマーを起動します
+      if (sec > 0 && appState.activeDrawerId === "scr-013") {
+        // 指定秒数周期で再取得を実行します
+        appState.rawTelemetryTimerId = window.setInterval(() => {
+          // ドロワーが閉じられていれば安全停止します
+          if (appState.activeDrawerId !== "scr-013") {
+            // タイマーを停止します
+            stopRawTelemetryAutoRefresh();
+            // 終了します
+            return;
+          }
+          // 最新スナップショットを再取得します
+          loadAndRenderRawTelemetry().catch(() => {});
+        }, sec * 1000);
+      }
+    });
+  }
+  // SCR-013 5領域タブボタン群を登録します
+  document.querySelectorAll(".raw-tab-btn").forEach((tabBtn) => {
+    // クリック時にタブ切り替えを実行します
+    tabBtn.addEventListener("click", () => {
+      // data-raw-tab属性値でタブを切り替えます
+      switchRawTelemetryTab(tabBtn.getAttribute("data-raw-tab") || "commands");
+    });
+  });
+  // SCR-013 キーワード検索入力変更時の再描画を登録します
+  const rawSearchEl = document.getElementById("raw-search-input");
+  // 入力要素が存在する場合のみ登録します
+  if (rawSearchEl) {
+    // 入力ごとに保持中データへ検索フィルタを再適用します
+    rawSearchEl.addEventListener("input", () => {
+      // スナップショットが存在すれば再描画します
+      if (appState.rawTelemetry) {
+        // クライアント側フィルタを即時再描画します
+        renderRawTelemetryView(appState.rawTelemetry);
+      }
+    });
+  }
+  // SCR-013 コンソールチャネル絞込セレクト変更時の再描画を登録します
+  const rawChannelEl = document.getElementById("raw-console-channel");
+  // セレクトが存在する場合のみ登録します
+  if (rawChannelEl) {
+    // チャネル変更時に再描画します
+    rawChannelEl.addEventListener("change", () => {
+      // スナップショットが存在すれば再描画します
+      if (appState.rawTelemetry) {
+        // フィルタ結果を再描画します
+        renderRawTelemetryView(appState.rawTelemetry);
+      }
+    });
+  }
+  // SCR-013 コンソールコピーボタンを登録します
+  const btnCopyConsole = document.getElementById("btn-raw-copy-console");
+  // ボタンが存在する場合のみ登録します
+  if (btnCopyConsole) {
+    // クリック時にクリップボードへコピーします
+    btnCopyConsole.addEventListener("click", () => {
+      // コンソール出力テキストを取得します
+      const preEl = document.getElementById("raw-console-pre");
+      // フィードバック表示要素を取得します
+      const fbEl = document.getElementById("raw-fetch-feedback");
+      // テキストがありClipboard APIが使える場合にコピーします
+      if (preEl && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        // クリップボードへ書き込みます
+        navigator.clipboard.writeText(preEl.textContent || "").then(() => {
+          // コピー完了通知を表示します
+          if (fbEl) { fbEl.textContent = "コンソール出力をコピーしました"; }
+        }).catch(() => {});
+      }
+    });
+  }
 
   // SCR-009 レポート切替イベントを設定します
   document.getElementById("report-selector").addEventListener("change", (evt) => {
@@ -1917,6 +2066,453 @@ async function handleGuiServerControlClick(action) {
     // エラー詳細を表示します
     fbEl.textContent = err.message || "GUI サーバーの制御に失敗しました";
   }
+}
+
+// @spec FN-AUT-135 INT-AUT-135 openRawTelemetryDrawer
+// SCR-013ドロワーを開き、指定タブを選択して生データ取得・描画を開始する関数です
+async function openRawTelemetryDrawer(initialTab) {
+  // 有効な初期タブ指定があれば先に状態へ反映します
+  if (initialTab) {
+    // タブを切り替えます
+    switchRawTelemetryTab(initialTab);
+  } else {
+    // 既定タブを表示状態へ揃えます
+    switchRawTelemetryTab(appState.rawTelemetryTab || "commands");
+  }
+  // 共通ドロワーオープン関数でSCR-013を表示し初回データ取得を実行します
+  await openDrawer("scr-013");
+}
+
+// @spec FN-AUT-136 INT-AUT-136 stopRawTelemetryAutoRefresh
+// SCR-013ドロワー閉鎖または自動更新OFF時に定期ポーリングタイマーを確実に停止する関数です
+function stopRawTelemetryAutoRefresh() {
+  // タイマーが稼働中であれば解除してnullへ戻します
+  if (appState.rawTelemetryTimerId !== null) {
+    // インターバルタイマーを解除します
+    clearInterval(appState.rawTelemetryTimerId);
+    // 状態変数をクリアします
+    appState.rawTelemetryTimerId = null;
+  }
+  // 自動更新セレクトが存在する場合はドロワー閉鎖時にOFFへ戻します
+  const selEl = document.getElementById("raw-auto-refresh-select");
+  // ドロワー非表示中に値が残っていればOFFへリセットします
+  if (selEl && appState.activeDrawerId !== "scr-013") {
+    // OFF値へ戻します
+    selEl.value = "0";
+  }
+}
+
+// @spec FN-AUT-137 INT-AUT-137 loadAndRenderRawTelemetry
+// GET /api/v1/raw-telemetryを呼び出して取得結果を状態保存しSCR-013全体を再描画する関数です
+async function loadAndRenderRawTelemetry() {
+  // フィードバック表示要素を取得します
+  const fbEl = document.getElementById("raw-fetch-feedback");
+  // 取得中メッセージを表示します
+  if (fbEl) {
+    // 正常色へ戻します
+    fbEl.className = "submit-feedback";
+    // 取得中状態を表示します
+    fbEl.textContent = "生データ収集プローブ実行中...";
+  }
+  // 読み取り専用生データ監視APIを呼び出します
+  try {
+    // 統合生データスナップショットを取得します
+    const data = await apiFetchJson("/api/v1/raw-telemetry?sections=all&console_lines=300&command_limit=150");
+    // クライアント状態へ最新スナップショットを保持します
+    appState.rawTelemetry = data;
+    // SCR-013の全領域を描画します
+    renderRawTelemetryView(data);
+    // 完了フィードバックを表示します
+    if (fbEl) {
+      // 正常色を設定します
+      fbEl.className = "submit-feedback";
+      // 取得完了メッセージを設定します
+      fbEl.textContent = `最新取得完了 (${data.collected_at_jst || "-"})`;
+    }
+  } catch (err) {
+    // エラー時のフィードバックを表示します
+    if (fbEl) {
+      // エラー色へ変更します
+      fbEl.className = "submit-feedback is-error";
+      // エラー詳細を表示します
+      fbEl.textContent = err.message || "生データの取得に失敗しました";
+    }
+  }
+}
+
+// @spec FN-AUT-138 INT-AUT-138 renderRawTelemetryView
+// 7軸真実性クロスチェックと5領域生データをXSSエスケープ・検索フィルタ付きで描画する関数です
+function renderRawTelemetryView(data) {
+  // 入力データが空の場合は何もしません
+  if (!data || typeof data !== "object") {
+    // 処理を終了します
+    return;
+  }
+  // 検索キーワードを小文字で取得します
+  const kwInput = document.getElementById("raw-search-input");
+  // 正規化した検索語を取得します
+  const kw = kwInput ? String(kwInput.value || "").trim().toLowerCase() : "";
+
+  // 1. ヘッダーの実行スコープと最終収集時刻を更新します
+  const scopePill = document.getElementById("raw-scope-pill");
+  // 要素があればスコープ名を表示します
+  if (scopePill) {
+    // 実行スコープを設定します
+    scopePill.textContent = `scope: ${data.execution_scope || "-"}`;
+  }
+  // 最終取得時刻ピルを更新します
+  const collectedEl = document.getElementById("raw-collected-at");
+  // 要素があればJST時刻を表示します
+  if (collectedEl) {
+    // 取得時刻を設定します
+    collectedEl.textContent = `取得時刻: ${data.collected_at_jst || "-"}`;
+  }
+
+  // 2. 7軸真実性クロスチェック表を描画します
+  const checksGrid = document.getElementById("raw-truth-checks-grid");
+  // グリッド要素が存在する場合にカード群を生成します
+  if (checksGrid) {
+    // クロスチェック配列を取得します
+    const checks = Array.isArray(data.truth_checks) ? data.truth_checks : [];
+    // 各軸カードのHTMLを構築します
+    checksGrid.innerHTML = checks
+      .map((chk) => {
+        // 判定ステータスを小文字クラス名へ変換します
+        const stLower = String(chk.status || "UNAVAILABLE").toLowerCase();
+        // クリック時に該当詳細タブへ遷移するカードHTMLを返却します
+        return `<article class="raw-truth-card is-${escapeHtml(stLower)}" data-jump-tab="${escapeHtml(chk.target_tab || "ai")}">
+          <div class="raw-truth-head">
+            <span class="mono-num">${escapeHtml(chk.check_id || "-")}</span>
+            <span class="raw-status-badge is-${escapeHtml(stLower)}">${escapeHtml(chk.status || "-")}</span>
+          </div>
+          <div class="raw-truth-label">${escapeHtml(chk.label || "-")}</div>
+          <div class="raw-truth-kv"><strong>GUI主張:</strong> <span class="mono-num">${escapeHtml(chk.gui_claim || "-")}</span></div>
+          <div class="raw-truth-kv"><strong>生根拠:</strong> <span class="mono-num">${escapeHtml(chk.raw_evidence || "-")}</span></div>
+          <div class="raw-truth-detail">${escapeHtml(chk.detail || "")}</div>
+        </article>`;
+      })
+      .join("");
+    // 各カードクリックで該当タブへ誘導するイベントを付与します
+    checksGrid.querySelectorAll(".raw-truth-card").forEach((cardEl) => {
+      // クリック時にtarget_tabへ切り替えます
+      cardEl.addEventListener("click", () => {
+        // ジャンプ先タブ名を取得して切り替えます
+        switchRawTelemetryTab(cardEl.getAttribute("data-jump-tab") || "ai");
+      });
+    });
+  }
+
+  // 3. 実実行コマンド台帳を描画します
+  const cmdData = data.commands || {};
+  // メタ情報要素を更新します
+  const cmdMetaEl = document.getElementById("raw-commands-meta");
+  // 要素が存在する場合
+  if (cmdMetaEl) {
+    // 台帳ファイルメタを表示します
+    cmdMetaEl.textContent = `ファイル: ${cmdData.rel_path || "-"} | 記録件数: ${cmdData.total_entries || 0}件 | 最終更新: ${cmdData.mtime_jst || "-"}`;
+  }
+  // コマンドテーブルボディを更新します
+  const cmdTbody = document.getElementById("raw-commands-tbody");
+  // テーブル要素が存在する場合
+  if (cmdTbody) {
+    // コマンド配列から検索キーワード一致分を抽出します
+    const entries = (Array.isArray(cmdData.entries) ? cmdData.entries : []).filter((row) => {
+      // 検索語なしなら全件通過します
+      if (!kw) { return true; }
+      // 結合文字列で部分一致判定します
+      return `${row.category || ""} ${row.command_raw || ""} ${row.stdout_raw || ""} ${row.stderr_raw || ""}`.toLowerCase().includes(kw);
+    });
+    // 行が存在しない場合の表示です
+    if (entries.length === 0) {
+      // 空メッセージ行を設定します
+      cmdTbody.innerHTML = '<tr><td colspan="7">該当する実実行コマンド記録はありません。</td></tr>';
+    } else {
+      // 各コマンド行をエスケープ構築します
+      cmdTbody.innerHTML = entries
+        .map((row) => {
+          // 出力有無を判定します
+          const outCombined = [
+            row.stdout_raw ? `[stdout]\n${row.stdout_raw}` : "",
+            row.stderr_raw ? `[stderr]\n${row.stderr_raw}` : "",
+          ].filter(Boolean).join("\n\n");
+          // テーブル行HTMLを返却します
+          return `<tr>
+            <td class="mono-num">${escapeHtml(row.seq)}</td>
+            <td class="mono-num">${escapeHtml(row.timestamp_jst || "-")}</td>
+            <td><span class="micro-pill">${escapeHtml(row.category || "-")}</span></td>
+            <td class="mono-num">${escapeHtml(row.status || "-")} / rc=${escapeHtml(row.returncode === null || row.returncode === undefined ? "-" : row.returncode)} / ${escapeHtml(row.duration_ms === null || row.duration_ms === undefined ? "-" : row.duration_ms + "ms")}</td>
+            <td class="mono-num">${escapeHtml(row.pid || "-")}</td>
+            <td class="mono-num raw-cmd-cell">${escapeHtml(row.command_raw || "-")}</td>
+            <td>${outCombined ? `<details><summary>出力を表示 (${outCombined.length}文字)</summary><pre class="raw-inline-pre">${escapeHtml(outCombined)}</pre></details>` : "<span class='mono-sub'>なし</span>"}</td>
+          </tr>`;
+        })
+        .join("");
+    }
+  }
+
+  // 4. コンソール生出力ターミナルを描画します
+  const conData = data.console || {};
+  // 選択中チャネルフィルタを取得します
+  const chSel = document.getElementById("raw-console-channel");
+  // チャネル名を取得します
+  const chFilter = chSel ? String(chSel.value || "all") : "all";
+  // コンソール行配列を取得してチャネル・キーワードで絞り込みます
+  const conLines = (Array.isArray(conData.lines) ? conData.lines : []).filter((ln) => {
+    // チャネル一致確認です
+    if (chFilter !== "all" && String(ln.channel || "") !== chFilter) { return false; }
+    // 検索語一致確認です
+    if (kw && !String(ln.raw_line || "").toLowerCase().includes(kw)) { return false; }
+    // 一致した行を残します
+    return true;
+  });
+  // メタ情報要素を更新します
+  const conMetaEl = document.getElementById("raw-console-meta");
+  // 要素が存在する場合
+  if (conMetaEl) {
+    // 行数とファイル更新時刻を表示します
+    conMetaEl.textContent = `表示: ${conLines.length} / 総記録: ${conData.total_lines || 0}行 | 更新: ${conData.mtime_jst || "-"}`;
+  }
+  // コンソールターミナル表示要素を更新します
+  const conPre = document.getElementById("raw-console-pre");
+  // 要素が存在する場合
+  if (conPre) {
+    // 絞り込んだ行を改行結合してテキスト設定します（XSS安全なtextContent）
+    conPre.textContent = conLines.length > 0 ? conLines.map((ln) => ln.raw_line).join("\n") : "該当するコンソール生出力はありません。";
+    // Tail Followが有効なら最下部へ自動スクロールします
+    const tailChk = document.getElementById("chk-raw-tail-follow");
+    // チェックがオンの場合はスクロール位置を末尾に合わせます
+    if (tailChk && tailChk.checked) {
+      // 最下部へスクロールします
+      conPre.scrollTop = conPre.scrollHeight;
+    }
+  }
+
+  // 5. Docker生ステータス・諸条件を描画します
+  const dockerView = document.getElementById("raw-docker-view");
+  // 要素が存在する場合
+  if (dockerView) {
+    // Dockerデータオブジェクトを取得します
+    const dData = data.docker || {};
+    // プローブ証跡一覧をHTML化します
+    const dProbesHtml = Object.entries(dData.probes || {})
+      .map(([pKey, pMeta]) => `<div class="raw-probe-row"><span class="mono-num">${escapeHtml(pKey)}</span> <span class="raw-status-badge is-${escapeHtml(String(pMeta.status || "error").toLowerCase())}">${escapeHtml(pMeta.status || "-")}</span> <span class="mono-num">rc=${escapeHtml(pMeta.returncode)} ${escapeHtml(pMeta.duration_ms)}ms</span> <code class="mono-num">${escapeHtml(pMeta.executed_command || "-")}</code> ${pMeta.error_detail ? `<span class="submit-feedback is-error">${escapeHtml(pMeta.error_detail)}</span>` : ""}</div>`)
+      .join("");
+    // 各コンテナ詳細カードを検索フィルタ付きで生成します
+    const containersHtml = (Array.isArray(dData.containers) ? dData.containers : [])
+      .filter((c) => !kw || JSON.stringify(c).toLowerCase().includes(kw))
+      .map((c) => {
+        // 諸条件オブジェクトを取得します
+        const cond = c.conditions || {};
+        // 特権またはdocker.sock警告バッジを判定します
+        const secAlert = cond.privileged || cond.docker_sock_mounted ? "is-mismatch" : "is-match";
+        // コンテナカードHTMLを返却します
+        return `<article class="raw-inspector-card">
+          <div class="raw-card-head">
+            <strong>${escapeHtml(c.name || c.short_id)} (${escapeHtml(c.short_id)})</strong>
+            <span class="micro-pill">${escapeHtml(c.image || "-")}</span>
+            <span class="raw-status-badge ${secAlert}">Privileged=${escapeHtml(cond.privileged)} · docker.sock=${escapeHtml(cond.docker_sock_mounted)}</span>
+          </div>
+          <div class="raw-kv-grid mono-num">
+            <span>State: ${escapeHtml(c.state)} (${escapeHtml(c.status)})</span>
+            <span>NetworkMode: ${escapeHtml(cond.network_mode || "-")}</span>
+            <span>PidMode: ${escapeHtml(cond.pid_mode || "-")}</span>
+            <span>User: ${escapeHtml(cond.user || "-")}</span>
+            <span>CPU/Mem Stats: ${escapeHtml(c.stats && c.stats.CPUPerc ? `${c.stats.CPUPerc} / ${c.stats.MemUsage || "-"}` : "-")}</span>
+            <span>EnvKeys: ${escapeHtml(Array.isArray(cond.env_keys) ? cond.env_keys.join(", ") : "-")}</span>
+          </div>
+          <details><summary>docker top (実稼働プロセス生出力)</summary><pre class="raw-inline-pre">${escapeHtml(c.top_raw || "(なし)")}</pre></details>
+          <details><summary>docker inspect 諸条件・Mounts・生JSON</summary><pre class="raw-inline-pre">${escapeHtml(JSON.stringify(c.inspect_raw || {}, null, 2))}</pre></details>
+        </article>`;
+      })
+      .join("");
+    // Dockerセクション全体のHTMLを流し込みます
+    dockerView.innerHTML = `
+      <article class="raw-inspector-card">
+        <h4>プローブ実行証跡・Dockerサマリー (稼働 ${escapeHtml(dData.running_count || 0)} / 全 ${escapeHtml(dData.total_count || 0)} 件)</h4>
+        ${dProbesHtml || "<p class='mono-sub'>プローブ記録なし</p>"}
+        <details><summary>docker ps -a --no-trunc 生出力</summary><pre class="raw-inline-pre">${escapeHtml(dData.ps_table_raw || "(取得なし)")}</pre></details>
+      </article>
+      ${containersHtml || "<article class='raw-inspector-card'><p class='mono-sub'>稼働中コンテナ詳細はありません。</p></article>"}
+    `;
+  }
+
+  // 6. 生成AI・Git履歴・GitHub API鮮度インスペクタを描画します
+  const aiView = document.getElementById("raw-ai-view");
+  // 要素が存在する場合
+  if (aiView) {
+    // AI・Git・APIデータを取得します
+    const aData = data.ai_and_git || {};
+    // Git情報を取得します
+    const gitObj = aData.git || {};
+    // GitHub API情報を取得します
+    const ghObj = aData.github_api || {};
+    // 直近コミット行HTMLを生成します
+    const commitsHtml = (Array.isArray(gitObj.recent_commits) ? gitObj.recent_commits : [])
+      .filter((cm) => !kw || `${cm.short_hash} ${cm.subject} ${cm.author}`.toLowerCase().includes(kw))
+      .map((cm) => `<tr><td class="mono-num">${escapeHtml(cm.short_hash)}</td><td class="mono-num">${escapeHtml(cm.committed_at)}</td><td>${escapeHtml(cm.phase_tag || "-")}</td><td>${escapeHtml(cm.subject)}</td></tr>`)
+      .join("");
+    // GitHub APIエンドポイント別テーブル行HTMLを生成します
+    const ghRowsHtml = Object.entries(ghObj.entries || {})
+      .map(([k, v]) => `<tr><td class="mono-num">${escapeHtml(k)}</td><td class="mono-num">${escapeHtml(v.last_fetched_at_jst || "-")}</td><td class="mono-num">${escapeHtml(v.age_seconds)}s (TTL ${escapeHtml(v.ttl_seconds)}s)</td><td class="mono-num">live=${escapeHtml(v.live_fetch_count)} / cache=${escapeHtml(v.cache_hit_count)}</td><td class="mono-num">${escapeHtml(v.last_item_count)}件 (${escapeHtml(v.last_duration_ms)}ms)</td><td>${escapeHtml(v.last_error || "なし")}</td></tr>`)
+      .join("");
+    // AIセクション全体のHTMLを描画します
+    aiView.innerHTML = `
+      <article class="raw-inspector-card">
+        <h4>OS実PID照合・生成AI設定・状態ファイル鮮度</h4>
+        <div class="raw-kv-grid mono-num">
+          <span>実PID: ${escapeHtml((aData.live_pid || {}).pid || "-")} (生存=${escapeHtml((aData.live_pid || {}).alive)})</span>
+          <span>実CLIフラグ: ${escapeHtml(JSON.stringify((aData.live_pid || {}).parsed_flags || {}))}</span>
+          <span>state鮮度: ${escapeHtml((aData.state_freshness || {}).mtime_jst || "-")} (${escapeHtml((aData.state_freshness || {}).age_seconds)}s / sha256=${escapeHtml((aData.state_freshness || {}).sha256_prefix || "-")})</span>
+          <span>最新ワーカーCLI: ${escapeHtml((aData.latest_worker_command || {}).command_raw || "(記録なし)")}</span>
+        </div>
+        <details><summary>OS実コマンドライン・daemon.pid.json・autonomous_config.json・daemon_state.json 生データ</summary><pre class="raw-inline-pre">${escapeHtml(JSON.stringify({ live_pid: aData.live_pid, pid_lock: aData.pid_lock, config_raw: aData.config_raw, state_raw: aData.state_raw }, null, 2))}</pre></details>
+      </article>
+      <article class="raw-inspector-card">
+        <h4>GitHub API 実レスポンス時刻・キャッシュ鮮度</h4>
+        <div class="table-wrap"><table class="env-table"><thead><tr><th>API対象</th><th>最終実取得時刻(JST)</th><th>経過秒 / TTL</th><th>live / cache回数</th><th>件数 / 所要</th><th>直近エラー</th></tr></thead><tbody>${ghRowsHtml || "<tr><td colspan='6'>GUIサーバー起動後のGitHub API取得実績はまだありません。</td></tr>"}</tbody></table></div>
+      </article>
+      <article class="raw-inspector-card">
+        <h4>直近 git log -n 10・ブランチ (${escapeHtml(gitObj.branch || "-")})・作業ツリー差分 (${escapeHtml(gitObj.status_changed_count || 0)}件)</h4>
+        <div class="table-wrap"><table class="env-table"><thead><tr><th>Hash</th><th>日時</th><th>フェーズ</th><th>コミット件名</th></tr></thead><tbody>${commitsHtml || "<tr><td colspan='4'>コミット履歴がありません。</td></tr>"}</tbody></table></div>
+        <details><summary>git worktree list / git status --short 生出力</summary><pre class="raw-inline-pre">${escapeHtml((gitObj.worktree_list_raw || "") + "\n---\n" + (gitObj.status_short_raw || "(clean)"))}</pre></details>
+      </article>
+    `;
+  }
+
+  // 7. ホストPC生ステータスを描画します
+  const hostBanner = document.getElementById("raw-host-scope-banner");
+  // スコープ警告バナー要素を更新します
+  const hData = data.host || {};
+  // バナー要素が存在する場合
+  if (hostBanner) {
+    // コンテナ内警告メッセージの有無で表示制御します
+    if (hData.scope_warning) {
+      // バナーを表示して警告文を設定します
+      hostBanner.hidden = false;
+      hostBanner.textContent = hData.scope_warning;
+    } else {
+      // ホスト直接実行時は非表示とします
+      hostBanner.hidden = true;
+      hostBanner.textContent = "";
+    }
+  }
+  // ホストビュー要素を更新します
+  const hostView = document.getElementById("raw-host-view");
+  // 要素が存在する場合
+  if (hostView) {
+    // CPU・メモリオブジェクトを取得します
+    const cm = hData.cpu_memory || {};
+    // プロセス一覧を検索語フィルタ付きで生成します
+    const procRows = (Array.isArray(hData.processes) ? hData.processes : [])
+      .filter((p) => !kw || `${p.pid} ${p.name || ""} ${p.user || ""} ${p.command || ""}`.toLowerCase().includes(kw))
+      .map((p) => `<tr><td class="mono-num">${escapeHtml(p.pid)}</td><td class="mono-num">${escapeHtml(p.user || p.name || "-")}</td><td class="mono-num">${escapeHtml(p.cpu_percent === null || p.cpu_percent === undefined ? "-" : p.cpu_percent + "%")}</td><td class="mono-num">${escapeHtml(p.mem_mb !== undefined ? p.mem_mb + "MB" : (p.mem_percent !== undefined ? p.mem_percent + "%" : "-"))}</td><td class="mono-num raw-cmd-cell">${escapeHtml(p.command || "-")}</td></tr>`)
+      .join("");
+    // 外部接続一覧を生成します
+    const extRows = (Array.isArray(hData.external_connections) ? hData.external_connections : [])
+      .filter((c) => !kw || `${c.local} ${c.remote} ${c.state} ${c.pid || ""}`.toLowerCase().includes(kw))
+      .map((c) => `<tr><td class="mono-num">${escapeHtml(c.proto)}</td><td class="mono-num">${escapeHtml(c.state)}</td><td class="mono-num">${escapeHtml(c.local)}</td><td class="mono-num">${escapeHtml(c.remote)}</td><td class="mono-num">${escapeHtml(c.pid || "-")}</td></tr>`)
+      .join("");
+    // LISTENポート一覧を生成します
+    const listenRows = (Array.isArray(hData.listen_ports) ? hData.listen_ports : [])
+      .filter((c) => !kw || `${c.local} ${c.state} ${c.pid || ""}`.toLowerCase().includes(kw))
+      .map((c) => `<tr><td class="mono-num">${escapeHtml(c.proto)}</td><td class="mono-num">${escapeHtml(c.local)}</td><td class="mono-num">${escapeHtml(c.pid || "-")}</td></tr>`)
+      .join("");
+    // ホストプローブ証跡を生成します
+    const hProbesHtml = Object.entries(hData.probes || {})
+      .map(([k, v]) => `<div class="raw-probe-row"><span class="mono-num">${escapeHtml(k)}</span> <span class="raw-status-badge is-${escapeHtml(String(v.status || "error").toLowerCase())}">${escapeHtml(v.status || "-")}</span> <span class="mono-num">rc=${escapeHtml(v.returncode)} ${escapeHtml(v.duration_ms)}ms</span> <code class="mono-num">${escapeHtml(v.executed_command || "-")}</code></div>`)
+      .join("");
+    // ホストPCセクション全体のHTMLを描画します
+    hostView.innerHTML = `
+      <article class="raw-inspector-card">
+        <h4>CPU・メモリ実測値 (${escapeHtml(hData.execution_scope || "-")})</h4>
+        <div class="raw-kv-grid mono-num">
+          <span>CPU利用率: ${escapeHtml(cm.cpu_percent === null || cm.cpu_percent === undefined ? "-" : cm.cpu_percent + "%")}</span>
+          <span>メモリ使用: ${escapeHtml(cm.mem_used_mb || "-")} / ${escapeHtml(cm.mem_total_mb || "-")} MB (${escapeHtml(cm.mem_percent || "-")}%)</span>
+          <span>LoadAvg: ${escapeHtml(Array.isArray(cm.load_avg) && cm.load_avg.length ? cm.load_avg.join(", ") : "-")}</span>
+          <span>稼働秒数: ${escapeHtml(cm.uptime_seconds || "-")}</span>
+        </div>
+        ${hProbesHtml}
+      </article>
+      <article class="raw-inspector-card">
+        <h4>外部通信接続 (非ループバック ESTABLISHED/SYN_SENT: ${escapeHtml((hData.external_connections || []).length)}件) & 待機ポート (LISTEN: ${escapeHtml((hData.listen_ports || []).length)}件)</h4>
+        <div class="table-wrap"><table class="env-table"><thead><tr><th>Proto</th><th>状態</th><th>ローカル</th><th>外部宛先</th><th>PID</th></tr></thead><tbody>${extRows || "<tr><td colspan='5'>非ループバック外部接続は検出されませんでした。</td></tr>"}</tbody></table></div>
+        <details><summary>LISTEN待機ポート一覧 (${escapeHtml((hData.listen_ports || []).length)}件) & ネットワーク生出力</summary><div class="table-wrap"><table class="env-table"><thead><tr><th>Proto</th><th>ローカル待機アドレス</th><th>PID</th></tr></thead><tbody>${listenRows || "<tr><td colspan='3'>LISTENポートなし</td></tr>"}</tbody></table></div><pre class="raw-inline-pre">${escapeHtml(hData.network_raw || "(生出力なし)")}</pre></details>
+      </article>
+      <article class="raw-inspector-card">
+        <h4>稼働プロセス一覧（上位 ${escapeHtml(hData.processes_count || 0)} 件）</h4>
+        <div class="table-wrap"><table class="env-table"><thead><tr><th>PID</th><th>User/Name</th><th>CPU</th><th>Mem</th><th>コマンドライン（マスク済み）</th></tr></thead><tbody>${procRows || "<tr><td colspan='5'>該当プロセスなし</td></tr>"}</tbody></table></div>
+        <details><summary>OSシステム情報・プロセス生出力</summary><pre class="raw-inline-pre">${escapeHtml((hData.system_raw || "") + "\n---\n" + (hData.processes_raw || ""))}</pre></details>
+      </article>
+    `;
+  }
+}
+
+// @spec FN-AUT-139 INT-AUT-139 exportRawTelemetryJson
+// 取得済みのマスク済み生データスナップショットJSONをファイルとしてローカルダウンロード保存する関数です
+function exportRawTelemetryJson() {
+  // 未取得時はフィードバックを出して中断します
+  if (!appState.rawTelemetry) {
+    // フィードバック要素を取得します
+    const fbEl = document.getElementById("raw-fetch-feedback");
+    // 要素があれば案内を表示します
+    if (fbEl) {
+      // エラー色にします
+      fbEl.className = "submit-feedback is-error";
+      // 未取得メッセージを設定します
+      fbEl.textContent = "保存対象の生データがまだ取得されていません。";
+    }
+    // 処理を中断します
+    return;
+  }
+  // 整形済みJSON文字列からBlobを生成します
+  const jsonText = JSON.stringify(appState.rawTelemetry, null, 2);
+  // UTF-8 JSON Blobを作成します
+  const blob = new Blob([jsonText], { type: "application/json;charset=utf-8" });
+  // 一時ダウンロードURLを生成します
+  const url = URL.createObjectURL(blob);
+  // 一時アンカー要素を生成します
+  const link = document.createElement("a");
+  // タイムスタンプ付きファイル名を設定します
+  const tsSafe = String(appState.rawTelemetry.collected_at_jst || "snapshot").replace(/[:+]/g, "-");
+  // ダウンロード属性を設定します
+  link.href = url;
+  // 保存ファイル名を設定します
+  link.download = `raw-telemetry-${tsSafe}.json`;
+  // DOMへ一時追加してクリック起動します
+  document.body.appendChild(link);
+  // ダウンロードを発火します
+  link.click();
+  // DOMから一時アンカーを除去します
+  document.body.removeChild(link);
+  // オブジェクトURLを解放します
+  URL.revokeObjectURL(url);
+}
+
+// @spec FN-AUT-140 INT-AUT-140 switchRawTelemetryTab
+// SCR-013内の5領域タブ（commands/console/docker/ai/host）を切り替える関数です
+function switchRawTelemetryTab(tabName) {
+  // 許可タブ一覧を定義します
+  const allowed = ["commands", "console", "docker", "ai", "host"];
+  // 未知タブ名の場合は既定タブへフォールバックします
+  const target = allowed.includes(tabName) ? tabName : "commands";
+  // 現在選択中タブ状態を更新します
+  appState.rawTelemetryTab = target;
+  // タブボタンのアクティブ表示とaria-selectedを更新します
+  document.querySelectorAll(".raw-tab-btn").forEach((btn) => {
+    // 一致有無を判定します
+    const active = btn.getAttribute("data-raw-tab") === target;
+    // is-activeクラスを切り替えます
+    btn.classList.toggle("is-active", active);
+    // アクセシビリティ属性を更新します
+    btn.setAttribute("aria-selected", active ? "true" : "false");
+  });
+  // タブパネルのhidden属性を切り替えます
+  document.querySelectorAll(".raw-tab-panel").forEach((panel) => {
+    // 対象タブ名に一致するパネルのみ表示します
+    const show = panel.getAttribute("data-raw-panel") === target;
+    // hidden属性を設定します
+    panel.hidden = !show;
+  });
 }
 
 // DOM構築完了後にGUIアプリケーションを初期化します

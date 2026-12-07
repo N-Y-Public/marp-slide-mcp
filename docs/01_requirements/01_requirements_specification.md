@@ -2,9 +2,9 @@
 id: DOC-REQ-001
 title: 要件定義書
 doc_type: requirements
-version: 1.23.0
+version: 1.24.0
 status: Approved
-date: 2026-12-07
+date: 2026-12-08
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -54,6 +54,7 @@ tags:
 | 1.21.0 | 2026-12-07 | PBI-043 | CLIエージェントプロバイダ別AIモデル・思考レベルカタログ定義とワーカーCLI伝播（REQ-FNC-013-AC12）、監視設定・カンバン表示拡張（REQ-FNC-014-AC11）、およびGUI起動設定のモデル・思考レベル選択制御要件（REQ-FNC-015-AC08）の追加（Approved） |
 | 1.22.0 | 2026-12-07 | PBI-044 | MCPサーバー（src/index.ts）におけるfileId・filenamePrefix・markdownPathのパストラバーサル検証および許可ディレクトリ境界検査要件（REQ-FNC-006-AC03, REQ-NFR-005拡充）の追加（Approved） |
 | 1.23.0 | 2026-12-07 | PBI-045 | 自律開発周辺スクリプト群（GUI・プロセス管理・レポート生成・デーモン）の設定パス安全解決統一・レポート出力先参照統一・相対repo_root正規化比較要件（REQ-FNC-013-AC13, REQ-FNC-014-AC12）の追加（Approved） |
+| 1.24.0 | 2026-12-08 | PBI-046 | 24H365D運用監視GUI生データリアルタイム監視・7軸真実性検証機能要件（REQ-FNC-016）の追加およびREQ-NFR-009への完全読み取り専用プローブ・マスク済み永続生ログ統制追記（Approved） |
 
 # 2 業務要件
 
@@ -369,6 +370,25 @@ tags:
 | `REQ-FNC-015-AC07` | 旧世代または別リポジトリの常駐GUIサーバーが稼働中の状態、および Origin検証・Bearer認証・24H365Dデーモン稼働状態管理が有効な監視GUI環境 | `ensure_gui_server_running` による起動、ならびに `POST /api/v1/server/shutdown` / `POST /api/v1/server/restart`・`gui_desktop_launcher.py stop` / `launch --restart`・`dev.ps1` / `dev.sh` の `gui-stop` / `gui-restart`・`SCR-012` 制御UIを実行 | `GET /healthz` がホスト絶対パス非露出の `code_signature`・`repo_root_digest`・`pid`・`execution_mode` を返却し、旧世代・別リポジトリ検知時は安全停止後に最新サーバーへ自動再起動され、不許可Origin（`403`）・無効Bearerトークン（`401`）・デーモン稼働中未確認要求（`409` `ERR-VAL-007`）を遮断した上で確認済み停止・再起動が安全に完了すること |
 | `REQ-FNC-015-AC08` | 監視GUIのデーモン制御ドロワー（`SCR-012-C03`）、`GET /api/v1/daemon/status`、および `POST /api/v1/daemon/start` が稼働中の環境 | プロバイダ・モデル・思考レベルの連動選択、任意 `?provider=` 付きプリフライト取得、および `model_name` / `thinking_level` を含む起動リクエストを実行 | `GET /api/v1/daemon/status` が `preflight.provider_catalog` を返却（不正 `?provider=` は `400 ERR-VAL-006`）し、`SCR-012-C03` の `#daemon-opt-model` と `#daemon-opt-thinking` が選択プロバイダ・モデルへ動的連動し、`POST /api/v1/daemon/start` がカタログホワイトリスト検証通過後に `shell=False` で `--model-name`・`--thinking-level` を伝播して `started_options` に記録し、未登録値やメタ文字混入時は HTTP `400`（`ERR-VAL-006`）で遮断すること |
 
+## 3.16 REQ-FNC-016 24H365D運用監視GUI生データリアルタイム監視・真実性検証機能
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `REQ-BIZ-004` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 概要 | 24H365D運用監視GUI（`SCR-008`）の簡潔な常時表示を維持したままオンデマンドで専用ドロワー（`SCR-013`）を開き、実実行コマンド台帳・PowerShell/コンソール生出力・Docker仮想環境/実処理/諸条件・生成AI/Git履歴/GitHub API実レスポンス時刻・ホストPCプロセス/通信/負荷の各種生データと7軸真実性クロスチェック結果および各プローブの実行証跡（コマンド・時刻・rc・所要ms）を読み取り専用で検証できる機能 |
+| 優先度 | Must |
+
+### 3.16.1 受入基準
+| 受入基準ID | Given（前提） | When（操作） | Then（観測可能な期待結果） |
+| :--- | :--- | :--- | :--- |
+| `REQ-FNC-016-AC01` | `scripts/raw_telemetry_collector.py` のコマンド監査・コンソール記録機能および `.gitignore` が設定された状態 | デーモン・ワーカー・DoD・起動ランチャーのコマンド実行イベントと標準出力/エラー出力行を記録し、最大件数（500件/1,000行）超過およびシークレット・ホスト絶対パス混入入力を付与 | `docs/reports/raw_command_audit.jsonl`（各出力上限16KB）および `docs/reports/raw_console_output.log` へ自動ローテーション付きで記録され、シークレット値とホスト絶対パスが `<redacted-token>` / `<masked-path>` へマスクされ、かつ両ファイルが `.gitignore` により追跡対象外となること |
+| `REQ-FNC-016-AC02` | Docker生ステータスプローブ関数がモック注入または実Docker CLI経由で呼び出される状態 | Docker稼働中で通常コンテナおよび `Privileged=true` または `docker.sock` マウント付きコンテナが存在する場合と、Docker未起動または5秒タイムアウトが発生した場合を実行 | 正常時は `docker info`・`ps -a`・`top`・`stats`・`inspect` の生データと諸条件フラグ（`Privileged`, `NetworkMode`, `Mounts` 内の `docker.sock` 検出含む）が取得され、失敗時は `probe_meta.status` が `UNAVAILABLE` または `TIMEOUT` となり実行コマンド・終了コード・エラー詳細が偽装なく返却されること |
+| `REQ-FNC-016-AC03` | `autonomous_config.json`・`daemon.pid.json`・`daemon_state.json`・`git log -n 10`・`git worktree list`・GitHub APIテレメトリ・`raw_command_audit.jsonl` が存在する状態 | 生成AI/Git/GitHub API生ステータスプローブおよび7軸真実性クロスチェックを実行し、正常一致ケースと意図的乖離ケース（PID不在、`--simulate-workers` 稼働、モデル・思考レベル不一致、`state` 鮮度超過、`Privileged`/`docker.sock` 検知、カンバンと `git log` 乖離、GitHub API未取得/エラー）を検証 | 設定・PID実体・`state` 鮮度・`git log`・Worktree・GitHub API実レスポンス時刻・実CLIコマンドの生データが取得され、一致項目は `MATCH`、乖離項目は `MISMATCH` または `WARN`（未取得時は `UNAVAILABLE`）として根拠値付きで判定されること |
+| `REQ-FNC-016-AC04` | ホストPC生ステータスプローブ関数がWindowsホスト・Linuxホスト・Dockerコンテナ内部を模擬または実実行する状態 | CPU/メモリ使用率、稼働プロセス一覧（上位100件）、ネットワーク接続一覧の取得を実行 | 実行環境に応じた `execution_scope`（`host-windows` / `host-linux` / `docker-container`）が明示され、OSコマンドまたは `/proc` 由来の生出力（Windows非特権 `CommandLine` 取得制限の区別含む）と `LISTEN` / 非ループバック外部 `ESTABLISHED` に分類された接続情報およびプローブ証跡が返却されること |
+| `REQ-FNC-016-AC05` | `GET /api/v1/raw-telemetry` エンドポイントおよび監視GUIの `SCR-013` ドロワーが稼働している状態 | 認証なし/あり・有効クエリ/不正クエリでAPIを呼び出し、GUI上で `SCR-008` から `SCR-013` を開いて7軸クロスチェック・各領域タブ・検索・自動更新トグル（閉鎖時停止）・JSONエクスポートを操作 | APIは認証（`401`）とクエリ検証（不正時 `400 ERR-VAL-006`）を強制しつつシークレット/ホストパス非露出でJSONを返却し、GUIは全領域の生データ（`git log` 照合およびGitHub API実レスポンス時刻含む）と取得証跡を描画してドロワー閉鎖時に自動更新を停止すること |
+| `REQ-FNC-016-AC06` | `PBI-046` の設計図書差分更新・全行直上平易コメント規則準拠実装・回帰テスト追加が完了した状態 | Dockerコンテナ内で `npm run build`、`python3 -m unittest discover -s tests -p "test_*.py"`、および `verify_rtm.py` を実行 | ビルドエラー0件、既存および追加テスト全件合格、トレーサビリティ断絶0件・設計図書構文違反0件（終了コード0）となること |
+
 # 4 非機能要件
 
 ## 4.1 REQ-NFR-001 可用性・信頼性
@@ -458,7 +478,7 @@ tags:
 | 状態 | Approved |
 | 後継ID | なし |
 | 大分類 | セキュリティ |
-| 要求レベル | GUIサーバーは既定でローカルループバック（`127.0.0.1:8787`）に限定バインドし、Origin/CSRF検証、パストラバーサル防止、任意トークン認証（`AUTONOMOUS_GUI_TOKEN`）、ホスト絶対パスおよびPII非出力を100%強制する（確定済み仕様: ASM-002）。環境外脱獄検知時は該当ワーカーを即時停止・隔離する（確定済み仕様: ASM-003）。GUIからのデーモン制御APIはホワイトリスト検証済み引数のみを `shell=False` で起動してPID排他ロックにより二重起動を拒否し、リアルタイムログはホスト絶対パス・認証情報をマスクした上で最大200行のみ保持する（確定済み仕様: ASM-008）。また新規依存パッケージはすべてMIT・Apache-2.0・BSD・ISCの商用利用可能OSSのみに限定し、組み込みフォント資産はSIL OFL 1.1（`IBM Plex Sans JP`・`IBM Plex Mono`・`Zen Kaku Gothic New`）に限定して外部DBを要求しない（確定済み仕様: ASM-001） |
+| 要求レベル | GUIサーバーは既定でローカルループバック（`127.0.0.1:8787`）に限定バインドし、Origin/CSRF検証、パストラバーサル防止、任意トークン認証（`AUTONOMOUS_GUI_TOKEN`）、ホスト絶対パスおよびPII非出力を100%強制する（確定済み仕様: ASM-002）。環境外脱獄検知時は該当ワーカーを即時停止・隔離する（確定済み仕様: ASM-003）。GUIからのデーモン制御APIはホワイトリスト検証済み引数のみを `shell=False` で起動してPID排他ロックにより二重起動を拒否し、リアルタイムログはホスト絶対パス・認証情報をマスクした上で最大200行のみ保持する（確定済み仕様: ASM-008）。加えて生データ監視機能（`SCR-013` / `GET /api/v1/raw-telemetry`）は完全読み取り専用の固定許可リストコマンド（`shell=False`・5秒タイムアウト）のみを実行し、`.gitignore` 対象の永続生ログ（コマンド500件・コンソール1,000行上限ローテーション）およびAPI応答のすべてからホスト絶対パス・認証トークン・シークレット値を常時マスク除去する。また新規依存パッケージはすべてMIT・Apache-2.0・BSD・ISCの商用利用可能OSSのみに限定し、組み込みフォント資産はSIL OFL 1.1（`IBM Plex Sans JP`・`IBM Plex Mono`・`Zen Kaku Gothic New`）に限定して外部DBを要求しない（確定済み仕様: ASM-001） |
 | 検証基準 | 異常系セキュリティ単体テスト（パストラバーサル・Origin不正・脱獄検知隔離）およびライセンス監査 |
 
 # 5 制約事項

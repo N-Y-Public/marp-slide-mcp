@@ -86,6 +86,8 @@ from sandbox_monitor import (  # noqa: E402
     # レスポンスサニタイズ関数です
     sanitize_payload,
 )
+# 生データリアルタイム監視・真実性検証コレクター関数をインポートします
+from raw_telemetry_collector import collect_raw_telemetry_snapshot  # noqa: E402
 
 # 日本標準時（JST: UTC+9）タイムゾーン定数を定義します
 JST = timezone(timedelta(hours=9))
@@ -113,6 +115,8 @@ DAILY_SLOT_MAP: Dict[str, Tuple[str, str]] = {
 _GITHUB_CACHE_LOCK = threading.Lock()
 # リポジトリおよびデータ種別ごとのキャッシュ辞書です
 _GITHUB_CACHE: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
+# GitHub API実レスポンス時刻・鮮度・エラー記録用テレメトリ辞書です
+_GITHUB_API_TELEMETRY: Dict[str, Dict[str, Any]] = {}
 
 # SSEクライアントへ即時更新を通知するための条件変数とバージョンカウンタです
 _SSE_COND = threading.Condition()
@@ -327,6 +331,8 @@ def _get_cached_github_items(
     cache_key = f"{kind}:{repo_id}"
     # 現在時刻（単調時計）を取得します
     now_mono = time.monotonic()
+    # 基準JST時刻を取得します
+    now_dt = datetime.now(JST)
     # キャッシュ利用が有効な場合は有効期限内エントリを確認します
     if use_cache and ttl_seconds > 0:
         # ロックを取得してキャッシュを参照します
@@ -335,19 +341,169 @@ def _get_cached_github_items(
             cached = _GITHUB_CACHE.get(cache_key)
             # TTL以内であればキャッシュ済み配列を複製して返却します
             if cached is not None and (now_mono - cached[0]) < ttl_seconds:
+                # 既存テレメトリがあればキャッシュヒット回数と最終参照時刻を更新します
+                tel_entry = _GITHUB_API_TELEMETRY.setdefault(
+                    cache_key,
+                    {
+                        "kind": kind,
+                        "repo_id": repo_id,
+                        "ttl_seconds": int(ttl_seconds),
+                        "last_fetched_at_jst": "",
+                        "last_fetched_mono": cached[0],
+                        "last_cache_hit_at_jst": "",
+                        "last_duration_ms": 0,
+                        "last_item_count": len(cached[1]),
+                        "live_fetch_count": 0,
+                        "cache_hit_count": 0,
+                        "last_source": "cache",
+                        "last_error": "",
+                    },
+                )
+                # キャッシュヒット時刻を更新します
+                tel_entry["last_cache_hit_at_jst"] = now_dt.isoformat(timespec="seconds")
+                # ヒット回数を加算します
+                tel_entry["cache_hit_count"] = int(tel_entry.get("cache_hit_count", 0)) + 1
+                # 直近ソース種別をcacheへ更新します
+                tel_entry["last_source"] = "cache"
                 # 複製したリストを返却します
                 return [dict(x) for x in cached[1]]
 
-    # キャッシュミス時は取得関数を呼び出します
-    items = fetcher_fn()
-    # 取得成功データをキャッシュへ格納します
-    if use_cache and ttl_seconds > 0:
-        # ロックを取得してキャッシュを更新します
+    # キャッシュミス時は取得関数を呼び出し実所要時間を計測します
+    fetch_started = time.monotonic()
+    # エラー文字列を初期化します
+    fetch_err = ""
+    # 取得結果を初期化します
+    items: List[Dict[str, Any]] = []
+    # 実API取得を実行します
+    try:
+        # 取得関数を呼び出します
+        items = fetcher_fn()
+    except Exception as exc:
+        # エラー文字列を記録して再送出します
+        fetch_err = mask_sensitive_text(str(exc))
+        # ロック下でエラー記録を残します
         with _GITHUB_CACHE_LOCK:
+            # エントリを取得または初期化します
+            tel_entry = _GITHUB_API_TELEMETRY.setdefault(
+                cache_key,
+                {
+                    "kind": kind,
+                    "repo_id": repo_id,
+                    "ttl_seconds": int(ttl_seconds),
+                    "last_fetched_at_jst": "",
+                    "last_fetched_mono": None,
+                    "last_cache_hit_at_jst": "",
+                    "last_duration_ms": 0,
+                    "last_item_count": 0,
+                    "live_fetch_count": 0,
+                    "cache_hit_count": 0,
+                    "last_source": "error",
+                    "last_error": "",
+                },
+            )
+            # エラー詳細を記録します
+            tel_entry["last_error"] = fetch_err
+            # 直近ソースをerrorへ設定します
+            tel_entry["last_source"] = "error"
+        # 例外を再送出します
+        raise
+    # 取得完了時刻と所要ミリ秒を算出します
+    done_mono = time.monotonic()
+    # 所要ミリ秒を算出します
+    dur_ms = max(0, int((done_mono - fetch_started) * 1000))
+    # 完了JST時刻を取得します
+    done_dt = datetime.now(JST)
+    # ロックを取得してキャッシュとテレメトリを更新します
+    with _GITHUB_CACHE_LOCK:
+        # 取得成功データをキャッシュへ格納します
+        if use_cache and ttl_seconds > 0:
             # タイムスタンプとともに保存します
-            _GITHUB_CACHE[cache_key] = (now_mono, [dict(x) for x in items])
+            _GITHUB_CACHE[cache_key] = (done_mono, [dict(x) for x in items])
+        # テレメトリレコードを更新します
+        prev_entry = _GITHUB_API_TELEMETRY.get(cache_key) or {}
+        # 最新実取得記録を格納します
+        _GITHUB_API_TELEMETRY[cache_key] = {
+            "kind": kind,
+            "repo_id": repo_id,
+            "ttl_seconds": int(ttl_seconds),
+            "last_fetched_at_jst": done_dt.isoformat(timespec="seconds"),
+            "last_fetched_mono": done_mono,
+            "last_cache_hit_at_jst": str(prev_entry.get("last_cache_hit_at_jst", "")),
+            "last_duration_ms": dur_ms,
+            "last_item_count": len(items),
+            "live_fetch_count": int(prev_entry.get("live_fetch_count", 0)) + 1,
+            "cache_hit_count": int(prev_entry.get("cache_hit_count", 0)),
+            "last_source": "live",
+            "last_error": "",
+        }
     # 取得結果を返却します
     return items
+
+
+# @spec FN-AUT-134 INT-AUT-134 getGithubApiTelemetrySnapshot
+# _get_cached_github_itemsが記録したGitHub REST APIの最終実レスポンスJST時刻・キャッシュ鮮度・件数・エラー有無を返す関数です
+def get_github_api_telemetry_snapshot(
+    now_jst: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    # 現在単調時計時刻を取得します
+    now_mono = time.monotonic()
+    # 返却用エントリ辞書を初期化します
+    entries_out: Dict[str, Dict[str, Any]] = {}
+    # 最新取得時刻と最小経過秒を初期化します
+    latest_at = ""
+    # 最新経過秒を初期化します
+    latest_age: Optional[int] = None
+    # エラー発生有無フラグを初期化します
+    has_error = False
+
+    # スレッドロック下でテレメトリ辞書を複製・計算します
+    with _GITHUB_CACHE_LOCK:
+        # 各キャッシュキーを走査します
+        for key, raw_info in _GITHUB_API_TELEMETRY.items():
+            # 経過秒を単調時計差分から算出します
+            fetched_mono = raw_info.get("last_fetched_mono")
+            # 単調時刻がある場合は経過秒を計算します
+            age_sec = max(0, int(now_mono - float(fetched_mono))) if fetched_mono is not None else None
+            # エラー有無を確認します
+            err_msg = str(raw_info.get("last_error") or "")
+            # エラーがあれば全体フラグを立てます
+            if err_msg:
+                # エラー検知フラグを有効化します
+                has_error = True
+            # 内部単調時刻キーを除いたサニタイズ済みエントリを構築します
+            fetched_at = str(raw_info.get("last_fetched_at_jst") or "")
+            # 出力辞書へ登録します
+            entries_out[key] = {
+                "kind": str(raw_info.get("kind") or ""),
+                "repo_id": str(raw_info.get("repo_id") or ""),
+                "ttl_seconds": int(raw_info.get("ttl_seconds", 0)),
+                "last_fetched_at_jst": fetched_at,
+                "age_seconds": age_sec,
+                "last_cache_hit_at_jst": str(raw_info.get("last_cache_hit_at_jst") or ""),
+                "last_duration_ms": int(raw_info.get("last_duration_ms", 0)),
+                "last_item_count": int(raw_info.get("last_item_count", 0)),
+                "live_fetch_count": int(raw_info.get("live_fetch_count", 0)),
+                "cache_hit_count": int(raw_info.get("cache_hit_count", 0)),
+                "last_source": str(raw_info.get("last_source") or ""),
+                "last_error": err_msg,
+            }
+            # 最終実取得時刻を更新します
+            if fetched_at and (not latest_at or fetched_at >= latest_at):
+                # 最新時刻を更新します
+                latest_at = fetched_at
+                # 経過秒を更新します
+                latest_age = age_sec
+
+    # 基準JST時刻文字列を生成します
+    ref_at = (now_jst or datetime.now(JST)).isoformat(timespec="seconds")
+    # GitHub APIテレメトリスナップショットを返却します
+    return {
+        "captured_at_jst": ref_at,
+        "latest_fetched_at_jst": latest_at,
+        "latest_age_seconds": latest_age,
+        "has_error": has_error,
+        "entries": entries_out,
+    }
 
 
 # @spec FN-AUT-045 INT-AUT-043 loadStateFile
@@ -2098,6 +2254,41 @@ def handle_gui_http_request(
             )
             # 200 JSONレスポンスを返却します
             return _json_response(200, stopped_stat)
+
+        # GET /api/v1/raw-telemetry (EXT-AUT-006 読み取り専用生データ監視・7軸真実性検証)
+        if upper_method == "GET" and req_path == "/api/v1/raw-telemetry":
+            # sectionsクエリ文字列を取得します
+            sections_q = str((query.get("sections") or ["all"])[0])
+            # console_linesクエリ文字列を取得します
+            console_lines_q = str((query.get("console_lines") or ["200"])[0])
+            # command_limitクエリ文字列を取得します
+            command_limit_q = str((query.get("command_limit") or ["100"])[0])
+            # 整数クエリを検証変換します
+            try:
+                # コンソール行数を整数化します
+                parsed_c_lines = int(console_lines_q)
+                # コマンド件数を整数化します
+                parsed_cmd_limit = int(command_limit_q)
+            except (TypeError, ValueError) as exc:
+                # 不正数値入力はERR-VAL-006で拒否します
+                raise ValueError(f"[ERR-VAL-006] console_lines または command_limit は整数で指定してください: {exc}") from exc
+            # 現在のデーモン実行ステータスを取得します
+            daemon_stat = get_daemon_runtime_status(repo_root=repo_root, state_json_path=resolved_state_path, now_jst=now_jst)
+            # 現在のGitHub APIテレメトリスナップショットを取得します
+            gh_tel = get_github_api_telemetry_snapshot(now_jst=now_jst)
+            # 統合生データスナップショットを収集します
+            raw_snap = collect_raw_telemetry_snapshot(
+                repo_root=repo_root,
+                sections=sections_q,
+                console_lines=parsed_c_lines,
+                command_limit=parsed_cmd_limit,
+                state_json_path=resolved_state_path,
+                daemon_status=daemon_stat,
+                github_api_telemetry=gh_tel,
+                now_jst=now_jst,
+            )
+            # 200 JSONレスポンスを返却します
+            return _json_response(200, raw_snap)
 
         # GET /api/v1/overview (EXT-AUT-001)
         if upper_method == "GET" and req_path == "/api/v1/overview":

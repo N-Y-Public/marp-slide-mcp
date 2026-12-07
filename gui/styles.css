@@ -1753,3 +1753,378 @@ body {
   /* 行間を設定します */
   gap: 6px;
 }
+
+/* SCR-013 広幅生データ監視ドロワーの幅設定です */
+.drawer-88 {
+  /* 既定は画面幅88%で表示します */
+  width: 88vw;
+}
+
+/* SCR-013 全幅切替時のスタイルです */
+.glass-drawer.drawer-fullscreen {
+  /* 画面全幅100%へ拡張します */
+  width: 100vw;
+  /* 左角丸を解除して全画面表示にします */
+  border-radius: 0;
+}
+
+/* SCR-013 ヘッダー右側コントロール並びです */
+.raw-header-actions {
+  /* 横並び配置にします */
+  display: flex;
+  /* 折り返し許可します */
+  flex-wrap: wrap;
+  /* 垂直中央揃えにします */
+  align-items: center;
+  /* 間隔を開けます */
+  gap: 8px;
+}
+
+/* ヘッダー内インラインラベルです */
+.raw-inline-label {
+  /* 文字サイズを設定します */
+  font-size: 12px;
+  /* 補助文字色を設定します */
+  color: var(--ink-secondary);
+}
+
+/* 7軸真実性クロスチェックグリッドです */
+.raw-truth-grid {
+  /* 折り返し可能な自動グリッドにします */
+  display: grid;
+  /* 最小250pxの等幅カード列を作成します */
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  /* カード間隔を設定します */
+  gap: 10px;
+}
+
+/* 個別真実性チェックカードです */
+.raw-truth-card {
+  /* 半透明ガラス背景です */
+  background: rgba(255, 255, 255, 0.78);
+  /* 境界線です */
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  /* 角丸です */
+  border-radius: 12px;
+  /* 内側余白です */
+  padding: 10px 12px;
+  /* クリック誘導カーソルです */
+  cursor: pointer;
+  /* 縦並び配置です */
+  display: flex;
+  /* 縦方向に積みます */
+  flex-direction: column;
+  /* 要素間隔です */
+  gap: 4px;
+}
+
+/* 不一致チェックカードの赤枠強調です */
+.raw-truth-card.is-mismatch {
+  /* 赤系境界線です */
+  border-color: rgba(239, 68, 68, 0.65);
+  /* 淡い赤背景です */
+  background: rgba(254, 242, 242, 0.85);
+}
+
+/* 警告チェックカードの黄枠強調です */
+.raw-truth-card.is-warn {
+  /* 黄系境界線です */
+  border-color: rgba(245, 158, 11, 0.65);
+  /* 淡い黄背景です */
+  background: rgba(255, 251, 235, 0.85);
+}
+
+/* 一致チェックカードの緑枠強調です */
+.raw-truth-card.is-match {
+  /* 緑系境界線です */
+  border-color: rgba(16, 185, 129, 0.45);
+}
+
+/* チェックカードヘッダー行です */
+.raw-truth-head {
+  /* 横並び両端揃えです */
+  display: flex;
+  /* 垂直中央揃えです */
+  align-items: center;
+  /* 両端配置です */
+  justify-content: space-between;
+  /* 文字サイズを設定します */
+  font-size: 11px;
+}
+
+/* チェック軸タイトルです */
+.raw-truth-label {
+  /* 太字にします */
+  font-weight: 600;
+  /* 文字サイズを設定します */
+  font-size: 12px;
+}
+
+/* GUI主張値・生根拠表示行です */
+.raw-truth-kv {
+  /* 文字サイズを設定します */
+  font-size: 11px;
+  /* 折り返し許可します */
+  word-break: break-all;
+}
+
+/* 判定補足詳細テキストです */
+.raw-truth-detail {
+  /* 文字サイズを設定します */
+  font-size: 11px;
+  /* 補助文字色にします */
+  color: var(--ink-secondary);
+}
+
+/* 判定ステータスバッジ共通スタイルです */
+.raw-status-badge {
+  /* 角丸ピルにします */
+  border-radius: 9999px;
+  /* 内側余白です */
+  padding: 2px 8px;
+  /* 小さめ等幅フォントです */
+  font-family: var(--font-mono);
+  /* 文字サイズです */
+  font-size: 10px;
+  /* 太字にします */
+  font-weight: 600;
+  /* 既定背景色です */
+  background: rgba(148, 163, 184, 0.2);
+  /* 既定文字色です */
+  color: #334155;
+}
+
+/* OK/MATCHバッジ緑強調です */
+.raw-status-badge.is-ok,
+.raw-status-badge.is-match {
+  /* 緑背景です */
+  background: rgba(16, 185, 129, 0.16);
+  /* 濃い緑文字です */
+  color: #047857;
+}
+
+/* WARNバッジ黄強調です */
+.raw-status-badge.is-warn,
+.raw-status-badge.is-timeout {
+  /* 黄背景です */
+  background: rgba(245, 158, 11, 0.18);
+  /* 濃いアンバー文字です */
+  color: #b45309;
+}
+
+/* MISMATCH/ERRORバッジ赤強調です */
+.raw-status-badge.is-mismatch,
+.raw-status-badge.is-error {
+  /* 赤背景です */
+  background: rgba(239, 68, 68, 0.18);
+  /* 濃い赤文字です */
+  color: #b91c1c;
+}
+
+/* SCR-013 タブ＆検索バーです */
+.raw-tab-toolbar {
+  /* 横並び配置です */
+  display: flex;
+  /* 折り返し許可します */
+  flex-wrap: wrap;
+  /* 両端揃えにします */
+  justify-content: space-between;
+  /* 垂直中央揃えです */
+  align-items: center;
+  /* ギャップを設定します */
+  gap: 10px;
+}
+
+/* タブボタン群です */
+.raw-tabs {
+  /* 横並び配置です */
+  display: flex;
+  /* 折り返し許可します */
+  flex-wrap: wrap;
+  /* ギャップを設定します */
+  gap: 6px;
+}
+
+/* 個別タブボタンです */
+.raw-tab-btn {
+  /* 半透明白背景です */
+  background: rgba(255, 255, 255, 0.65);
+  /* 枠線です */
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  /* 角丸です */
+  border-radius: 10px;
+  /* 内側余白です */
+  padding: 7px 12px;
+  /* 文字サイズです */
+  font-size: 12px;
+  /* 中太字です */
+  font-weight: 500;
+  /* ポインターカーソルです */
+  cursor: pointer;
+}
+
+/* 選択中タブボタン強調です */
+.raw-tab-btn.is-active {
+  /* 濃色スレート背景です */
+  background: var(--ink-primary);
+  /* 白文字です */
+  color: #ffffff;
+  /* 境界色です */
+  border-color: var(--ink-primary);
+}
+
+/* 検索入力幅設定です */
+.raw-search-input {
+  /* 最小幅を指定します */
+  min-width: 260px;
+}
+
+/* コンソール操作帯です */
+.raw-console-controls {
+  /* 横並び配置です */
+  display: flex;
+  /* 折り返し許可です */
+  flex-wrap: wrap;
+  /* 垂直中央揃えです */
+  align-items: center;
+  /* ギャップを設定します */
+  gap: 12px;
+  /* 下余白です */
+  margin-bottom: 10px;
+}
+
+/* ダーク生コンソールターミナル表示枠です */
+.raw-terminal-pre {
+  /* ダークスレート背景です */
+  background: rgba(15, 23, 42, 0.94);
+  /* 明るい等幅文字色です */
+  color: #e2e8f0;
+  /* 等幅フォントです */
+  font-family: var(--font-mono);
+  /* 文字サイズです */
+  font-size: 11px;
+  /* 行間です */
+  line-height: 1.5;
+  /* 内側余白です */
+  padding: 14px;
+  /* 角丸です */
+  border-radius: 12px;
+  /* 最大高さです */
+  max-height: 440px;
+  /* 縦横スクロール許可です */
+  overflow: auto;
+  /* 折り返し許可します */
+  white-space: pre-wrap;
+  /* 長い行も折り返します */
+  word-break: break-all;
+  /* 外余白をリセットします */
+  margin: 0;
+}
+
+/* インスペクタカード群の縦並びコンテナです */
+.raw-inspector-stack {
+  /* 縦並びフレックスです */
+  display: flex;
+  /* 縦方向に積みます */
+  flex-direction: column;
+  /* 間隔を設定します */
+  gap: 12px;
+}
+
+/* 個別インスペクタカードです */
+.raw-inspector-card {
+  /* 半透明ガラス背景です */
+  background: rgba(255, 255, 255, 0.78);
+  /* 枠線です */
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  /* 角丸です */
+  border-radius: 14px;
+  /* 内側余白です */
+  padding: 14px 16px;
+  /* 縦並びフレックスです */
+  display: flex;
+  /* 縦方向です */
+  flex-direction: column;
+  /* ギャップです */
+  gap: 8px;
+}
+
+/* インスペクタカード小見出しです */
+.raw-inspector-card h4 {
+  /* 余白をリセットします */
+  margin: 0;
+  /* 文字サイズを設定します */
+  font-size: 13px;
+}
+
+/* インスペクタカードヘッダー行です */
+.raw-card-head {
+  /* 横並び折り返し許可です */
+  display: flex;
+  /* 折り返します */
+  flex-wrap: wrap;
+  /* 垂直中央です */
+  align-items: center;
+  /* ギャップです */
+  gap: 8px;
+}
+
+/* キー値ペア2列グリッドです */
+.raw-kv-grid {
+  /* 2列グリッドです */
+  display: grid;
+  /* 最小280px折り返しです */
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  /* ギャップです */
+  gap: 6px 14px;
+  /* 文字サイズです */
+  font-size: 11px;
+}
+
+/* プローブ実行証跡行です */
+.raw-probe-row {
+  /* 横並び折り返し許可です */
+  display: flex;
+  /* 折り返します */
+  flex-wrap: wrap;
+  /* 垂直中央です */
+  align-items: center;
+  /* ギャップです */
+  gap: 8px;
+  /* 文字サイズです */
+  font-size: 11px;
+}
+
+/* 展開式生JSON・生テキスト枠です */
+.raw-inline-pre {
+  /* ダーク背景です */
+  background: rgba(15, 23, 42, 0.9);
+  /* 明るい文字色です */
+  color: #e2e8f0;
+  /* 等幅フォントです */
+  font-family: var(--font-mono);
+  /* 文字サイズです */
+  font-size: 11px;
+  /* 内側余白です */
+  padding: 10px;
+  /* 角丸です */
+  border-radius: 8px;
+  /* 最大高さ制限です */
+  max-height: 260px;
+  /* スクロール許可です */
+  overflow: auto;
+  /* 折り返し許可します */
+  white-space: pre-wrap;
+  /* 長い文字列も折り返します */
+  word-break: break-all;
+  /* 上余白です */
+  margin: 6px 0 0;
+}
+
+/* コマンド列の折り返しセルです */
+.raw-cmd-cell {
+  /* 長いコマンドを折り返します */
+  word-break: break-all;
+  /* 最大幅です */
+  max-width: 420px;
+}

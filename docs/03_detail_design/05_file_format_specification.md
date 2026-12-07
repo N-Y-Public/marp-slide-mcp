@@ -2,9 +2,9 @@
 id: DOC-DD-005
 title: ファイル形式仕様書
 doc_type: detail_design
-version: 1.8.0
+version: 1.9.0
 status: Approved
-date: 2026-12-07
+date: 2026-12-08
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -36,6 +36,7 @@ tags:
 | 1.6.0 | 2026-12-05 | PBI-032 | DAT-FIL-005-F04においてagent_providers.*.worker_commandsを正本としトップレベルdaemon.worker_commandsの既定値を空オブジェクト{}（ユーザーカスタム上書き専用）へ明確化（Approved） |
 | 1.7.0 | 2026-12-05 | PBI-033 | DAT-FIL-005-F04へ設定パス安全解決要件を明記し、DAT-FIL-007へdaemon_state.json・.tmp_*.json・pr_drafts/*.mdの非Git追跡ランタイム生成物ポリシーおよび不在時自動初期化仕様を追記（Approved） |
 | 1.8.0 | 2026-12-07 | PBI-043 | DAT-FIL-005-F04/F06へプロバイダ別モデル・思考レベルカタログと既定値、DAT-FIL-007-F02/F03およびDAT-FIL-009-F05へ`model_name`/`thinking_level`記録仕様を追記（Approved） |
+| 1.9.0 | 2026-12-08 | PBI-046 | 実実行コマンド台帳（`DAT-FIL-010`）および生コンソール出力ログ（`DAT-FIL-011`）のファイル形式仕様を追加（Approved） |
 
 # 2 ファイル形式
 
@@ -341,4 +342,54 @@ generated_by: "report-generator-agent"
   },
   "stop_requested_at_jst": ""
 }
+```
+
+## 2.10 DAT-FIL-010 RawCommandAuditJsonlFile
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | なし |
+| 状態 | Approved |
+| 後継ID | なし |
+| 拡張子 | `.jsonl` |
+| 文字コード | UTF-8 |
+| 改行コード | LF |
+| 構文 | JSON Lines（1行1コマンド実行イベント、最大500件自動ローテーション、`.gitignore` 対象） |
+
+### 2.10.1 キーまたは列
+| フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `DAT-FIL-010-F01` | 連番 | `seq` | `number` | 1〜10 | 1以上の単調増加整数 | なし | 必須 |
+| `DAT-FIL-010-F02` | 記録JST時刻 | `timestamp_jst` | `string` | 19〜25 | ISO8601 JST文字列 | なし | 必須 |
+| `DAT-FIL-010-F03` | 実行カテゴリ | `category` | `string` | 1〜40 | `'daemon_spawn' \| 'daemon_stop' \| 'worker_stage_a' \| 'worker_review_gate' \| 'worker_stage_b' \| 'dod_command' \| 'git_check' \| 'launcher_spawn'` | なし | 必須 |
+| `DAT-FIL-010-F04` | 実行コマンド文字列 | `command_raw` | `string` | 1〜4000 | トークン・ホスト絶対パスマスク済みコマンド文字列 | なし | 必須 |
+| `DAT-FIL-010-F05` | 実行状態・終了コード | `status` | `string` | 6〜10 | `'RUNNING' \| 'COMPLETED' \| 'FAILED'`（併記 `returncode`, `duration_ms`, `pid`, `shell_mode`, `cwd_rel`） | `'RUNNING'` | 必須 |
+| `DAT-FIL-010-F06` | 生標準出力・標準エラー出力 | `stdout_raw` | `string` | 0〜16384 | 16KB上限切詰・マスク済みの生 `stdout_raw` および `stderr_raw` | `''` | 必須 |
+
+### 2.10.2 記述例
+```json
+{"seq": 1, "timestamp_jst": "2026-12-08T01:00:00+09:00", "category": "worker_stage_b", "issue_number": 49, "pbi_id": "PBI-046", "session_id": "sess-49-b", "pid": 4120, "shell_mode": true, "command_raw": "\"agy\" --model \"gemini-4-neon\" --effort \"high\"", "argv": [], "cwd_rel": ".", "status": "COMPLETED", "returncode": 0, "duration_ms": 1240, "stdout_raw": "ok", "stderr_raw": ""}
+```
+
+## 2.11 DAT-FIL-011 RawConsoleOutputLogFile
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | なし |
+| 状態 | Approved |
+| 後継ID | なし |
+| 拡張子 | `.log` |
+| 文字コード | UTF-8 |
+| 改行コード | LF |
+| 構文 | 行指向テキストログ（`[JST時刻][チャネル] マスク済み生出力`、最大1,000行自動ローテーション、`.gitignore` 対象） |
+
+### 2.11.1 キーまたは列
+| フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `DAT-FIL-011-F01` | 出力JST時刻 | `timestamp_jst` | `string` | 19〜25 | `[YYYY-MM-DDTHH:MM:SS+09:00]` | なし | 必須 |
+| `DAT-FIL-011-F02` | 出力元チャネル | `channel` | `string` | 3〜16 | `'daemon' \| 'worker' \| 'dod' \| 'launcher'` | `'daemon'` | 必須 |
+| `DAT-FIL-011-F03` | マスク済み生出力行 | `message` | `string` | 0〜4000 | ホスト絶対パス・シークレットをマスク済みの1行テキスト | `''` | 必須 |
+
+### 2.11.2 記述例
+```text
+[2026-12-08T01:00:00+09:00][daemon] [GUI-DAEMON] デーモンを起動しました (pid=4120)
+[2026-12-08T01:00:02+09:00][dod] npm run build -> rc=0
 ```

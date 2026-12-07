@@ -75,6 +75,11 @@ from sandbox_monitor import (  # noqa: E402
     # 共通設定パス安全解決関数（再エクスポート互換維持）です
     resolve_configured_repo_path,
 )
+# 生データコマンド監査・コンソール生ログ記録関数をインポートします
+from raw_telemetry_collector import (  # noqa: E402
+    append_raw_command_audit,
+    append_raw_console_line,
+)
 
 # 日本標準時（JST: UTC+9）タイムゾーン定数を定義します
 JST = timezone(timedelta(hours=9))
@@ -1255,6 +1260,24 @@ def verify_stage_b_completion(
                 _decode_subprocess_output(head_proc.stdout).strip(),
                 _decode_subprocess_output(st_proc.stdout).strip(),
             )
+            # Git検査コマンド結果を監査台帳へ安全に記録します
+            try:
+                # git_checkイベントを台帳へ追記します
+                append_raw_command_audit(
+                    repo_root=repo_root,
+                    category="git_check",
+                    command_raw="git rev-parse HEAD && git status --porcelain",
+                    argv=["git", "status", "--porcelain"],
+                    shell_mode=False,
+                    status="COMPLETED" if st_proc.returncode == 0 else "FAILED",
+                    returncode=int(st_proc.returncode),
+                    stdout_raw=f"HEAD={git_after[0]}\n{git_after[1]}",
+                    issue_number=issue_number,
+                    pbi_id=pbi_id,
+                )
+            except Exception:
+                # 監査記録失敗は無視して検証処理を継続します
+                pass
         except Exception:
             # Git状態取得例外時は空文字ペアとして比較を継続します
             git_after = ("", "")
@@ -1454,6 +1477,22 @@ def run_configured_dod_commands(
             exec_cmd = re.sub(r"^python3\b", lambda _m: f'"{sys.executable}"', exec_cmd.strip(), count=1)
 
         # サブプロセスでDoD検証コマンドを実行します（内部スレッドでのUnicodeDecodeErrorを100%防ぐためバイト列で取得します）
+        dod_started_mono = time.monotonic()
+        # DoDコマンド実行開始イベントを監査台帳へ安全に記録します
+        try:
+            # RUNNING状態として記録します
+            append_raw_command_audit(
+                repo_root=repo_root,
+                category="dod_command",
+                command_raw=exec_cmd,
+                shell_mode=True,
+                status="RUNNING",
+                issue_number=issue_info.get("issue_number"),
+            )
+        except Exception:
+            # 無視します
+            pass
+        # サブプロセス実行を試行します
         try:
             # subprocess.run で検証コマンドを実行します
             proc = subprocess.run(
@@ -1477,6 +1516,32 @@ def run_configured_dod_commands(
             out_tail = ""
             # 例外内容をエラー文字列に設定します
             err_tail = str(exc)
+        # DoDコマンド完了イベントおよび生出力を安全に記録します
+        try:
+            # 所要ミリ秒を算出します
+            dod_dur_ms = max(0, int((time.monotonic() - dod_started_mono) * 1000))
+            # コマンド完了レコードを台帳へ追記します
+            append_raw_command_audit(
+                repo_root=repo_root,
+                category="dod_command",
+                command_raw=exec_cmd,
+                shell_mode=True,
+                status="COMPLETED" if int(rc) == 0 else "FAILED",
+                returncode=int(rc),
+                duration_ms=dod_dur_ms,
+                stdout_raw=out_tail,
+                stderr_raw=err_tail,
+                issue_number=issue_info.get("issue_number"),
+            )
+            # DoD出力行をコンソール生ログへ記録します
+            for raw_ln in (f"$ {exec_cmd}", *out_tail.splitlines()[-40:], *err_tail.splitlines()[-40:]):
+                # 非空行のみ追記します
+                if raw_ln.strip():
+                    # dodチャネルとして記録します
+                    append_raw_console_line(repo_root=repo_root, line=raw_ln, channel="dod")
+        except Exception:
+            # 無視します
+            pass
         # 終了コードが0以外の場合は直ちにDoD失敗として詳細を返します
         if rc != 0:
             # エラー出力または標準出力の末尾を取得します
@@ -2134,6 +2199,24 @@ def execute_stateless_worker_stage(
     sub_env["AUTONOMOUS_THINKING_LEVEL"] = str(cli_args_info["thinking_level"])
 
     # 6. サブプロセスを新規起動し完了まで待機します（内部スレッドでのUnicodeDecodeErrorを100%防ぐためバイト列で取得します）
+    worker_started_mono = time.monotonic()
+    # ワーカーコマンド開始イベントを監査台帳へ安全に記録します
+    try:
+        # RUNNING状態で台帳へ追記します
+        append_raw_command_audit(
+            repo_root=repo_root,
+            category=f"worker_{stage_name}",
+            command_raw=cmd_str,
+            shell_mode=True,
+            status="RUNNING",
+            issue_number=target_issue_num,
+            pbi_id=pbi_id,
+            session_id=session_id,
+        )
+    except Exception:
+        # 無視します
+        pass
+    # サブプロセス実行を試行します
     try:
         # subprocess.run で独立ワーカープロセスを起動します
         proc = subprocess.run(
@@ -2157,6 +2240,34 @@ def execute_stateless_worker_stage(
         worker_stdout = ""
         # エラーメッセージに例外詳細を設定します
         worker_stderr = f"Subprocess execution failed with exception: {exc}"
+    # ワーカーコマンド完了イベントと生出力を監査台帳・コンソールログへ記録します
+    try:
+        # 所要ミリ秒を算出します
+        worker_dur_ms = max(0, int((time.monotonic() - worker_started_mono) * 1000))
+        # 完了レコードを台帳へ追記します
+        append_raw_command_audit(
+            repo_root=repo_root,
+            category=f"worker_{stage_name}",
+            command_raw=cmd_str,
+            shell_mode=True,
+            status="COMPLETED" if int(worker_rc) == 0 else "FAILED",
+            returncode=int(worker_rc),
+            duration_ms=worker_dur_ms,
+            stdout_raw=worker_stdout,
+            stderr_raw=worker_stderr,
+            issue_number=target_issue_num,
+            pbi_id=pbi_id,
+            session_id=session_id,
+        )
+        # ワーカー実行行および標準出力・標準エラー出力をコンソール生ログへ記録します
+        for raw_ln in (f"[{stage_name}] {cmd_str}", *worker_stdout.splitlines()[-50:], *worker_stderr.splitlines()[-50:]):
+            # 非空行のみ追記します
+            if raw_ln.strip():
+                # workerチャネルとして記録します
+                append_raw_console_line(repo_root=repo_root, line=raw_ln, channel="worker")
+    except Exception:
+        # 無視します
+        pass
 
     # 7. stage_a 完了後に生成されたPBIファイルパスを解決します
     resolved_pbi = pbi_path

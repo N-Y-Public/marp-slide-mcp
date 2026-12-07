@@ -2,9 +2,9 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.22.0
+version: 1.23.0
 status: Approved
-date: 2026-12-07
+date: 2026-12-08
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -54,6 +54,7 @@ tags:
 | 1.20.0 | 2026-12-07 | PBI-043 | PRG-AUT-003（FN-AUT-006/007/023/039/040/106更新、FN-AUT-118〜120追加）・PRG-AUT-004（FN-AUT-008/010/042/053更新）・PRG-AUT-006（FN-AUT-072/079/080/085/086/100/101更新、FN-AUT-121〜122追加）・PRG-AUT-007（FN-AUT-087〜090更新）を反映（Approved） |
 | 1.21.0 | 2026-12-07 | PBI-044 | PRG-SRV-001へパストラバーサル検証関数（FN-SRV-019〜FN-SRV-021）を追加し、FN-SRV-002〜FN-SRV-008・FN-SRV-016・FN-SRV-017の処理論理・異常系を更新（Approved） |
 | 1.22.0 | 2026-12-07 | PBI-045 | FN-AUT-111の実体をPRG-AUT-005（scripts/sandbox_monitor.py）へ配置してPRG-AUT-003から再エクスポートし、PRG-AUT-002（FN-AUT-004）・PRG-AUT-003（FN-AUT-036/039）・PRG-AUT-004（FN-AUT-008〜010/048〜050/053/054/107）・PRG-AUT-007（FN-AUT-089〜091）の設定パス安全解決・出力先参照統一・正規化比較を更新（Approved） |
+| 1.23.0 | 2026-12-08 | PBI-046 | 生データリアルタイム監視・真実性検証コレクター（`PRG-AUT-009`, `FN-AUT-123`〜`FN-AUT-133`）、`PRG-AUT-004`（`FN-AUT-134`）、および `PRG-AUT-006`（`FN-AUT-135`〜`FN-AUT-140`）のプログラム仕様を追加（Approved） |
 
 # 2 プログラム
 
@@ -4161,6 +4162,31 @@ tags:
 | :--- | :--- | :--- |
 | 不正リクエスト時 | `ERR-VAL-006` | HTTP `400` 構造化エラーを返却する |
 | デーモン稼働中未確認時 | `ERR-VAL-007` | HTTP `409` 衝突エラーを返却する |
+
+### 2.10.26 FN-AUT-134 getGithubApiTelemetrySnapshot
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー|PRG-AUT-004]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.10.26.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-134-IN01` | now_jstパラメータ | 経過秒計算用の任意JST基準時刻 | 任意 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020-F07]] |
+
+#### 2.10.26.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-134-OUT01` | GitHub APIテレメトリ辞書 | 種別・リポジトリごとの最終実レスポンスJST時刻・キャッシュ経過秒・ライブ/キャッシュ回数・件数・エラー有無 | 必須 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020-F07]] |
+
+#### 2.10.26.3 処理論理
+1. `_GITHUB_CACHE_LOCK` 配下で `_GITHUB_API_TELEMETRY` を読み取り、各エントリの最終ライブ取得からの経過秒を単調時計差分で計算して [[02_internal_interface_specification#2.210 INT-AUT-134 getGithubApiTelemetrySnapshot|INT-AUT-134]] に沿って返却する。
+
+#### 2.10.26.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| テレメトリ取得例外時 | `ERR-SYS-999` | 空スナップショットを安全に返却する |
 ## 2.11 PRG-AUT-005 エージェント実行環境・脱獄境界監視モジュール
 | 項目 | 内容 |
 | :--- | :--- |
@@ -5204,6 +5230,156 @@ tags:
 | :--- | :--- | :--- |
 | カード内セレクト要素不在時 | `ERR-NOT-002` | 例外を送出せず安全に処理を終了する |
 
+### 2.12.32 FN-AUT-135 openRawTelemetryDrawer
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.12 PRG-AUT-006 24H365D運用監視GUIフロントエンドSPA|PRG-AUT-006]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.12.32.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-135-IN01` | initialTabパラメータ | 初期表示するタブ名（任意） | 任意 | [[07_screen_specification#3.13 SCR-013 生データリアルタイム監視・真実性検証ドロワー|SCR-013]] |
+
+#### 2.12.32.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-135-OUT01` | ドロワー起動結果 | `SCR-013` 開閉および初回データ取得完了 | 必須 | [[07_screen_specification#3.13 SCR-013 生データリアルタイム監視・真実性検証ドロワー|SCR-013]] |
+
+#### 2.12.32.3 処理論理
+1. `openDrawer("scr-013")` を呼び出し、任意指定タブの切替と `loadAndRenderRawTelemetry()` を [[02_internal_interface_specification#2.211 INT-AUT-135 openRawTelemetryDrawer|INT-AUT-135]] に従って実行する。
+
+#### 2.12.32.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 生データAPI取得失敗時 | `ERR-ENV-004` | フィードバック領域へエラー表示しUIを継続維持する |
+
+### 2.12.33 FN-AUT-136 stopRawTelemetryAutoRefresh
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.12 PRG-AUT-006 24H365D運用監視GUIフロントエンドSPA|PRG-AUT-006]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.12.33.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-136-IN01` | 引数なし | 現在のポーリングタイマーを参照 | 任意 | [[07_screen_specification#3.13 SCR-013 生データリアルタイム監視・真実性検証ドロワー|SCR-013]] |
+
+#### 2.12.33.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-136-OUT01` | タイマー解除状態 | 既存タイマーの完全解除 | 必須 | [[07_screen_specification#3.13 SCR-013 生データリアルタイム監視・真実性検証ドロワー|SCR-013]] |
+
+#### 2.12.33.3 処理論理
+1. `appState.rawTelemetryTimerId` が有効であれば `clearInterval` で解除し `null` へ戻す（[[02_internal_interface_specification#2.212 INT-AUT-136 stopRawTelemetryAutoRefresh|INT-AUT-136]]）。
+
+#### 2.12.33.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| タイマー未設定時 | `ERR-NOT-002` | 無処理で安全に終了する |
+
+### 2.12.34 FN-AUT-137 loadAndRenderRawTelemetry
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.12 PRG-AUT-006 24H365D運用監視GUIフロントエンドSPA|PRG-AUT-006]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.12.34.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-137-IN01` | 取得設定値 | コンソール行数およびコマンド件数設定 | 任意 | [[03_external_interface_specification#2.21 EXT-AUT-006 raw_telemetry_monitoring_api|EXT-AUT-006]] |
+
+#### 2.12.34.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-137-OUT01` | 取得描画結果 | `appState.rawTelemetry` 更新と画面再描画 | 必須 | [[07_screen_specification#3.13 SCR-013 生データリアルタイム監視・真実性検証ドロワー|SCR-013]] |
+
+#### 2.12.34.3 処理論理
+1. `apiFetchJson("/api/v1/raw-telemetry?sections=all&console_lines=300&command_limit=150")` を呼び出し、`appState.rawTelemetry` へ保存して `renderRawTelemetryView()` を実行する（[[02_internal_interface_specification#2.213 INT-AUT-137 loadAndRenderRawTelemetry|INT-AUT-137]]）。
+
+#### 2.12.34.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 認証またはAPI失敗時 | `ERR-VAL-006` | エラーメッセージをヘッダーフィードバックへ表示する |
+
+### 2.12.35 FN-AUT-138 renderRawTelemetryView
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.12 PRG-AUT-006 24H365D運用監視GUIフロントエンドSPA|PRG-AUT-006]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.12.35.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-138-IN01` | dataスナップショット | `DAT-TYP-020` 準拠オブジェクト | 必須 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020]] |
+
+#### 2.12.35.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-138-OUT01` | 描画完了結果 | `SCR-013-C01`〜`C07` のHTML更新 | 必須 | [[07_screen_specification#3.13 SCR-013 生データリアルタイム監視・真実性検証ドロワー|SCR-013]] |
+
+#### 2.12.35.3 処理論理
+1. 7軸クロスチェック（`CHK-01`〜`CHK-07`）と5領域（コマンド・コンソール・Docker・AI/Git/GitHub API・ホストPC）をすべて `escapeHtml()` で無害化しつつ検索語・チャネル条件を適用して描画する（[[02_internal_interface_specification#2.214 INT-AUT-138 renderRawTelemetryView|INT-AUT-138]]）。
+
+#### 2.12.35.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 対象要素欠如時 | `ERR-NOT-002` | 存在する要素のみ安全に更新する |
+
+### 2.12.36 FN-AUT-139 exportRawTelemetryJson
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.12 PRG-AUT-006 24H365D運用監視GUIフロントエンドSPA|PRG-AUT-006]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.12.36.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-139-IN01` | 引数なし | 最新の `appState.rawTelemetry` を使用 | 任意 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020]] |
+
+#### 2.12.36.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-139-OUT01` | ダウンロード実行 | JSONファイル生成・保存 | 必須 | [[07_screen_specification#3.13 SCR-013 生データリアルタイム監視・真実性検証ドロワー|SCR-013-C01]] |
+
+#### 2.12.36.3 処理論理
+1. `appState.rawTelemetry` を整形JSON Blobへ変換し、一時アンカー経由でダウンロード保存を実行する（[[02_internal_interface_specification#2.215 INT-AUT-139 exportRawTelemetryJson|INT-AUT-139]]）。
+
+#### 2.12.36.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| データ未取得時 | `ERR-NOT-002` | 案内メッセージを表示して中断する |
+
+### 2.12.37 FN-AUT-140 switchRawTelemetryTab
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.12 PRG-AUT-006 24H365D運用監視GUIフロントエンドSPA|PRG-AUT-006]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.12.37.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-140-IN01` | tabNameパラメータ | `commands` / `console` / `docker` / `ai` / `host` | 必須 | [[07_screen_specification#3.13 SCR-013 生データリアルタイム監視・真実性検証ドロワー|SCR-013-C03]] |
+
+#### 2.12.37.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-140-OUT01` | タブ切替副作用 | 選択タブ強調と該当パネル表示 | 必須 | [[07_screen_specification#3.13 SCR-013 生データリアルタイム監視・真実性検証ドロワー|SCR-013-C03]] |
+
+#### 2.12.37.3 処理論理
+1. 許可されたタブIDへ `appState.rawTelemetryTab` を更新し、タブボタンとパネルの `hidden` / `is-active` 属性を切り替える（[[02_internal_interface_specification#2.216 INT-AUT-140 switchRawTelemetryTab|INT-AUT-140]]）。
+
+#### 2.12.37.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 不正タブ名指定時 | `ERR-VAL-006` | 既定タブ `commands` へフォールバックする |
+
 ## 2.13 PRG-AUT-007 デーモンプロセスライフサイクル管理モジュール
 | 項目 | 内容 |
 | :--- | :--- |
@@ -5592,3 +5768,287 @@ tags:
 | :--- | :--- | :--- |
 | デーモン稼働中未確認（HTTP 409）時 | `ERR-VAL-007` | 確認要求メッセージ付きの `RuntimeError` を送出する |
 | 停止タイムアウト超過時 | `ERR-ENV-004` | タイムアウトエラーを送出する |
+
+## 2.15 PRG-AUT-009 生データリアルタイム監視・真実性検証コレクター
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール|MOD-AUT-002]] |
+| 状態 | Approved |
+| 後継ID | なし |
+| 実装ファイル | `scripts/raw_telemetry_collector.py` |
+| 所属モジュール | `MOD-AUT-002` |
+
+### 2.15.1 FN-AUT-123 maskRawTelemetryText
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.15 PRG-AUT-009 生データリアルタイム監視・真実性検証コレクター|PRG-AUT-009]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.15.1.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-123-IN01` | textパラメータ | マスク対象生文字列 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.15.1.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-123-OUT01` | マスク済み文字列 | パス・シークレットマスク済み文字列 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.15.1.3 処理論理
+1. `mask_sensitive_text()` を適用し、続けて `KEY=value`・`$env:KEY=...` 形式のシークレット環境変数と代表APIキー接頭辞を `<redacted-token>` へ置換して [[02_internal_interface_specification#2.199 INT-AUT-123 maskRawTelemetryText|INT-AUT-123]] に沿って返却する。
+
+#### 2.15.1.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 文字列変換失敗時 | `ERR-SYS-999` | 例外を送出する |
+
+### 2.15.2 FN-AUT-124 runReadonlyProbeCommand
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.15 PRG-AUT-009 生データリアルタイム監視・真実性検証コレクター|PRG-AUT-009]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.15.2.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-124-IN01` | argvおよび実行条件 | `argv`、`cwd`、`timeout_sec`、任意 `runner` | 必須 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020]] |
+
+#### 2.15.2.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-124-OUT01` | プローブ証跡辞書 | `probe_meta`・`stdout`・`stderr` | 必須 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020]] |
+
+#### 2.15.2.3 処理論理
+1. `shell=False`・5秒タイムアウトで固定読み取り専用コマンドを実行し、未導入時は `UNAVAILABLE`、タイムアウト時は `TIMEOUT`、非ゼロ終了時は `ERROR`、成功時は `OK` として [[02_internal_interface_specification#2.200 INT-AUT-124 runReadonlyProbeCommand|INT-AUT-124]] に沿って返す。
+
+#### 2.15.2.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| コマンド未導入・タイムアウト時 | `ERR-ENV-004` | `probe_meta.status` へエラー状態を明示して返却する |
+
+### 2.15.3 FN-AUT-125 appendRawCommandAudit
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.15 PRG-AUT-009 生データリアルタイム監視・真実性検証コレクター|PRG-AUT-009]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.15.3.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-125-IN01` | コマンドイベント情報 | `repo_root`, `category`, `command_raw`, `argv`, `status`, `returncode`, `stdout_raw`, `stderr_raw` | 必須 | [[05_file_format_specification#2.10 DAT-FIL-010 RawCommandAuditJsonlFile|DAT-FIL-010]] |
+
+#### 2.15.3.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-125-OUT01` | 記録レコード辞書 | マスク・切詰済みJSONLレコード | 必須 | [[05_file_format_specification#2.10 DAT-FIL-010 RawCommandAuditJsonlFile|DAT-FIL-010]] |
+
+#### 2.15.3.3 処理論理
+1. `resolve_configured_repo_path` で台帳パスを検証し、`stdout`/`stderr` を16KBへ切り詰め、全体をマスクして `docs/reports/raw_command_audit.jsonl` へ追記し500件超過時はローテーションする（[[02_internal_interface_specification#2.201 INT-AUT-125 appendRawCommandAudit|INT-AUT-125]]）。
+
+#### 2.15.3.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| リポジトリ外パス指定時 | `ERR-VAL-006` | `ValueError` を送出する |
+
+### 2.15.4 FN-AUT-126 readRawCommandAudit
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.15 PRG-AUT-009 生データリアルタイム監視・真実性検証コレクター|PRG-AUT-009]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.15.4.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-126-IN01` | 読込条件 | `repo_root`、`limit`（1〜500） | 必須 | [[05_file_format_specification#2.10 DAT-FIL-010 RawCommandAuditJsonlFile|DAT-FIL-010]] |
+
+#### 2.15.4.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-126-OUT01` | 台帳読込辞書 | `entries` 配列とメタ情報 | 必須 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020-F04]] |
+
+#### 2.15.4.3 処理論理
+1. JSONL各行を安全パースし、新着順で最新 `limit` 件とファイル鮮度メタを [[02_internal_interface_specification#2.202 INT-AUT-126 readRawCommandAudit|INT-AUT-126]] に沿って返却する。
+
+#### 2.15.4.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 境界外パス指定時 | `ERR-VAL-006` | `ValueError` を送出する |
+
+### 2.15.5 FN-AUT-127 appendRawConsoleLine
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.15 PRG-AUT-009 生データリアルタイム監視・真実性検証コレクター|PRG-AUT-009]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.15.5.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-127-IN01` | コンソール行引数 | `repo_root`, `line`, `channel` | 必須 | [[05_file_format_specification#2.11 DAT-FIL-011 RawConsoleOutputLogFile|DAT-FIL-011]] |
+
+#### 2.15.5.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-127-OUT01` | 記録済み行 | JST時刻・チャネル付きマスク行 | 必須 | [[05_file_format_specification#2.11 DAT-FIL-011 RawConsoleOutputLogFile|DAT-FIL-011]] |
+
+#### 2.15.5.3 処理論理
+1. 入力行をマスクして `[JST][channel] text` へ整形し、`docs/reports/raw_console_output.log` へ追記して1,000行超過時ローテーションを行う（[[02_internal_interface_specification#2.203 INT-AUT-127 appendRawConsoleLine|INT-AUT-127]]）。
+
+#### 2.15.5.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 境界外パス指定時 | `ERR-VAL-006` | `ValueError` を送出する |
+
+### 2.15.6 FN-AUT-128 readRawConsoleLines
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.15 PRG-AUT-009 生データリアルタイム監視・真実性検証コレクター|PRG-AUT-009]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.15.6.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-128-IN01` | コンソール読込条件 | `repo_root`, `limit`, `channel` | 必須 | [[05_file_format_specification#2.11 DAT-FIL-011 RawConsoleOutputLogFile|DAT-FIL-011]] |
+
+#### 2.15.6.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-128-OUT01` | コンソール生出力辞書 | `lines`・`raw_text`・総行数メタ | 必須 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020-F05]] |
+
+#### 2.15.6.3 処理論理
+1. `raw_console_output.log` を読み込み、指定チャネルで絞り込んだ末尾 `limit` 行を [[02_internal_interface_specification#2.204 INT-AUT-128 readRawConsoleLines|INT-AUT-128]] に沿って返却する。
+
+#### 2.15.6.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 境界外パス指定時 | `ERR-VAL-006` | `ValueError` を送出する |
+
+### 2.15.7 FN-AUT-129 collectDockerRawTelemetry
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.15 PRG-AUT-009 生データリアルタイム監視・真実性検証コレクター|PRG-AUT-009]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.15.7.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-129-IN01` | Dockerプローブ条件 | `repo_root`, `runner`, `max_containers`, `timeout_sec` | 必須 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020-F06]] |
+
+#### 2.15.7.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-129-OUT01` | Docker生データ辞書 | `info`・`ps_a`・`containers`（諸条件/`docker_sock_mounted`）・各 `probe_meta` | 必須 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020-F06]] |
+
+#### 2.15.7.3 処理論理
+1. `docker info`・`ps -a`・`stats` を実行し、稼働中最大10件へ `docker top` と `docker inspect` を実行して諸条件および `/var/run/docker.sock` マウント有無を抽出し [[02_internal_interface_specification#2.205 INT-AUT-129 collectDockerRawTelemetry|INT-AUT-129]] に沿って返す。
+
+#### 2.15.7.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| Docker未起動・タイムアウト時 | `ERR-ENV-004` | `probe_meta.status` を `UNAVAILABLE` / `TIMEOUT` で返却する |
+
+### 2.15.8 FN-AUT-130 collectAiAndGitRawTelemetry
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.15 PRG-AUT-009 生データリアルタイム監視・真実性検証コレクター|PRG-AUT-009]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.15.8.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-130-IN01` | AI・Git収集条件 | `repo_root`, `state_json_path`, `runner`, `daemon_status`, `github_api_telemetry`, `command_entries` | 必須 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020-F07]] |
+
+#### 2.15.8.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-130-OUT01` | 生成AI・Git・API生データ辞書 | 設定JSON・PID実体照合・状態鮮度・`git log`・Worktree・GitHub API鮮度・最新ワーカーCLIコマンド | 必須 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020-F07]] |
+
+#### 2.15.8.3 処理論理
+1. 設定JSON・`daemon.pid.json`（OS実PIDコマンドライン照合込み）・`daemon_state.json` 鮮度・`git rev-parse`/`status`/`worktree list`/`git log -n 10`・`github_api_telemetry` を収集し [[02_internal_interface_specification#2.206 INT-AUT-130 collectAiAndGitRawTelemetry|INT-AUT-130]] に沿って返す。
+
+#### 2.15.8.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 設定パス境界逸脱時 | `ERR-VAL-006` | `ValueError` を送出する |
+
+### 2.15.9 FN-AUT-131 collectHostRawTelemetry
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.15 PRG-AUT-009 生データリアルタイム監視・真実性検証コレクター|PRG-AUT-009]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.15.9.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-131-IN01` | ホストプローブ条件 | `repo_root`, `runner`, `os_name`, `dockerenv_exists`, `max_processes` | 必須 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020-F08]] |
+
+#### 2.15.9.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-131-OUT01` | ホストPC生データ辞書 | `execution_scope`・CPU/メモリ・上位100プロセス・`listen_ports`・`external_connections`・`probe_meta` | 必須 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020-F08]] |
+
+#### 2.15.9.3 処理論理
+1. `execution_scope` を判定し、Windows時は固定PowerShell一括照会（`CommandLine` 権限制限区別込み）、Linux/コンテナ時は `/proc` と `ps` / `ss`（`/proc/net/tcp` フォールバック込み）で収集し [[02_internal_interface_specification#2.207 INT-AUT-131 collectHostRawTelemetry|INT-AUT-131]] に沿って返す。
+
+#### 2.15.9.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| OSコマンド失敗・タイムアウト時 | `ERR-ENV-004` | `probe_meta.status` を明示して返却する |
+
+### 2.15.10 FN-AUT-132 buildTruthVerificationChecks
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.15 PRG-AUT-009 生データリアルタイム監視・真実性検証コレクター|PRG-AUT-009]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.15.10.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-132-IN01` | 収集済み各領域生データ | `docker_data`, `ai_git_data`, `host_data`, `command_data`, `console_data` | 必須 | [[06_data_structure_specification#2.21 DAT-TYP-021 TruthVerificationCheckItem|DAT-TYP-021]] |
+
+#### 2.15.10.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-132-OUT01` | 7軸検証配列 | `CHK-01`〜`CHK-07` 配列 | 必須 | [[06_data_structure_specification#2.21 DAT-TYP-021 TruthVerificationCheckItem|DAT-TYP-021]] |
+
+#### 2.15.10.3 処理論理
+1. PID実在＆`--simulate-workers`、状態鮮度、モデル/思考レベル3点、Docker隔離諸条件、ホスト安全性、直近 `git log` vs カンバン、GitHub API実レスポンス時刻の7軸を突き合わせ [[02_internal_interface_specification#2.208 INT-AUT-132 buildTruthVerificationChecks|INT-AUT-132]] に沿って判定する。
+
+#### 2.15.10.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 比較対象未取得時 | `ERR-NOT-002` | 偽装せず `UNAVAILABLE` または `WARN` を返却する |
+
+### 2.15.11 FN-AUT-133 collectRawTelemetrySnapshot
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.15 PRG-AUT-009 生データリアルタイム監視・真実性検証コレクター|PRG-AUT-009]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.15.11.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-133-IN01` | スナップショット要求引数 | `repo_root`, `sections`, `console_lines`, `command_limit` | 必須 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020]] |
+
+#### 2.15.11.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-133-OUT01` | 統合スナップショット辞書 | 全体マスク済みの `DAT-TYP-020` オブジェクト | 必須 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020]] |
+
+#### 2.15.11.3 処理論理
+1. クエリパラメータを検証し、`ThreadPoolExecutor` で要求プローブを並列収集して7軸クロスチェックと `sanitize_payload()` 全体サニタイズを施し [[02_internal_interface_specification#2.209 INT-AUT-133 collectRawTelemetrySnapshot|INT-AUT-133]] に沿って返す。
+
+#### 2.15.11.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 不正クエリ値・パス境界逸脱時 | `ERR-VAL-006` | `ValueError` を送出する |

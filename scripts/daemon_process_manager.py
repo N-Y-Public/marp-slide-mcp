@@ -69,6 +69,11 @@ from sandbox_monitor import (  # noqa: E402
     # レスポンスサニタイズ関数です
     sanitize_payload,
 )
+# 生データコマンド監査・コンソールログ追記関数をインポートします
+from raw_telemetry_collector import (  # noqa: E402
+    append_raw_command_audit,
+    append_raw_console_line,
+)
 
 # 日本標準時（JST: UTC+9）タイムゾーン定数を定義します
 JST = timezone(timedelta(hours=9))
@@ -434,10 +439,11 @@ def build_daemon_preflight_report(
 
 
 # @spec FN-AUT-092 INT-AUT-092 appendDaemonLogLine
-# デーモン出力行から機密情報をマスクして最大200行のリングバッファへ追記する関数です
+# デーモン出力行から機密情報をマスクして最大200行のリングバッファおよび永続コンソール生ログへ追記する関数です
 def append_daemon_log_line(
     raw_line: str,
     now_jst: Optional[datetime] = None,
+    repo_root: Optional[Path] = None,
 ) -> str:
     # 文字列へ正規化して末尾改行を除去します
     cleaned = str(raw_line or "").rstrip("\r\n")
@@ -458,6 +464,17 @@ def append_daemon_log_line(
         if formatted:
             # deque(maxlen=200) へ追加します
             _REGISTRY.log_buffer.append(formatted)
+        # 永続コンソール出力先リポジトリルートを取得します
+        target_root = repo_root or _REGISTRY.repo_root
+    # リポジトリルートが判明しており空行でない場合は永続生コンソールログへも追記します
+    if target_root is not None and cleaned.strip():
+        # ログ書込失敗でデーモン制御処理を止めないよう保護します
+        try:
+            # daemonチャネルとして永続コンソールログへ追記します
+            append_raw_console_line(repo_root=target_root, line=cleaned, channel="daemon", now_jst=now_jst)
+        except Exception:
+            # 永続ログ書込失敗は無視して継続します
+            pass
     # マスク・整形済み文字列を返却します
     return formatted
 
@@ -771,7 +788,25 @@ def start_managed_daemon(
         append_daemon_log_line(
             f"[GUI-DAEMON] デーモンを起動しました (pid={int(proc.pid)}, provider={validated['agent_provider']}, model={validated['model_name'] or '(CLI既定)'}, thinking={validated['thinking_level']}, mode={_REGISTRY.execution_mode}, simulate={validated['simulate_workers']})",
             now_jst=started_dt,
+            repo_root=resolved_root,
         )
+        # 実実行コマンド監査台帳へデーモン起動イベントを安全に記録します
+        try:
+            # RUNNING状態としてコマンド台帳へ追記します
+            append_raw_command_audit(
+                repo_root=resolved_root,
+                category="daemon_spawn",
+                command_raw=" ".join(cmd_args),
+                argv=cmd_args,
+                shell_mode=False,
+                cwd_rel=".",
+                status="RUNNING",
+                pid=int(proc.pid),
+                now_jst=started_dt,
+            )
+        except Exception:
+            # 監査記録失敗でデーモン起動を阻害しないよう保護します
+            pass
 
         # 子プロセスの標準出力を行単位で吸い上げてリングバッファへ記録するバックグラウンドスレッドを定義します
         def _drain_stdout_worker(target_proc: Any) -> None:
@@ -796,8 +831,14 @@ def start_managed_daemon(
                         else:
                             # 文字列をそのまま使用します
                             line_str = str(raw_chunk)
-                        # マスク済みリングバッファへ追記します
-                        append_daemon_log_line(line_str)
+                        # 管理ハンドル解除済みやリポジトリ削除済みであれば書込を中止します
+                        with _REGISTRY.lock:
+                            # テスト後始末等との競合を防ぐため所有権と存在を確認します
+                            if _REGISTRY.process is not target_proc or not resolved_root.exists():
+                                # 読取ループを終了します
+                                break
+                            # マスク済みリングバッファへ追記します
+                            append_daemon_log_line(line_str, repo_root=resolved_root)
                         # 状態変更通知コールバックがあれば呼び出します
                         if on_state_change is not None:
                             # SSE更新を送出します
@@ -820,12 +861,31 @@ def start_managed_daemon(
             except Exception:
                 # 取得失敗時は-1とします
                 rc = -1
-            # 終了ログを記録してロック状態を掃除します
-            append_daemon_log_line(f"[GUI-DAEMON] デーモンプロセス (pid={int(target_proc.pid)}) が終了しました (rc={rc})")
-            # ロック取得下で自身の登録情報を解放します
+            # SSE購読者へ終了通知を送るかのフラグを初期化します
+            should_notify = False
+            # ロック取得下で自身の登録確認・終了ログ記録・ロック解放を原子的に実施します
             with _REGISTRY.lock:
-                # 自身が現在の管理対象と一致する場合のみクリアします
-                if _REGISTRY.process is target_proc:
+                # 自身が現在の管理対象かつリポジトリルートが実在する場合のみ後処理を行います
+                if _REGISTRY.process is target_proc and resolved_root.exists():
+                    # 終了ログを記録して永続コンソールログへ追記します
+                    append_daemon_log_line(f"[GUI-DAEMON] デーモンプロセス (pid={int(target_proc.pid)}) が終了しました (rc={rc})", repo_root=resolved_root)
+                    # コマンド監査台帳へデーモン終了結果を安全に記録します
+                    try:
+                        # 終了コードに応じた状態コードで台帳へ記録します
+                        append_raw_command_audit(
+                            repo_root=resolved_root,
+                            category="daemon_spawn",
+                            command_raw=" ".join(cmd_args),
+                            argv=cmd_args,
+                            shell_mode=False,
+                            cwd_rel=".",
+                            status="COMPLETED" if int(rc) == 0 else "FAILED",
+                            pid=int(target_proc.pid),
+                            returncode=int(rc),
+                        )
+                    except Exception:
+                        # 監査記録失敗は無視して終了処理を継続します
+                        pass
                     # プロセスハンドルをクリアします
                     _REGISTRY.process = None
                     # 停止要求時刻をクリアします
@@ -834,8 +894,10 @@ def start_managed_daemon(
                     _REGISTRY.stop_requested_at_jst = ""
                     # PIDロックとシグナルファイルを削除します
                     _REGISTRY.cleanup_stale_files(lock_path, sig_path)
+                    # 通知フラグを有効化します
+                    should_notify = True
             # SSE購読者へ終了を通知します
-            if on_state_change is not None:
+            if should_notify and on_state_change is not None:
                 # 更新通知を送出します
                 on_state_change()
 
@@ -941,7 +1003,22 @@ def stop_managed_daemon(
                     # 既に終了済みの場合は無視します
                     pass
             # 強制終了ログを記録します
-            append_daemon_log_line(f"[GUI-DAEMON] タイムアウト超過後の確認によりデーモン (pid={target_pid}) を強制終了しました。", now_jst=current_dt)
+            append_daemon_log_line(f"[GUI-DAEMON] タイムアウト超過後の確認によりデーモン (pid={target_pid}) を強制終了しました。", now_jst=current_dt, repo_root=resolved_root)
+            # コマンド監査台帳へ強制停止を記録します
+            try:
+                # 強制停止イベントを追記します
+                append_raw_command_audit(
+                    repo_root=resolved_root,
+                    category="daemon_stop",
+                    command_raw=f"kill -KILL pid={target_pid}",
+                    status="COMPLETED",
+                    pid=target_pid,
+                    returncode=0,
+                    now_jst=current_dt,
+                )
+            except Exception:
+                # 無視します
+                pass
             # 管理情報をリセットします
             _REGISTRY.process = None
             # 停止要求時刻をクリアします
@@ -1012,7 +1089,22 @@ def stop_managed_daemon(
                     pass
 
             # 停止要求ログを記録します
-            append_daemon_log_line(f"[GUI-DAEMON] デーモン (pid={target_pid}) へグレースフル停止を要求しました。", now_jst=current_dt)
+            append_daemon_log_line(f"[GUI-DAEMON] デーモン (pid={target_pid}) へグレースフル停止を要求しました。", now_jst=current_dt, repo_root=resolved_root)
+            # コマンド監査台帳へグレースフル停止要求を記録します
+            try:
+                # 停止要求イベントを追記します
+                append_raw_command_audit(
+                    repo_root=resolved_root,
+                    category="daemon_stop",
+                    command_raw=f"terminate pid={target_pid}",
+                    status="COMPLETED",
+                    pid=target_pid,
+                    returncode=0,
+                    now_jst=current_dt,
+                )
+            except Exception:
+                # 無視します
+                pass
 
             # 短時間（最大1.5秒）だけ安全終了の完了を待機します
             wait_sec = min(1.5, max(0.0, float(graceful_timeout_seconds)))

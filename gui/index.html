@@ -48,6 +48,9 @@
           <span id="sse-status-text">稼働中</span>
         </span>
         <span id="jst-clock" class="mono-clock">00:00:00 JST</span>
+        <button id="btn-open-raw-telemetry" type="button" class="secondary-glass-btn daemon-cta-sm" title="生データリアルタイム監視・真実性検証を開く (SCR-013)">
+          生データ検証
+        </button>
         <button id="btn-open-settings" type="button" class="icon-glass-btn" aria-label="運用設定を開く" title="運用設定 (SCR-011)">
           ⚙
         </button>
@@ -205,6 +208,7 @@
     <header class="drawer-header">
       <div class="drawer-title-group">
         <h2 id="scr-010-title" class="drawer-title">実行環境・隔離および脱獄監視詳細</h2>
+        <button id="btn-open-raw-from-env" type="button" class="secondary-glass-btn daemon-cta-sm">生データで裏取り検証 →</button>
       </div>
       <button type="button" class="drawer-close-btn" data-close-drawer aria-label="閉じる">✕ 閉じる <span class="kbd-hint">Esc</span></button>
     </header>
@@ -499,9 +503,115 @@
         <summary class="audit-summary">
           リアルタイムデーモンログ（ホストパス・認証情報マスク済み / 最新最大200行）
           <button type="button" id="btn-daemon-refresh-logs" class="secondary-glass-btn log-refresh-btn">ログ更新</button>
+          <button type="button" id="btn-open-raw-from-daemon" class="secondary-glass-btn log-refresh-btn">生データ検証を開く →</button>
         </summary>
         <pre id="daemon-logs-pre" class="audit-log-pre">デーモンのログはまだありません。</pre>
       </details>
+    </div>
+  </aside>
+
+  <!-- SCR-013: 生データリアルタイム監視・真実性検証ドロワー -->
+  <aside id="scr-013" class="glass-drawer drawer-88" data-screen-id="SCR-013" aria-labelledby="scr-013-title" hidden>
+    <header id="scr-013-c01" class="drawer-header">
+      <div class="drawer-title-group">
+        <h2 id="scr-013-title" class="drawer-title">生データリアルタイム監視・真実性検証</h2>
+        <span id="raw-scope-pill" class="micro-pill mono-num">scope: -</span>
+        <span id="raw-collected-at" class="micro-pill mono-num">取得時刻: -</span>
+        <span class="micro-pill">PII・ホストパス常時マスク済み</span>
+      </div>
+      <div class="raw-header-actions">
+        <span id="raw-fetch-feedback" class="submit-feedback"></span>
+        <label class="raw-inline-label" for="raw-auto-refresh-select">自動更新</label>
+        <select id="raw-auto-refresh-select" class="glass-select" aria-label="生データ自動更新間隔">
+          <option value="0" selected>OFF</option>
+          <option value="5">5秒</option>
+          <option value="10">10秒</option>
+          <option value="30">30秒</option>
+        </select>
+        <button id="btn-raw-refresh" type="button" class="secondary-glass-btn">↻ 手動更新</button>
+        <button id="btn-raw-export" type="button" class="secondary-glass-btn">JSON保存</button>
+        <button id="btn-raw-fullscreen" type="button" class="secondary-glass-btn">全幅切替</button>
+        <button type="button" class="drawer-close-btn" data-close-drawer aria-label="閉じる">✕ 閉じる <span class="kbd-hint">Esc</span></button>
+      </div>
+    </header>
+
+    <div class="drawer-body drawer-stack">
+      <!-- SCR-013-C02: 7軸真実性クロスチェック表 -->
+      <section id="scr-013-c02" class="settings-section">
+        <div class="settings-section-head">
+          <h3>7軸 真実性クロスチェック（GUI主張値 vs OS・Docker・Git・API実測根拠）</h3>
+        </div>
+        <div id="raw-truth-checks-grid" class="raw-truth-grid"></div>
+      </section>
+
+      <!-- SCR-013-C03: 5領域タブ切替 & キーワード検索バー -->
+      <section id="scr-013-c03" class="raw-tab-toolbar">
+        <div class="raw-tabs" role="tablist" aria-label="生データ領域切替">
+          <button type="button" class="raw-tab-btn is-active" data-raw-tab="commands" role="tab" aria-selected="true">実行コマンド台帳</button>
+          <button type="button" class="raw-tab-btn" data-raw-tab="console" role="tab" aria-selected="false">コンソール生出力</button>
+          <button type="button" class="raw-tab-btn" data-raw-tab="docker" role="tab" aria-selected="false">Docker生状態・諸条件</button>
+          <button type="button" class="raw-tab-btn" data-raw-tab="ai" role="tab" aria-selected="false">生成AI・Git・API鮮度</button>
+          <button type="button" class="raw-tab-btn" data-raw-tab="host" role="tab" aria-selected="false">ホストPC (プロセス/通信/負荷)</button>
+        </div>
+        <input id="raw-search-input" type="search" class="glass-input raw-search-input" placeholder="コマンド・ログ・コンテナ・プロセスを検索..." aria-label="生データ検索" />
+      </section>
+
+      <!-- SCR-013-C04: 実実行コマンド台帳パネル -->
+      <section id="scr-013-c04" class="raw-tab-panel" data-raw-panel="commands">
+        <div id="raw-commands-meta" class="mono-sub">台帳ファイル待機中...</div>
+        <div class="table-wrap">
+          <table class="env-table raw-cmd-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>JST時刻</th>
+                <th>カテゴリ</th>
+                <th>状態 / rc / 所要</th>
+                <th>PID</th>
+                <th>実実行コマンド（マスク済み）</th>
+                <th>stdout / stderr</th>
+              </tr>
+            </thead>
+            <tbody id="raw-commands-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- SCR-013-C05: PowerShell・コンソール生出力ターミナル -->
+      <section id="scr-013-c05" class="raw-tab-panel" data-raw-panel="console" hidden>
+        <div class="raw-console-controls">
+          <select id="raw-console-channel" class="glass-select" aria-label="コンソールチャネル絞込">
+            <option value="all">すべてのチャネル</option>
+            <option value="daemon">daemon (デーモン本体)</option>
+            <option value="worker">worker (AIワーカー)</option>
+            <option value="dod">dod (DoD検証)</option>
+            <option value="launcher">launcher (起動ランチャー)</option>
+          </select>
+          <label class="check-row">
+            <input type="checkbox" id="chk-raw-tail-follow" checked />
+            <span>Tail Follow（最新行へ追従）</span>
+          </label>
+          <button type="button" id="btn-raw-copy-console" class="secondary-glass-btn">出力をコピー</button>
+          <span id="raw-console-meta" class="mono-sub">-</span>
+        </div>
+        <pre id="raw-console-pre" class="raw-terminal-pre">コンソール生出力はまだ記録されていません。</pre>
+      </section>
+
+      <!-- SCR-013-C06: Docker諸条件 & 生成AI・Git・GitHub API鮮度インスペクタ -->
+      <div id="scr-013-c06">
+        <section id="raw-panel-docker" class="raw-tab-panel" data-raw-panel="docker" hidden>
+          <div id="raw-docker-view" class="raw-inspector-stack"></div>
+        </section>
+        <section id="raw-panel-ai" class="raw-tab-panel" data-raw-panel="ai" hidden>
+          <div id="raw-ai-view" class="raw-inspector-stack"></div>
+        </section>
+      </div>
+
+      <!-- SCR-013-C07: ホストPC生データインスペクタ -->
+      <section id="scr-013-c07" class="raw-tab-panel" data-raw-panel="host" hidden>
+        <div id="raw-host-scope-banner" class="guidance-banner" hidden></div>
+        <div id="raw-host-view" class="raw-inspector-stack"></div>
+      </section>
     </div>
   </aside>
 

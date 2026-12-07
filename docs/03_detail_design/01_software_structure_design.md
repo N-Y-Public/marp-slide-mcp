@@ -2,9 +2,9 @@
 id: DOC-DD-001
 title: ソフトウェア構造設計書
 doc_type: detail_design
-version: 1.10.0
+version: 1.11.0
 status: Approved
-date: 2026-12-07
+date: 2026-12-08
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -41,6 +41,7 @@ tags:
 | 1.8.0 | 2026-12-02 | PBI-028 | デスクトップアプリ風GUIランチャーおよびGUIデーモン起動・終了制御の追加に伴う MOD-AUT-002 の拡張（Approved） |
 | 1.9.0 | 2026-12-03 | PBI-029 | 7区分コミットタイミング・メッセージ規格およびcommit-msgフック追加に伴う MOD-SKL-001・MOD-AUT-001 の責務拡張 |
 | 1.10.0 | 2026-12-07 | PBI-045 | 循環インポート回避のため共通設定パス安全解決（FN-AUT-111）を MOD-AUT-002（scripts/sandbox_monitor.py）へ配置し MOD-AUT-001 から参照する依存構成へ更新 |
+| 1.11.0 | 2026-12-08 | PBI-046 | 生データリアルタイム監視・真実性検証機能（`FNC-016` / `scripts/raw_telemetry_collector.py` / `SCR-013`）の追加に伴う `MOD-AUT-002` の責務拡張（Approved） |
 
 # 2 モジュール構成
 
@@ -171,11 +172,11 @@ flowchart LR
 ## 2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール
 | 項目 | 内容 |
 | :--- | :--- |
-| 上位ID | `FNC-014` `FNC-015` |
+| 上位ID | `FNC-014` `FNC-015` `FNC-016` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 主要ファイル | `scripts/autonomous_gui_server.py`, `scripts/daemon_process_manager.py`, `scripts/gui_desktop_launcher.py`, `scripts/sandbox_monitor.py`, `scripts/install_desktop_shortcut.ps1`, `scripts/install_desktop_shortcut.sh`, `scripts/launch_gui_desktop.ps1`, `scripts/launch_gui_desktop.vbs`, `scripts/launch_gui_desktop.sh`, `gui/index.html`, `gui/app.js`, `gui/styles.css`, `gui/manifest.json`, `gui/icons/` |
-| 責務 | マルチリポジトリテレメトリ集約、HTTP/SSE APIおよびWeb SPA配信、日報・週報GUI返答と状態即時同期、実行環境3区分・4層脱獄境界検査と自動隔離統制、デスクトップアプリ風ワンクリック起動・ショートカット導入、GUIからのデーモン起動・安全終了・プリフライト診断制御、ならびに共通リポジトリ内設定パス安全解決（`FN-AUT-111`）の提供 |
+| 主要ファイル | `scripts/autonomous_gui_server.py`, `scripts/daemon_process_manager.py`, `scripts/gui_desktop_launcher.py`, `scripts/sandbox_monitor.py`, `scripts/raw_telemetry_collector.py`, `scripts/install_desktop_shortcut.ps1`, `scripts/install_desktop_shortcut.sh`, `scripts/launch_gui_desktop.ps1`, `scripts/launch_gui_desktop.vbs`, `scripts/launch_gui_desktop.sh`, `gui/index.html`, `gui/app.js`, `gui/styles.css`, `gui/manifest.json`, `gui/icons/` |
+| 責務 | マルチリポジトリテレメトリ集約、HTTP/SSE APIおよびWeb SPA配信、日報・週報GUI返答と状態即時同期、実行環境3区分・4層脱獄境界検査と自動隔離統制、デスクトップアプリ風ワンクリック起動・ショートカット導入、GUIからのデーモン起動・安全終了・プリフライト診断制御、共通リポジトリ内設定パス安全解決（`FN-AUT-111`）、ならびに実実行コマンド台帳・生コンソール出力・Docker/AI/Git/GitHub API/ホストPC生データ収集と7軸真実性検証（`PRG-AUT-009` / `SCR-013`）の提供 |
 
 ### 2.9.1 依存関係
 ```mermaid

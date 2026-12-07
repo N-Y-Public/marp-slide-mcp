@@ -2,9 +2,9 @@
 id: DOC-DD-006
 title: データ構造仕様書
 doc_type: detail_design
-version: 1.10.0
+version: 1.11.0
 status: Approved
-date: 2026-12-07
+date: 2026-12-08
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -39,6 +39,7 @@ tags:
 | 1.8.0 | 2026-12-07 | PBI-042 | `DAT-TYP-016-F07`（`allow_host_hybrid_mode`）・`DAT-TYP-018-F07`（`stop_daemon_first`）の追加およびGUIサーバー鮮度状態構造体（`DAT-TYP-019 GuiServerHealthStatus`）の追加（Approved） |
 | 1.9.0 | 2026-12-07 | PBI-043 | `DAT-TYP-013-F13`（`thinking_level`）、`DAT-TYP-016-F06`・`DAT-TYP-017-F07/F08`（プロバイダ別モデル・思考レベルカタログ）、および `DAT-TYP-018-F08/F09`（`model_name`, `thinking_level`）の追加（Approved） |
 | 1.10.0 | 2026-12-07 | PBI-044 | `DAT-TYP-001-F01`（`filenamePrefix`）の値域・書式を日本語識別子互換の安全文字集合へ統一（Approved） |
+| 1.11.0 | 2026-12-08 | PBI-046 | 生データ統合スナップショット構造体（`DAT-TYP-020`）および7軸真実性クロスチェック項目構造体（`DAT-TYP-021`）を追加（Approved） |
 
 # 2 データ構造
 
@@ -397,3 +398,42 @@ tags:
 | `DAT-TYP-019-F07` | 実行環境モード | `execution_mode` | `string` | 5〜20 | `'host-hybrid' \| 'docker-isolated' \| 'cloud'` | `'host-hybrid'` | 必須 |
 | `DAT-TYP-019-F08` | 起動JST時刻 | `started_at_jst` | `string` | 19〜25 | ISO8601 JST文字列 | なし | 必須 |
 | `DAT-TYP-019-F09` | 停止API対応フラグ | `shutdown_supported` | `boolean` | 4〜5 | `true` または `false` | `true` | 必須 |
+
+## 2.20 DAT-TYP-020 RawTelemetrySnapshot
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | なし |
+| 状態 | Approved |
+| 後継ID | なし |
+| 実装上の宣言位置 | `scripts/raw_telemetry_collector.py` |
+
+### 2.20.1 フィールド
+| フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `DAT-TYP-020-F01` | 収集JST時刻 | `collected_at_jst` | `string` | 19〜25 | ISO8601 JST文字列 | なし | 必須 |
+| `DAT-TYP-020-F02` | 実行スコープ | `execution_scope` | `string` | 10〜20 | `'host-windows' \| 'host-linux' \| 'docker-container'` | なし | 必須 |
+| `DAT-TYP-020-F03` | 7軸真実性クロスチェック配列 | `truth_checks` | `TruthVerificationCheckItem[]` | 0〜7 | [[#2.21 DAT-TYP-021 TruthVerificationCheckItem|DAT-TYP-021]] の配列（`CHK-01`〜`CHK-07`） | `[]` | 必須 |
+| `DAT-TYP-020-F04` | 実実行コマンド台帳 | `commands` | `object` | — | `DAT-FIL-010` 準拠 `entries` 配列・総件数・相対パスメタ情報 | `{}` | 任意 |
+| `DAT-TYP-020-F05` | 生コンソール出力 | `console` | `object` | — | `DAT-FIL-011` 準拠 `lines` 配列・チャネル別生テキスト・総行数 | `{}` | 任意 |
+| `DAT-TYP-020-F06` | Docker生ステータス | `docker` | `object` | — | `info`・`ps_a`・`containers`（`top`/`stats`/`inspect` 諸条件・`docker_sock_mounted`）・各 `probe_meta` 証跡 | `{}` | 任意 |
+| `DAT-TYP-020-F07` | 生成AI・Git・GitHub API生ステータス | `ai_and_git` | `object` | — | `config_raw`・`pid_lock`・OS実PIDコマンドライン・`state_freshness`・`git`（`log`/`worktree`/`status`）・`github_api`（実レスポンス時刻/経過秒/TTL/件数/エラー）・各 `probe_meta` | `{}` | 任意 |
+| `DAT-TYP-020-F08` | ホストPC生ステータス | `host` | `object` | — | `execution_scope`・`scope_warning`・CPU/メモリ指標・上位100プロセス・`listen_ports`/`external_connections`・生出力・各 `probe_meta` | `{}` | 任意 |
+
+## 2.21 DAT-TYP-021 TruthVerificationCheckItem
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | なし |
+| 状態 | Approved |
+| 後継ID | なし |
+| 実装上の宣言位置 | `scripts/raw_telemetry_collector.py` |
+
+### 2.21.1 フィールド
+| フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `DAT-TYP-021-F01` | 照合軸ID | `check_id` | `string` | 6 | `'CHK-01'`〜`'CHK-07'` | なし | 必須 |
+| `DAT-TYP-021-F02` | 照合軸名称 | `label` | `string` | 1〜80 | 照合観点の日本語名称 | なし | 必須 |
+| `DAT-TYP-021-F03` | 判定状態 | `status` | `string` | 4〜11 | `'MATCH' \| 'WARN' \| 'MISMATCH' \| 'UNAVAILABLE'` | なし | 必須 |
+| `DAT-TYP-021-F04` | GUI表示側の主張値 | `gui_claim` | `string` | 0〜300 | GUI・設定側の期待または表示値 | `''` | 必須 |
+| `DAT-TYP-021-F05` | 生データの根拠値 | `raw_evidence` | `string` | 0〜300 | OS・Docker・Git・GitHub API・ファイルの実測根拠値 | `''` | 必須 |
+| `DAT-TYP-021-F06` | 判定補足詳細 | `detail` | `string` | 0〜500 | 乖離理由または一致根拠の補足説明 | `''` | 必須 |
+| `DAT-TYP-021-F07` | 遷移先詳細タブID | `target_tab` | `string` | 1〜20 | `'commands' \| 'console' \| 'docker' \| 'ai' \| 'host'` | `'ai'` | 必須 |

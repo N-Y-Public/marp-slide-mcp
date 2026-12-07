@@ -2,9 +2,9 @@
 id: DOC-BD-002
 title: 機能仕様書
 doc_type: basic_design
-version: 1.13.0
+version: 1.14.0
 status: Approved
-date: 2026-12-03
+date: 2026-12-08
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -43,6 +43,7 @@ tags:
 | 1.11.0 | 2026-11-30 | PBI-027 | FNC-014 のApple/Linear風ミニマル計器盤カンバン（3信号計器＋4列カンバン）UX反映（Approved） |
 | 1.12.0 | 2026-12-02 | PBI-028 | 監視GUIデスクトップワンクリック起動およびデーモン起動・終了制御機能（FNC-015）の追加（Approved） |
 | 1.13.0 | 2026-12-03 | PBI-029 | FNC-009への7区分コミットタイミング・メッセージ規格およびcommit-msgフック・24H365D整合の振る舞い反映 |
+| 1.14.0 | 2026-12-08 | PBI-046 | 24H365D運用監視GUI生データリアルタイム監視・真実性検証機能（FNC-016）の追加（Approved） |
 
 # 2 機能仕様
 
@@ -212,6 +213,17 @@ Antigravity向けプラグイン（`.agents/plugins/marp-slide-mcp-tools/`）お
 
 ### 2.15.1 振る舞い
 デスクトップショートカット作成スクリプトによりOSデスクトップへ配置された起動アイコンをクリックすると、クロスプラットフォームランチャー（[[03_external_interface_specification#2.19 EXT-CLI-007 gui_desktop_launcher_and_shortcut|EXT-CLI-007]]）が `GET /healthz` によりGUIサーバーの稼働状態を確認する。未起動の場合はバックグラウンドでGUIサーバーを自動起動して最大30秒間ヘルスチェックを待機し、既に起動済みの場合は二重起動を行わずそのまま接続する。起動後はWeb App Manifest（`gui/manifest.json`）対応のChromeまたはEdgeの `--app` モードウィンドウ（未導入時は既定ブラウザ）で `http://127.0.0.1:8787/` を表示する。監視GUI上のヘッダー状態ピルまたは稼働パイプライン計器カードからデーモン制御ドロワー（[[07_screen_specification#3.12 SCR-012 デーモン起動前プリフライト確認・制御・リアルタイムログドロワー|SCR-012]]）を開くと、事前アカウント検証ゲート状態、実行環境モード（ハイブリッドホスト・Docker隔離・クラウド）、CLIプロバイダ検出結果、および安全上限（PR作成まで・`main` 自動マージなし）がプリフライト診断として提示される。メンテナーが開始ボタンを押下すると `POST /api/v1/daemon/start`（[[03_external_interface_specification#2.20 EXT-AUT-005 daemon_lifecycle_control_api|EXT-AUT-005]]）がホワイトリスト検証済みパラメータのみを用いて `shell=False` でデーモンプロセスを起動し、PID排他ロック（`docs/reports/daemon.pid.json`）を取得してSSEリアルタイム通知とマスク済み最新ログ（最大200行）を更新する。終了ボタン押下時は `POST /api/v1/daemon/stop` が停止シグナルファイルとグレースフル停止シグナルを送信し、進行中処理を破損させず安全終了させる（タイムアウト15秒超過時のみ明示確認付き強制終了を許可する）。また、GUIウィンドウを閉じた場合もバックグラウンドデーモンは稼働を継続し、再度デスクトップアイコンをクリックすることで稼働中ダッシュボードへ即座に再接続できる。
+
+## 2.16 FNC-016 24H365D運用監視GUI生データリアルタイム監視・真実性検証機能
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `REQ-FNC-016` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 概要 | 実実行コマンド台帳・PowerShell/コンソール生出力・Docker仮想環境/実処理/諸条件・生成AI/Git履歴/GitHub API実レスポンス時刻・ホストPCプロセス/通信/負荷の各種生データと7軸真実性クロスチェック結果およびプローブ証跡を読み取り専用で収集・検証する機能 |
+
+### 2.16.1 振る舞い
+メンテナーが通常監視用トップ画面（`SCR-008`）またはドロワー（`SCR-010` / `SCR-012`）から「生データ検証」ボタンを押下して生データ監視ドロワー（[[07_screen_specification#3.13 SCR-013 生データリアルタイム監視・真実性検証ドロワー|SCR-013]]）を開くと、GUIバックエンドがオンデマンドで `GET /api/v1/raw-telemetry`（[[03_external_interface_specification#2.21 EXT-AUT-006 raw_telemetry_monitoring_api|EXT-AUT-006]]）を処理する（ドロワー閉鎖中は重いライブプローブを実行しない）。バックエンドでは、デーモン・ワーカー・DoD・起動ランチャーの実行ごとに追記ローテーションされたコマンド監査台帳（`docs/reports/raw_command_audit.jsonl`、最大500件・出力上限16KB）および生コンソールログ（`docs/reports/raw_console_output.log`、最大1,000行）を読み込むとともに、完全読み取り専用かつ固定コマンド（`shell=False`・5秒タイムアウト）でDocker生ステータス（`info`・`ps -a`・`top`・`stats`・`inspect`）・生成AI/Git生ステータス（`autonomous_config.json`・`daemon.pid.json` とOS実コマンドライン照合・`daemon_state.json` 鮮度・`git log -n 10`・`git worktree list`・GitHub API実レスポンス時刻/キャッシュ鮮度）・ホストPC生ステータス（`execution_scope` 別CPU/メモリ/プロセス上位100件/ネットワーク `LISTEN`・外部 `ESTABLISHED` 分類）を収集する。さらに全プローブへ実行コマンド・JST取得時刻・`rc`・所要ミリ秒・取得状態（`OK`/`UNAVAILABLE`/`TIMEOUT`/`ERROR`）を付与して取得失敗を正常と偽装せず、7軸の真実性クロスチェック（PID実在＆`--simulate-workers`、状態鮮度、モデル・思考レベル3点照合、Docker隔離諸条件、ホスト安全性、直近 `git log` コミット vs カンバン進捗、GitHub API実レスポンス時刻）を算出する。すべての生ログおよびAPI応答からはホスト固有絶対パスとシークレット値を常時マスクする。
 
 # 3 業務フローおよび状態遷移
 

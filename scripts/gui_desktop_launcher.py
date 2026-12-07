@@ -52,6 +52,11 @@ from autonomous_gui_server import (  # noqa: E402
     compute_gui_server_code_signature,
     compute_repo_root_digest,
 )
+# 生データコマンド監査・コンソールログ追記関数をインポートします
+from raw_telemetry_collector import (  # noqa: E402
+    append_raw_command_audit,
+    append_raw_console_line,
+)
 
 
 # @spec FN-AUT-115 INT-AUT-115 getGuiServerHealthInfo
@@ -494,7 +499,31 @@ def ensure_gui_server_running(
             raise ValueError(f"[ERR-VAL-006] 未対応のGUI起動モードです: {mode}")
 
         # GUIサーバーまたはDockerサービスを起動します
-        spawner(cmd_args, **popen_kwargs)
+        proc_spawn = spawner(cmd_args, **popen_kwargs)
+        # ランチャー起動コマンドと出力を監査台帳・コンソール生ログへ記録します
+        try:
+            # 起動プロセスPIDを取得します
+            spawned_pid = getattr(proc_spawn, "pid", None)
+            # コマンド台帳へlauncher_spawnを記録します
+            append_raw_command_audit(
+                repo_root=resolved_root,
+                category="launcher_spawn",
+                command_raw=" ".join(str(x) for x in cmd_args),
+                argv=[str(x) for x in cmd_args],
+                shell_mode=False,
+                pid=int(spawned_pid) if spawned_pid is not None else None,
+                status="COMPLETED",
+                returncode=0,
+            )
+            # launcherチャネルへ起動メッセージを記録します
+            append_raw_console_line(
+                repo_root=resolved_root,
+                line=f"GUIサーバー起動コマンドを実行しました (mode={mode}, pid={spawned_pid})",
+                channel="launcher",
+            )
+        except Exception:
+            # ログ記録失敗でランチャー起動を阻害しないよう保護します
+            pass
 
     # 最大 timeout_seconds 秒間ヘルスチェック通過を待機します
     deadline = time.monotonic() + max(0.5, float(timeout_seconds))

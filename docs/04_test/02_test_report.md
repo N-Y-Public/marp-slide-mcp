@@ -2,9 +2,9 @@
 id: DOC-TST-002
 title: テスト成績書
 doc_type: test
-version: 1.20.0
+version: 1.21.0
 status: Approved
-date: 2026-12-07
+date: 2026-12-08
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -49,14 +49,15 @@ tags:
 | 1.18.0 | 2026-12-07 | PBI-043 | TEST-UT-020、TEST-IT-016、およびTEST-ST-028の実行結果（TRS-UT-020-R01, TRS-IT-016-R01, TRS-ST-028-R01）追加 |
 | 1.19.0 | 2026-12-07 | PBI-044 | TEST-UT-021、TEST-IT-017、およびTEST-ST-029の実行結果（TRS-UT-021-R01, TRS-IT-017-R01, TRS-ST-029-R01）追加 |
 | 1.20.0 | 2026-12-07 | PBI-045 | TEST-UT-022、TEST-IT-018、およびTEST-ST-030の実行結果（TRS-UT-022-R01, TRS-IT-018-R01, TRS-ST-030-R01）追加 |
+| 1.21.0 | 2026-12-08 | PBI-046 | TEST-UT-023、TEST-IT-019、およびTEST-ST-031の実行結果（TRS-UT-023-R01, TRS-IT-019-R01, TRS-ST-031-R01）追加 |
 
 # 2 数値サマリー
 
 ## 2.1 サマリー表
 | 指標 | 計画値 | 実測値 | 判定 |
 | :--- | :--- | :--- | :--- |
-| 総テストケース数 | 70 | 70 | 合格（PASS） |
-| 合格件数 | 70 | 70 | 合格（PASS） |
+| 総テストケース数 | 73 | 73 | 合格（PASS） |
+| 合格件数 | 73 | 73 | 合格（PASS） |
 | 不合格件数 | 0 | 0 | 合格（PASS） |
 | トレーサビリティ断絶件数 | 0 | 0 | 合格（PASS） |
 
@@ -87,6 +88,7 @@ tags:
 | `TRS-UT-020-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-020]] | 2026-12-07 | PASS | 5プロバイダモデルカタログ同期、ホワイトリスト・`ERR-VAL-006` 危険文字拒否（CLI終了コード2含む）、フラグ展開（既定値時空白抑止含む）、およびワーカー・デーモン履歴への `model_name`/`thinking_level` 伝播正常終了（2 passed） | なし |
 | `TRS-UT-021-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-021]] | 2026-12-07 | PASS | `validateSafeIdentifier`（日本語ID互換含む）・`assertPathWithinBase`（脱出symlink・壊れたsymlink拒否含む）・`resolveSafeMarkdownPath`（`ROOT_DIR`内外・拡張子検証）の単体回帰検証正常終了 | なし |
 | `TRS-UT-022-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-022]] | 2026-12-07 | PASS | `resolve_configured_repo_path` 8種不正パス・symlink脱出遮断、`generate_daily_and_weekly_reports` 全4パス境界遮断と相対 `repo_root` 返却、および `execute_master_daemon_cycle` 相対 `repo_root` 正規化比較正常終了（3 passed） | なし |
+| `TRS-UT-023-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-023]] | 2026-12-08 | PASS | シークレット・ホスト絶対パスのマスク、500件/1,000行ローテーション、Dockerプローブ成功・`UNAVAILABLE`/`TIMEOUT` 非偽装、AI/Git/GitHub API/ホストプローブ、および`git log`・GitHub API時刻照合を含む7軸クロスチェック全分岐正常終了（3 passed） | なし |
 | `TRS-IT-001-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-001]] | 2026-11-04 | PASS | MCPツール連携正常終了 | なし |
 | `TRS-IT-002-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-002]] | 2026-11-04 | PASS | エラーコード全網羅・プロセス正常維持 | なし |
 | `TRS-IT-003-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-003]] | 2026-11-04 | PASS | Issueテンプレート構文検証正常終了 | なし |
@@ -105,6 +107,7 @@ tags:
 | `TRS-IT-016-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-016]] | 2026-12-07 | PASS | `validate_daemon_start_params` / `start_managed_daemon`（`shell=False` `--model-name`・`--thinking-level`）、`GET /api/v1/daemon/status?provider=claude-code`（不正400拒否含む）、`GET /api/v1/config` カタログ返却、`PUT /api/v1/config/repositories` 同期・400防御、および `build_dashboard_snapshot` `thinking_level` 出力正常終了（2 passed） | なし |
 | `TRS-IT-017-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-017]] | 2026-12-07 | PASS | 全8 MCPツールハンドラー（`generate_slide_deck`〜`export_to_pptx`）のトラバーサル・排他引数 `[ERR-VAL-001]` 拒否、未存在正規ID通過、およびリポジトリ内正規MarkdownのPDF出力正常終了（`verify_worktree_mcp.js` PASS含む） | なし |
 | `TRS-IT-018-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-018]] | 2026-12-07 | PASS | `autonomous_gui_server` 全入口と `daemon_process_manager` の `ERR-VAL-006`（HTTP 403含む）境界遮断、およびカスタム `output_dir` での生成→GUI閲覧/返答→デーモン指示走査E2E連携正常終了（3 passed） | なし |
+| `TRS-IT-019-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-019]] | 2026-12-08 | PASS | ワーカー/DoD/ランチャー監査台帳・生コンソール出力連動、`get_github_api_telemetry_snapshot` キャッシュ/エラー同期、および `GET /api/v1/raw-telemetry` 401/403/400 `ERR-VAL-006`/200マスク応答正常終了（2 passed） | なし |
 | `TRS-ST-001-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-001]] | 2026-11-04 | PASS | TypeScriptビルドおよびPDF出力正常終了 | なし |
 | `TRS-ST-002-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-002]] | 2026-11-04 | PASS | PPTX変換正常終了（60秒以内） | なし |
 | `TRS-ST-003-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-003]] | 2026-11-04 | PASS | コメント規約・PII・RTM断絶0件 | なし |
@@ -135,6 +138,7 @@ tags:
 | `TRS-ST-028-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-028]] | 2026-12-07 | PASS | `SCR-012-C03`（`daemon-opt-model`, `daemon-opt-thinking`）・`SCR-011-C02`（`cfg-repo-model`, `cfg-repo-thinking`）連動UI、24H365D `dod_commands` 不変性、および全8変更ファイルのQ-09（ホスト絶対パス・ハングル）違反0件検証正常終了（1 passed） | なし |
 | `TRS-ST-029-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-029]] | 2026-12-07 | PASS | 収集済み `[ERR-VAL-001]` エラー応答110件および `src/index.ts`・`tests/verify_mcp_path_traversal.js`・`tests/test_mcp_path_traversal.py` のホスト絶対パス・`ROOT_DIR` 露出・ハングル混入0件検証正常終了（1 passed） | なし |
 | `TRS-ST-030-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-030]] | 2026-12-07 | PASS | 5モジュール循環インポート非発生、SSE `GET /api/v1/events` 不正設定パス時HTTP 403 `ERR-VAL-006` 応答（ホストパス非露出）、および変更全7ファイルのQ-09衛生0件検証正常終了（1 passed） | なし |
+| `TRS-ST-031-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-031]] | 2026-12-08 | PASS | `SCR-013` HTML/JS/CSS全7ブロック（起動導線・全幅切替・閉鎖時自動更新停止・JSONエクスポート）整合、`.gitignore` 除外ルール、および全10新規・変更対象ファイルのQ-09衛生違反0件検証正常終了（1 passed） | なし |
 
 # 4 不具合記録
 

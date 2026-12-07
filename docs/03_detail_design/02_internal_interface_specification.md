@@ -2,9 +2,9 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.15.0
+version: 1.16.0
 status: Approved
-date: 2026-12-07
+date: 2026-12-08
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -45,6 +45,7 @@ tags:
 | 1.13.0 | 2026-12-07 | PBI-043 | INT-AUT-051・INT-AUT-087〜090・INT-AUT-100〜101・INT-AUT-106へのモデル・思考レベル伝播とカタログ配信・ホワイトリスト検証反映、およびINT-AUT-118〜122の追加（Approved） |
 | 1.14.0 | 2026-12-07 | PBI-044 | MCPパストラバーサル防御用内部I/F（INT-SRV-020〜INT-SRV-022）を追加し、INT-SRV-008・INT-SRV-009・INT-SRV-012〜INT-SRV-018のERR-VAL-001例外仕様を更新（Approved） |
 | 1.15.0 | 2026-12-07 | PBI-045 | INT-AUT-111（resolveConfiguredRepoPath）の提供元をMOD-AUT-002（scripts/sandbox_monitor.py、autonomous_daemon.py再エクスポート）へ拡充し、INT-AUT-002・004・005・032・046〜048・051・052・055・089〜091・107の設定パス安全解決・出力先参照統一・正規化比較仕様を更新（Approved） |
+| 1.16.0 | 2026-12-08 | PBI-046 | 生データリアルタイム監視・7軸真実性検証コレクター（`INT-AUT-123`〜`INT-AUT-133`）、GitHub APIテレメトリスナップショット（`INT-AUT-134`）、および `SCR-013` SPA制御関数（`INT-AUT-135`〜`INT-AUT-140`）の内部I/Fを追加（Approved） |
 
 # 2 内部インターフェース
 
@@ -5200,3 +5201,453 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | 空文字・制御文字混入・`ROOT_DIR` 外参照・シンボリックリンク脱出・非Markdown拡張子指定時 | `ERR-VAL-001` |
+
+## 2.199 INT-AUT-123 maskRawTelemetryText
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 生データ文字列からホスト固有絶対パス・認証トークン・環境変数シークレット値を常時マスクする |
+| 提供元 | `MOD-AUT-002` (`scripts/raw_telemetry_collector.py`) |
+| 利用元 | `MOD-AUT-001` `MOD-AUT-002` |
+
+### 2.199.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-123-IN01` | textパラメータ | マスク対象の生テキスト | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.199.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-123-OUT01` | マスク済み文字列 | シークレット・ホスト絶対パスを除去済み文字列 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.199.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 想定外変換例外時 | `ERR-SYS-999` |
+
+## 2.200 INT-AUT-124 runReadonlyProbeCommand
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 固定読み取り専用コマンドを `shell=False`・5秒タイムアウトで実行し、証跡メタデータ付き結果を返す |
+| 提供元 | `MOD-AUT-002` (`scripts/raw_telemetry_collector.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.200.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-124-IN01` | argvおよびオプション | 固定コマンド引数配列、`cwd`、`timeout_sec`（既定5.0）、任意 `runner`、`execution_scope`、`now_jst` | 必須 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020]] |
+
+### 2.200.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-124-OUT01` | プローブ実行結果辞書 | `probe_meta`・`stdout`・`stderr` を含む辞書 | 必須 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020]] |
+
+### 2.200.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| コマンド未導入・タイムアウト・非ゼロ終了時 | `ERR-ENV-004` |
+
+## 2.201 INT-AUT-125 appendRawCommandAudit
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 実実行コマンドの開始/完了イベントをマスク・16KB切詰・500件ローテーション付きでJSONL台帳へ追記する |
+| 提供元 | `MOD-AUT-002` (`scripts/raw_telemetry_collector.py`) |
+| 利用元 | `MOD-AUT-001` `MOD-AUT-002` |
+
+### 2.201.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-125-IN01` | コマンド監査記録項目 | `repo_root`, `category`, `command_raw`, `argv`, `status`, `pid`, `returncode`, `duration_ms`, `stdout_raw`, `stderr_raw` | 必須 | [[05_file_format_specification#2.10 DAT-FIL-010 RawCommandAuditJsonlFile|DAT-FIL-010]] |
+
+### 2.201.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-125-OUT01` | 記録済みレコード辞書 | 連番とマスク済み内容を付与したJSONLレコード辞書 | 必須 | [[05_file_format_specification#2.10 DAT-FIL-010 RawCommandAuditJsonlFile|DAT-FIL-010]] |
+
+### 2.201.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| リポジトリ外パス指定時 | `ERR-VAL-006` |
+
+## 2.202 INT-AUT-126 readRawCommandAudit
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `raw_command_audit.jsonl` から最新件数分の実実行コマンド監査レコードとメタ情報を読み込む |
+| 提供元 | `MOD-AUT-002` (`scripts/raw_telemetry_collector.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.202.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-126-IN01` | 読込パラメータ | `repo_root`、取得上限 `limit`（1〜500、既定100）、任意 `audit_file_path` | 必須 | [[05_file_format_specification#2.10 DAT-FIL-010 RawCommandAuditJsonlFile|DAT-FIL-010]] |
+
+### 2.202.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-126-OUT01` | コマンド台帳構造体 | `entries` 配列・`total_entries`・`rel_path`・ファイル鮮度メタ情報 | 必須 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020-F04]] |
+
+### 2.202.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| リポジトリ外パス指定時 | `ERR-VAL-006` |
+
+## 2.203 INT-AUT-127 appendRawConsoleLine
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | デーモン・ワーカー・DoD・ランチャーの標準出力/エラー出力行をチャネル付きで1,000行上限ログへ追記する |
+| 提供元 | `MOD-AUT-002` (`scripts/raw_telemetry_collector.py`) |
+| 利用元 | `MOD-AUT-001` `MOD-AUT-002` |
+
+### 2.203.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-127-IN01` | 出力行パラメータ | `repo_root`、生出力行 `line`、チャネル `channel`、`max_lines`（既定1000） | 必須 | [[05_file_format_specification#2.11 DAT-FIL-011 RawConsoleOutputLogFile|DAT-FIL-011]] |
+
+### 2.203.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-127-OUT01` | 整形済み追記行 | JST時刻・チャネル・マスク適用済みの1行テキスト | 必須 | [[05_file_format_specification#2.11 DAT-FIL-011 RawConsoleOutputLogFile|DAT-FIL-011]] |
+
+### 2.203.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| リポジトリ外パス指定時 | `ERR-VAL-006` |
+
+## 2.204 INT-AUT-128 readRawConsoleLines
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `raw_console_output.log` からチャネル絞込および行数上限付きでコンソール生出力を読み込む |
+| 提供元 | `MOD-AUT-002` (`scripts/raw_telemetry_collector.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.204.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-128-IN01` | コンソール読込パラメータ | `repo_root`, `limit`（1〜1000、既定200）, `channel`（`'all'` または個別チャネル）, 任意 `log_file_path` | 必須 | [[05_file_format_specification#2.11 DAT-FIL-011 RawConsoleOutputLogFile|DAT-FIL-011]] |
+
+### 2.204.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-128-OUT01` | コンソール出力辞書 | `lines` 配列、`raw_text`、`total_lines`、鮮度メタ情報 | 必須 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020-F05]] |
+
+### 2.204.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| リポジトリ外パス指定時 | `ERR-VAL-006` |
+
+## 2.205 INT-AUT-129 collectDockerRawTelemetry
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | Dockerの稼働環境一覧・実行中処理・セキュリティ諸条件を固定読み取り専用コマンドで収集する |
+| 提供元 | `MOD-AUT-002` (`scripts/raw_telemetry_collector.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.205.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-129-IN01` | Dockerプローブ条件 | `repo_root`、任意 `runner`、`max_containers`（既定10）、`timeout_sec`（既定5.0） | 必須 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020-F06]] |
+
+### 2.205.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-129-OUT01` | Docker生ステータス辞書 | `info`・`ps_a`・各コンテナ `top`/`stats`/`inspect` 諸条件・各 `probe_meta` | 必須 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020-F06]] |
+
+### 2.205.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| Docker未稼働またはタイムアウト時 | `ERR-ENV-004` |
+
+## 2.206 INT-AUT-130 collectAiAndGitRawTelemetry
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 生成AI設定・PID実体コマンドライン・状態鮮度・直近 `git log`・Worktree・GitHub API実レスポンス時刻を収集する |
+| 提供元 | `MOD-AUT-002` (`scripts/raw_telemetry_collector.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.206.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-130-IN01` | AI・Git収集条件 | `repo_root`、`state_json_path`、`runner`、`daemon_status`、`github_api_telemetry`、`command_entries` | 必須 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020-F07]] |
+
+### 2.206.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-130-OUT01` | 生成AI・Git・API生ステータス辞書 | 設定JSON・PID照合・状態鮮度・`git log`・Worktree・GitHub API鮮度・最新ワーカーCLIコマンド | 必須 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020-F07]] |
+
+### 2.206.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 設定パス境界逸脱時 | `ERR-VAL-006` |
+
+## 2.207 INT-AUT-131 collectHostRawTelemetry
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 実行スコープに応じたOS固有の読み取り専用プローブでCPU/メモリ・上位100プロセス・ネットワーク接続を収集する |
+| 提供元 | `MOD-AUT-002` (`scripts/raw_telemetry_collector.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.207.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-131-IN01` | ホストプローブ条件 | `repo_root`、`runner`、`os_name`、`dockerenv_exists`、`max_processes`（既定100）、`timeout_sec` | 必須 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020-F08]] |
+
+### 2.207.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-131-OUT01` | ホストPC生ステータス辞書 | `execution_scope`・CPU/メモリ・プロセス配列・`listen_ports`・`external_connections`・各 `probe_meta` | 必須 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020-F08]] |
+
+### 2.207.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| OSコマンド失敗またはタイムアウト時 | `ERR-ENV-004` |
+
+## 2.208 INT-AUT-132 buildTruthVerificationChecks
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 収集済み全生データから7軸の真実性クロスチェック（`CHK-01`〜`CHK-07`）を算出する |
+| 提供元 | `MOD-AUT-002` (`scripts/raw_telemetry_collector.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.208.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-132-IN01` | 収集済み生データ群 | `docker_data`, `ai_git_data`, `host_data`, `command_data`, `console_data`, `now_jst` | 必須 | [[06_data_structure_specification#2.21 DAT-TYP-021 TruthVerificationCheckItem|DAT-TYP-021]] |
+
+### 2.208.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-132-OUT01` | 7軸クロスチェック配列 | `CHK-01`〜`CHK-07` の判定結果リスト | 必須 | [[06_data_structure_specification#2.21 DAT-TYP-021 TruthVerificationCheckItem|DAT-TYP-021]] |
+
+### 2.208.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 想定外解析エラー時 | `ERR-SYS-999` |
+
+## 2.209 INT-AUT-133 collectRawTelemetrySnapshot
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | クエリ引数を検証し、要求セクションの生データ並列収集と7軸クロスチェック・全体マスクを行って統合スナップショットを返す |
+| 提供元 | `MOD-AUT-002` (`scripts/raw_telemetry_collector.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.209.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-133-IN01` | 収集オーケストレーション引数 | `repo_root`, `sections`, `console_lines`, `command_limit`, `state_json_path`, `runner`, `daemon_status`, `github_api_telemetry` | 必須 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020]] |
+
+### 2.209.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-133-OUT01` | 統合生データスナップショット | `DAT-TYP-020` 準拠の完全マスク済みJSON辞書 | 必須 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020]] |
+
+### 2.209.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 不正セクション名・範囲外件数・設定パス境界逸脱時 | `ERR-VAL-006` |
+
+## 2.210 INT-AUT-134 getGithubApiTelemetrySnapshot
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `_get_cached_github_items` が記録したGitHub REST APIの最終実レスポンスJST時刻・キャッシュ鮮度・件数・エラー有無を返す |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.210.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-134-IN01` | 基準JST時刻 | 経過秒算出用の任意 `now_jst` | 任意 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020-F07]] |
+
+### 2.210.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-134-OUT01` | GitHub API実応答テレメトリ辞書 | 種別・リポジトリ別の取得時刻・経過秒・TTL・ライブ/キャッシュ回数・エラー詳細 | 必須 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020-F07]] |
+
+### 2.210.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| テレメトリ参照時想定外例外 | `ERR-SYS-999` |
+
+## 2.211 INT-AUT-135 openRawTelemetryDrawer
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `SCR-013` ドロワーを開き、指定タブを選択して生データ取得・描画を開始する |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.211.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-135-IN01` | initialTabパラメータ | 初期選択タブID（任意） | 任意 | [[07_screen_specification#3.13 SCR-013 生データリアルタイム監視・真実性検証ドロワー|SCR-013]] |
+
+### 2.211.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-135-OUT01` | ドロワー表示副作用 | `SCR-013` 表示とAPIフェッチ完了 | 必須 | [[07_screen_specification#3.13 SCR-013 生データリアルタイム監視・真実性検証ドロワー|SCR-013]] |
+
+### 2.211.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| API取得失敗時 | `ERR-ENV-004` |
+
+## 2.212 INT-AUT-136 stopRawTelemetryAutoRefresh
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `SCR-013` ドロワー閉鎖または自動更新OFF時に定期ポーリングタイマーを確実に停止する |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.212.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-136-IN01` | 引数なし | 現在のタイマーIDを参照して停止 | 任意 | [[07_screen_specification#3.13 SCR-013 生データリアルタイム監視・真実性検証ドロワー|SCR-013]] |
+
+### 2.212.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-136-OUT01` | タイマー停止副作用 | `rawTelemetryTimerId` を `null` へ初期化 | 必須 | [[07_screen_specification#3.13 SCR-013 生データリアルタイム監視・真実性検証ドロワー|SCR-013]] |
+
+### 2.212.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 想定外DOM例外時 | `ERR-SYS-999` |
+
+## 2.213 INT-AUT-137 loadAndRenderRawTelemetry
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `GET /api/v1/raw-telemetry` を呼び出して取得結果をクライアント状態へ保存し、`SCR-013` 全体を再描画する |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.213.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-137-IN01` | クエリ構築情報 | 選択中行数上限・コマンド件数上限 | 任意 | [[03_external_interface_specification#2.21 EXT-AUT-006 raw_telemetry_monitoring_api|EXT-AUT-006]] |
+
+### 2.213.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-137-OUT01` | 取得・描画Promise | DOM更新完了 | 必須 | [[07_screen_specification#3.13 SCR-013 生データリアルタイム監視・真実性検証ドロワー|SCR-013]] |
+
+### 2.213.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| HTTPエラー応答時 | `ERR-VAL-006` |
+
+## 2.214 INT-AUT-138 renderRawTelemetryView
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 7軸真実性クロスチェックと5領域生データ（検索フィルタ・チャネルフィルタ適用済み）を安全にエスケープ描画する |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.214.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-138-IN01` | dataスナップショット | `DAT-TYP-020` 準拠オブジェクト | 必須 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020]] |
+
+### 2.214.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-138-OUT01` | DOM描画副作用 | `SCR-013-C01`〜`C07` の最新描画 | 必須 | [[07_screen_specification#3.13 SCR-013 生データリアルタイム監視・真実性検証ドロワー|SCR-013]] |
+
+### 2.214.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 対象DOM不在時 | `ERR-NOT-002` |
+
+## 2.215 INT-AUT-139 exportRawTelemetryJson
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 取得済みのマスク済み生データスナップショットJSONをファイルとしてローカルダウンロード保存する |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.215.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-139-IN01` | 引数なし | `appState.rawTelemetry` をシリアライズ出力 | 任意 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020]] |
+
+### 2.215.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-139-OUT01` | JSONダウンロード副作用 | `raw-telemetry-*.json` のダウンロード起動 | 必須 | [[07_screen_specification#3.13 SCR-013 生データリアルタイム監視・真実性検証ドロワー|SCR-013-C01]] |
+
+### 2.215.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| スナップショット未取得時 | `ERR-NOT-002` |
+
+## 2.216 INT-AUT-140 switchRawTelemetryTab
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `SCR-013` 内の5領域タブ（`commands`/`console`/`docker`/`ai`/`host`）を切り替え、必要時に該当パネルへスクロール・再描画する |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.216.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-140-IN01` | tabNameパラメータ | 切替先タブ識別子 | 必須 | [[07_screen_specification#3.13 SCR-013 生データリアルタイム監視・真実性検証ドロワー|SCR-013-C03]] |
+
+### 2.216.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-140-OUT01` | タブ状態更新副作用 | アクティブタブ切替とパネル表示切替 | 必須 | [[07_screen_specification#3.13 SCR-013 生データリアルタイム監視・真実性検証ドロワー|SCR-013-C03]] |
+
+### 2.216.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 未知タブ名指定時 | `ERR-VAL-006` |

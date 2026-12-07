@@ -71,5 +71,7 @@ docs/reports/daemon_state.json
 docs/reports/.tmp_*.json
 docs/reports/daemon.pid.json
 docs/reports/daemon.stop.signal
+docs/reports/raw_command_audit.jsonl
+docs/reports/raw_console_output.log
 docs/reports/pr_drafts/*.md
 !docs/reports/pr_drafts/.gitkeep

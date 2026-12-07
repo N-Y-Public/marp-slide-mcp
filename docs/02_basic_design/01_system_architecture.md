@@ -2,9 +2,9 @@
 id: DOC-BD-001
 title: システム方式設計書
 doc_type: basic_design
-version: 1.8.0
+version: 1.9.0
 status: Approved
-date: 2026-12-02
+date: 2026-12-08
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -39,6 +39,7 @@ tags:
 | 1.6.0 | 2026-11-30 | PBI-027 | ADR-008へのApple/Linear風ミニマル計器盤カンバンUX方式の反映（Approved） |
 | 1.7.0 | 2026-12-01 | PBI-027 | ADR-008へのLiquid Glassデザイン言語およびSIL OFL 1.1商用利用可能日本語フォント（`IBM Plex Sans JP` / `IBM Plex Mono`）選定追記（Approved） |
 | 1.8.0 | 2026-12-02 | PBI-028 | Web App Manifest・OS別ワンクリックランチャーおよびハイブリッドGUI管理デーモン制御方式（ADR-010）の追加（Approved） |
+| 1.9.0 | 2026-12-08 | PBI-046 | 生データリアルタイム監視コレクター（`PRG-AUT-009`）・`GET /api/v1/raw-telemetry`（`EXT-AUT-006`）・真実性検証ドロワー（`SCR-013`）構成の追記（Approved） |
 
 # 2 システム構成
 
@@ -90,12 +91,13 @@ flowchart TB
 ```mermaid
 flowchart TB
     subgraph OPS_USER ["メンテナー操作層 (ブラウザ)"]
-        GUI_UI["運用監視GUI SPA (SCR-008〜SCR-011)"]
+        GUI_UI["運用監視GUI SPA (SCR-008〜SCR-013)"]
     end
 
     subgraph OPS_CTL ["コントロールプレーン層 (MOD-AUT-002)"]
         GUI_SRV["GUI HTTP/SSE サーバー (PRG-AUT-004)"]
         SBX_MON["実行環境・脱獄境界監視 (PRG-AUT-005)"]
+        RAW_TEL["生データ収集・7軸検証 (PRG-AUT-009)"]
     end
 
     subgraph OPS_DAEMON ["自律開発オーケストレーター層 (MOD-AUT-001)"]
@@ -105,7 +107,7 @@ flowchart TB
 
     subgraph OPS_DATA ["永続状態・外部API"]
         STATE_JSON[("daemon_state.json / autonomous_config.json")]
-        REPORTS_FS[("docs/reports/daily, weekly")]
+        REPORTS_FS[("docs/reports/daily, weekly, raw_*")]
         GH_API["GitHub REST API (Issues / PRs)"]
     end
 
@@ -114,10 +116,13 @@ flowchart TB
     GUI_SRV --> REPORTS_FS
     GUI_SRV --> GH_API
     GUI_SRV <--> SBX_MON
+    GUI_SRV --> RAW_TEL
+    RAW_TEL --> REPORTS_FS
     DAEMON --> STATE_JSON
     DAEMON --> REPORT_GEN --> REPORTS_FS
     DAEMON --> GH_API
     DAEMON --> SBX_MON
+    DAEMON --> RAW_TEL
 ```
 
 ## 2.2 実行環境
