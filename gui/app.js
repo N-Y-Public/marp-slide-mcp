@@ -25,6 +25,8 @@ const appState = {
   fallbackTimerId: null,
   // 24H365Dデーモンの最新稼働状態フラグです
   daemonRunning: false,
+  // プロバイダ別の利用可能AIモデル・思考レベルカタログ辞書です
+  providerCatalog: {},
 };
 
 // @spec FN-AUT-063 INT-AUT-063 escapeHtml
@@ -371,8 +373,14 @@ function buildMinimalCardHtml(card) {
   const repoShort = String(card.repo_id || "").split("/").pop() || "repo";
   // 経過時間文字列を整形します
   const elapsedText = card.elapsed_seconds > 0 ? formatDuration(card.elapsed_seconds) : (card.pr_number ? `PR #${card.pr_number}` : "待機中");
+  // 思考レベルが既定以外の場合はモデル名へ括弧書きで付記します
+  const thinkingBadge = card.thinking_level && card.thinking_level !== "default" ? String(card.thinking_level) : "";
+  // モデル名表示文字列を組み立てます
+  const modelDisplay = card.model_name
+    ? (thinkingBadge ? `${card.model_name} (${thinkingBadge})` : String(card.model_name))
+    : (thinkingBadge ? `CLI既定 (${thinkingBadge})` : "");
   // モデル名・ロール文字列を組み立てます
-  const modelText = [card.model_name, card.agent_role].filter(Boolean).join(" · ") || card.current_stage || "open_queue";
+  const modelText = [modelDisplay, card.agent_role].filter(Boolean).join(" · ") || card.current_stage || "open_queue";
   // 進捗率を0〜100に丸めます
   const pct = Math.max(0, Math.min(100, Number(card.progress_percent || 0)));
   // 3行カードを返却します
@@ -773,6 +781,213 @@ async function loadAndRenderEnvironmentsDrawer() {
       : "監査イベントはありません。";
 }
 
+// 思考レベル識別子に対する日本語表示ラベル対応表です
+const THINKING_LEVEL_LABELS = {
+  // 既定値ラベルです
+  default: "既定 (default)",
+  // 低レベルラベルです
+  low: "低 (low)",
+  // 中レベルラベルです
+  medium: "中 (medium)",
+  // 高レベルラベルです
+  high: "高 (high)",
+  // 超高レベルラベルです
+  xhigh: "超高 (xhigh)",
+  // 最大レベルラベルです
+  max: "最大 (max)",
+};
+
+// @spec FN-AUT-121 INT-AUT-121 populateDaemonModelAndThinkingSelectors
+// SCR-012 のモデル選択肢および思考レベル選択肢をプロバイダカタログから連動生成する関数です
+function populateDaemonModelAndThinkingSelectors(provider, preferredModel, preferredThinking) {
+  // モデル選択要素を取得します
+  const modelSelect = document.getElementById("daemon-opt-model");
+  // 思考レベル選択要素を取得します
+  const thinkingSelect = document.getElementById("daemon-opt-thinking");
+  // 対象要素がDOMに存在しない場合は処理を終了します
+  if (!modelSelect || !thinkingSelect) {
+    // 早期リターンします
+    return;
+  }
+  // カタログから対象プロバイダのプロファイルを取得します
+  const catalog = appState.providerCatalog || {};
+  // プロバイダプロファイルを取得します
+  const profile = catalog[provider] || null;
+  // プロバイダに定義されたモデル配列を取得し、未定義時は既定1件へフォールバックします
+  const models =
+    profile && Array.isArray(profile.models) && profile.models.length > 0
+      ? profile.models
+      : [{ id: "", display_name: "CLI既定モデル", thinking_levels: ["default"], default_thinking_level: "default" }];
+
+  // モデルselect要素の子要素を初期化します
+  modelSelect.innerHTML = "";
+  // 各モデル定義からoption要素を生成して追加します
+  models.forEach((m) => {
+    // option要素を生成します
+    const opt = document.createElement("option");
+    // モデルIDを値として設定します
+    opt.value = String(m.id || "");
+    // モデル表示名をテキストとして設定します
+    opt.textContent = String(m.display_name || m.id || "CLI既定モデル");
+    // セレクトボックスへ追加します
+    modelSelect.appendChild(opt);
+  });
+
+  // 優先指定モデルが選択肢に存在するか確認し選択値を決定します
+  const hasPreferredModel =
+    preferredModel !== undefined &&
+    preferredModel !== null &&
+    models.some((m) => String(m.id || "") === String(preferredModel));
+  // プロバイダ既定モデルが選択肢に存在するか確認します
+  const hasProfileDefault =
+    profile &&
+    profile.default_model !== undefined &&
+    models.some((m) => String(m.id || "") === String(profile.default_model || ""));
+  // 適用するモデルID文字列を決定します
+  const resolvedModel = hasPreferredModel
+    ? String(preferredModel)
+    : (hasProfileDefault ? String(profile.default_model || "") : String(models[0].id || ""));
+  // モデルselectの現在値を設定します
+  modelSelect.value = resolvedModel;
+
+  // 選択されたモデルに対応する思考レベル一覧を取得します
+  const matchedModel = models.find((m) => String(m.id || "") === resolvedModel) || models[0];
+  // 許可されている思考レベル配列を確定します
+  const levels =
+    Array.isArray(matchedModel.thinking_levels) && matchedModel.thinking_levels.length > 0
+      ? matchedModel.thinking_levels
+      : ["default"];
+
+  // 思考レベルselect要素の子要素を初期化します
+  thinkingSelect.innerHTML = "";
+  // 許可されている思考レベルごとにoption要素を追加します
+  levels.forEach((lv) => {
+    // レベル識別子を文字列化します
+    const lvKey = String(lv || "default");
+    // option要素を生成します
+    const opt = document.createElement("option");
+    // 識別子を値として設定します
+    opt.value = lvKey;
+    // 表示用日本語ラベルを設定します
+    opt.textContent = THINKING_LEVEL_LABELS[lvKey] || lvKey;
+    // セレクトボックスへ追加します
+    thinkingSelect.appendChild(opt);
+  });
+
+  // 優先指定の思考レベルが許可配列に含まれるか判定します
+  const hasPreferredThinking = preferredThinking && levels.includes(String(preferredThinking));
+  // モデルの既定思考レベルを取得します
+  const modelDefaultThinking = String(matchedModel.default_thinking_level || levels[0]);
+  // 適用する思考レベル値を決定します
+  const resolvedThinking = hasPreferredThinking
+    ? String(preferredThinking)
+    : (levels.includes(modelDefaultThinking) ? modelDefaultThinking : String(levels[0]));
+  // 思考レベルselectの現在値を設定します
+  thinkingSelect.value = resolvedThinking;
+  // 思考レベル選択肢が1種類のみのとき操作不可状態にして固定表示とします
+  thinkingSelect.disabled = levels.length <= 1;
+}
+
+// @spec FN-AUT-122 INT-AUT-122 syncRepoCardModelAndThinkingSelects
+// SCR-011-C02 の個別リポジトリ設定カード内のモデル・思考レベルセレクトを同期更新する関数です
+function syncRepoCardModelAndThinkingSelects(cardEl, preferredModel, preferredThinking) {
+  // カード要素が存在しない場合は終了します
+  if (!cardEl) {
+    // 早期リターンします
+    return;
+  }
+  // カード内のプロバイダselectを取得します
+  const providerEl = cardEl.querySelector(".cfg-repo-provider");
+  // カード内のモデルselectを取得します
+  const modelEl = cardEl.querySelector(".cfg-repo-model");
+  // カード内の思考レベルselectを取得します
+  const thinkingEl = cardEl.querySelector(".cfg-repo-thinking");
+  // いずれかの要素が欠けている場合は処理を終了します
+  if (!providerEl || !modelEl || !thinkingEl) {
+    // 早期リターンします
+    return;
+  }
+  // 現在選択中のプロバイダ識別子を取得します
+  const provider = String(providerEl.value || "antigravity");
+  // カタログ辞書から該当プロバイダのプロファイルを取得します
+  const catalog = appState.providerCatalog || {};
+  // プロファイルを取得します
+  const profile = catalog[provider] || null;
+  // モデル定義配列を解決します
+  const models =
+    profile && Array.isArray(profile.models) && profile.models.length > 0
+      ? profile.models
+      : [{ id: "", display_name: "CLI既定モデル", thinking_levels: ["default"], default_thinking_level: "default" }];
+
+  // モデルselectの子要素を初期化します
+  modelEl.innerHTML = "";
+  // 各モデルoptionを生成します
+  models.forEach((m) => {
+    // option要素を生成します
+    const opt = document.createElement("option");
+    // モデルIDを値へ設定します
+    opt.value = String(m.id || "");
+    // モデル表示名を設定します
+    opt.textContent = String(m.display_name || m.id || "CLI既定モデル");
+    // モデルselectへ追加します
+    modelEl.appendChild(opt);
+  });
+
+  // 優先指定モデルが選択肢に含まれるか確認します
+  const hasPreferredModel =
+    preferredModel !== undefined &&
+    preferredModel !== null &&
+    models.some((m) => String(m.id || "") === String(preferredModel));
+  // プロバイダ既定モデルが選択肢に含まれるか確認します
+  const hasProfileDefault =
+    profile &&
+    profile.default_model !== undefined &&
+    models.some((m) => String(m.id || "") === String(profile.default_model || ""));
+  // 選択モデルIDを確定します
+  const resolvedModel = hasPreferredModel
+    ? String(preferredModel)
+    : (hasProfileDefault ? String(profile.default_model || "") : String(models[0].id || ""));
+  // モデルselectの値を反映します
+  modelEl.value = resolvedModel;
+
+  // 一致モデルの思考レベル一覧を取得します
+  const matchedModel = models.find((m) => String(m.id || "") === resolvedModel) || models[0];
+  // 許可されている思考レベル一覧を確定します
+  const levels =
+    Array.isArray(matchedModel.thinking_levels) && matchedModel.thinking_levels.length > 0
+      ? matchedModel.thinking_levels
+      : ["default"];
+
+  // 思考レベルselectの子要素を初期化します
+  thinkingEl.innerHTML = "";
+  // 各許可レベルをoptionとして追加します
+  levels.forEach((lv) => {
+    // レベル識別子を文字列化します
+    const lvKey = String(lv || "default");
+    // option要素を生成します
+    const opt = document.createElement("option");
+    // 識別子を設定します
+    opt.value = lvKey;
+    // 表示ラベルを設定します
+    opt.textContent = THINKING_LEVEL_LABELS[lvKey] || lvKey;
+    // セレクトへ追加します
+    thinkingEl.appendChild(opt);
+  });
+
+  // 優先指定の思考レベルが有効であれば設定し、無効時はモデル既定を採用します
+  const hasPreferredThinking = preferredThinking && levels.includes(String(preferredThinking));
+  // モデル既定思考レベルを取得します
+  const modelDefaultThinking = String(matchedModel.default_thinking_level || levels[0]);
+  // 適用思考レベルを決定します
+  const resolvedThinking = hasPreferredThinking
+    ? String(preferredThinking)
+    : (levels.includes(modelDefaultThinking) ? modelDefaultThinking : String(levels[0]));
+  // 思考レベルselectの値を反映します
+  thinkingEl.value = resolvedThinking;
+  // 選択肢が1件以下の場合は固定表示として無効化します
+  thinkingEl.disabled = levels.length <= 1;
+}
+
 // @spec FN-AUT-079 INT-AUT-079 loadAndRenderSettingsDrawer
 // SCR-011 運用設定ドロワーを取得・描画する関数です
 async function loadAndRenderSettingsDrawer() {
@@ -780,6 +995,11 @@ async function loadAndRenderSettingsDrawer() {
   const cfg = await apiFetchJson("/api/v1/config");
   // 設定データを保持します
   appState.configData = cfg;
+  // カタログ辞書が返却されていればクライアント状態へ同期します
+  if (cfg && cfg.agent_providers_catalog && typeof cfg.agent_providers_catalog === "object") {
+    // プロバイダ別モデル・思考レベルカタログを更新します
+    appState.providerCatalog = cfg.agent_providers_catalog;
+  }
   // リポジトリ設定カード一覧を描画します
   renderRepoSettingsList(cfg.repositories || []);
 
@@ -826,12 +1046,15 @@ function renderRepoSettingsList(repos) {
       <div class="repo-setting-card" data-repo-idx="${idx}">
         <input type="text" class="glass-input cfg-repo-id" value="${escapeHtml(repo.repo_id)}" placeholder="owner/repo" />
         <input type="number" class="glass-input cfg-repo-conc" min="1" max="20" value="${escapeHtml(repo.max_concurrent_issues)}" title="最大並行Issue数" />
-        <select class="glass-select cfg-repo-provider">
+        <select class="glass-select cfg-repo-provider" aria-label="CLIエージェントプロバイダ">
           <option value="antigravity" ${repo.active_agent_provider === "antigravity" ? "selected" : ""}>antigravity</option>
           <option value="claude-code" ${repo.active_agent_provider === "claude-code" ? "selected" : ""}>claude-code</option>
           <option value="github-copilot" ${repo.active_agent_provider === "github-copilot" ? "selected" : ""}>github-copilot</option>
           <option value="local-llm" ${repo.active_agent_provider === "local-llm" ? "selected" : ""}>local-llm</option>
+          <option value="custom" ${repo.active_agent_provider === "custom" ? "selected" : ""}>custom</option>
         </select>
+        <select class="glass-select cfg-repo-model" aria-label="AIモデル"></select>
+        <select class="glass-select cfg-repo-thinking" aria-label="思考レベル"></select>
         <select class="glass-select cfg-repo-env">
           <option value="local-vm" ${repo.env_policy === "local-vm" ? "selected" : ""}>local-vm</option>
           <option value="local" ${repo.env_policy === "local" ? "selected" : ""}>local</option>
@@ -845,6 +1068,38 @@ function renderRepoSettingsList(repos) {
     `
     )
     .join("");
+
+  // 描画された各カードに対してモデル・思考レベル選択肢を初期化し変更イベントを登録します
+  const cards = Array.from(container.querySelectorAll(".repo-setting-card"));
+  // 各カードを順番に初期化します
+  cards.forEach((card, idx) => {
+    // 元のリポジトリ設定オブジェクトを取得します
+    const repoItem = repos[idx] || {};
+    // モデルおよび思考レベルセレクトへカタログ候補を反映します
+    syncRepoCardModelAndThinkingSelects(card, repoItem.model_name, repoItem.thinking_level);
+    // プロバイダ変更時にモデル・思考レベルを既定値へ連動更新します
+    const providerSel = card.querySelector(".cfg-repo-provider");
+    // モデル変更時に思考レベル候補を再計算します
+    const modelSel = card.querySelector(".cfg-repo-model");
+    // 思考レベルselectを取得します
+    const thinkingSel = card.querySelector(".cfg-repo-thinking");
+    // プロバイダ要素が存在する場合はchangeリスナーを登録します
+    if (providerSel) {
+      // プロバイダ変更時の連動ハンドラです
+      providerSel.addEventListener("change", () => {
+        // 新しいプロバイダの既定モデル・思考レベルへ切り替えます
+        syncRepoCardModelAndThinkingSelects(card, undefined, undefined);
+      });
+    }
+    // モデル要素が存在する場合はchangeリスナーを登録します
+    if (modelSel) {
+      // モデル変更時の連動ハンドラです
+      modelSel.addEventListener("change", () => {
+        // 選択モデルに合わせて思考レベル候補を更新します
+        syncRepoCardModelAndThinkingSelects(card, modelSel.value, thinkingSel ? thinkingSel.value : undefined);
+      });
+    }
+  });
 }
 
 // @spec FN-AUT-081 INT-AUT-081 openDrawer
@@ -1059,6 +1314,38 @@ function initAutonomousOpsGui() {
       loadAndRenderDaemonDrawer().catch(() => {});
     });
   }
+  // SCR-012 CLIプロバイダ変更時にモデル・思考レベル候補とプリフライト診断を即時再取得します
+  const daemonProviderSel = document.getElementById("daemon-opt-provider");
+  // セレクト要素が存在する場合のみイベント登録します
+  if (daemonProviderSel) {
+    // プロバイダ変更時の連動ハンドラを登録します
+    daemonProviderSel.addEventListener("change", (evt) => {
+      // 選択された新プロバイダ識別子を取得します
+      const nextProvider = String(evt.target.value || "antigravity");
+      // 既存カタログからモデル・思考レベルを即時切り替えます
+      populateDaemonModelAndThinkingSelectors(nextProvider, undefined, undefined);
+      // サーバー側のプリフライト診断と最新カタログを非同期再取得します
+      loadAndRenderDaemonDrawer(nextProvider).catch(() => {});
+    });
+  }
+  // SCR-012 AIモデル変更時に思考レベル選択肢をモデル対応範囲へ絞り込みます
+  const daemonModelSel = document.getElementById("daemon-opt-model");
+  // モデルselect要素が存在する場合のみイベント登録します
+  if (daemonModelSel) {
+    // モデル変更時の連動ハンドラを登録します
+    daemonModelSel.addEventListener("change", (evt) => {
+      // 現在のプロバイダ選択値を取得します
+      const curProvider = daemonProviderSel ? String(daemonProviderSel.value || "antigravity") : "antigravity";
+      // 現在の思考レベル要素を取得します
+      const thinkingEl = document.getElementById("daemon-opt-thinking");
+      // 選択モデルに対応する思考レベル一覧へ更新します
+      populateDaemonModelAndThinkingSelectors(
+        curProvider,
+        String(evt.target.value || ""),
+        thinkingEl ? thinkingEl.value : undefined
+      );
+    });
+  }
 
   // ドロワー閉じるボタンおよび背景クリック・Escキーで閉じます
   document.getElementById("drawer-backdrop").addEventListener("click", closeAllDrawers);
@@ -1175,6 +1462,8 @@ function initAutonomousOpsGui() {
       enabled: true,
       max_concurrent_issues: 1,
       active_agent_provider: "antigravity",
+      model_name: "",
+      thinking_level: "default",
       env_policy: "local-vm",
     });
     // リストを再描画します
@@ -1234,13 +1523,22 @@ function collectRepoSettingsFromDom() {
   // 全カード要素を配列化します
   const cards = Array.from(document.querySelectorAll(".repo-setting-card"));
   // 各カードの入力値を抽出してオブジェクト配列へ変換します
-  return cards.map((card) => ({
-    repo_id: card.querySelector(".cfg-repo-id").value.trim(),
-    max_concurrent_issues: Number(card.querySelector(".cfg-repo-conc").value || "1"),
-    active_agent_provider: card.querySelector(".cfg-repo-provider").value,
-    env_policy: card.querySelector(".cfg-repo-env").value,
-    enabled: card.querySelector(".cfg-repo-enabled").checked,
-  }));
+  return cards.map((card) => {
+    // モデルselect要素を取得します
+    const modelSel = card.querySelector(".cfg-repo-model");
+    // 思考レベルselect要素を取得します
+    const thinkingSel = card.querySelector(".cfg-repo-thinking");
+    // 正規化済みリポジトリ設定オブジェクトを返却します
+    return {
+      repo_id: card.querySelector(".cfg-repo-id").value.trim(),
+      max_concurrent_issues: Number(card.querySelector(".cfg-repo-conc").value || "1"),
+      active_agent_provider: card.querySelector(".cfg-repo-provider").value,
+      model_name: modelSel ? modelSel.value : "",
+      thinking_level: thinkingSel ? thinkingSel.value : "default",
+      env_policy: card.querySelector(".cfg-repo-env").value,
+      enabled: card.querySelector(".cfg-repo-enabled").checked,
+    };
+  });
 }
 
 // @spec FN-AUT-099 INT-AUT-099 renderDaemonControlStatus
@@ -1295,12 +1593,25 @@ function renderDaemonControlStatus(daemonStatus) {
 
 // @spec FN-AUT-100 INT-AUT-100 loadAndRenderDaemonDrawer
 // SCR-012 デーモン起動前プリフライト診断・制御フォーム・マスク済みログを描画する関数です
-async function loadAndRenderDaemonDrawer() {
+async function loadAndRenderDaemonDrawer(overrideProvider) {
+  // プレビュー対象プロバイダ指定がある場合はクエリ付きURLを組み立てます
+  const hasOverride = typeof overrideProvider === "string" && overrideProvider.trim().length > 0;
+  // ステータス取得エンドポイントURLを決定します
+  const statusUrl = hasOverride
+    ? `/api/v1/daemon/status?provider=${encodeURIComponent(overrideProvider.trim())}`
+    : "/api/v1/daemon/status";
   // デーモン制御ステータスAPIおよびGUIサーバーヘルス情報を並列取得します
   const [data, healthData] = await Promise.all([
-    apiFetchJson("/api/v1/daemon/status"),
+    apiFetchJson(statusUrl),
     apiFetchJson("/healthz").catch(() => null),
   ]);
+  // プリフライト辞書にモデルカタログが含まれていればクライアント状態へ同期します
+  const preForCatalog = data.preflight || {};
+  // カタログが辞書であれば保持します
+  if (preForCatalog.provider_catalog && typeof preForCatalog.provider_catalog === "object") {
+    // プロバイダ別モデル・思考レベルカタログを更新します
+    appState.providerCatalog = preForCatalog.provider_catalog;
+  }
   // 状態コードを取得します
   const stateCode = String(data.state || "STOPPED");
   // クライアント状態へデーモン稼働有無を反映します
@@ -1404,14 +1715,27 @@ async function loadAndRenderDaemonDrawer() {
 
   // 起動中オプションまたは推奨シミュレーション値をフォームへ反映します
   const opts = data.started_options || {};
-  // 既存オプションにプロバイダがあれば選択します
-  if (opts.agent_provider) {
-    // プロバイダ選択値を更新します
-    document.getElementById("daemon-opt-provider").value = String(opts.agent_provider);
-  } else if (pre.agent_provider) {
-    // プリフライト側のプロバイダを設定します
-    document.getElementById("daemon-opt-provider").value = String(pre.agent_provider);
-  }
+  // プレビュー指定プロバイダ、起動オプション、プリフライト順で有効プロバイダを決定します
+  const overrideVal = typeof overrideProvider === "string" && overrideProvider.trim() ? overrideProvider.trim() : "";
+  // フォームへ適用するプロバイダ名を決定します
+  const selectedProvider = overrideVal || (opts.agent_provider ? String(opts.agent_provider) : String(pre.agent_provider || "antigravity"));
+  // プロバイダ選択値を更新します
+  document.getElementById("daemon-opt-provider").value = selectedProvider;
+  // 現在設定されているリポジトリ既定値を取得します
+  const primaryRepoCfg =
+    (appState.overview && Array.isArray(appState.overview.repositories) && appState.overview.repositories[0]) ||
+    (appState.configData && Array.isArray(appState.configData.repositories) && appState.configData.repositories[0]) ||
+    null;
+  // プロバイダ切替直後はプロバイダ既定を採用し、それ以外は起動オプションまたはリポジトリ設定を優先します
+  const prefModel = overrideVal
+    ? undefined
+    : (opts.model_name !== undefined ? opts.model_name : (primaryRepoCfg && primaryRepoCfg.active_agent_provider === selectedProvider ? primaryRepoCfg.model_name : undefined));
+  // 思考レベル優先値も同様に決定します
+  const prefThinking = overrideVal
+    ? undefined
+    : (opts.thinking_level || (primaryRepoCfg && primaryRepoCfg.active_agent_provider === selectedProvider ? primaryRepoCfg.thinking_level : undefined));
+  // プロバイダに対応するモデルおよび思考レベル選択肢をフォームへ連動反映します
+  populateDaemonModelAndThinkingSelectors(selectedProvider, prefModel, prefThinking);
   // ポーリング間隔が設定されていれば反映します
   if (opts.poll_interval_seconds) {
     // 間隔値を反映します
@@ -1452,6 +1776,8 @@ async function handleDaemonStartSubmit(evt) {
   // フォーム入力値を収集します
   const payload = {
     agent_provider: document.getElementById("daemon-opt-provider").value,
+    model_name: document.getElementById("daemon-opt-model") ? document.getElementById("daemon-opt-model").value : "",
+    thinking_level: document.getElementById("daemon-opt-thinking") ? document.getElementById("daemon-opt-thinking").value : "default",
     poll_interval_seconds: Number(document.getElementById("daemon-opt-poll").value || "30"),
     max_concurrent_issues: Number(document.getElementById("daemon-opt-conc").value || "1"),
     simulate_workers: document.getElementById("daemon-opt-simulate").checked,

@@ -62,12 +62,16 @@ from autonomous_daemon import (  # noqa: E402
     execute_stateless_worker_stage,
     # PBI関連Issue番号抽出関数です
     extract_pbi_issue_numbers,
+    # ワーカーCLI用モデル・思考レベル引数展開関数です
+    build_worker_cli_model_args,
     # GitHub REST APIからのOpen Issue自動取得関数です
     fetch_open_issues_from_github,
     # PRドラフト生成関数です
     generate_pr_draft_file,
     # 組み込みCLIエージェントプロバイダ定義取得関数です
     get_default_agent_providers,
+    # プロバイダ別モデルカタログ取得関数です
+    get_provider_model_catalog,
     # 自律開発設定JSON読み込み関数です
     load_autonomous_config,
     # 汎用CLIエージェント実行ファイル解決関数です
@@ -88,6 +92,8 @@ from autonomous_daemon import (  # noqa: E402
     main as autonomous_daemon_main,
     # 本番モードStage B完了検証関数です
     verify_stage_b_completion,
+    # モデル・思考レベルホワイトリスト検証関数です
+    validate_provider_model_and_thinking,
 )
 # 自律開発オーケストレーターの検査対象関数群をインポートします
 from autonomous_dev_loop import (  # noqa: E402
@@ -2293,6 +2299,253 @@ class TestRealRepoDailyReportScanAndHygieneSystem(unittest.TestCase):
             )
             # ハングル文字が含まれないことを確認します
             self.assertIsNone(hangul_re.search(content), f"Hangul found in {rel_path}")
+
+
+# @test TEST-UT-020
+# モデル・思考レベルカタログ検証・CLI引数展開・デーモン伝播の単体テストクラスです
+class TestModelAndThinkingCatalogAndCliPropagationUnit(unittest.TestCase):
+    # カタログ同期、ホワイトリスト・危険文字検証、およびCLIフラグ展開を検証します
+    def test_catalog_sync_whitelist_validation_and_flag_expansion(self) -> None:
+        # 1. 実リポジトリのJSON定義とget_default_agent_providers()が全プロバイダのモデルカタログを含め一致することを確認します
+        cfg_data = json.loads((REPO_ROOT / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"))
+        # JSON内のプロバイダ辞書を取得します
+        json_providers = cfg_data["daemon"]["agent_providers"]
+        # Python側組み込みプロバイダ辞書と比較します
+        self.assertEqual(json_providers, get_default_agent_providers())
+        # カタログ関数が全5プロバイダを返すことを確認します
+        catalog = get_provider_model_catalog(REPO_ROOT)
+        # 5つの標準プロバイダが含まれることを確認します
+        self.assertEqual(
+            set(catalog.keys()),
+            {"antigravity", "claude-code", "github-copilot", "local-llm", "custom"},
+        )
+
+        # 2. 正常なモデル・思考レベルの組み合わせが検証を通過することを検証します
+        self.assertEqual(
+            validate_provider_model_and_thinking(REPO_ROOT, "antigravity", "gemini-4-neon", "medium"),
+            ("gemini-4-neon", "medium"),
+        )
+        # オーケストレーター名を含むモデルも通過することを確認します
+        self.assertEqual(
+            validate_provider_model_and_thinking(REPO_ROOT, "antigravity", "Orchestrator (Gemini 4 Carbon)", "high"),
+            ("Orchestrator (Gemini 4 Carbon)", "high"),
+        )
+        # Claude Codeのxhighおよびlocal-llm空思考レベルの正規化を確認します
+        self.assertEqual(
+            validate_provider_model_and_thinking(REPO_ROOT, "claude-code", "opus", "xhigh"),
+            ("opus", "xhigh"),
+        )
+        # local-llmの空文字思考レベルがdefaultへ正規化されることを確認します
+        self.assertEqual(
+            validate_provider_model_and_thinking(REPO_ROOT, "local-llm", "qwen2.5-coder", ""),
+            ("qwen2.5-coder", "default"),
+        )
+
+        # 3. 不正モデル、非対応思考レベル、およびシェルメタ文字がERR-VAL-006で拒否されることを検証します
+        bad_cases = [
+            ("antigravity", "unknown-model", "default"),
+            ("github-copilot", "gpt-5", "high"),
+            ("antigravity", "gemini-4-hydrogen", "xhigh"),
+            ("antigravity", "'; rm -rf /", "default"),
+            ("claude-code", "$(whoami)", "low"),
+            ("custom", "", "low;cat"),
+            ("unknown-provider", "", "default"),
+        ]
+        # 各不正入力でValueError送出を確認します
+        for prov, mod_val, think_val in bad_cases:
+            # ERR-VAL-006が送出されることを検証します
+            with self.assertRaises(ValueError) as ctx:
+                # 検証関数を実行します
+                validate_provider_model_and_thinking(REPO_ROOT, prov, mod_val, think_val)
+            # エラーコードが含まれることを確認します
+            self.assertIn("ERR-VAL-006", str(ctx.exception))
+
+        # 4. build_worker_cli_model_argsのフラグ生成と余分な空白ゼロを検証します
+        default_args = build_worker_cli_model_args(REPO_ROOT, "antigravity", "", "default")
+        # 既定値時はモデル・思考フラグとも空文字列であることを確認します
+        self.assertEqual(default_args["model_args"], "")
+        self.assertEqual(default_args["thinking_args"], "")
+        # 指定あり時は先頭スペース付きで--modelおよび--effortが展開されることを確認します
+        neon_args = build_worker_cli_model_args(REPO_ROOT, "antigravity", "gemini-4-neon", "medium")
+        self.assertEqual(neon_args["model_args"], ' --model "gemini-4-neon"')
+        self.assertEqual(neon_args["thinking_args"], ' --effort "medium"')
+        # github-copilotはモデル指定のみ生成し思考フラグが空であることを確認します
+        copilot_args = build_worker_cli_model_args(REPO_ROOT, "github-copilot", "gpt-5", "default")
+        self.assertEqual(copilot_args["model_args"], ' --model "gpt-5"')
+        self.assertEqual(copilot_args["thinking_args"], "")
+        # local-llmは位置引数用モデル名を返すことを確認します
+        local_args = build_worker_cli_model_args(REPO_ROOT, "local-llm", "qwen2.5-coder", "default")
+        self.assertEqual(local_args["local_model_name"], "qwen2.5-coder")
+
+    # execute_stateless_worker_stage・デーモンサイクル・CLI引数の伝播を検証します
+    def test_worker_stage_daemon_cycle_and_cli_model_propagation(self) -> None:
+        # 実行されたコマンド文字列と環境変数を記録するリストです
+        captured_calls = []
+
+        # subprocess.runを代替するモック関数です
+        def _fake_run(cmd, **kwargs):
+            # 呼び出し履歴へコマンドとモデル環境変数を保存します
+            captured_calls.append(
+                {
+                    "cmd": cmd,
+                    "env_model": kwargs["env"].get("AUTONOMOUS_MODEL_NAME"),
+                    "env_thinking": kwargs["env"].get("AUTONOMOUS_THINKING_LEVEL"),
+                }
+            )
+            # 成功終了オブジェクトを生成して返却します
+            res_obj = unittest.mock.MagicMock()
+            # 終了コード0を設定します
+            res_obj.returncode = 0
+            # 標準出力バイト列を設定します
+            res_obj.stdout = b"ok"
+            # 標準エラーバイト列を設定します
+            res_obj.stderr = b""
+            # 返却します
+            return res_obj
+
+        # テスト対象Issueメタデータを準備します（実リポジトリPBIと衝突しない番号を指定します）
+        sample_issue = {"issue_number": 937, "title": "model and thinking selection"}
+        # CLIバイナリ検出関数モックを定義します
+        fake_which = lambda name: f"/usr/local/bin/{name}"
+
+        # subprocess.runを差し替えてワーカーコマンド展開を検証します
+        with patch("autonomous_daemon.subprocess.run", side_effect=_fake_run):
+            # 1. antigravity + gemini-4-carbon + high 指定時に両フラグと環境変数が設定されることを確認します
+            execute_stateless_worker_stage(
+                stage_name="stage_b",
+                issue_info=sample_issue,
+                repo_root=REPO_ROOT,
+                agent_role="ROLE-DEV",
+                pbi_id="PBI-937",
+                agent_provider="antigravity",
+                model_name="gemini-4-carbon",
+                thinking_level="high",
+                allow_builtin_fallback=False,
+                which_fn=fake_which,
+            )
+            # 2. antigravity既定時は不要フラグと余分連続空白が出ないことを確認します
+            execute_stateless_worker_stage(
+                stage_name="stage_a",
+                issue_info=sample_issue,
+                repo_root=REPO_ROOT,
+                agent_role="ROLE-PM",
+                pbi_id="PBI-937",
+                agent_provider="antigravity",
+                model_name="",
+                thinking_level="default",
+                allow_builtin_fallback=False,
+                which_fn=fake_which,
+            )
+            # 3. local-llm + qwen2.5-coder 指定時に run qwen2.5-coder が展開されることを確認します
+            execute_stateless_worker_stage(
+                stage_name="stage_a",
+                issue_info=sample_issue,
+                repo_root=REPO_ROOT,
+                agent_role="ROLE-PM",
+                pbi_id="PBI-937",
+                agent_provider="local-llm",
+                model_name="qwen2.5-coder",
+                thinking_level="default",
+                allow_builtin_fallback=False,
+                which_fn=fake_which,
+            )
+
+        # 1件目の展開コマンドと環境変数を検証します
+        self.assertIn('--model "gemini-4-carbon" --effort "high"', captured_calls[0]["cmd"])
+        self.assertEqual(captured_calls[0]["env_model"], "gemini-4-carbon")
+        self.assertEqual(captured_calls[0]["env_thinking"], "high")
+        # 2件目の既定展開に余分スペース・フラグが含まれないことを確認します
+        self.assertNotIn("--model", captured_calls[1]["cmd"])
+        self.assertNotIn("--effort", captured_calls[1]["cmd"])
+        self.assertIn('agy" --dangerously-skip-permissions', captured_calls[1]["cmd"])
+        # 3件目のローカルLLMモデル展開を確認します
+        self.assertIn('run qwen2.5-coder ', captured_calls[2]["cmd"])
+
+        # 4. デーモン1サイクルおよびCLIエントリポイントでのテレメトリ記録・不正値遮断を検証します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートを作成します
+            tmp_root = Path(tmp_dir)
+            # 最小テンプレートとディレクトリを作成します
+            (tmp_root / "docs" / "backlog" / "todo").mkdir(parents=True, exist_ok=True)
+            (tmp_root / "docs" / "templates").mkdir(parents=True, exist_ok=True)
+            # レポートおよびPR生成用テンプレートを実リポジトリから複製します
+            for tpl_name in ("tpl_96_daily_report.md", "tpl_97_weekly_report.md", "tpl_99_pr_template.md"):
+                # テンプレートファイルが存在すれば一時ワークスペースへコピーします
+                if (REPO_ROOT / "docs" / "templates" / tpl_name).is_file():
+                    # UTF-8で複製します
+                    (tmp_root / "docs" / "templates" / tpl_name).write_text(
+                        (REPO_ROOT / "docs" / "templates" / tpl_name).read_text(encoding="utf-8"),
+                        encoding="utf-8",
+                    )
+            # 状態JSON保存先パスを決定します
+            state_path = tmp_root / "docs" / "reports" / "daemon_state.json"
+            # チェックポイント途中のセッションを捕捉するリストです
+            seen_sessions = []
+
+            # 工程実行に合わせて状態を検査するワーカーランナーです
+            def _inspecting_runner(stage_name, issue_info, r_root, role, pbi_p):
+                # ディスク上のチェックポイント状態を読み取ります
+                if state_path.is_file():
+                    # JSON読み込みを行います
+                    snap = json.loads(state_path.read_text(encoding="utf-8"))
+                    # active_sessionsを複製記録します
+                    seen_sessions.extend(snap.get("active_sessions", []))
+                # 擬似Stage A PBIを作成します
+                target_pbi = r_root / "docs" / "backlog" / "todo" / "PBI-037_test.md"
+                # Stage A時のみ最小PBIファイルを生成します
+                if stage_name == "stage_a" and not target_pbi.is_file():
+                    # 有効PBI本文を書き込みます
+                    target_pbi.write_text(
+                        "---\npbi_id: \"PBI-037\"\ntitle: \"test\"\ntype: \"feature\"\nstatus: \"todo\"\npriority: \"high\"\nrelated_issue_numbers: [37]\n---\n\n# [PBI-037] test\n\n> 関連 GitHub Issue: [#37](https://github.com/N-Y-Public/marp-slide-mcp/issues/37)\n\n## 1. ユーザーストーリー / 背景 (Why & Who)\n- UI\n\n## 2. スコープと仕様概要 (What)\n### 2.1 やること (In Scope)\n- a\n### 2.2 やらないこと (Out of Scope)\n- b\n## 3. 受け入れ基準 (Acceptance Criteria)\n- [ ] **AC-1:** Given x, When y, Then z\n\n## 4. 影響範囲・技術的メモ (Impact & Notes)\n- m\n\n## 5. 実行ログ・トレーサビリティ記録 (AI記入欄)\n- log\n",
+                        encoding="utf-8",
+                    )
+                # 正常終了辞書を返却します
+                return {"returncode": 0, "pbi_path": str(target_pbi)}
+
+            # デーモンをモデル・思考レベル指定で1サイクル実行します
+            cycle_summary = run_master_orchestrator_daemon(
+                repo_root=tmp_root,
+                issues=[{"number": 37, "title": "test", "labels": ["enhancement"]}],
+                state_json_path=state_path,
+                max_iterations=1,
+                agent_provider="claude-code",
+                model_name="sonnet",
+                thinking_level="xhigh",
+                worker_runner=_inspecting_runner,
+                dod_checker=lambda _r, _i: (True, "ok"),
+                verbose=False,
+            )
+            # worker_historyにモデル名と思考レベルが記録されたことを確認します
+            hist_entries = cycle_summary["state"]["worker_history"]
+            # 全履歴がclaude-code / sonnet / xhighを記録していることを確認します
+            self.assertGreaterEqual(len(hist_entries), 3)
+            self.assertEqual(hist_entries[0]["agent_provider"], "claude-code")
+            self.assertEqual(hist_entries[0]["model_name"], "sonnet")
+            self.assertEqual(hist_entries[0]["thinking_level"], "xhigh")
+            # active_sessionsチェックポイントにもthinking_levelが含まれたことを確認します
+            self.assertTrue(any(s.get("thinking_level") == "xhigh" and s.get("model_name") == "sonnet" for s in seen_sessions))
+
+            # CLI main() に未許可モデルを渡した場合は終了コード2で拒否されることを確認します
+            err_buf = io.StringIO()
+            # stderrを差し替えてCLIを実行します
+            with contextlib.redirect_stderr(err_buf):
+                # 不正モデルでmain()を実行します
+                rc = autonomous_daemon_main(
+                    [
+                        "--repo-root",
+                        str(tmp_root),
+                        "--once",
+                        "--no-github-fetch",
+                        "--agent-provider",
+                        "antigravity",
+                        "--model-name",
+                        "forbidden-model",
+                        "--quiet",
+                    ]
+                )
+            # 終了コード2とERR-VAL-006メッセージを確認します
+            self.assertEqual(rc, 2)
+            self.assertIn("ERR-VAL-006", err_buf.getvalue())
 
 
 # テストスクリプト直接実行時のエントリポイントです

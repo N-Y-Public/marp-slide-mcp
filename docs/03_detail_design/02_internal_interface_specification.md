@@ -2,7 +2,7 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.12.0
+version: 1.13.0
 status: Approved
 date: 2026-12-07
 author: N-Y-Public
@@ -42,6 +42,7 @@ tags:
 | 1.10.0 | 2026-12-05 | PBI-033 | リポジトリ相対設定パス安全解決I/F（INT-AUT-111）を追加し、INT-AUT-009・INT-AUT-034・INT-AUT-035の設定ファイル基準パス解決およびパストラバーサル遮断仕様を更新（Approved） |
 | 1.11.0 | 2026-12-06 | PBI-041 | INT-AUT-011（applyMaintainerFeedback）のテンプレート例示・プレースホルダ除外仕様およびINT-AUT-046（parseReportFile）の引用除外・確定仮定ID判定仕様を明文化（Approved） |
 | 1.12.0 | 2026-12-07 | PBI-042 | INT-AUT-043・INT-AUT-061のWindows一時ロック競合リトライ、INT-AUT-094・INT-AUT-098の鮮度検知・停止再起動、INT-AUT-109・INT-AUT-110のhost-hybrid判定堅牢化、およびINT-AUT-112〜117の追加（Approved） |
+| 1.13.0 | 2026-12-07 | PBI-043 | INT-AUT-051・INT-AUT-087〜090・INT-AUT-100〜101・INT-AUT-106へのモデル・思考レベル伝播とカタログ配信・ホワイトリスト検証反映、およびINT-AUT-118〜122の追加（Approved） |
 
 # 2 内部インターフェース
 
@@ -3227,7 +3228,7 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | リポジトリ設定配列（PUT /api/v1/config/repositories）を検証・保存する補助関数です |
+| 目的 | リポジトリ設定配列（PUT /api/v1/config/repositories）の `model_name`・`thinking_level` カタログホワイトリスト検証（省略時はプロバイダ既定へ正規化）を含めて検証・保存する補助関数です |
 | 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
 | 利用元 | `MOD-AUT-002` |
 
@@ -4186,7 +4187,7 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | デーモン起動リクエストの入力パラメータをホワイトリスト方式で厳格検証し、シェルメタ文字や未登録プロバイダを拒否する |
+| 目的 | デーモン起動リクエストの入力パラメータ（`agent_provider`, `model_name`, `thinking_level` 含む）をカタログホワイトリスト方式で厳格検証し、シェルメタ文字・クォート・未登録値を拒否する |
 | 提供元 | `MOD-AUT-002` (`scripts/daemon_process_manager.py`) |
 | 利用元 | `MOD-AUT-002` |
 
@@ -4212,7 +4213,7 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | 実行環境モード、CLIプロバイダ検出可否、事前アカウント検証、Docker DoDブリッジ状態、および安全上限を集約したプリフライト診断を構築する |
+| 目的 | 実行環境モード、CLIプロバイダ検出可否、プロバイダ別モデル・思考レベルカタログ（`provider_catalog`）、事前アカウント検証、Docker DoDブリッジ状態、および安全上限を集約したプリフライト診断を構築する |
 | 提供元 | `MOD-AUT-002` (`scripts/daemon_process_manager.py`) |
 | 利用元 | `MOD-AUT-002` |
 
@@ -4238,7 +4239,7 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | PID排他ロックファイルおよび管理プロセス生存確認を統合し、現在のデーモン稼働状態とマスク済み最新ログを返却する |
+| 目的 | PID排他ロックファイルおよび管理プロセス生存確認を統合し、任意指定プロバイダのプリフライト診断を含む現在のデーモン稼働状態とマスク済み最新ログを返却する |
 | 提供元 | `MOD-AUT-002` (`scripts/daemon_process_manager.py`) |
 | 利用元 | `MOD-AUT-002` |
 
@@ -4263,7 +4264,7 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | 二重起動を排他防止した上で検証済み引数によりデーモンを `shell=False` で起動し、PIDロックファイル保存および標準出力ログ収集を開始する |
+| 目的 | 二重起動を排他防止した上で検証済み引数（`--model-name`, `--thinking-level` 含む）によりデーモンを `shell=False` で起動し、PIDロックファイル保存および標準出力ログ収集を開始する |
 | 提供元 | `MOD-AUT-002` (`scripts/daemon_process_manager.py`) |
 | 利用元 | `MOD-AUT-002` |
 
@@ -4515,7 +4516,7 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | `GET /api/v1/daemon/status` を呼び出し、SCR-012のプリフライト診断、起動フォーム、ボタン活性制御、およびマスク済みログを描画する |
+| 目的 | `GET /api/v1/daemon/status`（任意 `?provider=` クエリ含む）を呼び出し、SCR-012のプリフライト診断、起動フォーム（プロバイダ連動モデル・思考レベル含む）、ボタン活性制御、およびマスク済みログを描画する |
 | 提供元 | `MOD-AUT-002` (`gui/app.js`) |
 | 利用元 | `MOD-AUT-002` |
 
@@ -4540,7 +4541,7 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | SCR-012のフォーム入力を収集して `POST /api/v1/daemon/start` へ送信し、起動結果とスナップショットを即時反映する |
+| 目的 | SCR-012のフォーム入力（`agent_provider`, `model_name`, `thinking_level` 含む）を収集して `POST /api/v1/daemon/start` へ送信し、起動結果とスナップショットを即時反映する |
 | 提供元 | `MOD-AUT-002` (`gui/app.js`) |
 | 利用元 | `MOD-AUT-002` |
 
@@ -4679,7 +4680,7 @@ tags:
 | :--- | :--- | :--- | :--- | :--- |
 | `INT-AUT-106-IN01` | curr_stateパラメータ | 現在のデーモン状態辞書 | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
 | `INT-AUT-106-IN02` | state_json_pathパラメータ | 永続化先 `daemon_state.json` パス（未指定時はメモリ更新のみ） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
-| `INT-AUT-106-IN03` | セッション遷移メタデータ群 | `repo_id`, `issue_number`, `current_stage`, `stage_status`, `agent_role`, `agent_provider`, `model_name`, `env_type`, `started_at_jst`, `clear_issue`, 任意 `pid`（未指定時は `os.getpid()`） | 必須 | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012]] |
+| `INT-AUT-106-IN03` | セッション遷移メタデータ群 | `repo_id`, `issue_number`, `current_stage`, `stage_status`, `agent_role`, `agent_provider`, `model_name`, `thinking_level`, `env_type`, `started_at_jst`, `clear_issue`, 任意 `pid`（未指定時は `os.getpid()`） | 必須 | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012]] |
 
 ### 2.179.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
@@ -4975,3 +4976,131 @@ tags:
 | :--- | :--- |
 | デーモン稼働中未確認時 | `ERR-VAL-007` |
 | API通信または権限エラー時 | `ERR-VAL-006` |
+
+## 2.191 INT-AUT-118 getProviderModelCatalog
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 既定プロバイダ定義と `scripts/autonomous_config.json` を統合し、全プロバイダのモデル・思考レベルカタログとフラグテンプレートを正規化して返却する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001`, `MOD-AUT-002` |
+
+### 2.191.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-118-IN01` | repo_rootパラメータ | リポジトリルートパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.191.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-118-OUT01` | プロバイダカタログ辞書 | プロバイダIDをキーとするモデル一覧・思考レベル・フラグ書式辞書 | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile|DAT-FIL-005-F04]] |
+
+### 2.191.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 設定ファイル読込またはJSON解析異常時 | `ERR-SYS-999` |
+
+## 2.192 INT-AUT-119 validateProviderModelAndThinking
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 指定されたプロバイダ・モデル名・思考レベルをカタログホワイトリストと危険文字正規表現で厳格検証し、既定値補完済みの正規化辞書を返却する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001`, `MOD-AUT-002` |
+
+### 2.192.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-119-IN01` | repo_rootおよびプロバイダ指定 | `repo_root` および `agent_provider` | 必須 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018-F01]] |
+| `INT-AUT-119-IN02` | モデル名と思考レベル | 任意の `model_name` および `thinking_level` | 任意 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
+
+### 2.192.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-119-OUT01` | 正規化済みモデル・思考辞書 | `agent_provider`, `model_name`, `model_display_name`, `thinking_level` を含む辞書 | 必須 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
+
+### 2.192.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 未登録プロバイダ・未登録モデル・非対応思考レベル・メタ文字/クォート混入時 | `ERR-VAL-006` |
+
+## 2.193 INT-AUT-120 buildWorkerCliModelArgs
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | カタログ検証済みのモデル名・思考レベルからプロバイダ別のCLIフラグ文字列（`model_args`, `thinking_args`, `local_model_name`）を構築する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.193.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-120-IN01` | repo_rootおよびプロバイダ指定 | `repo_root` および `agent_provider` | 必須 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018-F01]] |
+| `INT-AUT-120-IN02` | モデル名と思考レベル | 任意の `model_name` および `thinking_level` | 任意 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
+
+### 2.193.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-120-OUT01` | CLI展開引数辞書 | `model_args`, `thinking_args`, `local_model_name`, `model_name`, `thinking_level`, `model_display_name` 辞書 | 必須 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
+
+### 2.193.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| カタログ検証失敗・メタ文字検知時 | `ERR-VAL-006` |
+
+## 2.194 INT-AUT-121 populateDaemonModelAndThinkingSelectors
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | SCR-012-C03 の `#daemon-opt-model` および `#daemon-opt-thinking` の選択肢をプロバイダカタログに連動して動的再構築し、非対応プロバイダ時は思考レベルを既定固定化する |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.194.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-121-IN01` | providerIdパラメータ | 選択中プロバイダID | 必須 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018-F01]] |
+| `INT-AUT-121-IN02` | selectedModelThinkingパラメータ | 初期選択する `selectedModel` および `selectedThinking` | 任意 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
+
+### 2.194.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-121-OUT01` | DOM選択状態更新結果 | `#daemon-opt-model` と `#daemon-opt-thinking` のDOM更新副作用 | 必須 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
+
+### 2.194.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 対象セレクトDOM要素未存在時 | `ERR-NOT-002` |
+
+## 2.195 INT-AUT-122 syncRepoCardModelAndThinkingSelects
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | SCR-011-C02 のリポジトリ設定カード内のモデル・思考レベル選択肢を選択プロバイダおよびモデルへ動的連動させる |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.195.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-122-IN01` | cardElおよび選択値 | リポジトリ設定カードDOM要素、任意の `selectedModel`・`selectedThinking` | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016-F06]] |
+
+### 2.195.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-122-OUT01` | カードDOM更新結果 | `.cfg-repo-model` と `.cfg-repo-thinking` のDOM更新副作用 | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016-F06]] |
+
+### 2.195.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| カード内セレクト要素未存在時 | `ERR-NOT-002` |

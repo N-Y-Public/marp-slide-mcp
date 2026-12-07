@@ -47,12 +47,14 @@ from typing import Any, Callable, Deque, Dict, List, Optional
 # 同一スクリプトディレクトリをモジュール検索パスへ追加します
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-# 既存デーモンの設定読込・CLI検出・トークン解決関数をインポートします
+# 既存デーモンの設定読込・CLI検出・モデル検証・トークン解決関数をインポートします
 from autonomous_daemon import (  # noqa: E402
     _resolve_github_token,
+    get_provider_model_catalog,
     is_running_in_container,
     load_autonomous_config,
     resolve_agent_cli_executable,
+    validate_provider_model_and_thinking,
 )
 # 既存環境監視・サニタイズ・原子的JSON書込関数をインポートします
 from sandbox_monitor import (  # noqa: E402
@@ -210,6 +212,8 @@ def validate_daemon_start_params(
     # 許可されるトップレベルキーのホワイトリスト集合を定義します
     allowed_keys = {
         "agent_provider",
+        "model_name",
+        "thinking_level",
         "poll_interval_seconds",
         "max_concurrent_issues",
         "simulate_workers",
@@ -246,10 +250,30 @@ def validate_daemon_start_params(
         raise ValueError("[ERR-VAL-006] agent_provider は文字列で指定してください。")
     # 空白除去後のプロバイダ名を取得します
     provider = raw_provider.strip()
-    # シェルメタ文字または未登録プロバイダ名の場合は拒否します
+    # ホワイトリストに存在するか検証し、問題があればエラーを送出します
     if not provider or UNSAFE_SHELL_RE.search(provider) or provider not in valid_providers:
         # プロバイダ検証エラーを送出します
         raise ValueError(f"[ERR-VAL-006] 未登録または不正な agent_provider です: {mask_sensitive_text(provider)}")
+
+    # 任意指定されたAIモデル名を取得します
+    raw_model = params.get("model_name")
+    # None 以外の値で文字列型でない場合はエラーとします
+    if raw_model is not None and not isinstance(raw_model, str):
+        # 型違反エラーを送出します
+        raise ValueError("[ERR-VAL-006] model_name は文字列で指定してください。")
+    # 任意指定された思考レベルを取得します
+    raw_thinking = params.get("thinking_level")
+    # None 以外の値で文字列型でない場合はエラーとします
+    if raw_thinking is not None and not isinstance(raw_thinking, str):
+        # 型違反エラーを送出します
+        raise ValueError("[ERR-VAL-006] thinking_level は文字列で指定してください。")
+    # カタログホワイトリストおよび危険文字非混入を検証し正規化済み値を確定します
+    validated_model, validated_thinking = validate_provider_model_and_thinking(
+        repo_root=repo_root,
+        agent_provider=provider,
+        model_name=raw_model,
+        thinking_level=raw_thinking,
+    )
 
     # ポーリング間隔秒数を取得して範囲検査（5〜3600秒）を行います
     raw_poll = params.get("poll_interval_seconds", daemon_cfg.get("poll_interval_seconds", 30))
@@ -312,6 +336,8 @@ def validate_daemon_start_params(
     # ホワイトリスト検証通過済みの正規化オプション辞書を返却します
     return {
         "agent_provider": provider,
+        "model_name": validated_model,
+        "thinking_level": validated_thinking,
         "poll_interval_seconds": int(poll_sec) if poll_sec.is_integer() else round(poll_sec, 1),
         "max_concurrent_issues": max_conc,
         "simulate_workers": raw_sim,
@@ -391,6 +417,7 @@ def build_daemon_preflight_report(
                 "expected_github_login": str(id_gate.get("expected_github_login", "N-Y-Public")),
                 "expected_github_id": int(id_gate.get("expected_github_id", 330902043)),
             },
+            "provider_catalog": get_provider_model_catalog(repo_root),
             "safety_boundary": "PRドラフト・PR作成まで自動実行（mainブランチへの自動マージ・Force Pushは行いません）",
         }
     )
@@ -432,6 +459,7 @@ def get_daemon_runtime_status(
     state_json_path: Optional[Path] = None,
     which_fn: Optional[Callable[[str], Optional[str]]] = None,
     now_jst: Optional[datetime] = None,
+    agent_provider: Optional[str] = None,
 ) -> Dict[str, Any]:
     # 基準となる現在JST日時を決定します
     current_dt = now_jst or datetime.now(JST)
@@ -543,8 +571,21 @@ def get_daemon_runtime_status(
         # 現在のログバッファのスナップショットを取得します
         logs_copy = list(_REGISTRY.log_buffer)
 
-    # 選択中プロバイダに対するプリフライト診断を構築します
-    selected_provider = started_opts.get("agent_provider") if started_opts else None
+    # 選択中プロバイダに対するプリフライト診断を構築します（引数指定時はホワイトリスト検証を行います）
+    if agent_provider is not None and str(agent_provider).strip():
+        # 前後空白を除去したプロバイダ識別子を取得します
+        requested_provider = str(agent_provider).strip()
+        # 登録済みプロバイダカタログを取得します
+        catalog = get_provider_model_catalog(repo_root)
+        # シェルメタ文字または未登録プロバイダ名の場合は入力検証エラーを送出します
+        if UNSAFE_SHELL_RE.search(requested_provider) or requested_provider not in catalog:
+            # 入力検証エラーを送出します
+            raise ValueError(f"[ERR-VAL-006] 未登録または不正な agent_provider です: {mask_sensitive_text(requested_provider)}")
+        # 検証済みの要求プロバイダを採用します
+        selected_provider: Optional[str] = requested_provider
+    else:
+        # 稼働中起動オプションのプロバイダを参照します
+        selected_provider = started_opts.get("agent_provider") if started_opts else None
     # プリフライト診断レポートを生成します
     preflight = build_daemon_preflight_report(
         repo_root=repo_root,
@@ -629,6 +670,14 @@ def start_managed_daemon(
             "--github-repo",
             str(validated["github_repo"]),
         ]
+        # 検証済みモデル名が非空の場合は --model-name 引数をリスト要素として追加します
+        if validated["model_name"]:
+            # モデル名引数を追加します
+            cmd_args.extend(["--model-name", str(validated["model_name"])])
+        # 検証済み思考レベルが指定されている場合は --thinking-level 引数をリスト要素として追加します
+        if validated["thinking_level"]:
+            # 思考レベル引数を追加します
+            cmd_args.extend(["--thinking-level", str(validated["thinking_level"])])
         # シミュレーション試験モードが有効な場合はフラグを追加します
         if validated["simulate_workers"]:
             # シミュレーションフラグを追加します
@@ -710,7 +759,7 @@ def start_managed_daemon(
         )
         # GUI起点の起動ログをリングバッファへ記録します
         append_daemon_log_line(
-            f"[GUI-DAEMON] デーモンを起動しました (pid={int(proc.pid)}, provider={validated['agent_provider']}, mode={_REGISTRY.execution_mode}, simulate={validated['simulate_workers']})",
+            f"[GUI-DAEMON] デーモンを起動しました (pid={int(proc.pid)}, provider={validated['agent_provider']}, model={validated['model_name'] or '(CLI既定)'}, thinking={validated['thinking_level']}, mode={_REGISTRY.execution_mode}, simulate={validated['simulate_workers']})",
             now_jst=started_dt,
         )
 

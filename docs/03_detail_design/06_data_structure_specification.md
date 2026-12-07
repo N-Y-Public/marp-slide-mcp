@@ -2,7 +2,7 @@
 id: DOC-DD-006
 title: データ構造仕様書
 doc_type: detail_design
-version: 1.8.0
+version: 1.9.0
 status: Approved
 date: 2026-12-07
 author: N-Y-Public
@@ -37,6 +37,7 @@ tags:
 | 1.6.0 | 2026-12-02 | PBI-028 | GUIデーモン制御状態（DAT-TYP-017）および起動・停止リクエスト（DAT-TYP-018）の追加（Approved） |
 | 1.7.0 | 2026-12-05 | PBI-031 | `DAT-TYP-012-F06`（`sandbox_summary.quarantined_count`）および `DAT-TYP-015-F10`（`auto_quarantine_on_escape=false` 時挙動・セッション任意 `pid`）の更新（Approved） |
 | 1.8.0 | 2026-12-07 | PBI-042 | `DAT-TYP-016-F07`（`allow_host_hybrid_mode`）・`DAT-TYP-018-F07`（`stop_daemon_first`）の追加およびGUIサーバー鮮度状態構造体（`DAT-TYP-019 GuiServerHealthStatus`）の追加（Approved） |
+| 1.9.0 | 2026-12-07 | PBI-043 | `DAT-TYP-013-F13`（`thinking_level`）、`DAT-TYP-016-F06`・`DAT-TYP-017-F07/F08`（プロバイダ別モデル・思考レベルカタログ）、および `DAT-TYP-018-F08/F09`（`model_name`, `thinking_level`）の追加（Approved） |
 
 # 2 データ構造
 
@@ -267,8 +268,9 @@ tags:
 | `DAT-TYP-013-F08` | 工程ステータス | `stage_status` | `string` | 2〜20 | `'waiting' \| 'running' \| 'reviewing' \| 'passed' \| 'escalated' \| 'failed'` | `'waiting'` | 必須 |
 | `DAT-TYP-013-F09` | 担当エージェントロール | `agent_role` | `string` | 0〜30 | `'ROLE-PM' \| 'ROLE-ARCH' \| 'ROLE-DEV' \| 'ROLE-QA' \| ''` | `''` | 任意 |
 | `DAT-TYP-013-F10` | 使用プロバイダ | `agent_provider` | `string` | 0〜40 | `'antigravity' \| 'claude-code' \| 'github-copilot' \| 'local-llm' \| 'custom' \| ''` | `''` | 任意 |
-| `DAT-TYP-013-F11` | 使用モデル名 | `model_name` | `string` | 0〜80 | モデル識別文字列（例: `'Gemini 3.8'`） | `''` | 任意 |
+| `DAT-TYP-013-F11` | 使用モデル名 | `model_name` | `string` | 0〜80 | モデル識別文字列または表示名（例: `'Gemini 4 Neon'`） | `''` | 任意 |
 | `DAT-TYP-013-F12` | JST開始時刻・経過秒数 | `started_at_jst_and_elapsed` | `object` | — | `started_at_jst`（ISO8601 JST文字列）および `elapsed_seconds`（0以上の整数） | なし | 任意 |
+| `DAT-TYP-013-F13` | 使用思考レベル | `thinking_level` | `string` | 0〜16 | `'default' \| 'low' \| 'medium' \| 'high' \| 'xhigh' \| 'max'` | `'default'` | 任意 |
 
 ## 2.14 DAT-TYP-014 ReportSummaryAndReply
 | 項目 | 内容 |
@@ -329,7 +331,7 @@ tags:
 | `DAT-TYP-016-F03` | トークン認証有効フラグ | `auth_token_enabled` | `boolean` | 4〜5 | 環境変数 `AUTONOMOUS_GUI_TOKEN` 設定時に `true` | `false` | 必須 |
 | `DAT-TYP-016-F04` | 許可Origin一覧 | `allowed_origins` | `string[]` | 1〜20 | `http://127.0.0.1:8787`, `http://localhost:8787` 配列 | `['http://127.0.0.1:8787']` | 必須 |
 | `DAT-TYP-016-F05` | SSEハートビート秒数 | `sse_heartbeat_sec` | `number` | 1〜3 | `5`〜`60` 秒 | `15` | 必須 |
-| `DAT-TYP-016-F06` | 監視対象リポジトリ設定配列 | `repositories` | `object[]` | 1〜50 | `owner/repo`・並行上限・プロバイダ・環境ポリシー一覧 | なし | 必須 |
+| `DAT-TYP-016-F06` | 監視対象リポジトリ設定配列 | `repositories` | `object[]` | 1〜50 | `owner/repo`・並行上限・プロバイダ・`model_name`・`thinking_level`・環境ポリシー一覧（`GET /api/v1/config` では `agent_providers_catalog` を併せて返却） | なし | 必須 |
 | `DAT-TYP-016-F07` | 脱獄自動隔離ポリシー | `sandbox_policy` | `object` | — | `auto_quarantine_on_escape`（既定 `true`）、`allow_host_local_mode`（既定 `false`）、`allow_host_hybrid_mode`（既定 `true`） | なし | 必須 |
 
 ## 2.17 DAT-TYP-017 DaemonControlStatus
@@ -349,8 +351,8 @@ tags:
 | `DAT-TYP-017-F04` | GUI管理フラグ | `managed_by_gui` | `boolean` | 4〜5 | `true` または `false` | `false` | 必須 |
 | `DAT-TYP-017-F05` | 実行環境モード | `execution_mode` | `string` | 5〜20 | `'host-hybrid' \| 'docker-isolated' \| 'cloud'` | `'host-hybrid'` | 必須 |
 | `DAT-TYP-017-F06` | 起動JST時刻 | `started_at_jst` | `string` | 0〜25 | ISO8601 JST文字列または空文字 | `''` | 必須 |
-| `DAT-TYP-017-F07` | 起動オプション記録 | `started_options` | `object` | — | ホワイトリスト検証済みオプション辞書 | `{}` | 必須 |
-| `DAT-TYP-017-F08` | プリフライト診断結果 | `preflight` | `object` | — | CLI検出可否、Docker DoD状態、アカウント検証状態、安全上限説明、強制終了可否フラグ | なし | 必須 |
+| `DAT-TYP-017-F07` | 起動オプション記録 | `started_options` | `object` | — | ホワイトリスト検証済みオプション辞書（`agent_provider`, `model_name`, `thinking_level` 含む） | `{}` | 必須 |
+| `DAT-TYP-017-F08` | プリフライト診断結果 | `preflight` | `object` | — | CLI検出可否、Docker DoD状態、アカウント検証状態、安全上限説明、強制終了可否フラグ、および `provider_catalog`（全プロバイダのモデル・思考レベル選択肢） | なし | 必須 |
 | `DAT-TYP-017-F09` | マスク済み最新ログ | `recent_logs` | `string[]` | 0〜200 | ホストパス・PII除去済みログ文字列配列（最大200行） | `[]` | 必須 |
 
 ## 2.18 DAT-TYP-018 DaemonControlRequest
@@ -371,6 +373,8 @@ tags:
 | `DAT-TYP-018-F05` | GitHub監視有効 | `fetch_github` | `boolean` | 4〜5 | `true` または `false` | `true` | 任意 |
 | `DAT-TYP-018-F06` | 強制終了・確認フラグ | `force_and_confirmed` | `object` | — | `force`（真偽値）および `confirmed`（真偽値） | `false` | 任意 |
 | `DAT-TYP-018-F07` | デーモン先行停止フラグ | `stop_daemon_first` | `boolean` | 4〜5 | `true` または `false` | `false` | 任意 |
+| `DAT-TYP-018-F08` | 使用AIモデル名 | `model_name` | `string` | 0〜80 | カタログ登録済みモデルIDまたは空文字（CLI既定時） | `''` | 任意 |
+| `DAT-TYP-018-F09` | 思考レベル | `thinking_level` | `string` | 0〜16 | `'default' \| 'low' \| 'medium' \| 'high' \| 'xhigh' \| 'max'` | `'default'` | 任意 |
 
 ## 2.19 DAT-TYP-019 GuiServerHealthStatus
 | 項目 | 内容 |

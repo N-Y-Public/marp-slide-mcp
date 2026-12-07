@@ -56,6 +56,7 @@ from autonomous_gui_server import (  # noqa: E402
     compute_gui_server_code_signature,
     compute_repo_root_digest,
     create_gui_http_server,
+    handle_gui_http_request,
     load_gui_config,
 )
 # 検査対象の環境監視・隔離関数群をインポートします
@@ -1775,6 +1776,252 @@ class TestAtomicWriteRetryAndServerFreshnessUnit(unittest.TestCase):
         self.assertTrue(warn_res["stale_detected"])
         self.assertFalse(warn_res["restarted"])
         self.assertIn("旧世代サーバー警告", warn_res["warning"])
+
+
+# @test TEST-IT-016
+# GUIサーバーHTTP APIにおけるモデル・思考レベルカタログ配信・検証・設定永続化の結合テストクラスです
+class TestGuiHttpModelAndThinkingSelectionIntegration(unittest.TestCase):
+    # /api/v1/daemon/status?provider=・/api/v1/config・PUT repositories・POST daemon/start を検証します
+    def test_gui_http_model_and_thinking_apis_and_snapshot(self) -> None:
+        # テスト用の一時リポジトリを準備します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # リポジトリルートを設定します
+            root = Path(tmp_dir)
+            # scriptsとdocsディレクトリを作成します
+            (root / "scripts").mkdir(parents=True, exist_ok=True)
+            (root / "docs" / "reports").mkdir(parents=True, exist_ok=True)
+            # 初期autonomous_config.jsonを書き込みます
+            (root / "scripts" / "autonomous_config.json").write_text(
+                (REPO_ROOT / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            # 進行中Issueを含むdaemon_state.jsonを準備します
+            state_path = root / "docs" / "reports" / "daemon_state.json"
+            # thinking_level付きのアクティブセッション状態を書き込みます
+            state_path.write_text(
+                json.dumps(
+                    {
+                        "in_progress_issues": [37],
+                        "completed_issues": [],
+                        "escalated_issues": [],
+                        "active_sessions": [
+                            {
+                                "session_id": "stateless-stage_b-issue-37-ROLE-DEV",
+                                "repo_id": "N-Y-Public/marp-slide-mcp",
+                                "issue_number": 37,
+                                "current_stage": "stage_b",
+                                "stage_status": "running",
+                                "agent_role": "ROLE-DEV",
+                                "agent_provider": "antigravity",
+                                "model_name": "gemini-4-neon",
+                                "thinking_level": "medium",
+                                "env_type": "local-vm",
+                                "started_at_jst": "2026-12-07T08:00:00+09:00",
+                                "runtime_state": "RUNNING",
+                                "pid": 999999,
+                            }
+                        ],
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+
+            # 1. GET /api/v1/config が agent_providers_catalog を含むことを確認します
+            st_cfg, _ct_cfg, body_cfg, _hdr_cfg = handle_gui_http_request(
+                method="GET",
+                raw_path="/api/v1/config",
+                headers={"Host": "127.0.0.1:8787"},
+                body_bytes=b"",
+                repo_root=root,
+                state_json_path=state_path,
+                fetch_github=False,
+            )
+            # 200 OKおよび5プロバイダカタログ返却を確認します
+            self.assertEqual(st_cfg, 200)
+            cfg_json = json.loads(body_cfg.decode("utf-8"))
+            self.assertIn("agent_providers_catalog", cfg_json)
+            self.assertIn("antigravity", cfg_json["agent_providers_catalog"])
+            self.assertIn("claude-code", cfg_json["agent_providers_catalog"])
+
+            # 2. GET /api/v1/daemon/status?provider=claude-code の切替と不正?provider=の400拒否を確認します
+            st_p, _ct_p, body_p, _hdr_p = handle_gui_http_request(
+                method="GET",
+                raw_path="/api/v1/daemon/status?provider=claude-code",
+                headers={"Host": "127.0.0.1:8787"},
+                body_bytes=b"",
+                repo_root=root,
+                state_json_path=state_path,
+                fetch_github=False,
+            )
+            # claude-code向けプリフライトへ切り替わっていることを確認します
+            self.assertEqual(st_p, 200)
+            p_json = json.loads(body_p.decode("utf-8"))
+            self.assertEqual(p_json["preflight"]["agent_provider"], "claude-code")
+            self.assertIn("provider_catalog", p_json["preflight"])
+
+            # 不正プロバイダ指定時は400 ERR-VAL-006を返すことを確認します
+            st_badp, _ct_badp, body_badp, _hdr_badp = handle_gui_http_request(
+                method="GET",
+                raw_path="/api/v1/daemon/status?provider=bad;rm",
+                headers={"Host": "127.0.0.1:8787"},
+                body_bytes=b"",
+                repo_root=root,
+                state_json_path=state_path,
+                fetch_github=False,
+            )
+            self.assertEqual(st_badp, 400)
+            self.assertEqual(json.loads(body_badp.decode("utf-8"))["error_code"], "ERR-VAL-006")
+
+            # 3. PUT /api/v1/config/repositories で model_name / thinking_level が保存・daemon同期され、不正値で400となることを確認します
+            put_payload = {
+                "repositories": [
+                    {
+                        "repo_id": "N-Y-Public/marp-slide-mcp",
+                        "enabled": True,
+                        "max_concurrent_issues": 1,
+                        "active_agent_provider": "claude-code",
+                        "model_name": "opus",
+                        "thinking_level": "xhigh",
+                        "env_policy": "local-vm",
+                    }
+                ]
+            }
+            st_put, _ct_put, body_put, _hdr_put = handle_gui_http_request(
+                method="PUT",
+                raw_path="/api/v1/config/repositories",
+                headers={"Host": "127.0.0.1:8787", "Origin": "http://127.0.0.1:8787"},
+                body_bytes=json.dumps(put_payload).encode("utf-8"),
+                repo_root=root,
+                state_json_path=state_path,
+                fetch_github=False,
+            )
+            # 更新成功とファイル反映を確認します
+            self.assertEqual(st_put, 200)
+            put_res = json.loads(body_put.decode("utf-8"))
+            self.assertEqual(put_res["repositories"][0]["model_name"], "opus")
+            self.assertEqual(put_res["repositories"][0]["thinking_level"], "xhigh")
+            # daemon設定へ同期されていることを確認します
+            saved_full = json.loads((root / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"))
+            self.assertEqual(saved_full["daemon"]["active_agent_provider"], "claude-code")
+            self.assertEqual(saved_full["daemon"]["active_model_name"], "opus")
+            self.assertEqual(saved_full["daemon"]["active_thinking_level"], "xhigh")
+
+            # 4. 非対応思考レベルを指定した PUT および POST /api/v1/daemon/start が HTTP 400 で遮断されることを確認します
+            bad_put = {
+                "repositories": [
+                    {
+                        "repo_id": "N-Y-Public/marp-slide-mcp",
+                        "active_agent_provider": "github-copilot",
+                        "model_name": "gpt-5",
+                        "thinking_level": "high",
+                    }
+                ]
+            }
+            st_bput, _ct_bput, _body_bput, _hdr_bput = handle_gui_http_request(
+                method="PUT",
+                raw_path="/api/v1/config/repositories",
+                headers={"Host": "127.0.0.1:8787", "Origin": "http://127.0.0.1:8787"},
+                body_bytes=json.dumps(bad_put).encode("utf-8"),
+                repo_root=root,
+                state_json_path=state_path,
+                fetch_github=False,
+            )
+            self.assertEqual(st_bput, 400)
+
+            st_bstart, _ct_bstart, body_bstart, _hdr_bstart = handle_gui_http_request(
+                method="POST",
+                raw_path="/api/v1/daemon/start",
+                headers={"Host": "127.0.0.1:8787", "Origin": "http://127.0.0.1:8787"},
+                body_bytes=json.dumps(
+                    {
+                        "agent_provider": "antigravity",
+                        "model_name": "gemini-4-neon",
+                        "thinking_level": "high;whoami",
+                    }
+                ).encode("utf-8"),
+                repo_root=root,
+                state_json_path=state_path,
+                fetch_github=False,
+            )
+            self.assertEqual(st_bstart, 400)
+            self.assertEqual(json.loads(body_bstart.decode("utf-8"))["error_code"], "ERR-VAL-006")
+
+            # 5. build_dashboard_snapshot が issue_cards と repositories に thinking_level を出力することを確認します
+            snap = build_dashboard_snapshot(
+                repo_root=root,
+                state_json_path=state_path,
+                fetch_github=False,
+                github_issues_fetcher=lambda _rid: [{"number": 37, "title": "model gui", "labels": []}],
+                github_prs_fetcher=lambda _rid: [],
+            )
+            self.assertEqual(snap["repositories"][0]["thinking_level"], "xhigh")
+            self.assertEqual(snap["issue_cards"][0]["model_name"], "gemini-4-neon")
+            self.assertEqual(snap["issue_cards"][0]["thinking_level"], "medium")
+            self.assertIn("started_options", snap["daemon_status"])
+
+
+# @test TEST-ST-028
+# GUIフロントエンド要素・設定非破壊・Q-09衛生の総合テストクラスです
+class TestGuiModelAndThinkingUiAndSecuritySystem(unittest.TestCase):
+    # SCR-012-C03・SCR-011-C02・SCR-008-C06のDOM/JS実装、DoD不変性、およびQ-09違反ゼロを検証します
+    def test_frontend_ui_elements_dod_immutability_and_q09_hygiene(self) -> None:
+        # 1. gui/index.html にモデル・思考レベル用セレクト要素が存在することを検証します
+        html_body = (REPO_ROOT / "gui" / "index.html").read_text(encoding="utf-8")
+        # 必須HTML要素IDが含まれることを確認します
+        for elem_id in ("daemon-opt-provider", "daemon-opt-model", "daemon-opt-thinking"):
+            # HTML内の存在を確認します
+            self.assertIn(elem_id, html_body)
+
+        # 2. gui/app.js に連動関数群とリポジトリカード設定要素が含まれることを検証します
+        js_body = (REPO_ROOT / "gui" / "app.js").read_text(encoding="utf-8")
+        # 必須シンボル文字列が含まれることを確認します
+        for sym in (
+            "populateDaemonModelAndThinkingSelectors",
+            "syncRepoCardModelAndThinkingSelects",
+            "providerCatalog",
+            "agent_providers_catalog",
+            "/api/v1/daemon/status?provider=",
+            "cfg-repo-model",
+            "cfg-repo-thinking",
+            "thinking_level",
+        ):
+            # JS内の存在を確認します
+            self.assertIn(sym, js_body)
+
+        # 3. scripts/autonomous_config.json の dod_commands が不変であることを検証します
+        real_cfg = json.loads((REPO_ROOT / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"))
+        # 期待されるDoDコマンド配列を検証します
+        self.assertEqual(
+            real_cfg["daemon"]["dod_commands"],
+            [
+                "npm run build",
+                "python3 -m unittest discover -s tests -p \"test_*.py\"",
+                "python3 .agents/skills/ipa-traceability-validator/scripts/verify_rtm.py",
+            ],
+        )
+
+        # 4. Q-09セキュリティ検査（ホスト絶対パスおよびハングル文字混入ゼロ）を実行します
+        host_path_re = re.compile(r"(?:/Us" + r"ers/|/ho" + r"me/[A-Za-z]|[A-Za-z]:\\Users\\)")
+        # ハングル文字検出用正規表現を定義します
+        hangul_re = re.compile(r"[\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f]")
+        # 変更対象ファイル一覧を走査します
+        for rel_path in (
+            "scripts/autonomous_config.json",
+            "scripts/autonomous_daemon.py",
+            "scripts/autonomous_dev_loop.py",
+            "scripts/daemon_process_manager.py",
+            "scripts/autonomous_gui_server.py",
+            "gui/index.html",
+            "gui/app.js",
+            "gui/styles.css",
+        ):
+            # ファイル全文をUTF-8で読み込みます
+            content = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
+            # ホスト絶対パス非混入を検証します
+            self.assertIsNone(host_path_re.search(content), f"Host path found in {rel_path}")
+            # ハングル非混入を検証します
+            self.assertIsNone(hangul_re.search(content), f"Hangul found in {rel_path}")
 
 
 # スクリプト直接実行時のテストランナーエントリポイントです

@@ -1473,11 +1473,11 @@ body {
   border-radius: 14px;
   /* 余白です */
   padding: 12px 14px;
-  /* 横並びグリッドで各項目を整列します */
+  /* 折り返し可能なグリッドでリポジトリ・モデル・思考レベル・環境ポリシーを整列します */
   display: grid;
-  /* リポジトリ名・並行数・プロバイダ・環境ポリシー・有効トグルの列構成です */
-  grid-template-columns: 2fr 90px 1fr 1fr auto;
-  /* 列間ギャップです */
+  /* カード幅に応じて自動折り返しする列構成です */
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  /* 列間・行間ギャップです */
   gap: 10px;
   /* 垂直中央揃えです */
   align-items: center;

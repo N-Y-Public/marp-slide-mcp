@@ -906,6 +906,131 @@ class TestGuiServerControlUiAndScriptsSystem(unittest.TestCase):
             self.assertIsNone(hangul_re.search(content), f"{rel_path} にハングル文字が検出されました")
 
 
+# @test TEST-IT-016
+# デーモン起動パラメータのモデル・思考レベル検証・CLI引数引き渡し・ステータス照会結合テストクラスです
+class TestDaemonProcessManagerModelAndThinkingIntegration(unittest.TestCase):
+    # パラメータ検証・preflightカタログ・?provider=切替・shell=False引数を検証します
+    def test_validate_preflight_status_and_start_managed_daemon_model_args(self) -> None:
+        # 一時リポジトリディレクトリを作成します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # リポジトリルートを設定します
+            root = Path(tmp_dir)
+            # scriptsディレクトリを作成します
+            (root / "scripts").mkdir(parents=True, exist_ok=True)
+            # モデル・思考レベル付き起動パラメータが検証を通過することを確認します
+            validated = validate_daemon_start_params(
+                repo_root=root,
+                raw_params={
+                    "agent_provider": "antigravity",
+                    "model_name": "gemini-4-neon",
+                    "thinking_level": "high",
+                    "poll_interval_seconds": 30,
+                    "max_concurrent_issues": 1,
+                    "simulate_workers": True,
+                    "fetch_github": False,
+                },
+            )
+            # 正規化後のモデル・思考レベルを確認します
+            self.assertEqual(validated["model_name"], "gemini-4-neon")
+            self.assertEqual(validated["thinking_level"], "high")
+
+            # 非対応思考レベル・不正モデル・シェルメタ文字がERR-VAL-006で拒否されることを確認します
+            for bad_payload in (
+                {"agent_provider": "github-copilot", "model_name": "gpt-5", "thinking_level": "high"},
+                {"agent_provider": "antigravity", "model_name": "no-such-model", "thinking_level": "default"},
+                {"agent_provider": "claude-code", "model_name": "sonnet;rm", "thinking_level": "default"},
+            ):
+                # ValueError送出を検証します
+                with self.assertRaises(ValueError) as exc_ctx:
+                    # 検証を呼び出します
+                    validate_daemon_start_params(repo_root=root, raw_params=bad_payload)
+                self.assertIn("ERR-VAL-006", str(exc_ctx.exception))
+
+            # build_daemon_preflight_reportにprovider_catalogが含まれることを確認します
+            preflight = build_daemon_preflight_report(repo_root=root, agent_provider="claude-code")
+            # カタログ構造を検証します
+            self.assertIn("provider_catalog", preflight)
+            self.assertIn("claude-code", preflight["provider_catalog"])
+            self.assertEqual(preflight["agent_provider"], "claude-code")
+
+            # get_daemon_runtime_statusがagent_provider切替照会に対応し不正プロバイダを拒否することを確認します
+            status_claude = get_daemon_runtime_status(repo_root=root, agent_provider="claude-code")
+            self.assertEqual(status_claude["preflight"]["agent_provider"], "claude-code")
+            with self.assertRaises(ValueError):
+                # 不正プロバイダを拒否します
+                get_daemon_runtime_status(repo_root=root, agent_provider="bad;provider")
+
+            # start_managed_daemonがshell=Falseの--model-nameおよび--thinking-level引数を渡すことを確認します
+            captured_cmd: List[str] = []
+            # shellフラグ記録用変数です
+            captured_kwargs: Dict[str, Any] = {}
+            # テスト中のプロセス継続を模擬するイベントです
+            proc_done_evt = threading.Event()
+
+            # 稼働中モックプロセスオブジェクトを生成する関数です
+            def _fake_popen(cmd: List[str], **kwargs: Any) -> Any:
+                # コマンド配列を保持します
+                captured_cmd.extend(cmd)
+                # Popen引数を保持します
+                captured_kwargs.update(kwargs)
+                # モックプロセスを返却します
+                proc = mock.MagicMock()
+                # PIDを設定します
+                proc.pid = 43210
+                # 終了していない状態を模擬します
+                proc.poll.return_value = None
+                # 標準出力をNoneとします
+                proc.stdout = None
+                # 解放イベントまで待機させて稼働中状態を維持します
+                proc.wait.side_effect = lambda: (proc_done_evt.wait(timeout=2.0), 0)[1]
+                # 返却します
+                return proc
+
+            # レジストリ状態をクリアしてから起動テストを行います
+            _REGISTRY.process = None
+            _REGISTRY.options = {}
+            _REGISTRY.log_buffer.clear()
+            # テスト用の状態JSONパスを準備します
+            state_path = root / "docs" / "reports" / "daemon_state.json"
+            # 後始末を確実に実行します
+            try:
+                # デーモン起動を実行します
+                start_res = start_managed_daemon(
+                    repo_root=root,
+                    raw_params={
+                        "agent_provider": "antigravity",
+                        "model_name": "gemini-4-carbon",
+                        "thinking_level": "xhigh",
+                        "poll_interval_seconds": 15,
+                        "max_concurrent_issues": 1,
+                        "simulate_workers": True,
+                        "fetch_github": False,
+                    },
+                    state_json_path=state_path,
+                    popen_fn=_fake_popen,
+                )
+                # shell=Falseおよびモデル・思考レベル引数が渡されたことを検証します
+                self.assertFalse(captured_kwargs.get("shell", True))
+                self.assertIn("--model-name", captured_cmd)
+                self.assertEqual(captured_cmd[captured_cmd.index("--model-name") + 1], "gemini-4-carbon")
+                self.assertIn("--thinking-level", captured_cmd)
+                self.assertEqual(captured_cmd[captured_cmd.index("--thinking-level") + 1], "xhigh")
+                self.assertEqual(start_res["started_options"]["model_name"], "gemini-4-carbon")
+                self.assertEqual(start_res["started_options"]["thinking_level"], "xhigh")
+                # ログバッファにもモデル・思考レベルが出力されたことを確認します
+                after_status = get_daemon_runtime_status(repo_root=root, state_json_path=state_path)
+                self.assertTrue(any("model=gemini-4-carbon" in line and "thinking=xhigh" in line for line in after_status["recent_logs"]))
+            finally:
+                # 待機中のモック待機スレッドを解放します
+                proc_done_evt.set()
+                # 後始末としてレジストリとロックを掃除します
+                _REGISTRY.process = None
+                _REGISTRY.cleanup_stale_files(
+                    _REGISTRY.pid_lock_path(root.resolve(), state_path),
+                    _REGISTRY.stop_signal_path(root.resolve(), state_path),
+                )
+
+
 # スクリプト直接実行時のテストランナーエントリポイントです
 if __name__ == "__main__":
     # 全テストケースを実行します

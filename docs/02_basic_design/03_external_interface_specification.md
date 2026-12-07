@@ -2,7 +2,7 @@
 id: DOC-BD-003
 title: 外部I/F仕様書
 doc_type: basic_design
-version: 1.6.0
+version: 1.7.0
 status: Approved
 date: 2026-12-07
 author: N-Y-Public
@@ -38,6 +38,7 @@ tags:
 | 1.4.0 | 2026-11-29 | PBI-027 | 24H365D運用監視GUIサーバーCLI（EXT-CLI-006）、HTTP/SSE API（EXT-AUT-001〜EXT-AUT-004）、およびエラーコード（ERR-VAL-006, ERR-ENV-005）の追加（Approved） |
 | 1.5.0 | 2026-12-02 | PBI-028 | GUIデスクトップランチャーCLI（EXT-CLI-007）、デーモン制御API（EXT-AUT-005）、および二重起動競合エラー（ERR-VAL-007）の追加（Approved） |
 | 1.6.0 | 2026-12-07 | PBI-042 | EXT-CLI-007（`stop`・`launch --restart`・`dev.ps1`/`dev.sh`の`gui-stop`/`gui-restart`）、EXT-AUT-005（`/healthz`鮮度メタデータ・GUIサーバー停止再起動API）、およびERR-VAL-007適用範囲拡張（Approved） |
+| 1.7.0 | 2026-12-07 | PBI-043 | EXT-CLI-005（`--model-name`・`--thinking-level`）、EXT-AUT-004（`agent_providers_catalog`配信・`model_name`/`thinking_level`検証保存）、およびEXT-AUT-005（`?provider=`プリフライト照会・`provider_catalog`応答・起動モデル/思考レベル指定）拡張（Approved） |
 
 # 2 外部インターフェース
 
@@ -289,7 +290,7 @@ tags:
 ### 2.13.1 入力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `EXT-CLI-005-IN01` | デーモン起動パラメータ | 反復回数上限、ポーリング秒数、GitHub自動取得対象リポジトリ、並行Issue上限（既定値 `1`）、CLIエージェントプロバイダ名（`--agent-provider`）、オフラインシミュレーションフラグ（`--simulate-workers`）、任意のローカルIssue JSONパス、および状態保存パス | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+| `EXT-CLI-005-IN01` | デーモン起動パラメータ | 反復回数上限、ポーリング秒数、GitHub自動取得対象リポジトリ、並行Issue上限（既定値 `1`）、CLIエージェントプロバイダ名（`--agent-provider`）、使用AIモデル名（`--model-name` / 環境変数 `AUTONOMOUS_MODEL_NAME`）、思考レベル（`--thinking-level` / 環境変数 `AUTONOMOUS_THINKING_LEVEL`）、オフラインシミュレーションフラグ（`--simulate-workers`）、任意のローカルIssue JSONパス、および状態保存パス | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
 
 ### 2.13.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
@@ -385,12 +386,12 @@ tags:
 ### 2.18.1 入力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `EXT-AUT-004-IN01` | 設定・購読パラメータ | SSE購読対象リポジトリ、またはマルチリポジトリ・並行上限・プロバイダ設定JSON | 任意 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
+| `EXT-AUT-004-IN01` | 設定・購読パラメータ | SSE購読対象リポジトリ、またはマルチリポジトリ（`model_name`, `thinking_level` のカタログホワイトリスト検証含む）・並行上限・プロバイダ設定JSON | 任意 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
 
 ### 2.18.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `EXT-AUT-004-OUT01` | SSEイベントまたは設定応答 | 差分更新イベントストリームまたは現在の設定JSON | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
+| `EXT-AUT-004-OUT01` | SSEイベントまたは設定応答 | 差分更新イベントストリームまたは現在の設定JSON（`agent_providers_catalog` 含む） | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
 
 ## 2.19 EXT-CLI-007 gui_desktop_launcher_and_shortcut
 | 項目 | 内容 |
@@ -423,14 +424,14 @@ tags:
 ### 2.20.1 入力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `EXT-AUT-005-IN01` | デーモン起動パラメータ | ホワイトリスト検証対象のCLIプロバイダ名、ポーリング秒数、並行上限、シミュレーションモードフラグ、およびGitHub監視フラグ | 任意 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
+| `EXT-AUT-005-IN01` | デーモン起動・照会パラメータ | ホワイトリスト検証対象のCLIプロバイダ名（`GET /api/v1/daemon/status` の任意 `?provider=` クエリ含む）、使用AIモデル名（`model_name`）、思考レベル（`thinking_level`）、ポーリング秒数、並行上限、シミュレーションモードフラグ、およびGitHub監視フラグ | 任意 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
 | `EXT-AUT-005-IN02` | デーモン終了パラメータ | 強制停止フラグ（`force`）およびタイムアウト超過後明示確認フラグ（`confirmed`） | 任意 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
 | `EXT-AUT-005-IN03` | GUIサーバー停止・再起動パラメータ | デーモン稼働中の明示確認フラグ（`confirmed`）およびデーモン先行安全停止フラグ（`stop_daemon_first`） | 任意 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
 
 ### 2.20.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `EXT-AUT-005-OUT01` | デーモン状態・ログ応答 | 稼働状態、PID、実行環境モード、プリフライト診断結果、およびマスク済み最新ログ配列（最大200行） | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
+| `EXT-AUT-005-OUT01` | デーモン状態・ログ応答 | 稼働状態、PID、実行環境モード、プリフライト診断結果（`provider_catalog` 含む）、起動済みオプション（`model_name`, `thinking_level` 含む）、およびマスク済み最新ログ配列（最大200行） | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
 | `EXT-AUT-005-OUT02` | GUIサーバー鮮度・制御応答 | `/healthz` の `code_signature`・`repo_root_digest`・`pid`・`execution_mode`・`started_at_jst`・`shutdown_supported`、およびGUIサーバー停止・再起動応答JSON | 必須 | [[06_data_structure_specification#2.19 DAT-TYP-019 GuiServerHealthStatus|DAT-TYP-019]] |
 
 # 3 エラー体系

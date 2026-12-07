@@ -2,9 +2,9 @@
 id: DOC-DD-005
 title: ファイル形式仕様書
 doc_type: detail_design
-version: 1.7.0
+version: 1.8.0
 status: Approved
-date: 2026-12-05
+date: 2026-12-07
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -35,6 +35,7 @@ tags:
 | 1.5.0 | 2026-12-02 | PBI-028 | Web App Manifest（DAT-FIL-008）およびデーモンPID排他ロックファイル（DAT-FIL-009）の追加（Approved） |
 | 1.6.0 | 2026-12-05 | PBI-032 | DAT-FIL-005-F04においてagent_providers.*.worker_commandsを正本としトップレベルdaemon.worker_commandsの既定値を空オブジェクト{}（ユーザーカスタム上書き専用）へ明確化（Approved） |
 | 1.7.0 | 2026-12-05 | PBI-033 | DAT-FIL-005-F04へ設定パス安全解決要件を明記し、DAT-FIL-007へdaemon_state.json・.tmp_*.json・pr_drafts/*.mdの非Git追跡ランタイム生成物ポリシーおよび不在時自動初期化仕様を追記（Approved） |
+| 1.8.0 | 2026-12-07 | PBI-043 | DAT-FIL-005-F04/F06へプロバイダ別モデル・思考レベルカタログと既定値、DAT-FIL-007-F02/F03およびDAT-FIL-009-F05へ`model_name`/`thinking_level`記録仕様を追記（Approved） |
 
 # 2 ファイル形式
 
@@ -160,9 +161,9 @@ size: 4:3
 | `DAT-FIL-005-F01` | 日報設定 | `daily_report` | `object` | — | スケジュール配列（`07:30`, `11:50`, `18:00`）とテンプレートパス | なし | 必須 |
 | `DAT-FIL-005-F02` | 週報設定 | `weekly_report` | `object` | — | 曜日（`WED`）、時刻（`16:00`）、テンプレートパス | なし | 必須 |
 | `DAT-FIL-005-F03` | マルチエージェント審査設定 | `multi_agent_gate` | `object` | — | 別エージェント審査強制フラグおよび最大リトライ回数 | なし | 必須 |
-| `DAT-FIL-005-F04` | 常駐デーモン設定 | `daemon` | `object` | — | ポーリング間隔秒数、状態ファイルパス（`state_file_path`、リポジトリ内相対パスのみ許可）、PRドラフト出力先（`pr_drafts_dir`、リポジトリ内相対パスのみ許可）、CLIエージェントプロバイダ定義（`active_agent_provider`, `agent_providers`）、ユーザーカスタム上書き専用ワーカーコマンド辞書（`worker_commands`, 既定 `{}`）、DoD検証コマンド配列 | なし | 任意 |
+| `DAT-FIL-005-F04` | 常駐デーモン設定 | `daemon` | `object` | — | ポーリング間隔秒数、状態ファイルパス（`state_file_path`、リポジトリ内相対パスのみ許可）、PRドラフト出力先（`pr_drafts_dir`、リポジトリ内相対パスのみ許可）、CLIエージェントプロバイダ定義（`active_agent_provider`, `active_model_name`, `active_thinking_level`, `agent_providers`［各プロバイダの `default_model`, `default_thinking_level`, `model_flag_template`, `thinking_level_flag_template`, `models[]` カタログ含む］）、ユーザーカスタム上書き専用ワーカーコマンド辞書（`worker_commands`, 既定 `{}`）、DoD検証コマンド配列 | なし | 任意 |
 | `DAT-FIL-005-F05` | GUIサーバー設定 | `gui_server` | `object` | — | `bind_host`（既定 `127.0.0.1`）、`port`（既定 `8787`）、`allowed_origins`、`sse_heartbeat_sec` | なし | 任意 |
-| `DAT-FIL-005-F06` | マルチリポジトリ設定配列 | `repositories` | `object[]` | 0〜50 | `repo_id`、`github_repo`、`enabled`、`max_concurrent_issues`、`active_agent_provider`、`env_policy` の定義配列 | なし | 任意 |
+| `DAT-FIL-005-F06` | マルチリポジトリ設定配列 | `repositories` | `object[]` | 0〜50 | `repo_id`、`github_repo`、`enabled`、`max_concurrent_issues`、`active_agent_provider`、`model_name`、`thinking_level`（既定 `'default'`）、`env_policy` の定義配列 | なし | 任意 |
 | `DAT-FIL-005-F07` | 実行環境隔離監視設定 | `sandbox_monitor` | `object` | — | `auto_quarantine_on_escape`（既定 `true`）、`allow_host_local_mode`、`audit_log_max_lines` | なし | 任意 |
 
 ### 2.5.2 記述例
@@ -233,8 +234,8 @@ generated_by: "report-generator-agent"
 | フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `DAT-FIL-007-F01` | マルチリポジトリ状態辞書 | `repositories_state` | `object` | — | リポジトリIDをキーとする完了・保留・進行中Issueおよび並行上限辞書 | `{}` | 任意 |
-| `DAT-FIL-007-F02` | 稼働中ワーカーセッション辞書 | `active_sessions` | `object` | — | セッションIDをキーとする工程・ロール・プロバイダ・モデル・JST開始時刻・経過秒数・環境区分 | `{}` | 任意 |
-| `DAT-FIL-007-F03` | 拡張ワーカー実行履歴配列 | `worker_history` | `object[]` | 0〜5000 | 工程、ロール、プロバイダ、モデル名、開始・終了時刻、所要秒数、環境区分、終了コード履歴 | `[]` | 必須 |
+| `DAT-FIL-007-F02` | 稼働中ワーカーセッション辞書 | `active_sessions` | `object` | — | セッションIDをキーとする工程・ロール・プロバイダ・モデル・`thinking_level`・JST開始時刻・経過秒数・環境区分 | `{}` | 任意 |
+| `DAT-FIL-007-F03` | 拡張ワーカー実行履歴配列 | `worker_history` | `object[]` | 0〜5000 | 工程、ロール、プロバイダ、モデル名、`thinking_level`、開始・終了時刻、所要秒数、環境区分、終了コード履歴 | `[]` | 必須 |
 | `DAT-FIL-007-F04` | レポート返答履歴辞書 | `report_replies` | `object` | — | レポートIDをキーとする返答ステータス・最終返答時刻・コメント要約配列 | `{}` | 任意 |
 | `DAT-FIL-007-F05` | 実行環境隔離監査イベント配列 | `sandbox_events` | `object[]` | 0〜1000 | セッションID、検知種別、健全性ステータス、マスク済み相対証跡ログ、隔離有無 | `[]` | 任意 |
 
@@ -321,7 +322,7 @@ generated_by: "report-generator-agent"
 | `DAT-FIL-009-F02` | 起動JST時刻 | `started_at_jst` | `string` | 25〜25 | ISO8601 JST文字列 | なし | 必須 |
 | `DAT-FIL-009-F03` | GUI管理フラグ | `managed_by_gui` | `boolean` | 4〜5 | `true` または `false` | `true` | 必須 |
 | `DAT-FIL-009-F04` | 実行環境モード | `execution_mode` | `string` | 5〜20 | `'host-hybrid' \| 'docker-isolated' \| 'cloud'` | `'host-hybrid'` | 必須 |
-| `DAT-FIL-009-F05` | 起動パラメータ記録 | `options` | `object` | — | ホワイトリスト検証済み起動オプション辞書 | `{}` | 必須 |
+| `DAT-FIL-009-F05` | 起動パラメータ記録 | `options` | `object` | — | ホワイトリスト検証済み起動オプション辞書（`agent_provider`, `model_name`, `thinking_level`, `poll_interval_seconds`, `max_concurrent_issues`, `simulate_workers`, `fetch_github`, `github_repo`） | `{}` | 必須 |
 | `DAT-FIL-009-F06` | 停止要求JST時刻 | `stop_requested_at_jst` | `string` | 0〜25 | ISO8601 JST文字列または空文字 | `''` | 任意 |
 
 ### 2.9.2 記述例

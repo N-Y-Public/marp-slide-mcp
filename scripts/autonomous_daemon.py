@@ -149,10 +149,16 @@ def normalize_daemon_state(raw_state: Optional[Dict[str, Any]] = None) -> Dict[s
     return base
 
 
+# 組み込み思考レベルの許可値タプルを定義します
+ALLOWED_THINKING_LEVELS: Tuple[str, ...] = ("default", "low", "medium", "high", "xhigh", "max")
+# CLI引数・設定値で拒否するシェルメタ文字およびパストラバーサル検出パターンを定義します
+_UNSAFE_CLI_ARG_RE = re.compile(r"""['"\\;|&$`<>\r\n]|\.\.""")
+
+
 # @spec FN-AUT-023 INT-AUT-019 getDefaultAgentProviders
 # 組み込みのCLIエージェントプロバイダ定義辞書を返す補助関数です
 def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
-    # 標準サポートする複数CLIエージェントのプロファイル定義を返却します
+    # 標準サポートする複数CLIエージェントのプロファイルおよびモデル・思考レベル定義を返却します
     return {
         # Google Antigravity CLI (agy) のプロファイルです
         "antigravity": {
@@ -160,10 +166,52 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
             "env_var": "AGY_CLI_PATH",
             "binary_candidates": ["agy", "agy.exe", "agy.cmd"],
             "install_guide": "Google Antigravity 2.0 IDE を導入するか、`agy install` を実行するか、環境変数 AGY_CLI_PATH に agy 実行ファイルのパスを指定してください。",
+            "default_model": "",
+            "default_thinking_level": "default",
+            "model_flag_template": '--model "{model_name}"',
+            "thinking_level_flag_template": '--effort "{thinking_level}"',
+            "models": [
+                {
+                    "id": "",
+                    "display_name": "CLI既定モデル",
+                    "thinking_levels": ["default", "low", "medium", "high", "xhigh", "max"],
+                    "default_thinking_level": "default",
+                },
+                {
+                    "id": "gemini-4-neon",
+                    "display_name": "Gemini 4 Neon",
+                    "thinking_levels": ["default", "low", "medium", "high", "xhigh"],
+                    "default_thinking_level": "default",
+                },
+                {
+                    "id": "gemini-4-carbon",
+                    "display_name": "Gemini 4 Carbon",
+                    "thinking_levels": ["default", "low", "medium", "high", "xhigh"],
+                    "default_thinking_level": "default",
+                },
+                {
+                    "id": "gemini-4-hydrogen",
+                    "display_name": "Gemini 4 Hydrogen",
+                    "thinking_levels": ["default", "low", "medium", "high"],
+                    "default_thinking_level": "default",
+                },
+                {
+                    "id": "Orchestrator (Gemini 4 Neon)",
+                    "display_name": "Orchestrator Gemini 4 Neon",
+                    "thinking_levels": ["default", "low", "medium", "high", "xhigh"],
+                    "default_thinking_level": "default",
+                },
+                {
+                    "id": "Orchestrator (Gemini 4 Carbon)",
+                    "display_name": "Orchestrator Gemini 4 Carbon",
+                    "thinking_levels": ["default", "low", "medium", "high", "xhigh"],
+                    "default_thinking_level": "default",
+                },
+            ],
             "worker_commands": {
-                "stage_a": "\"{cli_bin}\" --dangerously-skip-permissions --print \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票、Frontmatterへの related_issue_numbers: [{issue_number}] 付与、'> 関連 GitHub Issue:' 引用ブロック付与、および [A-Plan]docs: ... コミット) を規約準拠で実行せよ\"",
+                "stage_a": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions --print \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票、Frontmatterへの related_issue_numbers: [{issue_number}] 付与、'> 関連 GitHub Issue:' 引用ブロック付与、および [A-Plan]docs: ... コミット) を規約準拠で実行せよ\"",
                 "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
-                "stage_b": "\"{cli_bin}\" --dangerously-skip-permissions --print \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] の各フェーズ1コミット・変更なし時は chore: N/A 理由 の --allow-empty コミットで設計・実装・テスト・RTM更新) を完遂せよ\"",
+                "stage_b": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions --print \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] の各フェーズ1コミット・変更なし時は chore: N/A 理由 の --allow-empty コミットで設計・実装・テスト・RTM更新) を完遂せよ\"",
             },
         },
         # Anthropic Claude Code CLI (claude) のプロファイルです
@@ -172,10 +220,40 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
             "env_var": "CLAUDE_CLI_PATH",
             "binary_candidates": ["claude", "claude.exe", "claude.cmd"],
             "install_guide": "Claude Code CLI (`npm install -g @anthropic-ai/claude-code`) を導入するか、環境変数 CLAUDE_CLI_PATH に claude 実行ファイルのパスを指定してください。",
+            "default_model": "",
+            "default_thinking_level": "default",
+            "model_flag_template": '--model "{model_name}"',
+            "thinking_level_flag_template": '--effort "{thinking_level}"',
+            "models": [
+                {
+                    "id": "",
+                    "display_name": "CLI既定モデル",
+                    "thinking_levels": ["default", "low", "medium", "high", "xhigh", "max"],
+                    "default_thinking_level": "default",
+                },
+                {
+                    "id": "sonnet",
+                    "display_name": "Claude Sonnet",
+                    "thinking_levels": ["default", "low", "medium", "high", "xhigh", "max"],
+                    "default_thinking_level": "default",
+                },
+                {
+                    "id": "opus",
+                    "display_name": "Claude Opus",
+                    "thinking_levels": ["default", "low", "medium", "high", "xhigh", "max"],
+                    "default_thinking_level": "default",
+                },
+                {
+                    "id": "haiku",
+                    "display_name": "Claude Haiku",
+                    "thinking_levels": ["default", "low", "medium", "high"],
+                    "default_thinking_level": "default",
+                },
+            ],
             "worker_commands": {
-                "stage_a": "\"{cli_bin}\" --dangerously-skip-permissions -p \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票、Frontmatterへの related_issue_numbers: [{issue_number}] 付与、'> 関連 GitHub Issue:' 引用ブロック付与、および [A-Plan]docs: ... コミット) を規約準拠で実行せよ\"",
+                "stage_a": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions -p \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票、Frontmatterへの related_issue_numbers: [{issue_number}] 付与、'> 関連 GitHub Issue:' 引用ブロック付与、および [A-Plan]docs: ... コミット) を規約準拠で実行せよ\"",
                 "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
-                "stage_b": "\"{cli_bin}\" --dangerously-skip-permissions -p \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] の各フェーズ1コミット・変更なし時は chore: N/A 理由 の --allow-empty コミットで設計・実装・テスト・RTM更新) を完遂せよ\"",
+                "stage_b": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions -p \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] の各フェーズ1コミット・変更なし時は chore: N/A 理由 の --allow-empty コミットで設計・実装・テスト・RTM更新) を完遂せよ\"",
             },
         },
         # GitHub Copilot CLI (gh / copilot) のプロファイルです
@@ -184,10 +262,40 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
             "env_var": "COPILOT_CLI_PATH",
             "binary_candidates": ["copilot", "github-copilot-cli", "gh", "gh.exe"],
             "install_guide": "GitHub CLI および Copilot 拡張 (`gh extension install github/gh-copilot`) を導入するか、環境変数 COPILOT_CLI_PATH に実行ファイルのパスを指定してください。",
+            "default_model": "",
+            "default_thinking_level": "default",
+            "model_flag_template": '--model "{model_name}"',
+            "thinking_level_flag_template": "",
+            "models": [
+                {
+                    "id": "",
+                    "display_name": "CLI既定モデル",
+                    "thinking_levels": ["default"],
+                    "default_thinking_level": "default",
+                },
+                {
+                    "id": "claude-sonnet-4",
+                    "display_name": "Claude Sonnet 4",
+                    "thinking_levels": ["default"],
+                    "default_thinking_level": "default",
+                },
+                {
+                    "id": "gpt-5",
+                    "display_name": "GPT-5",
+                    "thinking_levels": ["default"],
+                    "default_thinking_level": "default",
+                },
+                {
+                    "id": "gemini-2.5-pro",
+                    "display_name": "Gemini 2.5 Pro",
+                    "thinking_levels": ["default"],
+                    "default_thinking_level": "default",
+                },
+            ],
             "worker_commands": {
-                "stage_a": "\"{cli_bin}\" copilot suggest -t shell \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票、Frontmatterへの related_issue_numbers: [{issue_number}] 付与、'> 関連 GitHub Issue:' 引用ブロック付与、および [A-Plan]docs: ... コミット) を規約準拠で実行せよ\"",
+                "stage_a": "\"{cli_bin}\" copilot suggest -t shell{model_args} \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票、Frontmatterへの related_issue_numbers: [{issue_number}] 付与、'> 関連 GitHub Issue:' 引用ブロック付与、および [A-Plan]docs: ... コミット) を規約準拠で実行せよ\"",
                 "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
-                "stage_b": "\"{cli_bin}\" copilot suggest -t shell \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] 各フェーズ1コミット・変更なし時は chore: N/A 理由 で設計・実装・テスト・RTM更新) を完遂せよ\"",
+                "stage_b": "\"{cli_bin}\" copilot suggest -t shell{model_args} \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] 各フェーズ1コミット・変更なし時は chore: N/A 理由 で設計・実装・テスト・RTM更新) を完遂せよ\"",
             },
         },
         # ローカル生成AI (ollama / llama-cli / aider) のプロファイルです
@@ -196,10 +304,34 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
             "env_var": "LOCAL_LLM_CLI_PATH",
             "binary_candidates": ["ollama", "ollama.exe", "llama-cli", "aider"],
             "install_guide": "ローカル生成AIランタイム (`ollama` または `aider`) を導入するか、環境変数 LOCAL_LLM_CLI_PATH に実行ファイルのパスを指定してください。",
+            "default_model": "codellama",
+            "default_thinking_level": "default",
+            "model_flag_template": "",
+            "thinking_level_flag_template": "",
+            "models": [
+                {
+                    "id": "codellama",
+                    "display_name": "CodeLlama (既定)",
+                    "thinking_levels": ["default"],
+                    "default_thinking_level": "default",
+                },
+                {
+                    "id": "qwen2.5-coder",
+                    "display_name": "Qwen 2.5 Coder",
+                    "thinking_levels": ["default"],
+                    "default_thinking_level": "default",
+                },
+                {
+                    "id": "deepseek-r1",
+                    "display_name": "DeepSeek-R1",
+                    "thinking_levels": ["default"],
+                    "default_thinking_level": "default",
+                },
+            ],
             "worker_commands": {
-                "stage_a": "\"{cli_bin}\" run codellama \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票、Frontmatterへの related_issue_numbers: [{issue_number}] 付与、'> 関連 GitHub Issue:' 引用ブロック付与、および [A-Plan]docs: ... コミット) を規約準拠で実行せよ\"",
+                "stage_a": "\"{cli_bin}\" run {local_model_name} \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票、Frontmatterへの related_issue_numbers: [{issue_number}] 付与、'> 関連 GitHub Issue:' 引用ブロック付与、および [A-Plan]docs: ... コミット) を規約準拠で実行せよ\"",
                 "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
-                "stage_b": "\"{cli_bin}\" run codellama \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] 各フェーズ1コミット・変更なし時は chore: N/A 理由 で設計・実装・テスト・RTM更新) を完遂せよ\"",
+                "stage_b": "\"{cli_bin}\" run {local_model_name} \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] 各フェーズ1コミット・変更なし時は chore: N/A 理由 で設計・実装・テスト・RTM更新) を完遂せよ\"",
             },
         },
         # ユーザー定義カスタムCLIエージェントのプロファイルです
@@ -208,6 +340,18 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
             "env_var": "CUSTOM_AGENT_CLI_PATH",
             "binary_candidates": [],
             "install_guide": "環境変数 CUSTOM_AGENT_CLI_PATH または autonomous_config.json の worker_commands に任意のCLIコマンドを設定してください。",
+            "default_model": "",
+            "default_thinking_level": "default",
+            "model_flag_template": "",
+            "thinking_level_flag_template": "",
+            "models": [
+                {
+                    "id": "",
+                    "display_name": "カスタム設定既定",
+                    "thinking_levels": ["default", "low", "medium", "high", "xhigh", "max"],
+                    "default_thinking_level": "default",
+                },
+            ],
             "worker_commands": {},
         },
     }
@@ -263,6 +407,8 @@ def load_autonomous_config(repo_root: Path) -> Dict[str, Any]:
             "state_file_path": "docs/reports/daemon_state.json",
             "pr_drafts_dir": "docs/reports/pr_drafts",
             "active_agent_provider": "antigravity",
+            "active_model_name": "",
+            "active_thinking_level": "default",
             "agent_providers": default_providers,
             # トップレベルのワーカーコマンド辞書はユーザーカスタム上書き専用のため既定値は空辞書とします
             "worker_commands": {},
@@ -289,7 +435,8 @@ def load_autonomous_config(repo_root: Path) -> Dict[str, Any]:
                 "local_rel_path": ".",
                 "max_concurrent_issues": 1,
                 "active_agent_provider": "antigravity",
-                "model_name": "Gemini 3.8",
+                "model_name": "",
+                "thinking_level": "default",
                 "env_policy": "local-vm",
                 "state_file_path": "docs/reports/daemon_state.json",
             }
@@ -603,6 +750,258 @@ def resolve_worker_command_templates(
     combined.update(top_cmds)
     # 解決結果を返却します
     return combined
+
+
+# @spec FN-AUT-118 INT-AUT-118 getProviderModelCatalog
+# 各CLIプロバイダ別の利用可能モデル一覧・思考レベル選択肢・フラグテンプレートカタログを返却する関数です
+def get_provider_model_catalog(repo_root: Path) -> Dict[str, Dict[str, Any]]:
+    # 設定ファイルから現行設定辞書を読み込みます
+    cfg = load_autonomous_config(repo_root)
+    # 組み込みのプロバイダ標準カタログを取得します
+    default_providers = get_default_agent_providers()
+    # 設定ファイル内のプロバイダ定義辞書を取得します
+    cfg_providers_raw = cfg.get("daemon", {}).get("agent_providers", {})
+    # 辞書型でない場合は空辞書へ正規化します
+    cfg_providers = cfg_providers_raw if isinstance(cfg_providers_raw, dict) else {}
+    # カタログ生成対象のプロバイダ名順序リストを構築します（既定定義の順序を維持しつつ追加プロバイダを末尾へ結合します）
+    ordered_keys: List[str] = list(default_providers.keys())
+    # 設定ファイル固有の追加プロバイダ名があれば追加します
+    for extra_key in cfg_providers.keys():
+        # まだ順序リストに含まれていないプロバイダキーを追加します
+        if str(extra_key) not in ordered_keys:
+            # リスト末尾へ追加します
+            ordered_keys.append(str(extra_key))
+
+    # 正規化済みカタログ辞書を初期化します
+    catalog: Dict[str, Dict[str, Any]] = {}
+    # 全プロバイダを順番に正規化します
+    for provider_key in ordered_keys:
+        # 既定プロファイル辞書を取得します
+        base_profile = default_providers.get(provider_key, {})
+        # 設定ファイル側のプロファイル辞書を取得します
+        user_profile_raw = cfg_providers.get(provider_key, {})
+        # 辞書型でない場合は空辞書とします
+        user_profile = user_profile_raw if isinstance(user_profile_raw, dict) else {}
+        # ベース定義を設定ファイル側で上書きして結合します
+        merged = dict(base_profile)
+        # 設定ファイル側の値を反映します
+        merged.update(user_profile)
+
+        # モデル定義配列を取得します（設定ファイル側が空または未指定時は既定モデル定義を使用します）
+        raw_models = merged.get("models")
+        # 配列でない場合または空の場合は既定定義またはフォールバック1件を使用します
+        if not isinstance(raw_models, list) or len(raw_models) == 0:
+            # 既定プロファイルにモデル配列がある場合はそれを採用します
+            fallback_models = base_profile.get("models")
+            # 既定配列が存在すれば複製し、なければ既定空モデル1件のみとします
+            raw_models = (
+                list(fallback_models)
+                if isinstance(fallback_models, list) and len(fallback_models) > 0
+                else [
+                    {
+                        "id": str(merged.get("default_model", "") or ""),
+                        "display_name": "CLI既定モデル",
+                        "thinking_levels": ["default"],
+                        "default_thinking_level": "default",
+                    }
+                ]
+            )
+
+        # 正規化済みモデル情報配列を初期化します
+        normalized_models: List[Dict[str, Any]] = []
+        # 各モデルエントリを正規化します
+        for m_item in raw_models:
+            # 辞書型でないエントリはスキップします
+            if not isinstance(m_item, dict):
+                # 次のモデルへ進みます
+                continue
+            # モデルID文字列を取得します
+            m_id = str(m_item.get("id", "") or "")
+            # 表示名を取得します（未設定時はIDまたは既定ラベルを採用します）
+            m_disp = str(m_item.get("display_name") or (m_id if m_id else "CLI既定モデル"))
+            # 思考レベル配列を取得し許可済みレベルのみ抽出します
+            raw_levels = m_item.get("thinking_levels")
+            # 配列であれば文字列化してフィルタリングします
+            if isinstance(raw_levels, list) and len(raw_levels) > 0:
+                # 許可値に含まれるレベルのみ順序維持で収集します
+                m_levels = [str(lv) for lv in raw_levels if str(lv) in ALLOWED_THINKING_LEVELS]
+            else:
+                # 未定義時は default のみを設定します
+                m_levels = ["default"]
+            # 有効なレベルが0件になった場合は default を補完します
+            if not m_levels:
+                # 既定レベルを追加します
+                m_levels = ["default"]
+            # モデル既定思考レベルを取得します
+            m_def_think = str(m_item.get("default_thinking_level", m_levels[0]) or m_levels[0])
+            # モデル既定思考レベルが許可配列に含まれない場合は先頭要素へ合わせます
+            if m_def_think not in m_levels:
+                # 先頭要素を設定します
+                m_def_think = m_levels[0]
+            # 正規化済みモデル辞書を追加します
+            normalized_models.append(
+                {
+                    "id": m_id,
+                    "display_name": m_disp,
+                    "thinking_levels": m_levels,
+                    "default_thinking_level": m_def_think,
+                }
+            )
+
+        # プロバイダの既定モデルおよび既定思考レベルを取得します
+        default_model = str(merged.get("default_model", "") or "")
+        # 既定思考レベルを取得します
+        default_thinking = str(merged.get("default_thinking_level", "default") or "default")
+        # カタログ辞書へプロバイダエントリを登録します
+        catalog[provider_key] = {
+            "display_name": str(merged.get("display_name", provider_key) or provider_key),
+            "default_model": default_model,
+            "default_thinking_level": default_thinking,
+            "model_flag_template": str(merged.get("model_flag_template", "") or ""),
+            "thinking_level_flag_template": str(merged.get("thinking_level_flag_template", "") or ""),
+            "models": normalized_models,
+        }
+
+    # カタログ辞書を返却します
+    return catalog
+
+
+# @spec FN-AUT-119 INT-AUT-119 validateProviderModelAndThinking
+# 指定プロバイダに対してモデル名・思考レベルをカタログホワイトリストと危険文字規則で検証する関数です
+def validate_provider_model_and_thinking(
+    repo_root: Path,
+    agent_provider: str,
+    model_name: Optional[str],
+    thinking_level: Optional[str],
+) -> Tuple[str, str]:
+    # プロバイダ識別子文字列をトリムして取得します
+    provider_key = str(agent_provider or "").strip()
+    # プロバイダ別モデルカタログを読み込みます
+    catalog = get_provider_model_catalog(repo_root)
+    # カタログに存在しないプロバイダはフェイルファストで拒否します
+    if provider_key not in catalog:
+        # 入力検証エラーを送出します
+        raise ValueError(f"[ERR-VAL-006] 未知のCLIエージェントプロバイダが指定されました: {provider_key}")
+
+    # 対象プロバイダのカタログ定義を取得します
+    provider_info = catalog[provider_key]
+    # モデル名が None の場合はプロバイダの既定モデルを採用します
+    if model_name is None:
+        # 既定モデル文字列を取得します
+        resolved_model = str(provider_info.get("default_model", "") or "")
+    else:
+        # 指定モデル文字列の前後空白のみ除去します（空文字はCLI既定モデルを意味します）
+        resolved_model = str(model_name).strip()
+
+    # モデル名にシェルメタ文字や引用符が含まれていないか検証します
+    if _UNSAFE_CLI_ARG_RE.search(resolved_model):
+        # 危険文字検出エラーを送出します
+        raise ValueError(f"[ERR-VAL-006] モデル名に不正な文字が含まれています: {resolved_model}")
+
+    # プロバイダ許可モデルリストから一致エントリを検索します
+    matched_model: Optional[Dict[str, Any]] = None
+    # モデル一覧を走査して完全一致を確認します
+    for model_entry in provider_info.get("models", []):
+        # IDが完全一致した場合
+        if str(model_entry.get("id", "")) == resolved_model:
+            # 一致エントリを保持して走査を終了します
+            matched_model = model_entry
+            # ループを抜けます
+            break
+
+    # ホワイトリストに存在しないモデル名は拒否します
+    if matched_model is None:
+        # 許可モデルID一覧を作成します
+        allowed_ids = [str(m.get("id", "")) for m in provider_info.get("models", [])]
+        # 入力検証エラーを送出します
+        raise ValueError(
+            f"[ERR-VAL-006] プロバイダ '{provider_key}' で未許可のモデル '{resolved_model}' が指定されました。許可値: {allowed_ids}"
+        )
+
+    # 思考レベルが None の場合はプロバイダまたはモデルの既定思考レベルを採用します
+    if thinking_level is None:
+        # モデルの既定思考レベルまたは default を取得します
+        resolved_thinking = str(
+            matched_model.get("default_thinking_level")
+            or provider_info.get("default_thinking_level")
+            or "default"
+        )
+    else:
+        # 指定文字列をトリムし、空文字は default へ正規化します
+        trimmed_thinking = str(thinking_level).strip()
+        # 空文字なら default を設定します
+        resolved_thinking = trimmed_thinking if trimmed_thinking else "default"
+
+    # 思考レベルにシェルメタ文字や引用符が含まれていないか検証します
+    if _UNSAFE_CLI_ARG_RE.search(resolved_thinking):
+        # 危険文字検出エラーを送出します
+        raise ValueError(f"[ERR-VAL-006] 思考レベルに不正な文字が含まれています: {resolved_thinking}")
+
+    # 全体許可リストに含まれるか検証します
+    if resolved_thinking not in ALLOWED_THINKING_LEVELS:
+        # 入力検証エラーを送出します
+        raise ValueError(f"[ERR-VAL-006] 未定義の思考レベルが指定されました: {resolved_thinking}")
+
+    # 該当モデルで許可されている思考レベル配列を取得します
+    model_allowed_levels = [str(lv) for lv in matched_model.get("thinking_levels", ["default"])]
+    # 該当モデルで許可されていない思考レベルは拒否します
+    if resolved_thinking not in model_allowed_levels:
+        # 入力検証エラーを送出します
+        raise ValueError(
+            f"[ERR-VAL-006] モデル '{resolved_model or '(CLI既定)'}' ({provider_key}) では思考レベル '{resolved_thinking}' を選択できません。許可値: {model_allowed_levels}"
+        )
+
+    # 検証済みのモデル名・思考レベルタプルを返却します
+    return resolved_model, resolved_thinking
+
+
+# @spec FN-AUT-120 INT-AUT-120 buildWorkerCliModelArgs
+# 検証済みモデル名・思考レベルからプロバイダ別ワーカーCLIフラグ文字列とテンプレート展開辞書を生成する関数です
+def build_worker_cli_model_args(
+    repo_root: Path,
+    agent_provider: str,
+    model_name: Optional[str] = None,
+    thinking_level: Optional[str] = None,
+) -> Dict[str, str]:
+    # ホワイトリストおよび危険文字検証を実行して正規化値を確定します
+    resolved_model, resolved_thinking = validate_provider_model_and_thinking(
+        repo_root=repo_root,
+        agent_provider=agent_provider,
+        model_name=model_name,
+        thinking_level=thinking_level,
+    )
+    # カタログからプロバイダ定義のフラグテンプレートを取得します
+    catalog = get_provider_model_catalog(repo_root)
+    # 対象プロバイダの辞書を取得します
+    provider_info = catalog.get(agent_provider, {})
+    # モデル指定フラグテンプレート文字列を取得します
+    model_flag_tpl = str(provider_info.get("model_flag_template", "") or "")
+    # 思考レベル指定フラグテンプレート文字列を取得します
+    thinking_flag_tpl = str(provider_info.get("thinking_level_flag_template", "") or "")
+
+    # モデル名が空文字（CLI既定）でないかつモデルテンプレートが存在する場合のみ先頭スペース付きフラグを生成します
+    model_args = (
+        f" {model_flag_tpl.format(model_name=resolved_model)}"
+        if resolved_model and model_flag_tpl
+        else ""
+    )
+    # 思考レベルが default でないかつ思考レベルテンプレートが存在する場合のみ先頭スペース付きフラグを生成します
+    thinking_args = (
+        f" {thinking_flag_tpl.format(thinking_level=resolved_thinking)}"
+        if resolved_thinking != "default" and thinking_flag_tpl
+        else ""
+    )
+    # ローカルLLM用位置引数モデル名（空の場合はプロバイダ既定モデルまたは codellama）を決定します
+    local_model_name = resolved_model or str(provider_info.get("default_model", "codellama") or "codellama")
+
+    # 展開済み文字列群を辞書で返却します
+    return {
+        "model_name": resolved_model,
+        "thinking_level": resolved_thinking,
+        "model_args": model_args,
+        "thinking_args": thinking_args,
+        "local_model_name": local_model_name,
+    }
 
 
 # @spec FN-AUT-103 INT-AUT-103 extractPbiIssueNumbers
@@ -932,6 +1331,7 @@ def save_daemon_state_checkpoint(
     agent_role: str = "",
     agent_provider: str = "",
     model_name: str = "",
+    thinking_level: str = "default",
     env_type: str = "local-vm",
     started_at_jst: str = "",
     now_jst: Optional[datetime] = None,
@@ -959,6 +1359,8 @@ def save_daemon_state_checkpoint(
         in_prog.add(int(issue_number))
         # 記録するプロセスIDを解決します（未指定時は現在プロセスPIDを設定します）
         resolved_pid = int(os.getpid() if pid is None else pid)
+        # 思考レベルが空文字の場合は既定値 default へ正規化します
+        resolved_thinking = str(thinking_level or "default").strip() or "default"
         # 更新対象のセッション情報を構築して末尾へ追加します
         kept_sessions.append(
             {
@@ -970,6 +1372,7 @@ def save_daemon_state_checkpoint(
                 "agent_role": agent_role,
                 "agent_provider": agent_provider,
                 "model_name": model_name,
+                "thinking_level": resolved_thinking,
                 "env_type": env_type,
                 "started_at_jst": started_at_jst or (now_jst or datetime.now(JST)).isoformat(timespec="seconds"),
                 "runtime_state": "RUNNING",
@@ -1047,6 +1450,7 @@ def run_configured_dod_commands(
     sub_env = dict(os.environ)
     # Pythonスクリプト呼び出し時のUTF-8入出力を強制します
     sub_env.setdefault("PYTHONIOENCODING", "utf-8")
+    # PythonのUTF-8モードを有効化します
     sub_env.setdefault("PYTHONUTF8", "1")
 
     # ホストOS上に docker-compose.yml が存在するか確認します
@@ -1437,11 +1841,30 @@ def execute_stateless_worker_stage(
     worker_runner: Optional[Callable[[str, Dict[str, Any], Path, str, Optional[Path]], Dict[str, Any]]] = None,
     worker_cmd_template: Optional[str] = None,
     agent_provider: Optional[str] = None,
+    model_name: Optional[str] = None,
+    thinking_level: Optional[str] = None,
     allow_builtin_fallback: bool = False,
     which_fn: Optional[Callable[[str], Optional[str]]] = None,
 ) -> Dict[str, Any]:
     # 独立したワーカーセッション識別子を生成します
     session_id = f"stateless-{stage_name}-issue-{issue_info['issue_number']}-{agent_role}"
+    # 設定から既定プロバイダ識別子を取得しておきます
+    cfg_for_provider = load_autonomous_config(repo_root)
+    # 明示指定プロバイダまたは設定ファイル既定プロバイダを解決します
+    base_provider = agent_provider or str(
+        cfg_for_provider.get("daemon", {}).get("active_agent_provider", "antigravity") or "antigravity"
+    )
+    # モデル名または思考レベルが明示指定された場合はランナー分岐前に検証を実施します
+    validated_pre_args: Optional[Dict[str, str]] = None
+    # 明示指定がある場合はホワイトリストと危険文字規則で事前検証します
+    if model_name is not None or thinking_level is not None:
+        # CLI引数展開辞書を生成して妥当性を検証します
+        validated_pre_args = build_worker_cli_model_args(
+            repo_root=repo_root,
+            agent_provider=base_provider,
+            model_name=model_name,
+            thinking_level=thinking_level,
+        )
 
     # 1. カスタムワーカーランナー関数が注入されている場合はそれを独立呼び出しします
     if worker_runner is not None:
@@ -1453,6 +1876,12 @@ def execute_stateless_worker_stage(
         out.setdefault("stage", stage_name)
         # ロールIDを設定します
         out.setdefault("agent_role", agent_role)
+        # モデル名をメタデータとして設定します
+        if validated_pre_args is not None:
+            # 検証済みモデル名を設定します
+            out.setdefault("model_name", validated_pre_args["model_name"])
+            # 検証済み思考レベルを設定します
+            out.setdefault("thinking_level", validated_pre_args["thinking_level"])
         # セッションIDを設定します
         out.setdefault("session_id", session_id)
         # 終了コードが省略されている場合は0を設定します
@@ -1470,10 +1899,19 @@ def execute_stateless_worker_stage(
         if stage_name == "stage_a" and (sim_pbi is None or not sim_pbi.is_file()):
             # 標準ドラフターでPBIを作成します
             sim_pbi = _default_stage_a_drafter(repo_root, issue_info, pbi_id)
+        # シミュレーション結果用のモデル・思考レベルメタデータを確定します
+        sim_meta = validated_pre_args or build_worker_cli_model_args(
+            repo_root=repo_root,
+            agent_provider=base_provider,
+            model_name=model_name,
+            thinking_level=thinking_level,
+        )
         # シミュレーション完了結果を返却します
         return {
             "stage": stage_name,
             "agent_role": agent_role,
+            "model_name": sim_meta["model_name"],
+            "thinking_level": sim_meta["thinking_level"],
             "session_id": session_id,
             "returncode": 0,
             "pbi_path": str(sim_pbi) if sim_pbi else "",
@@ -1515,6 +1953,8 @@ def execute_stateless_worker_stage(
 
     # 4. テンプレートが {cli_bin} を含むか、先頭トークンが既知CLIエージェント名の場合は実行バイナリの存在を検証します
     cli_bin_value = ""
+    # CLIフラグ展開に用いる解決済みプロバイダ識別子を保持します
+    resolved_provider_for_cli = base_provider
     # テンプレート先頭トークンを抽出します
     first_token = str(effective_template).strip().split()[0].strip("'\"")
     # {cli_bin} プレースホルダが含まれるか、または先頭が agy / claude / copilot / ollama の場合
@@ -1533,6 +1973,8 @@ def execute_stateless_worker_stage(
             }
             # マッピングから取得します
             inferred_provider = token_map.get(first_token)
+        # CLIフラグ解決用プロバイダを更新します
+        resolved_provider_for_cli = inferred_provider or base_provider
         # CLIエージェント実行ファイルの解決を実行します
         cli_info = resolve_agent_cli_executable(
             repo_root=repo_root,
@@ -1549,10 +1991,19 @@ def execute_stateless_worker_stage(
                 if stage_name == "stage_a" and (sim_pbi is None or not sim_pbi.is_file()):
                     # 標準ドラフターを呼び出してシミュレーションPBIを作成します
                     sim_pbi = _default_stage_a_drafter(repo_root, issue_info, pbi_id)
+                # フォールバック結果用のモデル・思考レベルメタデータを確定します
+                fb_meta = validated_pre_args or build_worker_cli_model_args(
+                    repo_root=repo_root,
+                    agent_provider=resolved_provider_for_cli,
+                    model_name=model_name,
+                    thinking_level=thinking_level,
+                )
                 # シミュレーションフォールバック結果を返却します
                 return {
                     "stage": stage_name,
                     "agent_role": agent_role,
+                    "model_name": fb_meta["model_name"],
+                    "thinking_level": fb_meta["thinking_level"],
                     "session_id": session_id,
                     "returncode": 0,
                     "pbi_path": str(sim_pbi) if sim_pbi else "",
@@ -1586,7 +2037,14 @@ def execute_stateless_worker_stage(
                 count=1,
             )
 
-    # 5. コマンド文字列のプレースホルダを展開します
+    # 5. モデル・思考レベル引数を検証・展開し、コマンド文字列のプレースホルダを展開します
+    cli_args_info = build_worker_cli_model_args(
+        repo_root=repo_root,
+        agent_provider=resolved_provider_for_cli,
+        model_name=model_name,
+        thinking_level=thinking_level,
+    )
+    # タイトル内の二重引用符を安全のため単一引用符へ置換します
     safe_title = str(issue_info.get("title", "")).replace('"', "'")
     # 対象Issue番号を整数として取得します
     target_issue_num = int(issue_info["issue_number"])
@@ -1600,6 +2058,11 @@ def execute_stateless_worker_stage(
         agent_role=agent_role,
         drafter_role=agent_role,
         reviewer_role="ROLE-ARCH",
+        model_args=cli_args_info["model_args"],
+        thinking_args=cli_args_info["thinking_args"],
+        local_model_name=cli_args_info["local_model_name"],
+        model_name=cli_args_info["model_name"],
+        thinking_level=cli_args_info["thinking_level"],
     )
     # ホストOS上で実行されており、コマンド先頭が python3 の場合はWindows Storeスタブ回避のため実行中インタプリタへ置換します
     if not is_running_in_container() and cmd_str.strip().startswith("python3 "):
@@ -1672,7 +2135,12 @@ def execute_stateless_worker_stage(
     sub_env = dict(os.environ)
     # Pythonスクリプト呼び出し時のUTF-8入出力を強制します
     sub_env.setdefault("PYTHONIOENCODING", "utf-8")
+    # PythonのUTF-8モードを有効化します
     sub_env.setdefault("PYTHONUTF8", "1")
+    # カスタムCLIやサブプロセス向けに選択済みモデル名を環境変数へ設定します
+    sub_env["AUTONOMOUS_MODEL_NAME"] = str(cli_args_info["model_name"])
+    # カスタムCLIやサブプロセス向けに選択済み思考レベルを環境変数へ設定します
+    sub_env["AUTONOMOUS_THINKING_LEVEL"] = str(cli_args_info["thinking_level"])
 
     # 6. サブプロセスを新規起動し完了まで待機します（内部スレッドでのUnicodeDecodeErrorを100%防ぐためバイト列で取得します）
     try:
@@ -1799,6 +2267,8 @@ def execute_master_daemon_cycle(
     worker_runner: Optional[Callable[[str, Dict[str, Any], Path, str, Optional[Path]], Dict[str, Any]]] = None,
     worker_commands: Optional[Dict[str, str]] = None,
     agent_provider: Optional[str] = None,
+    model_name: Optional[str] = None,
+    thinking_level: Optional[str] = None,
     allow_builtin_fallback: bool = False,
     which_fn: Optional[Callable[[str], Optional[str]]] = None,
     dod_checker: Optional[Callable[[Path, Dict[str, Any]], Tuple[bool, str]]] = None,
@@ -1832,17 +2302,85 @@ def execute_master_daemon_cycle(
     curr_state["last_cycle_number"] = int(cycle_number)
     # 最終更新JST時刻を記録します
     curr_state["last_updated_at_jst"] = cycle_dt.isoformat(timespec="seconds")
-    # 設定から監視リポジトリID・プロバイダ・モデル名・実行環境区分を解決します
+    # 設定から監視リポジトリID・プロバイダ・モデル名・思考レベル・実行環境区分を解決します
     daemon_cfg = load_autonomous_config(repo_root)
     # 対象リポジトリIDを決定します
     telemetry_repo_id = str(daemon_cfg.get("daemon", {}).get("github_repo", "N-Y-Public/marp-slide-mcp"))
     # アクティブプロバイダ名を決定します
     telemetry_provider = agent_provider or str(daemon_cfg.get("daemon", {}).get("active_agent_provider", "antigravity"))
-    # モデル名を解決します
-    telemetry_model = next(
-        (str(r.get("model_name", "")) for r in daemon_cfg.get("repositories", []) if isinstance(r, dict) and r.get("repo_id") == telemetry_repo_id),
-        "Gemini 3.8",
+    # 設定済みリポジトリ定義からモデル名と思考レベルを取得します
+    repo_entry = next(
+        (r for r in daemon_cfg.get("repositories", []) if isinstance(r, dict) and r.get("repo_id") == telemetry_repo_id),
+        {},
     )
+    # 環境変数からのモデル名・思考レベル指定を取得します
+    env_model_name = os.environ.get("AUTONOMOUS_MODEL_NAME")
+    # 環境変数からの思考レベル指定を取得します
+    env_thinking_level = os.environ.get("AUTONOMOUS_THINKING_LEVEL")
+    # 明示指定・環境変数・設定ファイルの優先順でモデル名を解決します
+    raw_cfg_model = str(
+        repo_entry.get("model_name")
+        if repo_entry.get("model_name") is not None
+        else daemon_cfg.get("daemon", {}).get("active_model_name", "")
+    )
+    # 明示指定・環境変数・設定ファイルの優先順で思考レベルを解決します
+    raw_cfg_thinking = str(
+        repo_entry.get("thinking_level")
+        or daemon_cfg.get("daemon", {}).get("active_thinking_level")
+        or "default"
+    )
+    # ワーカーCLI引数の解決用モデル名（明示指定または環境変数がある場合は検証必須）を確定します
+    explicit_model = model_name if model_name is not None else env_model_name
+    # ワーカーCLI引数の解決用思考レベル（明示指定または環境変数がある場合は検証必須）を確定します
+    explicit_thinking = thinking_level if thinking_level is not None else env_thinking_level
+    # 明示指定または環境変数がある場合はカタログ検証を通し、設定ファイル由来のみの場合はレガシー値互換を保ちます
+    if explicit_model is not None or explicit_thinking is not None:
+        # 検証済みモデル名・思考レベルを確定します
+        validated_m, validated_t = validate_provider_model_and_thinking(
+            repo_root=repo_root,
+            agent_provider=telemetry_provider,
+            model_name=explicit_model if explicit_model is not None else raw_cfg_model,
+            thinking_level=explicit_thinking if explicit_thinking is not None else raw_cfg_thinking,
+        )
+        # テレメトリ記録用およびワーカー渡し用モデル名を設定します
+        telemetry_model = validated_m
+        # テレメトリ記録用およびワーカー渡し用思考レベルを設定します
+        telemetry_thinking = validated_t
+        # ワーカー呼び出し時のモデル名を設定します
+        worker_model_arg: Optional[str] = validated_m
+        # ワーカー呼び出し時の思考レベルを設定します
+        worker_thinking_arg: Optional[str] = validated_t
+    else:
+        # 設定ファイル由来の値を検証試行し、レガシー文字列（例: Gemini 3.8）はテレメトリ互換を保ちつつ既定モデルへフォールバックします
+        try:
+            # カタログ検証を実行します
+            validated_m, validated_t = validate_provider_model_and_thinking(
+                repo_root=repo_root,
+                agent_provider=telemetry_provider,
+                model_name=raw_cfg_model,
+                thinking_level=raw_cfg_thinking,
+            )
+            # 検証成功時はそのまま採用します
+            telemetry_model = validated_m
+            # 検証済み思考レベルを採用します
+            telemetry_thinking = validated_t
+            # ワーカー引数にも渡します
+            worker_model_arg = validated_m
+            # ワーカー思考レベル引数にも渡します
+            worker_thinking_arg = validated_t
+        except ValueError:
+            # シェルメタ文字を含む場合はレガシー許可対象外としてそのまま送出します
+            if _UNSAFE_CLI_ARG_RE.search(raw_cfg_model) or _UNSAFE_CLI_ARG_RE.search(raw_cfg_thinking):
+                # 不正文字エラーを再送出します
+                raise
+            # レガシー文字列はテレメトリ表示用として保持し、CLIフラグは既定動作とします
+            telemetry_model = raw_cfg_model
+            # 思考レベルは default へ正規化します
+            telemetry_thinking = "default"
+            # ワーカー呼び出し時は None（プロバイダ既定）とします
+            worker_model_arg = None
+            # ワーカー思考レベルも None とします
+            worker_thinking_arg = None
     # 現在の実行環境区分を判定します
     telemetry_env_type = classify_execution_environment()
     # 日報指示スキャン結果をコンソールへリアルタイム出力します
@@ -1947,6 +2485,7 @@ def execute_master_daemon_cycle(
         agent_role=drafter_role,
         agent_provider=telemetry_provider,
         model_name=telemetry_model,
+        thinking_level=telemetry_thinking,
         env_type=telemetry_env_type,
         started_at_jst=issue_started_dt.isoformat(timespec="seconds"),
         now_jst=issue_started_dt,
@@ -1995,6 +2534,7 @@ def execute_master_daemon_cycle(
             agent_role=drafter_role,
             agent_provider=telemetry_provider,
             model_name=telemetry_model,
+            thinking_level=telemetry_thinking,
             env_type=telemetry_env_type,
             started_at_jst=stage_a_started_dt.isoformat(timespec="seconds"),
             now_jst=stage_a_started_dt,
@@ -2012,6 +2552,8 @@ def execute_master_daemon_cycle(
             worker_runner=worker_runner,
             worker_cmd_template=resolved_worker_cmds.get("stage_a"),
             agent_provider=agent_provider,
+            model_name=worker_model_arg,
+            thinking_level=worker_thinking_arg,
             allow_builtin_fallback=allow_builtin_fallback,
             which_fn=which_fn,
         )
@@ -2029,6 +2571,7 @@ def execute_master_daemon_cycle(
                 "agent_role": drafter_role,
                 "agent_provider": telemetry_provider,
                 "model_name": telemetry_model,
+                "thinking_level": telemetry_thinking,
                 "env_type": telemetry_env_type,
                 "started_at_jst": stage_a_started_dt.isoformat(timespec="seconds"),
                 "finished_at_jst": stage_a_finished_dt.isoformat(timespec="seconds"),
@@ -2112,6 +2655,7 @@ def execute_master_daemon_cycle(
             agent_role=reviewer_role,
             agent_provider=telemetry_provider,
             model_name=telemetry_model,
+            thinking_level=telemetry_thinking,
             env_type=telemetry_env_type,
             started_at_jst=gate_started_dt.isoformat(timespec="seconds"),
             now_jst=gate_started_dt,
@@ -2126,6 +2670,7 @@ def execute_master_daemon_cycle(
                 "agent_role": reviewer_role,
                 "agent_provider": telemetry_provider,
                 "model_name": telemetry_model,
+                "thinking_level": telemetry_thinking,
                 "env_type": telemetry_env_type,
                 "started_at_jst": gate_started_dt.isoformat(timespec="seconds"),
                 "finished_at_jst": gate_started_dt.isoformat(timespec="seconds"),
@@ -2252,6 +2797,7 @@ def execute_master_daemon_cycle(
         agent_role=developer_role,
         agent_provider=telemetry_provider,
         model_name=telemetry_model,
+        thinking_level=telemetry_thinking,
         env_type=telemetry_env_type,
         started_at_jst=stage_b_started_dt.isoformat(timespec="seconds"),
         now_jst=stage_b_started_dt,
@@ -2299,6 +2845,8 @@ def execute_master_daemon_cycle(
         worker_runner=worker_runner,
         worker_cmd_template=resolved_worker_cmds.get("stage_b"),
         agent_provider=agent_provider,
+        model_name=worker_model_arg,
+        thinking_level=worker_thinking_arg,
         allow_builtin_fallback=allow_builtin_fallback,
         which_fn=which_fn,
     )
@@ -2316,6 +2864,7 @@ def execute_master_daemon_cycle(
             "agent_role": developer_role,
             "agent_provider": telemetry_provider,
             "model_name": telemetry_model,
+            "thinking_level": telemetry_thinking,
             "env_type": telemetry_env_type,
             "started_at_jst": stage_b_started_dt.isoformat(timespec="seconds"),
             "finished_at_jst": stage_b_finished_dt.isoformat(timespec="seconds"),
@@ -2351,6 +2900,7 @@ def execute_master_daemon_cycle(
         agent_role="ROLE-QA",
         agent_provider=telemetry_provider,
         model_name=telemetry_model,
+        thinking_level=telemetry_thinking,
         env_type=dod_env_type,
         started_at_jst=dod_started_dt.isoformat(timespec="seconds"),
         now_jst=dod_started_dt,
@@ -2549,6 +3099,8 @@ def run_master_orchestrator_daemon(
     worker_runner: Optional[Callable[[str, Dict[str, Any], Path, str, Optional[Path]], Dict[str, Any]]] = None,
     worker_commands: Optional[Dict[str, str]] = None,
     agent_provider: Optional[str] = None,
+    model_name: Optional[str] = None,
+    thinking_level: Optional[str] = None,
     allow_builtin_fallback: bool = False,
     which_fn: Optional[Callable[[str], Optional[str]]] = None,
     dod_checker: Optional[Callable[[Path, Dict[str, Any]], Tuple[bool, str]]] = None,
@@ -2608,6 +3160,33 @@ def run_master_orchestrator_daemon(
         agent_provider=agent_provider,
         which_fn=which_fn,
     )
+    # 引数または環境変数から明示指定されたモデル名を取得します
+    effective_model = model_name if model_name is not None else os.environ.get("AUTONOMOUS_MODEL_NAME")
+    # 引数または環境変数から明示指定された思考レベルを取得します
+    effective_thinking = thinking_level if thinking_level is not None else os.environ.get("AUTONOMOUS_THINKING_LEVEL")
+    # いずれかが明示指定された場合は起動直後にホワイトリスト・危険文字検証を実施します
+    if effective_model is not None or effective_thinking is not None:
+        # 選択プロバイダに対するモデル名・思考レベルを検証確定します
+        validated_m, validated_t = validate_provider_model_and_thinking(
+            repo_root=repo_root,
+            agent_provider=cli_check["provider"],
+            model_name=effective_model,
+            thinking_level=effective_thinking,
+        )
+        # 検証済みモデル名を保持します
+        effective_model = validated_m
+        # 検証済み思考レベルを保持します
+        effective_thinking = validated_t
+    # バナー表示用のモデル名・思考レベル文字列を準備します
+    banner_model = effective_model if effective_model is not None else (
+        str(cfg.get("daemon", {}).get("active_model_name", "") or "(CLI既定)")
+    )
+    # 空文字時は表示ラベルへ変換します
+    banner_model_disp = banner_model if banner_model else "(CLI既定)"
+    # バナー表示用の思考レベル文字列を準備します
+    banner_thinking_disp = effective_thinking if effective_thinking is not None else (
+        str(cfg.get("daemon", {}).get("active_thinking_level", "default") or "default")
+    )
     # Issue取得モードの説明文字列を作成します
     source_desc = (
         "ローカルJSON指定"
@@ -2616,7 +3195,7 @@ def run_master_orchestrator_daemon(
     )
     # デーモン起動バナーをコンソールへリアルタイム出力します
     _emit_daemon_log(
-        f"[DAEMON START] 24H365D自律開発マスターオーケストレーター起動 | 監視ソース={source_desc} | CLIプロバイダ={cli_check['provider']} (利用可能={cli_check['available']}) | シミュレーション={allow_builtin_fallback} | ポーリング間隔={poll_interval_seconds}秒 | 最大並行Issue数={state['max_concurrent_issues']}件 | ロール(起票={drafter_role}, 審査={reviewer_role}, 実装={developer_role})",
+        f"[DAEMON START] 24H365D自律開発マスターオーケストレーター起動 | 監視ソース={source_desc} | CLIプロバイダ={cli_check['provider']} (利用可能={cli_check['available']}) | モデル={banner_model_disp} | 思考レベル={banner_thinking_disp} | シミュレーション={allow_builtin_fallback} | ポーリング間隔={poll_interval_seconds}秒 | 最大並行Issue数={state['max_concurrent_issues']}件 | ロール(起票={drafter_role}, 審査={reviewer_role}, 実装={developer_role})",
         verbose=verbose,
     )
     # 本番モード（worker_runner未指定かつallow_builtin_fallback=False）でCLIエージェントが見つからない場合は、警告と導入案内を明示出力します
@@ -2722,6 +3301,8 @@ def run_master_orchestrator_daemon(
             worker_runner=worker_runner,
             worker_commands=worker_commands,
             agent_provider=agent_provider,
+            model_name=effective_model,
+            thinking_level=effective_thinking,
             allow_builtin_fallback=allow_builtin_fallback,
             which_fn=which_fn,
             dod_checker=dod_checker,
@@ -2850,6 +3431,20 @@ def main(argv: Optional[List[str]] = None) -> int:
         default=None,
         help="使用するCLIエージェントプロバイダ名（antigravity | claude-code | github-copilot | local-llm | custom）",
     )
+    # 使用するAIモデル名引数を追加します
+    parser.add_argument(
+        "--model-name",
+        type=str,
+        default=None,
+        help="選択されたプロバイダで使用するAIモデル識別子（省略時はプロバイダ既定）",
+    )
+    # 使用する思考レベル引数を追加します
+    parser.add_argument(
+        "--thinking-level",
+        type=str,
+        default=None,
+        help="推論思考レベル（default | low | medium | high | xhigh | max）",
+    )
     # オフライン検証・テスト用のシミュレーションワーカー許可フラグを追加します
     parser.add_argument(
         "--simulate-workers",
@@ -2898,21 +3493,30 @@ def main(argv: Optional[List[str]] = None) -> int:
     max_iter = 1 if args.once else args.max_iterations
 
     # 常駐オーケストレーターデーモンを実行します
-    summary = run_master_orchestrator_daemon(
-        repo_root=repo_root,
-        issues=issues_data,
-        state_json_path=state_path,
-        max_iterations=max_iter,
-        poll_interval_seconds=args.poll_interval,
-        drafter_role=args.drafter,
-        reviewer_role=args.reviewer,
-        max_concurrent_issues=args.max_concurrent_issues,
-        github_repo=args.github_repo,
-        fetch_github_issues=not args.no_github_fetch,
-        agent_provider=args.agent_provider,
-        allow_builtin_fallback=args.simulate_workers,
-        verbose=not args.quiet,
-    )
+    try:
+        # 検証エラーを捕捉しながらデーモン本体を起動します
+        summary = run_master_orchestrator_daemon(
+            repo_root=repo_root,
+            issues=issues_data,
+            state_json_path=state_path,
+            max_iterations=max_iter,
+            poll_interval_seconds=args.poll_interval,
+            drafter_role=args.drafter,
+            reviewer_role=args.reviewer,
+            max_concurrent_issues=args.max_concurrent_issues,
+            github_repo=args.github_repo,
+            fetch_github_issues=not args.no_github_fetch,
+            agent_provider=args.agent_provider,
+            model_name=args.model_name,
+            thinking_level=args.thinking_level,
+            allow_builtin_fallback=args.simulate_workers,
+            verbose=not args.quiet,
+        )
+    except ValueError as val_exc:
+        # モデル・思考レベルの入力検証失敗時は標準エラーへ出力し終了コード2を返却します
+        print(str(val_exc), file=sys.stderr, flush=True)
+        # 入力検証エラー終了コードを返却します
+        return 2
     # 実行サマリーをJSON形式で標準出力へ表示します
     print(json.dumps(summary, ensure_ascii=False, indent=2), flush=True)
     # 正常終了コード0を返却します

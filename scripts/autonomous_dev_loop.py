@@ -619,6 +619,20 @@ def main(argv: Optional[List[str]] = None) -> int:
         default=None,
         help="使用するCLIエージェントプロバイダ名（antigravity | claude-code | github-copilot | local-llm | custom）",
     )
+    # 使用するAIモデル名引数を追加します
+    p_daemon.add_argument(
+        "--model-name",
+        type=str,
+        default=None,
+        help="選択されたプロバイダで使用するAIモデル識別子（省略時はプロバイダ既定）",
+    )
+    # 使用する思考レベル引数を追加します
+    p_daemon.add_argument(
+        "--thinking-level",
+        type=str,
+        default=None,
+        help="推論思考レベル（default | low | medium | high | xhigh | max）",
+    )
     # オフライン検証・テスト用のシミュレーションワーカー許可フラグを追加します
     p_daemon.add_argument(
         "--simulate-workers",
@@ -737,6 +751,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             github_repo=args.github_repo,
             fetch_github_issues=not args.no_github_fetch,
             agent_provider=args.agent_provider,
+            model_name=args.model_name,
+            thinking_level=args.thinking_level,
             allow_builtin_fallback=args.simulate_workers,
             verbose=not args.quiet,
         )

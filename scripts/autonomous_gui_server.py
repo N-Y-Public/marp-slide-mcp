@@ -52,12 +52,14 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 # 同一スクリプトディレクトリをモジュール検索パスへ追加します
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-# 自律開発オーケストレーターの状態正規化およびGitHub Issue取得関数をインポートします
+# 自律開発オーケストレーターの状態正規化・モデルカタログ・GitHub Issue取得関数をインポートします
 from autonomous_daemon import (  # noqa: E402
     _resolve_github_token,
     fetch_open_issues_from_github,
+    get_provider_model_catalog,
     load_autonomous_config,
     normalize_daemon_state,
+    validate_provider_model_and_thinking,
 )
 # メンテナー指示フィードバック解析関数をインポートします
 from autonomous_dev_loop import apply_maintainer_feedback  # noqa: E402
@@ -166,6 +168,7 @@ def load_gui_config(repo_root: Path) -> Dict[str, Any]:
                 "max_concurrent_issues": default_concurrency,
                 "active_agent_provider": default_provider,
                 "model_name": "Gemini 3.8",
+                "thinking_level": "default",
                 "env_policy": "local-vm",
                 "state_file_path": default_state_rel,
             }
@@ -188,6 +191,7 @@ def load_gui_config(repo_root: Path) -> Dict[str, Any]:
                     "max_concurrent_issues": max(1, int(entry.get("max_concurrent_issues", default_concurrency))),
                     "active_agent_provider": str(entry.get("active_agent_provider", default_provider)),
                     "model_name": str(entry.get("model_name", "Gemini 3.8")),
+                    "thinking_level": str(entry.get("thinking_level", "default") or "default"),
                     "env_policy": str(entry.get("env_policy", "local-vm")),
                     "state_file_path": str(entry.get("state_file_path", default_state_rel)),
                 }
@@ -1101,6 +1105,7 @@ def build_dashboard_snapshot(
                 "open_prs_count": len(gh_pulls),
                 "active_agent_provider": repo_entry["active_agent_provider"],
                 "model_name": repo_entry["model_name"],
+                "thinking_level": str(repo_entry.get("thinking_level", "default") or "default"),
                 "env_policy": repo_entry["env_policy"],
                 "health_status": repo_health,
             }
@@ -1173,14 +1178,25 @@ def build_dashboard_snapshot(
             pr_number = int(linked_pr["number"]) if linked_pr else None
             # PR状態を決定します
             pr_state = str(linked_pr["state"]) if linked_pr else ("draft" if issue_no in pr_draft_issues else "none")
-            # 担当ロール・プロバイダ・モデル・開始時刻・経過時間・環境区分を解決します
+            # 担当ロール・プロバイダ・モデル・思考レベル・開始時刻・経過時間・環境区分を解決します
             src_meta = active_sess if active_sess is not None else latest_hist
+            # 稼働中起動オプション辞書を取得します
+            started_opts = runtime_daemon.get("started_options", {}) if isinstance(runtime_daemon.get("started_options"), dict) else {}
             # 担当エージェントロールを取得します
             agent_role = str(src_meta.get("agent_role", ""))
             # 使用プロバイダを取得します
             agent_provider = str(src_meta.get("agent_provider", repo_entry["active_agent_provider"] if stage_status in ("running", "reviewing") else ""))
+            # 稼働中フォールバック用モデル名を取得します
+            active_fallback_model = str(started_opts.get("model_name") or repo_entry["model_name"])
             # 使用モデル名を取得します
-            model_name = str(src_meta.get("model_name", repo_entry["model_name"] if stage_status in ("running", "reviewing") else ""))
+            model_name = str(src_meta.get("model_name", active_fallback_model if stage_status in ("running", "reviewing") else ""))
+            # 稼働中フォールバック用思考レベルを取得します
+            active_fallback_thinking = str(started_opts.get("thinking_level") or repo_entry.get("thinking_level") or "default")
+            # 使用思考レベルを取得します
+            thinking_level = str(
+                src_meta.get("thinking_level", active_fallback_thinking if stage_status in ("running", "reviewing") else "default")
+                or "default"
+            )
             # 開始日時（JST）を取得します
             started_at = str(src_meta.get("started_at_jst", ""))
             # 経過秒数を算出します
@@ -1208,6 +1224,7 @@ def build_dashboard_snapshot(
                     "agent_role": agent_role,
                     "agent_provider": agent_provider,
                     "model_name": model_name,
+                    "thinking_level": thinking_level,
                     "env_type": env_type,
                     "started_at_jst": started_at,
                     "elapsed_seconds": elapsed_sec,
@@ -1309,6 +1326,7 @@ def build_dashboard_snapshot(
             "managed_by_gui": bool(runtime_daemon.get("managed_by_gui", False)),
             "execution_mode": str(runtime_daemon.get("execution_mode", "host-hybrid")),
             "started_at_jst": str(runtime_daemon.get("started_at_jst", "")),
+            "started_options": runtime_daemon.get("started_options", {}),
             "can_force_stop": bool(runtime_daemon.get("can_force_stop", False)),
             "preflight": runtime_daemon.get("preflight", {}),
             "cycle_number": max_cycle_no,
@@ -1571,6 +1589,8 @@ def _update_repositories_config(repo_root: Path, body_obj: Any) -> Dict[str, Any
         # ERR-VAL-006 エラーを送出します
         raise ValueError("[ERR-VAL-006] repositories 配列は1件以上のオブジェクト配列である必要があります。")
 
+    # プロバイダ別モデル・思考レベルカタログを読み込みます
+    provider_catalog = get_provider_model_catalog(repo_root)
     # 正規化済みリポジトリ設定配列を初期化します
     normalized_repos: List[Dict[str, Any]] = []
     # 入力リポジトリ各要素を検証します
@@ -1601,6 +1621,31 @@ def _update_repositories_config(repo_root: Path, body_obj: Any) -> Dict[str, Any
         if max_conc < 1 or max_conc > 20:
             # 範囲違反エラーを送出します
             raise ValueError("[ERR-VAL-006] max_concurrent_issues は 1〜20 の整数で指定してください。")
+        # CLIエージェントプロバイダ名を取得してカタログ存在を検証します
+        provider_val = str(item.get("active_agent_provider", "antigravity")).strip() or "antigravity"
+        # カタログ未登録プロバイダは拒否します
+        if provider_val not in provider_catalog:
+            # 入力検証エラーを送出します
+            raise ValueError(f"[ERR-VAL-006] 未登録の active_agent_provider です: {provider_val}")
+        # モデル名を取得します（キー省略時は None としてプロバイダ既定へフォールバックします）
+        raw_model = item.get("model_name") if "model_name" in item else None
+        # None 以外の値で文字列型でない場合はエラーとします
+        if raw_model is not None and not isinstance(raw_model, str):
+            # 型違反エラーを送出します
+            raise ValueError("[ERR-VAL-006] model_name は文字列で指定してください。")
+        # 思考レベルを取得します（キー省略時は None として default へ正規化します）
+        raw_thinking = item.get("thinking_level") if "thinking_level" in item else None
+        # None 以外の値で文字列型でない場合はエラーとします
+        if raw_thinking is not None and not isinstance(raw_thinking, str):
+            # 型違反エラーを送出します
+            raise ValueError("[ERR-VAL-006] thinking_level は文字列で指定してください。")
+        # モデル名と思考レベルの組み合わせをカタログホワイトリストで検証します
+        validated_model, validated_thinking = validate_provider_model_and_thinking(
+            repo_root=repo_root,
+            agent_provider=provider_val,
+            model_name=raw_model,
+            thinking_level=raw_thinking,
+        )
         # 検証通過済みエントリを追加します
         normalized_repos.append(
             {
@@ -1608,8 +1653,9 @@ def _update_repositories_config(repo_root: Path, body_obj: Any) -> Dict[str, Any
                 "enabled": bool(item.get("enabled", True)),
                 "local_rel_path": local_rel,
                 "max_concurrent_issues": max_conc,
-                "active_agent_provider": str(item.get("active_agent_provider", "antigravity")).strip() or "antigravity",
-                "model_name": str(item.get("model_name", "Gemini 3.8")).strip() or "Gemini 3.8",
+                "active_agent_provider": provider_val,
+                "model_name": validated_model,
+                "thinking_level": validated_thinking,
                 "env_policy": str(item.get("env_policy", "local-vm")).strip() if item.get("env_policy") in ("local", "local-vm", "cloud") else "local-vm",
                 "state_file_path": state_rel,
             }
@@ -1621,12 +1667,18 @@ def _update_repositories_config(repo_root: Path, body_obj: Any) -> Dict[str, Any
     full_cfg = load_gui_config(repo_root)
     # repositories 配列を更新します
     full_cfg["repositories"] = normalized_repos
-    # 先頭リポジトリの並行上限やターゲットも後方互換のため daemon セクションへ同期します
+    # 先頭リポジトリの並行上限やターゲット・使用AI設定も後方互換のため daemon セクションへ同期します
     first_repo = normalized_repos[0]
     # 既定リポジトリ名を同期します
     full_cfg["daemon"]["github_repo"] = first_repo["repo_id"]
     # 既定並行上限を同期します
     full_cfg["daemon"]["max_concurrent_issues"] = first_repo["max_concurrent_issues"]
+    # 既定プロバイダ名を同期します
+    full_cfg["daemon"]["active_agent_provider"] = first_repo["active_agent_provider"]
+    # 既定モデル名を同期します
+    full_cfg["daemon"]["active_model_name"] = first_repo["model_name"]
+    # 既定思考レベルを同期します
+    full_cfg["daemon"]["active_thinking_level"] = first_repo["thinking_level"]
     # 任意で sandbox_monitor 設定の更新があれば反映します
     if isinstance(body_obj.get("sandbox_monitor"), dict):
         # 許可キーのみ更新します
@@ -1921,12 +1973,20 @@ def handle_gui_http_request(
 
         # GET /api/v1/daemon/status (EXT-AUT-005)
         if upper_method == "GET" and req_path == "/api/v1/daemon/status":
-            # デーモンの現在稼働状態・プリフライト診断・マスク済み最新ログを返却します
-            daemon_stat = get_daemon_runtime_status(
-                repo_root=repo_root,
-                state_json_path=resolved_state_path,
-                now_jst=now_jst,
-            )
+            # クエリパラメータからプレビュー指定プロバイダを取得します
+            provider_param = (query.get("provider") or [None])[0]
+            # デーモンの現在稼働状態・プリフライト診断・マスク済み最新ログを返却します（不正プロバイダは400返却）
+            try:
+                # ランタイムステータスおよび指定プロバイダ別プリフライト情報を構築します
+                daemon_stat = get_daemon_runtime_status(
+                    repo_root=repo_root,
+                    state_json_path=resolved_state_path,
+                    now_jst=now_jst,
+                    agent_provider=provider_param,
+                )
+            except ValueError as val_exc:
+                # 不正プロバイダまたは危険文字が含まれる場合は ERR-VAL-006 でHTTP 400を返却します
+                return _json_response(400, {"error_code": "ERR-VAL-006", "message": str(val_exc)})
             # 200 JSONレスポンスを返却します
             return _json_response(200, daemon_stat)
 
@@ -2195,6 +2255,7 @@ def handle_gui_http_request(
                     "github_cache_ttl_seconds": gui_cfg["github_cache_ttl_seconds"],
                 },
                 "repositories": cfg["repositories"],
+                "agent_providers_catalog": get_provider_model_catalog(repo_root),
                 "daily_report": {
                     "schedules_jst": cfg.get("daily_report", {}).get("schedules_jst", ["07:30", "11:50", "18:00"]),
                     "template_path": cfg.get("daily_report", {}).get("template_path", "docs/templates/tpl_96_daily_report.md"),

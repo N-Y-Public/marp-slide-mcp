@@ -2,7 +2,7 @@
 id: DOC-DD-007
 title: 画面仕様書
 doc_type: detail_design
-version: 1.7.0
+version: 1.8.0
 status: Approved
 date: 2026-12-07
 author: N-Y-Public
@@ -36,6 +36,7 @@ tags:
 | 1.5.0 | 2026-12-02 | PBI-028 | デーモン起動前プリフライト確認・制御・リアルタイムログドロワー（SCR-012）および画面遷移（TRN-013〜TRN-015）の追加（Approved） |
 | 1.6.0 | 2026-12-05 | PBI-031 | `SCR-010-C01` 脱獄警告帯の自動隔離ON/OFF別文言分岐仕様を追加（Approved） |
 | 1.7.0 | 2026-12-07 | PBI-042 | `SCR-012-C07` 監視GUIサーバー本体制御パネル（PID・コード世代署名・実行モード表示および停止・再起動操作）の追加と `TRN-015` 更新（Approved） |
+| 1.8.0 | 2026-12-07 | PBI-043 | `SCR-012-C03` および `SCR-011-C02` へのプロバイダ連動AIモデル・思考レベル選択UI追加、`SCR-008-C06` の思考レベル併記表示を反映（Approved） |
 
 # 2 画面遷移
 
@@ -410,7 +411,7 @@ flowchart TB
 | `SCR-008-C03` | 稼働パイプライン計器カード | 計器カード | 稼働ワーカー数/並行上限、細進捗バー、残存Issue数、Open PR数、および1クリック「デーモン開始・終了」起動ボタン | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012-F03]] | 上段計器ストリップ中央（3列均等） |
 | `SCR-008-C04` | 実行環境・隔離計器カード | 計器カード | 隔離安全ランプ（`● すべて安全` または `● 脱獄検知`）と `Local` / `Docker` / `Cloud` 稼働件数 | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015-F08]] | 上段計器ストリップ右（3列均等） |
 | `SCR-008-C05` | 4列ミニマルカンバン | カンバンボード | `待機`・`設計・審査`・`実装・検証`・`完了・PR` の4列と各列件数バッジ | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012-F05]] | 下段メイン領域（4列均等・横スクロールなし） |
-| `SCR-008-C06` | ミニマルIssueカード | カード | 1行目:状態ドット+Issue番号+リポジトリ名+経過時間 / 2行目:タイトル / 3行目:進捗バー+モデル・ロール・環境（最大3行） | [[06_data_structure_specification#2.13 DAT-TYP-013 IssuePipelineCard|DAT-TYP-013]] | 各カンバン列内縦並び（角丸 `12px`, 余白 `16px`） |
+| `SCR-008-C06` | ミニマルIssueカード | カード | 1行目:状態ドット+Issue番号+リポジトリ名+経過時間 / 2行目:タイトル / 3行目:進捗バー+モデル（`default` 以外の思考レベル併用表示）・ロール・環境（最大3行） | [[06_data_structure_specification#2.13 DAT-TYP-013 IssuePipelineCard|DAT-TYP-013]] | 各カンバン列内縦並び（角丸 `12px`, 余白 `16px`） |
 | `SCR-008-C07` | SSE自動同期制御 | 状態インジケータ | 信号ランプ・進捗バー・経過時間のバックグラウンド自動同期制御 | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012-F07]] | 非表示コントローラ（ヘッダーランプ連動） |
 
 ### 3.8.3 表示状態
@@ -550,7 +551,7 @@ flowchart TB
 | 部品ID | 名称 | 種別 | 表示内容の意味 | 形式参照 | 配置 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `SCR-011-C01` | ドロワー操作ヘッダー | ヘッダー | タイトル「運用設定」と `✕ 閉じる Esc` ボタン | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016-F06]] | ドロワー最上部 |
-| `SCR-011-C02` | 監視リポジトリ設定群 | カードリスト | `owner/repo`、有効トグル、`max_concurrent_issues` 数値指定、CLI・モデル、環境ポリシー、アカウント検証ピル | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016-F06]] | 第1セクション |
+| `SCR-011-C02` | 監視リポジトリ設定群 | カードリスト | `owner/repo`、有効トグル、`max_concurrent_issues` 数値指定、CLIプロバイダ・連動モデル・連動思考レベル、環境ポリシー、アカウント検証ピル | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016-F06]] | 第1セクション |
 | `SCR-011-C03` | レポートスケジュール群 | 情報ブロック | 日報3枠（`07:30`/`11:50`/`18:00`）・週報（水曜`16:00`）とテンプレート相対パス | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile|DAT-FIL-005-F01]] | 第2セクション |
 | `SCR-011-C04` | セキュリティ統制設定群 | フォームブロック | バインドアドレス（`127.0.0.1:8787`）、Origin検証トグル、`AUTONOMOUS_GUI_TOKEN` 状態、脱獄時自動隔離トグル | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016-F01]] | 第3セクション |
 | `SCR-011-C05` | スティッキーフッター | 操作帯 | 最終同期時刻、キャンセルボタン、「保存して反映」主CTAボタン | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012-F02]] | ドロワー最下部固定 |
@@ -585,7 +586,7 @@ flowchart TB
     subgraph S12 ["SCR-012 デーモン起動前プリフライト確認・制御ドロワー (右66%幅)"]
         HDR12["SCR-012-C01 ドロワーヘッダー (実状態バッジ / 閉じるEsc)"]
         PRE12["SCR-012-C02 起動前プリフライト安心チェックカード (CLI検出・アカウント検証・安全上限)"]
-        OPT12["SCR-012-C03 起動パラメータ設定フォーム (プロバイダ・間隔・並行数・シミュレーション)"]
+        OPT12["SCR-012-C03 起動パラメータ設定フォーム (プロバイダ・モデル・思考レベル・間隔・並行数・シミュレーション)"]
         ACT12["SCR-012-C04 1クリック制御ボタン帯 (開始 / 安全終了 / タイムアウト時確認付き強制終了)"]
         INF12["SCR-012-C05 バックグラウンド継続稼働案内バナー"]
         SRV12["SCR-012-C07 監視GUIサーバー本体制御パネル (PID / コード世代 / 停止・再起動)"]
@@ -598,7 +599,7 @@ flowchart TB
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `SCR-012-C01` | ドロワー操作ヘッダー | ヘッダー | タイトル「24H365D デーモン起動・終了管理」、実稼働状態バッジ、`✕ 閉じる Esc` ボタン | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017-F02]] | ドロワー最上部（高さ `56px`） |
 | `SCR-012-C02` | プリフライト安心診断群 | カードグリッド | 実行環境モード、事前アカウント検証ゲート状態、CLIプロバイダ検出状態・未導入ガイド、Docker DoDブリッジ、安全上限表示 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017-F08]] | 第1セクション |
-| `SCR-012-C03` | 起動パラメータフォーム | フォーム | CLIプロバイダ選択、ポーリング間隔秒数、最大並行Issue数、シミュレーション試験モード切替、GitHub監視有無 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] | 第2セクション |
+| `SCR-012-C03` | 起動パラメータフォーム | フォーム | CLIプロバイダ選択（`#daemon-opt-provider`）、プロバイダ連動AIモデル選択（`#daemon-opt-model`）、モデル連動思考レベル選択（`#daemon-opt-thinking`：非対応時は「CLI既定（非対応）」固定）、ポーリング間隔秒数、最大並行Issue数、シミュレーション試験モード切替、GitHub監視有無 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] | 第2セクション |
 | `SCR-012-C04` | 制御アクション帯 | ボタン群 | 「24H365D デーモンを開始」「安全に終了（グレースフル停止）」「強制終了（15秒超過確認後）」 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017-F01]] | 第3セクション |
 | `SCR-012-C05` | バックグラウンド継続案内 | 情報バナー | GUIウィンドウを閉じてもバックグラウンドデーモンが稼働継続し、アイコン再クリックで再接続できる旨の案内 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017-F04]] | 第4セクション |
 | `SCR-012-C07` | 監視GUIサーバー本体制御パネル | 制御セクション | GUIサーバーのPID・`code_signature`・`execution_mode` 表示、デーモン稼働中確認チェック、デーモン先行停止チェック、「GUIサーバーを再起動」「GUIサーバーを終了」ボタン | [[06_data_structure_specification#2.19 DAT-TYP-019 GuiServerHealthStatus|DAT-TYP-019]] | 第5セクション |

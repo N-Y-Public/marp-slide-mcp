@@ -2,7 +2,7 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.19.0
+version: 1.20.0
 status: Approved
 date: 2026-12-07
 author: N-Y-Public
@@ -51,6 +51,7 @@ tags:
 | 1.17.0 | 2026-12-05 | PBI-033 | PRG-AUT-003（FN-AUT-111追加・FN-AUT-007/FN-AUT-038/FN-AUT-040更新）およびPRG-AUT-001（FN-AUT-015更新）へ設定パス安全解決と非Git追跡ランタイム生成物ポリシーを反映（Approved） |
 | 1.18.0 | 2026-12-06 | PBI-041 | PRG-AUT-001（FN-AUT-003）へHTMLコメント・引用行・コードブロック・インラインコード・プレースホルダID除外論理を反映し、PRG-AUT-004（FN-AUT-048）へ引用行・コードフェンス除外および確定仮定ID（ASM-\d{3}）基準の要対応判定論理を反映（Approved） |
 | 1.19.0 | 2026-12-07 | PBI-042 | PRG-AUT-005（FN-AUT-062）・PRG-AUT-004（FN-AUT-045/008/010/054/109/110更新、FN-AUT-112〜114追加）・PRG-AUT-006（FN-AUT-100更新、FN-AUT-117追加）・PRG-AUT-008（FN-AUT-093/094/096/098更新、FN-AUT-115〜116追加）を反映（Approved） |
+| 1.20.0 | 2026-12-07 | PBI-043 | PRG-AUT-003（FN-AUT-006/007/023/039/040/106更新、FN-AUT-118〜120追加）・PRG-AUT-004（FN-AUT-008/010/042/053更新）・PRG-AUT-006（FN-AUT-072/079/080/085/086/100/101更新、FN-AUT-121〜122追加）・PRG-AUT-007（FN-AUT-087〜090更新）を反映（Approved） |
 
 # 2 プログラム
 
@@ -2474,7 +2475,7 @@ tags:
 1. カスタムワーカーランナー（`worker_runner`）が注入されていない場合、選択されたCLIエージェントプロバイダ（`antigravity`, `claude-code`, `github-copilot`, `local-llm`, `custom`）または `worker_commands` から対象工程（`stage_a` 起票、`review_gate` 独立審査、`stage_b` 実装）のコマンドテンプレートを解決する。
 2. コマンドテンプレート内の `{cli_bin}` プレースホルダまたは先頭コマンドに対して `resolve_agent_cli_executable` を実行し、環境変数オーバーライド、システム `PATH`、またはOS別の標準インストール先から実行ファイルパスを検証・解決する。
 3. 本番実行モード（`allow_builtin_fallback=False` が既定値）において、コマンドテンプレートが未設定または対象CLIバイナリがホスト上に存在しない場合は、空の成功（`returncode: 0`）や内蔵スタブPBI生成へフォールバックせず、終了コード `127` とCLI導入案内メッセージを返却する。
-4. CLIバイナリが存在する場合は `{cli_bin}`, `{issue_number}`, `{pbi_id}`, `{pbi_path}`, `{agent_role}` を展開して新規サブプロセスを独立セッションとして起動し、完了まで待機する。Windows環境での文字コード不一致障害（`UnicodeDecodeError` / CP932）を排除するため、サブプロセス呼び出し時はバイト列で取得して安全にUTF-8/システムロケールデコードする。冪等レジューム判定および `stage_a` 完了後のPBI探索では `require_explicit_match=True` で対象Issueとの厳密一致を強制し、冪等レジューム時は返却辞書に `"resumed": True` を設定する。
+4. CLIバイナリが存在する場合は `buildWorkerCliModelArgs`（`FN-AUT-120`）で展開前モデル・思考レベル検証（`ERR-VAL-006`）および `{model_args}`・`{thinking_args}`・`{local_model_name}`・`{model_name}`・`{thinking_level}` 生成を行い、`{cli_bin}`, `{issue_number}`, `{pbi_id}`, `{pbi_path}`, `{agent_role}` とともに展開し、`AUTONOMOUS_MODEL_NAME`・`AUTONOMOUS_THINKING_LEVEL` 環境変数を付与して新規サブプロセスを独立セッションとして起動・待機する。Windows環境での文字コード不一致障害（`UnicodeDecodeError` / CP932）を排除するため、サブプロセス呼び出し時はバイト列で取得して安全にUTF-8/システムロケールデコードする。冪等レジューム判定および `stage_a` 完了後のPBI探索では `require_explicit_match=True` で対象Issueとの厳密一致を強制し、冪等レジューム時は返却辞書に `"resumed": True` を設定する。
 5. オフライン検証・テスト用に `allow_builtin_fallback=True`（`--simulate-workers`）が明示指定された場合のみ、決定論的シミュレーションワーカーを実行する。
 6. 工程完了後にサブプロセスを終了させてコンテキストを完全に破棄し、実行結果（終了コード・出力パス・標準出力・標準エラー）を返却する。
 
@@ -2502,7 +2503,7 @@ tags:
 | `FN-AUT-007-OUT01` | デーモン稼働結果辞書 | 総サイクル数、完了Issue番号リスト、保留Issue番号リスト、発行レポート配列、および生成PRドラフト配列 | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
 
 #### 2.9.3.3 処理論理
-1. `SIGINT` および `SIGTERM` シグナルハンドラを登録し、選択されたCLIエージェントプロバイダ（既定値 `antigravity`）のバイナリ有無をプリフライト検査した上で常駐ループ（`while not stop_requested`）を開始する。
+1. `SIGINT` および `SIGTERM` シグナルハンドラを登録し、選択されたCLIエージェントプロバイダ（既定値 `antigravity`）・モデル名・思考レベル（`validateProviderModelAndThinking` で検証）およびバイナリ有無をプリフライト検査して起動バナーへ出力した上で常駐ループ（`while not stop_requested`）を開始する。
 2. `checkAndEmitScheduledReports`（`FN-AUT-005`）を実行し、定時レポート（日報3回・水曜週報）の到達スロットがあれば即時生成する。
 3. `docs/reports/daily/` 配下の日報ファイルを走査し、`apply_maintainer_feedback`（`FN-AUT-003`）によりメンテナーの非同期指示タグを状態データへ反映する。
 4. `--issues-json` が未指定の場合は GitHub REST API（`/repos/{owner}/{repo}/issues?state=open`）を自動照会して Open Issue 一覧を取得し（Pull Request を除外し本文から依存関係を抽出）、同時並行Issue上限（デフォルト `max_concurrent_issues = 1`）を確認した上で、完了済み（`completed_issues`）およびエスカレーション保留中（`escalated_issues`）を除いた未対応Issueから `select_next_priority_issue`（`FN-AUT-001`）で最優先Issueを1件選定する。
@@ -2617,7 +2618,7 @@ tags:
 | `FN-AUT-023-OUT01` | 実行結果 | 返却値（`Dict[str, Dict[str, Any]]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.7.3 処理論理
-1. 入力パラメータ（なし）を受け取り、全組み込み非カスタム4プロバイダ（`antigravity`, `claude-code`, `github-copilot`, `local-llm`）および `custom` プロバイダの定義辞書を構築する。各組み込み非カスタムプロバイダの `stage_a` には `docs/backlog/todo/{pbi_id}_*.md` 起票・`related_issue_numbers: [{issue_number}]` 付与・`'> 関連 GitHub Issue:'` 引用ブロック付与・`[A-Plan]docs: ...` コミット指示を定義し、`stage_b` には `[B1-Req]〜[B6-RTM]` 指示を定義して `scripts/autonomous_config.json` と完全一致させる。
+1. 入力パラメータ（なし）を受け取り、全組み込み非カスタム4プロバイダ（`antigravity`, `claude-code`, `github-copilot`, `local-llm`）および `custom` プロバイダの定義辞書（`default_model`, `default_thinking_level`, `model_flag_template`, `thinking_level_flag_template`, `models[]` カタログおよび `{model_args}`/`{thinking_args}`/`{local_model_name}` 対応 `worker_commands` 含む）を構築する。各組み込み非カスタムプロバイダの `stage_a` には `docs/backlog/todo/{pbi_id}_*.md` 起票・`related_issue_numbers: [{issue_number}]` 付与・`'> 関連 GitHub Issue:'` 引用ブロック付与・`[A-Plan]docs: ...` コミット指示を定義し、`stage_b` には `[B1-Req]〜[B6-RTM]` 指示を定義して `scripts/autonomous_config.json` と完全一致させる。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.91 INT-AUT-019 getDefaultAgentProviders|INT-AUT-019]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.9.7.4 異常系
@@ -3067,7 +3068,7 @@ tags:
 | `FN-AUT-039-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.23.3 処理論理
-1. 入力パラメータ（`repo_root`, `issues`, `state`, `now_jst`, `drafter_role`, `reviewer_role`, `developer_role`, `max_stage_a_retry`, `max_concurrent_issues`, `actual_github_login`, `actual_github_id`, `worker_runner`, `worker_commands`, `agent_provider`, `allow_builtin_fallback`, `which_fn`, `dod_checker`, `run_configured_dod`, `verbose`, `cycle_number`, `state_json_path`）を受け取り、常駐オーケストレーターの1サイクル（時計監視レポート・フィードバック反映・1Issue自律実行）を処理する関数です。
+1. 入力パラメータ（`repo_root`, `issues`, `state`, `now_jst`, `drafter_role`, `reviewer_role`, `developer_role`, `max_stage_a_retry`, `max_concurrent_issues`, `actual_github_login`, `actual_github_id`, `worker_runner`, `worker_commands`, `agent_provider`, `model_name`, `thinking_level`, `allow_builtin_fallback`, `which_fn`, `dod_checker`, `run_configured_dod`, `verbose`, `cycle_number`, `state_json_path`）を受け取り、モデル・思考レベルを検証解決した上で常駐オーケストレーターの1サイクル（時計監視レポート・フィードバック反映・1Issue自律実行・`active_sessions` / `worker_history` へのモデル・思考レベル記録）を処理する関数です。
 2. `allocatePbiIdForIssue` で対象Issue用PBI IDを決定し、工程遷移5ポイント（選定直後・Stage A・Review Gate・Stage B・DoD実行開始。`dod` 開始時は `resolveDodEnvType` (`FN-AUT-108`) で解決した環境区分と `pid` を記録）で `saveDaemonStateCheckpoint` による `daemon_state.json` 原子的保存を行い、本番モードStage B完了後は `verifyStageBCompletion` で空完了を遮断し、全終了経路で `active_sessions` と `in_progress_issues` をクリアして原子的保存する。
 3. 処理結果を内部インターフェース [[02_internal_interface_specification#2.9 INT-AUT-003 executeMasterDaemonCycle|INT-AUT-003]] の仕様に沿って呼び出し元へ返却する。
 
@@ -3094,7 +3095,7 @@ tags:
 | `FN-AUT-040-OUT01` | 実行結果 | 返却値（`int` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.24.3 処理論理
-1. 入力パラメータ（`argv`）を受け取り、CLIエントリポイント関数です。`--state-json` 省略時は `load_autonomous_config(repo_root)` から `daemon.state_file_path`（既定 `"docs/reports/daemon_state.json"`）を取得し、`resolve_configured_repo_path`（`FN-AUT-111`）で安全解決する。
+1. 入力パラメータ（`argv`）を受け取り、`--model-name`・`--thinking-level` 引数（および環境変数フォールバック）を含むCLIエントリポイント関数です。`--state-json` 省略時は `load_autonomous_config(repo_root)` から `daemon.state_file_path`（既定 `"docs/reports/daemon_state.json"`）を取得し、`resolve_configured_repo_path`（`FN-AUT-111`）で安全解決する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.110 INT-AUT-035 autonomousDaemonMain|INT-AUT-035]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.9.24.4 異常系
@@ -3207,7 +3208,7 @@ tags:
 | `FN-AUT-106-OUT01` | 保存結果 | `None` | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.28.3 処理論理
-1. `clear_issue=False` 時は対象Issueを `in_progress_issues` に追加し、`active_sessions` 内の同一 `(repo_id, issue_number)` エントリを最新工程メタデータ（稼働プロセス `pid` を含む）で置換・追加する。`clear_issue=True` 時は双方から除去する。
+1. `clear_issue=False` 時は対象Issueを `in_progress_issues` に追加し、`active_sessions` 内の同一 `(repo_id, issue_number)` エントリを最新工程メタデータ（`model_name`, `thinking_level`, 稼働プロセス `pid` を含む）で置換・追加する。`clear_issue=True` 時は双方から除去する。
 2. `state_json_path` が指定されている場合は `sandbox_monitor._atomic_write_json` により原子的置換書き込みを実行し、[[02_internal_interface_specification#2.179 INT-AUT-106 saveDaemonStateCheckpoint|INT-AUT-106]] に従う。
 
 #### 2.9.28.4 異常系
@@ -3272,6 +3273,86 @@ tags:
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | 絶対パス指定またはリポジトリルート外へのパストラバーサル検知時 | `ERR-VAL-006` | ValueErrorを送出してリポジトリ外アクセスを遮断する |
+
+### 2.9.31 FN-AUT-118 getProviderModelCatalog
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.31.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-118-IN01` | repo_rootパラメータ | リポジトリルートパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.9.31.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-118-OUT01` | プロバイダカタログ辞書 | プロバイダごとのモデル・思考レベル・フラグテンプレート辞書 | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile|DAT-FIL-005-F04]] |
+
+#### 2.9.31.3 処理論理
+1. `getDefaultAgentProviders`（`FN-AUT-023`）と `loadAutonomousConfig`（`FN-AUT-024`）の `daemon.agent_providers` をプロバイダ単位で統合する。
+2. 各プロバイダの `models[]`（`id`, `display_name`, `thinking_levels`, `default_thinking_level`）、`default_model`、`default_thinking_level`、`model_flag_template`、`thinking_level_flag_template` を正規化し、[[02_internal_interface_specification#2.191 INT-AUT-118 getProviderModelCatalog|INT-AUT-118]] に沿って返却する。
+
+#### 2.9.31.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 設定ファイル読込またはJSON解析異常時 | `ERR-SYS-999` | 例外送出により呼び出し元へ通知する |
+
+### 2.9.32 FN-AUT-119 validateProviderModelAndThinking
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.32.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-119-IN01` | repo_rootおよびプロバイダ名 | リポジトリルートと対象 `agent_provider` | 必須 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018-F01]] |
+| `FN-AUT-119-IN02` | model_nameおよびthinking_level | 検証対象のモデルIDおよび思考レベル | 任意 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
+
+#### 2.9.32.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-119-OUT01` | 検証済み辞書 | `agent_provider`, `model_name`, `model_display_name`, `thinking_level` | 必須 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
+
+#### 2.9.32.3 処理論理
+1. `getProviderModelCatalog`（`FN-AUT-118`）から対象プロバイダのカタログを取得し、未登録プロバイダ・シェルメタ文字/クォート/パストラバーサル（`['"\\;|&$`<>\r\n]|\.\.`）を `ValueError [ERR-VAL-006]` で拒否する。
+2. `model_name` 省略時は `default_model` を採用し、カタログ登録モデルID集合との完全一致を検証する。`thinking_level` 省略時は対象モデルの `default_thinking_level`（既定 `"default"`）を採用し、許容6段階かつモデルの `thinking_levels` に含まれることを検証し、[[02_internal_interface_specification#2.192 INT-AUT-119 validateProviderModelAndThinking|INT-AUT-119]] に沿って返却する。
+
+#### 2.9.32.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 未登録プロバイダ・未登録モデル・非対応思考レベル・メタ文字混入時 | `ERR-VAL-006` | `ValueError` を送出して実行および設定保存を遮断する |
+
+### 2.9.33 FN-AUT-120 buildWorkerCliModelArgs
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.33.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-120-IN01` | repo_rootおよびプロバイダ名 | リポジトリルートと対象 `agent_provider` | 必須 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018-F01]] |
+| `FN-AUT-120-IN02` | model_nameおよびthinking_level | モデルIDおよび思考レベル | 任意 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
+
+#### 2.9.33.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-120-OUT01` | CLI展開引数辞書 | `model_args`, `thinking_args`, `local_model_name`, `model_name`, `thinking_level`, `model_display_name` | 必須 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
+
+#### 2.9.33.3 処理論理
+1. `validateProviderModelAndThinking`（`FN-AUT-119`）を呼び出して入力の正当性を検証する。
+2. モデルが非空かつ `model_flag_template` が非空の場合は `" " + model_flag_template.format(model_name=...)` を、思考レベルが `"default"` 以外かつ `thinking_level_flag_template` が非空の場合は `" " + thinking_level_flag_template.format(thinking_level=...)` を構築する。`local_model_name` には非空モデル名またはプロバイダ既定（`"codellama"`）を設定し、[[02_internal_interface_specification#2.193 INT-AUT-120 buildWorkerCliModelArgs|INT-AUT-120]] に沿って返却する。
+
+#### 2.9.33.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| カタログ検証違反・危険文字混入時 | `ERR-VAL-006` | `ValueError` を送出しサブプロセス起動を防止する |
 ## 2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー
 | 項目 | 内容 |
 | :--- | :--- |
@@ -3301,7 +3382,7 @@ tags:
 #### 2.10.1.3 処理論理
 1. `autonomous_config.json` から `repositories[]`（未定義時は既定の単一リポジトリ `N-Y-Public/marp-slide-mcp` を自動補完）および `daemon` 設定を読み込む。
 2. 各リポジトリの `daemon_state.json`（後方互換モード時はルート状態ファイル）から `active_sessions`、`worker_history`、`completed_issues`、`escalated_issues`、`in_progress_issues`、`generated_prs` を読み取る。
-3. GitHub REST API キャッシュ（TTL 30秒）からOpen Issue一覧および関連PR一覧を取得し、各Issueの現在工程、担当エージェントロール、プロバイダ・モデル名、JST開始時刻、経過秒数（現在JST時刻との差分）、および工程ステータスを結合する。また、`resolveEffectiveSandboxPolicy`（`FN-AUT-109` へ `runtime_daemon["execution_mode"]` を伝搬）と `evaluateSessionsWithAutoQuarantine`（`FN-AUT-110`）を適用して `active_sessions` とアイドル制御層を同一ポリシーで4層検査し、状態変化時のみ `notify_sse_subscribers()` を発火して `sandbox_summary`（後方互換フィールド `quarantined_count` を含む）へ反映する。
+3. GitHub REST API キャッシュ（TTL 30秒）からOpen Issue一覧および関連PR一覧を取得し、各Issueの現在工程、担当エージェントロール、プロバイダ・モデル名・`thinking_level`、JST開始時刻、経過秒数（現在JST時刻との差分）、および工程ステータスを結合する。また、`resolveEffectiveSandboxPolicy`（`FN-AUT-109` へ `runtime_daemon["execution_mode"]` を伝搬）と `evaluateSessionsWithAutoQuarantine`（`FN-AUT-110`）を適用して `active_sessions` とアイドル制御層を同一ポリシーで4層検査し、状態変化時のみ `notify_sse_subscribers()` を発火して `sandbox_summary`（後方互換フィールド `quarantined_count` を含む）へ反映する。
 4. ホスト絶対パスとPIIを正規表現でマスクした上で `DAT-TYP-012` 形式のスナップショット辞書を返却する。
 
 #### 2.10.1.4 異常系
@@ -3358,7 +3439,7 @@ tags:
 #### 2.10.3.3 処理論理
 1. `AUTONOMOUS_GUI_TOKEN` が設定されている場合は `Authorization: Bearer <token>` を定数時間比較で検証し、変更系（`POST` / `PUT`）リクエストに対して `Origin` または `Referer` が `allowed_origins` と一致するか検査する。
 2. 静的配信パス（`/`, `/app.js`, `/styles.css`）は `gui/` 配下へ厳格に正規化解決し、ディレクトリ外参照を遮断する。
-3. `/api/v1/overview`, `/api/v1/reports`, `/api/v1/reports/{id}/reply`, `/api/v1/environments`, `/api/v1/environments/{id}/quarantine`, `/api/v1/events`, `/api/v1/config`, `/healthz`, `/api/v1/daemon/*`, `/api/v1/server/shutdown`, `/api/v1/server/restart` を各ハンドラ関数へルーティングし、`GET /healthz` は起動時固定 `code_signature`・不可逆 `repo_root_digest`・`pid`・`execution_mode`・`started_at_jst`・`shutdown_supported`（ホスト絶対パス0件）を返却し、`GET /api/v1/environments` では `runtime_daemon["execution_mode"]` を伝搬した `resolveEffectiveSandboxPolicy`（`FN-AUT-109`）と `evaluateSessionsWithAutoQuarantine`（`FN-AUT-110`）を共通実行して `summary.quarantined_count` と最新 `audit_events` を含め、`POST /api/v1/server/{shutdown,restart}` は `requestGuiServerLifecycleAction`（`FN-AUT-114`）へ委譲し、全応答からホスト絶対パスを除去してJSONまたはSSEで返却する。
+3. `/api/v1/overview`, `/api/v1/reports`, `/api/v1/reports/{id}/reply`, `/api/v1/environments`, `/api/v1/environments/{id}/quarantine`, `/api/v1/events`, `/api/v1/config`（`agent_providers_catalog` 含む）, `/healthz`, `/api/v1/daemon/*`（`GET /api/v1/daemon/status?provider=` のプロバイダ別プリフライト応答含む）, `/api/v1/server/shutdown`, `/api/v1/server/restart` を各ハンドラ関数へルーティングし、`GET /healthz` は起動時固定 `code_signature`・不可逆 `repo_root_digest`・`pid`・`execution_mode`・`started_at_jst`・`shutdown_supported`（ホスト絶対パス0件）を返却し、`GET /api/v1/environments` では `runtime_daemon["execution_mode"]` を伝搬した `resolveEffectiveSandboxPolicy`（`FN-AUT-109`）と `evaluateSessionsWithAutoQuarantine`（`FN-AUT-110`）を共通実行して `summary.quarantined_count` と最新 `audit_events` を含め、`POST /api/v1/server/{shutdown,restart}` は `requestGuiServerLifecycleAction`（`FN-AUT-114`）へ委譲し、全応答からホスト絶対パスを除去してJSONまたはSSEで返却する。
 
 #### 2.10.3.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -3411,7 +3492,7 @@ tags:
 | `FN-AUT-042-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.10.5.3 処理論理
-1. 入力パラメータ（`repo_root`）を受け取り、GUIサーバー・マルチリポジトリ・環境監視の設定を既定値補完付きで読み込む補助関数です。
+1. 入力パラメータ（`repo_root`）を受け取り、GUIサーバー・マルチリポジトリ（`model_name`, `thinking_level` 補完含む）・環境監視の設定を既定値補完付きで読み込む補助関数です。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.112 INT-AUT-040 loadGuiConfig|INT-AUT-040]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.10.5.4 異常系
@@ -3721,7 +3802,7 @@ tags:
 | `FN-AUT-053-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.10.16.3 処理論理
-1. 入力パラメータ（`repo_root`, `body_obj`）を受け取り、リポジトリ設定配列（PUT /api/v1/config/repositories）を検証・保存する補助関数です。
+1. 入力パラメータ（`repo_root`, `body_obj`）を受け取り、リポジトリ設定配列（PUT /api/v1/config/repositories）を検証・保存する補助関数です。`active_agent_provider`・`model_name`（省略時はプロバイダ既定へ正規化）・`thinking_level`（省略時はモデル既定へ正規化）をカタログホワイトリスト検証し、先頭リポジトリの選択値を `daemon` セクションへも同期します。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.123 INT-AUT-051 updateRepositoriesConfig|INT-AUT-051]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.10.16.4 異常系
@@ -4464,7 +4545,7 @@ tags:
 | `FN-AUT-072-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.12.10.3 処理論理
-1. 入力パラメータ（`card`）を受け取り、SCR-008-C06 最大3行ミニマルカードのHTML文字列をエスケープ安全に構築する関数です。
+1. 入力パラメータ（`card`）を受け取り、`thinking_level` が `'default'` 以外のときはモデル名へ思考レベルを併記した上で、SCR-008-C06 最大3行ミニマルカードのHTML文字列をエスケープ安全に構築する関数です。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.144 INT-AUT-072 buildMinimalCardHtml|INT-AUT-072]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.12.10.4 異常系
@@ -4646,7 +4727,7 @@ tags:
 | `FN-AUT-079-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.12.17.3 処理論理
-1. 入力パラメータ（なし）を受け取り、SCR-011 運用設定ドロワーを取得・描画する関数です。
+1. 入力パラメータ（なし）を受け取り、`GET /api/v1/config` から `agent_providers_catalog` を取得・保持した上で SCR-011 運用設定ドロワーを取得・描画する関数です。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.151 INT-AUT-079 loadAndRenderSettingsDrawer|INT-AUT-079]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.12.17.4 異常系
@@ -4672,7 +4753,7 @@ tags:
 | `FN-AUT-080-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.12.18.3 処理論理
-1. 入力パラメータ（`repos`）を受け取り、SCR-011-C02 のリポジトリ設定カード群を描画する関数です。
+1. 入力パラメータ（`repos`）を受け取り、SCR-011-C02 のリポジトリ設定カード群（`custom` プロバイダ含む `.cfg-repo-provider`・連動 `.cfg-repo-model`・連動 `.cfg-repo-thinking` を含む）を描画する関数です。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.152 INT-AUT-080 renderRepoSettingsList|INT-AUT-080]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.12.18.4 異常系
@@ -4802,7 +4883,7 @@ tags:
 | `FN-AUT-085-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.12.23.3 処理論理
-1. 入力パラメータ（なし）を受け取り、画面のUIイベントリスナーと初期データロードを登録する初期化関数です。
+1. 入力パラメータ（なし）を受け取り、画面のUIイベントリスナー（`#daemon-opt-provider` 切替時のモデル/思考/プリフライト連動および `#daemon-opt-model` 切替時の思考レベル連動含む）と初期データロードを登録する初期化関数です。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.157 INT-AUT-085 initAutonomousOpsGui|INT-AUT-085]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.12.23.4 異常系
@@ -4828,7 +4909,7 @@ tags:
 | `FN-AUT-086-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.12.24.3 処理論理
-1. 入力パラメータ（なし）を受け取り、SCR-011 DOM上から編集中のリポジトリ設定配列を収集する補助関数です。
+1. 入力パラメータ（なし）を受け取り、SCR-011 DOM上から編集中のリポジトリ設定配列（`model_name`, `thinking_level` 含む）を収集する補助関数です。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.158 INT-AUT-086 collectRepoSettingsFromDom|INT-AUT-086]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.12.24.4 異常系
@@ -4880,7 +4961,7 @@ tags:
 | `FN-AUT-100-OUT01` | 実行結果 | SCR-012 ドロワー描画結果 | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
 
 #### 2.12.26.3 処理論理
-1. `GET /api/v1/daemon/status` と `GET /healthz` を呼び出し、プリフライト診断カード、起動設定フォーム、ボタン活性状態、監視GUIサーバー本体情報（PID・コード世代署名・実行モード）、およびマスク済み最新ログ（最大200行）を描画する。
+1. `GET /api/v1/daemon/status`（任意 `?provider=` クエリ含む）と `GET /healthz` を呼び出し、`preflight.provider_catalog` を保持した上でプリフライト診断カード、起動設定フォーム（プロバイダ・モデル・思考レベルの復元および連動表示含む）、ボタン活性状態、監視GUIサーバー本体情報（PID・コード世代署名・実行モード）、およびマスク済み最新ログ（最大200行）を描画する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.173 INT-AUT-100 loadAndRenderDaemonDrawer|INT-AUT-100]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.12.26.4 異常系
@@ -4906,7 +4987,7 @@ tags:
 | `FN-AUT-101-OUT01` | 実行結果 | デーモン起動結果および画面更新 | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
 
 #### 2.12.27.3 処理論理
-1. SCR-012 の起動パラメータフォームからプロバイダ・ポーリング間隔・並行上限・シミュレーション設定を収集し、`POST /api/v1/daemon/start` へ送信してドロワーとコックピットを再描画する。
+1. SCR-012 の起動パラメータフォームからプロバイダ・モデル名（`#daemon-opt-model`）・思考レベル（`#daemon-opt-thinking`）・ポーリング間隔・並行上限・シミュレーション設定を収集し、`POST /api/v1/daemon/start` へ送信してドロワーとコックピットを再描画する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.174 INT-AUT-101 handleDaemonStartSubmit|INT-AUT-101]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.12.27.4 異常系
@@ -4967,6 +5048,59 @@ tags:
 | デーモン稼働中未確認時 | `ERR-VAL-007` | 確認チェック要求メッセージを赤表示しAPI送信を中止する |
 | API通信失敗時 | `ERR-VAL-006` | エラー詳細をフィードバック領域へ赤表示する |
 
+### 2.12.30 FN-AUT-121 populateDaemonModelAndThinkingSelectors
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.12 PRG-AUT-006 24H365D運用監視GUIフロントエンドSPA|PRG-AUT-006]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.12.30.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-121-IN01` | providerIdパラメータ | 選択中プロバイダID | 必須 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018-F01]] |
+| `FN-AUT-121-IN02` | selectedModelThinkingパラメータ | 復元対象の `selectedModel` と `selectedThinking` | 任意 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
+
+#### 2.12.30.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-121-OUT01` | セレクトボックス更新結果 | DOM状態更新副作用 | 必須 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
+
+#### 2.12.30.3 処理論理
+1. `appState.providerCatalog[providerId]` から対象プロバイダのモデル一覧を取得し、`#daemon-opt-model` の `<option>` を構築して `selectedModel` または `default_model` を選択する。
+2. 選択中モデルの `thinking_levels` から `#daemon-opt-thinking` の `<option>` を構築し、`["default"]` のみの場合は「CLI既定（非対応）」を表示して非活性固定化（`disabled = true`）し、[[02_internal_interface_specification#2.194 INT-AUT-121 populateDaemonModelAndThinkingSelectors|INT-AUT-121]] に従う。
+
+#### 2.12.30.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| セレクトDOM要素不在時 | `ERR-NOT-002` | 例外を送出せず安全に処理を終了する |
+
+### 2.12.31 FN-AUT-122 syncRepoCardModelAndThinkingSelects
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.12 PRG-AUT-006 24H365D運用監視GUIフロントエンドSPA|PRG-AUT-006]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.12.31.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-122-IN01` | cardElおよび選択値 | リポジトリ設定カードDOM要素、任意の `selectedModel`・`selectedThinking` | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016-F06]] |
+
+#### 2.12.31.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-122-OUT01` | カードセレクト更新結果 | DOM状態更新副作用 | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016-F06]] |
+
+#### 2.12.31.3 処理論理
+1. カード内の `.cfg-repo-provider` の値に応じて `appState.providerCatalog` から `.cfg-repo-model` と `.cfg-repo-thinking` の選択肢を再構築する。
+2. 旧設定値（`"Gemini 3.8"` 互換値）がカタログに無い場合は一時選択肢として安全に表示維持し、[[02_internal_interface_specification#2.195 INT-AUT-122 syncRepoCardModelAndThinkingSelects|INT-AUT-122]] に従う。
+
+#### 2.12.31.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| カード内セレクト要素不在時 | `ERR-NOT-002` | 例外を送出せず安全に処理を終了する |
+
 ## 2.13 PRG-AUT-007 デーモンプロセスライフサイクル管理モジュール
 | 項目 | 内容 |
 | :--- | :--- |
@@ -4995,7 +5129,7 @@ tags:
 | `FN-AUT-087-OUT01` | 検証済みパラメータ | ホワイトリスト通過後の正規化辞書 | 必須 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
 
 #### 2.13.1.3 処理論理
-1. 設定ファイルの登録プロバイダ、数値範囲（`poll_interval_seconds`: 5〜3600、`max_concurrent_issues`: 1〜10）、リポジトリ書式、およびシェルメタ文字非混入を検証する。
+1. 設定ファイルの登録プロバイダ、プロバイダ別モデル・思考レベルカタログホワイトリスト（`validateProviderModelAndThinking` 呼出による未登録値・非対応思考レベル・メタ文字/クォート拒否）、数値範囲（`poll_interval_seconds`: 5〜3600、`max_concurrent_issues`: 1〜10）、リポジトリ書式、およびシェルメタ文字非混入を検証する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.160 INT-AUT-087 validateDaemonStartParams|INT-AUT-087]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.13.1.4 異常系
@@ -5022,7 +5156,7 @@ tags:
 | `FN-AUT-088-OUT01` | プリフライト診断辞書 | 実行環境・CLI検出・安全上限サマリー | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017-F08]] |
 
 #### 2.13.2.3 処理論理
-1. 実行環境区分（ハイブリッドホスト・Docker隔離・クラウド）、CLIバイナリ検出、アカウント検証ゲート、Docker DoD利用可否、および安全上限を検査しサニタイズする。
+1. 実行環境区分（ハイブリッドホスト・Docker隔離・クラウド）、CLIバイナリ検出、全プロバイダのモデル・思考レベルカタログ（`provider_catalog`）、アカウント検証ゲート、Docker DoD利用可否、および安全上限を検査しサニタイズする。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.161 INT-AUT-088 buildDaemonPreflightReport|INT-AUT-088]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.13.2.4 異常系
@@ -5048,7 +5182,7 @@ tags:
 | `FN-AUT-089-OUT01` | デーモン状態辞書 | 稼働状態・PID・ログ配列（最大200行） | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
 
 #### 2.13.3.3 処理論理
-1. 管理中プロセスと `daemon.pid.json` の生存確認を行い、古いロックを自動回収した上で最新状態・プリフライト診断・マスク済みログを返却する。
+1. 管理中プロセスと `daemon.pid.json` の生存確認を行い、古いロックを自動回収した上で任意指定 `agent_provider`（不正値は `ERR-VAL-006`）に基づく最新状態・プリフライト診断・マスク済みログを返却する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.162 INT-AUT-089 getDaemonRuntimeStatus|INT-AUT-089]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.13.3.4 異常系
@@ -5075,7 +5209,7 @@ tags:
 | `FN-AUT-090-OUT01` | 起動後状態辞書 | `RUNNING` 状態およびPID情報 | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
 
 #### 2.13.4.3 処理論理
-1. 排他ロックで二重起動を拒否し、`validateDaemonStartParams` 通過後の配列引数を `shell=False` で起動し、PIDロック保存と標準出力ログ収集スレッドを開始する。
+1. 排他ロックで二重起動を拒否し、`validateDaemonStartParams` 通過後の配列引数（`--model-name`, `--thinking-level` 含む）を `shell=False` で起動し、PIDロック保存と標準出力ログ収集スレッドを開始する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.163 INT-AUT-090 startManagedDaemon|INT-AUT-090]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.13.4.4 異常系

@@ -2,7 +2,7 @@
 id: DOC-REQ-001
 title: 要件定義書
 doc_type: requirements
-version: 1.20.0
+version: 1.21.0
 status: Approved
 date: 2026-12-07
 author: N-Y-Public
@@ -51,6 +51,7 @@ tags:
 | 1.18.0 | 2026-12-05 | PBI-033 | デーモン実行時生成物（daemon_state.json・.tmp_*.json・pr_drafts/*.md）のGit非汚染化、状態ファイル不在時初期化、および設定パス解決統一要件（REQ-FNC-013-AC09）の追加（Approved） |
 | 1.19.0 | 2026-12-06 | PBI-041 | 日報・週報指示スキャンのテンプレート例示・プレースホルダ除外要件（REQ-FNC-013-AC10）およびGUIレポート要対応判定の引用除外・確定仮定ID基準化要件（REQ-FNC-014-AC09）の追加（Approved） |
 | 1.20.0 | 2026-12-07 | PBI-042 | Windows原子的JSON書込・読込リトライ耐性（REQ-FNC-013-AC11）、環境変数非依存host-hybrid実効ポリシー解決（REQ-FNC-014-AC10）、および常駐GUIサーバー鮮度検知・停止再起動制御要件（REQ-FNC-015-AC07）の追加（Approved） |
+| 1.21.0 | 2026-12-07 | PBI-043 | CLIエージェントプロバイダ別AIモデル・思考レベルカタログ定義とワーカーCLI伝播（REQ-FNC-013-AC12）、監視設定・カンバン表示拡張（REQ-FNC-014-AC11）、およびGUI起動設定のモデル・思考レベル選択制御要件（REQ-FNC-015-AC08）の追加（Approved） |
 
 # 2 業務要件
 
@@ -316,6 +317,7 @@ tags:
 | `REQ-FNC-013-AC09` | リポジトリの `.gitignore` にランタイム生成物除外ルールが設定され、`docs/reports/daemon_state.json` および `docs/reports/pr_drafts/PR_issue_*.md` がGit追跡対象外である環境 | 常駐オーケストレーターデーモン（1サイクル実行・チェックポイント保存・PRドラフト生成）、監視GUIサーバー（状態不在時起動・SSE更新署名・レポート返答同期）、および設定パス解決（`daemon.state_file_path` / `daemon.pr_drafts_dir`）を実行 | ローカルへランタイム生成物が出力されても `git status --porcelain` へ1件も残留せず、状態ファイル不在時は例外0件で正規化済み空状態へ自動初期化され、リポジトリ内カスタム相対パスは設定値通りに出力されリポジトリ外脱出パスは `ValueError` で遮断されること |
 | `REQ-FNC-013-AC10` | テンプレート由来のMarkdown引用説明行（`>`開始行）・HTMLコメント・コードフェンス・インラインコード内例示およびプレースホルダID（`ASM-xxx`, `PBI-xxx`, `#xx`）を含む日報・週報が存在する状態 | `apply_maintainer_feedback` および `scan_and_apply_daily_feedbacks` を実行 | 例示文字列およびプレースホルダIDが `approved_ids`・`rejected_ids`・`priority_order` へ1件も誤抽出されず、非引用行の確定ID指示（`ASM-001`, `PBI-019`, `#22`）のみが状態辞書へ正確に反映されること |
 | `REQ-FNC-013-AC11` | Windows環境等の別プロセス参照により `_atomic_write_json` 実行時の `os.replace` で一時的な `PermissionError`（`WinError 5` / `WinError 32` または `EACCES` / `EBUSY`）が発生する状態、および上限超過・非リトライ `OSError` が発生する状態 | `_atomic_write_json` により状態JSONファイルを原子的に保存 | 1〜8回の一時競合は指数バックオフ付きリトライ後に原子的保存が成功して `.tmp_*.json` 残存が0件となり、上限（8回リトライ＝計9回試行）超過および非リトライ `OSError` 発生時は残存一時ファイルを確実に削除した上で元の例外が送出されること |
+| `REQ-FNC-013-AC12` | `scripts/autonomous_config.json` と `get_default_agent_providers()` に全5プロバイダ（`antigravity`, `claude-code`, `github-copilot`, `local-llm`, `custom`）のモデル・思考レベルカタログが完全同期定義された状態 | `--model-name`・`--thinking-level` CLI引数（または `AUTONOMOUS_MODEL_NAME`・`AUTONOMOUS_THINKING_LEVEL` 環境変数）を指定または未指定で `resolve_worker_command_templates`・`execute_stateless_worker_stage`・`run_master_orchestrator_daemon` を実行 | ホワイトリスト検証およびメタ文字拒否（`ERR-VAL-006`）の後にプロバイダ別の `--model` / `--effort` またはサブコマンド引数と環境変数が展開され、未指定および `"default"` 時は余分なフラグと連続空白を付与せず既存互換を保ち、起動ログ・`active_sessions`・`worker_history` へモデル名と思考レベルが記録されること |
 
 ## 3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能
 | 項目 | 内容 |
@@ -339,6 +341,7 @@ tags:
 | `REQ-FNC-014-AC08` | `AUTONOMOUS_HOST_HYBRID_BRIDGE=1` が設定された `host-hybrid` 環境または `docker compose run --rm app` へ委譲される `dod` ステージ、および `auto_quarantine_on_escape`（`true` / `false`）設定下の `active_sessions` が存在する状態 | 監視GUIサーバー（`build_dashboard_snapshot` / `GET /api/v1/environments`）が4層境界検査を実行 | 正規の `host-hybrid` 稼働中セッションは第2層を `WARNING`、Docker委譲 `dod` セッションは `env_type: "local-vm"` かつ第2層 `OK` として `[ERR-ENV-005]` 誤検知せず、真の境界逸脱検知時は `auto_quarantine_on_escape=true` で1回限りの実隔離・プロセス停止・`escalated_issues` 移動・`sandbox_events` 永続化を行い、`false` では非隔離のまま重複抑止検知イベントを記録してGUI警告バナー文言と実隔離状態を一致させること |
 | `REQ-FNC-014-AC09` | 引用説明行に `ASM-xxx` または `ASM-001` 例示を含む保留事項0件の旧サンプル日報（`docs/reports/daily/2026-11-07_*.md`）および新規生成日報・週報、または表セル内に確定仮定ID（`ASM-001`）や要判断語を含む未返答日報が存在する状態 | `_parse_report_file` および `build_dashboard_snapshot` を実行 | HTMLコメント・コードフェンス・`>`引用説明行を除外した実本文基準で判定され、保留事項0件の日報・週報は `escalation_count == 0`・`reply_status == "acknowledged"`・平常時 `global_signal_level == "ALL_CLEAR"` となり、表セル内に確定仮定IDを含む未返答日報は引き続き `escalation_count >= 1`・`reply_status == "pending_decision"`・`ACTION_REQUIRED` と判定されること |
 | `REQ-FNC-014-AC10` | `daemon_state.json` 読込時に一時的な `PermissionError`・`JSONDecodeError` が発生する状態、および `AUTONOMOUS_HOST_HYBRID_BRIDGE` 未設定の `host-hybrid` 環境または `docker-isolated` / `cloud` 環境の `active_sessions` が存在する状態 | `_load_state_file`、`_resolve_effective_sandbox_policy`、および `_evaluate_sessions_with_auto_quarantine` を実行 | 読込の一時競合時は最大4回リトライ後に正規化済み実状態が復元され、正規 `host-hybrid` セッションは環境変数未設定下でも第2層 `WARNING` として `ERR-ENV-005` 誤隔離およびデーモン強制停止を受けず、`docker-isolated` / `cloud` での無許可 `local` 実行および第1・第3・第4層違反は引き続き `ERR-ENV-005` として隔離されること |
+| `REQ-FNC-014-AC11` | `GET /api/v1/config`、`PUT /api/v1/config/repositories`、`SCR-011-C02`、および `SCR-008-C06` が構成された監視GUI環境 | 設定参照・リポジトリ別 `model_name` / `thinking_level` 更新、および `build_dashboard_snapshot` によるカンバン生成を実行 | `GET /api/v1/config` が `agent_providers_catalog` を返却し、`PUT /api/v1/config/repositories` が省略時後方互換を保った上でカタログ登録値をホワイトリスト検証保存（不正時は `ERR-VAL-006`）し、`SCR-011-C02` のプロバイダ連動UIおよび `SCR-008-C06` カンバンカードのモデル・思考レベル（`"default"` 以外時）表示へ反映されること |
 
 ## 3.15 REQ-FNC-015 監視GUIデスクトップアプリ風ワンクリック起動およびGUIからのデーモン起動・終了制御機能
 | 項目 | 内容 |
@@ -359,6 +362,7 @@ tags:
 | `REQ-FNC-015-AC05` | 監視GUIがDockerコンテナ内またはクラウド想定環境で起動されホスト側CLIバイナリが不在の状態 | メンテナーがGUIでデーモン状態およびプリフライト確認を開く | CLI未導入による空振り成功を起こさずプリフライト診断結果（未検出CLI名・導入手順・シミュレーション試験モード切替）が明示表示され、既存のWeb SPA資産・端末非依存性・クラウド拡張性が維持されていること |
 | `REQ-FNC-015-AC06` | `PBI-028` の設計書・実装・テスト・運用取扱説明書更新が完了した状態 | Dockerコンテナ内で `npm run build`、自動テスト、および `verify_rtm.py` を実行 | ビルドエラー0件、追加・既存テスト全件合格、トレーサビリティ断絶0件・構文違反0件で終了コード0となること |
 | `REQ-FNC-015-AC07` | 旧世代または別リポジトリの常駐GUIサーバーが稼働中の状態、および Origin検証・Bearer認証・24H365Dデーモン稼働状態管理が有効な監視GUI環境 | `ensure_gui_server_running` による起動、ならびに `POST /api/v1/server/shutdown` / `POST /api/v1/server/restart`・`gui_desktop_launcher.py stop` / `launch --restart`・`dev.ps1` / `dev.sh` の `gui-stop` / `gui-restart`・`SCR-012` 制御UIを実行 | `GET /healthz` がホスト絶対パス非露出の `code_signature`・`repo_root_digest`・`pid`・`execution_mode` を返却し、旧世代・別リポジトリ検知時は安全停止後に最新サーバーへ自動再起動され、不許可Origin（`403`）・無効Bearerトークン（`401`）・デーモン稼働中未確認要求（`409` `ERR-VAL-007`）を遮断した上で確認済み停止・再起動が安全に完了すること |
+| `REQ-FNC-015-AC08` | 監視GUIのデーモン制御ドロワー（`SCR-012-C03`）、`GET /api/v1/daemon/status`、および `POST /api/v1/daemon/start` が稼働中の環境 | プロバイダ・モデル・思考レベルの連動選択、任意 `?provider=` 付きプリフライト取得、および `model_name` / `thinking_level` を含む起動リクエストを実行 | `GET /api/v1/daemon/status` が `preflight.provider_catalog` を返却（不正 `?provider=` は `400 ERR-VAL-006`）し、`SCR-012-C03` の `#daemon-opt-model` と `#daemon-opt-thinking` が選択プロバイダ・モデルへ動的連動し、`POST /api/v1/daemon/start` がカタログホワイトリスト検証通過後に `shell=False` で `--model-name`・`--thinking-level` を伝播して `started_options` に記録し、未登録値やメタ文字混入時は HTTP `400`（`ERR-VAL-006`）で遮断すること |
 
 # 4 非機能要件
 

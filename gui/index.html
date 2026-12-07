@@ -411,6 +411,18 @@
             </select>
           </label>
           <label class="token-row">
+            <span class="field-label">AIモデル</span>
+            <select id="daemon-opt-model" class="glass-select">
+              <option value="">CLI既定モデル</option>
+            </select>
+          </label>
+          <label class="token-row">
+            <span class="field-label">思考レベル</span>
+            <select id="daemon-opt-thinking" class="glass-select">
+              <option value="default">既定 (default)</option>
+            </select>
+          </label>
+          <label class="token-row">
             <span class="field-label">ポーリング間隔 (5〜3600秒)</span>
             <input type="number" id="daemon-opt-poll" class="glass-input mono-num" min="5" max="3600" value="30" />
           </label>
