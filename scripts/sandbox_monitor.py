@@ -664,3 +664,34 @@ def quarantine_escaped_worker(
         "event": audit_event,
         "state": curr_state,
     }
+
+
+# @spec FN-AUT-111 INT-AUT-111 resolveConfiguredRepoPath
+# 設定ファイル由来の相対パスをリポジトリルート配下へ安全に解決し、NUL文字・絶対パス・リポジトリ外脱出を遮断する関数です
+def resolve_configured_repo_path(
+    repo_root: Path,
+    configured_path: Optional[str],
+    default_rel_path: str,
+) -> Path:
+    # リポジトリルートの正規化済み絶対パスを取得します
+    resolved_root = repo_root.resolve()
+    # 設定値が空または未指定の場合は既定の相対パスを採用します
+    raw_rel = str(configured_path or "").strip() or default_rel_path
+    # 制御文字(NUL)が含まれる場合はパストラバーサル・インジェクション対策として拒否します
+    if "\x00" in raw_rel:
+        # 制御文字禁止エラーを送出します
+        raise ValueError("[ERR-VAL-006] 設定パスに不正な制御文字(NUL)は指定できません。")
+    # POSIX絶対パス・Windowsドライブ指定・UNCパス・Path.is_absolute() のいずれもクロスプラットフォームで拒否します
+    if Path(raw_rel).is_absolute() or raw_rel.startswith(("/", "\\")) or bool(re.match(r"^[A-Za-z]:", raw_rel)):
+        # ホスト固有パスをマスクした上で絶対パス禁止エラーを送出します
+        raise ValueError(f"[ERR-VAL-006] 設定パスに絶対パスは指定できません: {mask_sensitive_text(raw_rel)}")
+    # バックスラッシュをPOSIX区切りへ正規化してLinuxコンテナ上でも階層評価を統一します
+    norm_rel = raw_rel.replace("\\", "/")
+    # リポジトリルート基準でシンボリックリンク解決を含む正規化済みターゲットパスを算出します
+    resolved_target = (resolved_root / Path(norm_rel)).resolve()
+    # 解決済みパスがリポジトリルート配下でない場合はパストラバーサルとして遮断します
+    if not resolved_target.is_relative_to(resolved_root):
+        # ホスト固有パスをマスクした上でリポジトリ外脱出エラーを送出します
+        raise ValueError(f"[ERR-VAL-006] 設定パスがリポジトリルート外へ脱出しています: {mask_sensitive_text(raw_rel)}")
+    # 検証済みのパスを返却します
+    return resolved_target

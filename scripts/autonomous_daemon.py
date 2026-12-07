@@ -62,12 +62,18 @@ from autonomous_dev_loop import (  # noqa: E402
 )
 # テンプレート駆動の日報・週報生成関数をインポートします
 from generate_reports import generate_daily_and_weekly_reports  # noqa: E402
-# 実行環境区分判定および境界隔離監視関数をインポートします
+# 実行環境区分判定および境界隔離監視・共通設定パス安全解決関数をインポートします
 from sandbox_monitor import (  # noqa: E402
+    # 原子的JSON保存関数です
     _atomic_write_json,
+    # 実行環境区分判定関数です
     classify_execution_environment,
+    # 4層境界検査関数です
     inspect_worker_environment,
+    # 脱獄ワーカー隔離関数です
     quarantine_escaped_worker,
+    # 共通設定パス安全解決関数（再エクスポート互換維持）です
+    resolve_configured_repo_path,
 )
 
 # 日本標準時（JST: UTC+9）タイムゾーン定数を定義します
@@ -449,33 +455,6 @@ def load_autonomous_config(repo_root: Path) -> Dict[str, Any]:
             "max_audit_events": 200,
         },
     }
-
-
-# @spec FN-AUT-111 INT-AUT-111 resolveConfiguredRepoPath
-# 設定ファイル由来の相対パスをリポジトリルート配下へ安全に解決し、絶対パスおよびリポジトリ外脱出を遮断する関数です
-def resolve_configured_repo_path(
-    repo_root: Path,
-    configured_path: Optional[str],
-    default_rel_path: str,
-) -> Path:
-    # リポジトリルートの正規化済み絶対パスを取得します
-    resolved_root = repo_root.resolve()
-    # 設定値が空または未指定の場合は既定の相対パスを採用します
-    raw_rel = str(configured_path or "").strip() or default_rel_path
-    # 候補文字列をPathオブジェクトへ変換します
-    candidate_path = Path(raw_rel)
-    # 絶対パスが指定された場合はERR-VAL-006として例外送出します
-    if candidate_path.is_absolute():
-        # 絶対パス禁止エラーを送出します
-        raise ValueError(f"[ERR-VAL-006] 設定パスに絶対パスは指定できません: {raw_rel}")
-    # リポジトリルート基準で正規化済みターゲットパスを算出します
-    resolved_target = (resolved_root / candidate_path).resolve()
-    # 解決済みパスがリポジトリルート配下でない場合はパストラバーサルとして遮断します
-    if not resolved_target.is_relative_to(resolved_root):
-        # リポジトリ外脱出エラーを送出します
-        raise ValueError(f"[ERR-VAL-006] 設定パスがリポジトリルート外へ脱出しています: {raw_rel}")
-    # 検証済みのパスを返却します
-    return resolved_target
 
 
 # @spec FN-AUT-025 INT-AUT-021 getOsStandardCliPaths
@@ -1745,10 +1724,22 @@ def check_and_emit_scheduled_reports(
 def scan_and_apply_daily_feedbacks(repo_root: Path, state: Dict[str, Any]) -> Dict[str, Any]:
     # 状態辞書を正規化します
     updated_state = normalize_daemon_state(state)
+    # 設定ファイルから日報および週報の出力先設定を読み込みます
+    config = load_autonomous_config(repo_root)
+    # 日報出力ディレクトリをリポジトリ境界検証付きで安全解決します
+    daily_dir = resolve_configured_repo_path(
+        repo_root=repo_root,
+        configured_path=config.get("daily_report", {}).get("output_dir"),
+        default_rel_path="docs/reports/daily",
+    )
+    # 週報出力ディレクトリをリポジトリ境界検証付きで安全解決します
+    weekly_dir = resolve_configured_repo_path(
+        repo_root=repo_root,
+        configured_path=config.get("weekly_report", {}).get("output_dir"),
+        default_rel_path="docs/reports/weekly",
+    )
     # 走査対象ディレクトリ（日報および週報）を順番に処理します
-    for sub_name in ("daily", "weekly"):
-        # レポート出力ディレクトリのパスを取得します
-        report_dir = repo_root / "docs" / "reports" / sub_name
+    for report_dir in (daily_dir, weekly_dir):
         # ディレクトリが存在しない場合は次のディレクトリへ進みます
         if not report_dir.is_dir():
             # 処理をスキップします
@@ -2629,10 +2620,14 @@ def execute_master_daemon_cycle(
             )
             # 次の試行へ進みます
             continue
+        # 正規化済みリポジトリルートを算出して相対パス比較ズレを防ぎます
+        resolved_root = repo_root.resolve()
+        # 解決済みPBIパスを算出します
+        pbi_resolved = pbi_path.resolve() if pbi_path else None
         # 表示用PBI相対パスを算出します
         pbi_disp = (
-            pbi_path.relative_to(repo_root).as_posix()
-            if (pbi_path and pbi_path.is_relative_to(repo_root))
+            pbi_resolved.relative_to(resolved_root).as_posix()
+            if (pbi_resolved and pbi_resolved.is_relative_to(resolved_root))
             else str(pbi_path or "")
         )
         # Stage A 完了ログをコンソールへリアルタイム出力します
@@ -3021,13 +3016,15 @@ def execute_master_daemon_cycle(
         if (repo_root / "docs" / "backlog" / "done").is_dir()
         else []
     )
+    # 正規化済みリポジトリルートを基準にして相対パス変換を行います
+    resolved_root = repo_root.resolve()
     # done/ に存在する場合はそのパスを採用します
     if done_matches:
-        # done配下のPBIパスを設定します
-        pbi_rel = done_matches[0].relative_to(repo_root).as_posix()
-    elif pbi_path and pbi_path.is_file() and pbi_path.is_relative_to(repo_root):
-        # 現在のPBI相対パスを設定します
-        pbi_rel = pbi_path.relative_to(repo_root).as_posix()
+        # done配下のPBIパスを正規化済み基準で設定します
+        pbi_rel = done_matches[0].resolve().relative_to(resolved_root).as_posix()
+    elif pbi_path and pbi_path.is_file() and pbi_path.resolve().is_relative_to(resolved_root):
+        # 現在のPBI相対パスを正規化済み基準で設定します
+        pbi_rel = pbi_path.resolve().relative_to(resolved_root).as_posix()
     else:
         # デフォルトのdoneパスを設定します
         pbi_rel = f"docs/backlog/done/{pbi_id}.md"

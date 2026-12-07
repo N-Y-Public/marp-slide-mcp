@@ -27,6 +27,12 @@ from pathlib import Path
 # 型ヒント用のコレクション型をインポートします
 from typing import Any, Dict, List, Optional, Tuple
 
+# 同一スクリプトディレクトリをモジュール検索パスへ追加します
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+# 共通設定パス安全解決関数をインポートします
+from sandbox_monitor import resolve_configured_repo_path  # noqa: E402
+
 
 # @spec FN-AUT-016 INT-AUT-012 collectBacklogSummary
 # バックログディレクトリ（todo / in_progress / done）からPBI情報を収集する補助関数です
@@ -119,10 +125,12 @@ def generate_daily_and_weekly_reports(
     report_mode: str = "auto",
     custom_context: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
+    # 相対パス計算用に正規化済みリポジトリルートを算出します
+    resolved_root = repo_root.resolve()
     # コンテキスト辞書を初期化します
     ctx = custom_context or {}
     # 設定ファイルのパスを構築します
-    config_path = repo_root / "scripts" / "autonomous_config.json"
+    config_path = resolved_root / "scripts" / "autonomous_config.json"
     # 設定ファイルが存在すれば読み込み、なければデフォルト設定を使用します
     config: Dict[str, Any] = (
         json.loads(config_path.read_text(encoding="utf-8"))
@@ -186,10 +194,14 @@ def generate_daily_and_weekly_reports(
     # 1. 日報（Daily Report）のテンプレート生成処理
     # -----------------------------------------------------------------------
     if should_emit_daily:
-        # 日報テンプレートのパスを解決します
+        # 日報テンプレートの相対設定値を取得します
         daily_tpl_rel = config.get("daily_report", {}).get("template_path", "docs/templates/tpl_96_daily_report.md")
-        # 日報テンプレートのフルパスを構築します
-        daily_tpl_path = repo_root / daily_tpl_rel
+        # 日報テンプレートパスをリポジトリ境界検証付きで安全解決します
+        daily_tpl_path = resolve_configured_repo_path(
+            repo_root=resolved_root,
+            configured_path=daily_tpl_rel,
+            default_rel_path="docs/templates/tpl_96_daily_report.md",
+        )
         # テンプレートが存在しない場合はFileNotFoundErrorを送出します
         if not daily_tpl_path.is_file():
             # 不在例外を送出します
@@ -283,25 +295,33 @@ def generate_daily_and_weekly_reports(
 
         # 日報テンプレートを読み込んで置換を実行します
         daily_md = render_template_text(daily_tpl_path.read_text(encoding="utf-8"), daily_replacements)
-        # 日報出力ディレクトリを構築します
-        daily_out_dir = repo_root / config.get("daily_report", {}).get("output_dir", "docs/reports/daily")
+        # 日報出力ディレクトリをリポジトリ境界検証付きで安全解決します
+        daily_out_dir = resolve_configured_repo_path(
+            repo_root=resolved_root,
+            configured_path=config.get("daily_report", {}).get("output_dir"),
+            default_rel_path="docs/reports/daily",
+        )
         # ディレクトリを作成します
         daily_out_dir.mkdir(parents=True, exist_ok=True)
         # 日報ファイルパスを構築します
         daily_out_path = daily_out_dir / f"{target_date}_{slot_name}.md"
         # 日報Markdownを書き出します
         daily_out_path.write_text(daily_md, encoding="utf-8")
-        # 生成ファイルリストへ相対パスを追加します
-        generated_files.append(daily_out_path.relative_to(repo_root).as_posix())
+        # 正規化済みリポジトリルート基準の相対パスを追加します
+        generated_files.append(daily_out_path.resolve().relative_to(resolved_root).as_posix())
 
     # -----------------------------------------------------------------------
     # 2. 週報（Weekly Report: プロジェクトとりまとめ／上司向け）のテンプレート生成処理
     # -----------------------------------------------------------------------
     if should_emit_weekly:
-        # 週報テンプレートのパスを解決します
+        # 週報テンプレートの相対設定値を取得します
         weekly_tpl_rel = weekly_cfg.get("template_path", "docs/templates/tpl_97_weekly_report.md")
-        # 週報テンプレートのフルパスを構築します
-        weekly_tpl_path = repo_root / weekly_tpl_rel
+        # 週報テンプレートパスをリポジトリ境界検証付きで安全解決します
+        weekly_tpl_path = resolve_configured_repo_path(
+            repo_root=resolved_root,
+            configured_path=weekly_tpl_rel,
+            default_rel_path="docs/templates/tpl_97_weekly_report.md",
+        )
         # テンプレートが存在しない場合はFileNotFoundErrorを送出します
         if not weekly_tpl_path.is_file():
             # 不在例外を送出します
@@ -388,16 +408,20 @@ def generate_daily_and_weekly_reports(
 
         # 週報テンプレートを読み込んで置換を実行します
         weekly_md = render_template_text(weekly_tpl_path.read_text(encoding="utf-8"), weekly_replacements)
-        # 週報出力ディレクトリを構築します
-        weekly_out_dir = repo_root / weekly_cfg.get("output_dir", "docs/reports/weekly")
+        # 週報出力ディレクトリをリポジトリ境界検証付きで安全解決します
+        weekly_out_dir = resolve_configured_repo_path(
+            repo_root=resolved_root,
+            configured_path=weekly_cfg.get("output_dir"),
+            default_rel_path="docs/reports/weekly",
+        )
         # ディレクトリを作成します
         weekly_out_dir.mkdir(parents=True, exist_ok=True)
         # 週報ファイルパスを構築します
         weekly_out_path = weekly_out_dir / f"{year_week}_weekly_report.md"
         # 週報Markdownを書き出します
         weekly_out_path.write_text(weekly_md, encoding="utf-8")
-        # 生成ファイルリストへ相対パスを追加します
-        generated_files.append(weekly_out_path.relative_to(repo_root).as_posix())
+        # 正規化済みリポジトリルート基準の相対パスを追加します
+        generated_files.append(weekly_out_path.resolve().relative_to(resolved_root).as_posix())
 
     # 生成結果辞書を返却します
     return {

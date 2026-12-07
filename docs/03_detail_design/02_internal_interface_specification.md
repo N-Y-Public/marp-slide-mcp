@@ -2,7 +2,7 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.14.0
+version: 1.15.0
 status: Approved
 date: 2026-12-07
 author: N-Y-Public
@@ -44,6 +44,7 @@ tags:
 | 1.12.0 | 2026-12-07 | PBI-042 | INT-AUT-043・INT-AUT-061のWindows一時ロック競合リトライ、INT-AUT-094・INT-AUT-098の鮮度検知・停止再起動、INT-AUT-109・INT-AUT-110のhost-hybrid判定堅牢化、およびINT-AUT-112〜117の追加（Approved） |
 | 1.13.0 | 2026-12-07 | PBI-043 | INT-AUT-051・INT-AUT-087〜090・INT-AUT-100〜101・INT-AUT-106へのモデル・思考レベル伝播とカタログ配信・ホワイトリスト検証反映、およびINT-AUT-118〜122の追加（Approved） |
 | 1.14.0 | 2026-12-07 | PBI-044 | MCPパストラバーサル防御用内部I/F（INT-SRV-020〜INT-SRV-022）を追加し、INT-SRV-008・INT-SRV-009・INT-SRV-012〜INT-SRV-018のERR-VAL-001例外仕様を更新（Approved） |
+| 1.15.0 | 2026-12-07 | PBI-045 | INT-AUT-111（resolveConfiguredRepoPath）の提供元をMOD-AUT-002（scripts/sandbox_monitor.py、autonomous_daemon.py再エクスポート）へ拡充し、INT-AUT-002・004・005・032・046〜048・051・052・055・089〜091・107の設定パス安全解決・出力先参照統一・正規化比較仕様を更新（Approved） |
 
 # 2 内部インターフェース
 
@@ -248,6 +249,7 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | 正本テンプレートファイル不在時 | `ERR-NOT-002` |
+| 設定ファイル内のテンプレートまたは出力先パスにNUL文字・絶対パス・リポジトリ外脱出が指定された場合 | `ERR-VAL-006` |
 
 ## 2.9 INT-AUT-003 executeMasterDaemonCycle
 | 項目 | 内容 |
@@ -298,6 +300,7 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | GitHub API未接続時または状態ファイル構文異常時 | `ERR-SYS-999` |
+| `daemon.pr_drafts_dir`・`repositories[].state_file_path`・日週報 `output_dir` にNUL文字・絶対パス・リポジトリ外脱出が指定された場合 | `ERR-VAL-006` |
 
 ## 2.11 INT-AUT-005 submitReportFeedbackReply
 | 項目 | 内容 |
@@ -2757,6 +2760,7 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | 日週報ディレクトリ走査例外時 | `ERR-NOT-002` |
+| `daily_report.output_dir` または `weekly_report.output_dir` がリポジトリ外脱出・絶対パス・NUL文字を含む場合 | `ERR-VAL-006` |
 
 ## 2.106 INT-AUT-033 defaultStageADrafter
 | 項目 | 内容 |
@@ -3130,7 +3134,7 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | docs/reports/{daily,weekly}/ 配下の全レポート一覧を新しい順で収集する補助関数です |
+| 目的 | 設定ファイルの `daily_report.output_dir` / `weekly_report.output_dir`（既定 `docs/reports/{daily,weekly}/`）配下の全レポート一覧を新しい順で収集する補助関数です |
 | 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
 | 利用元 | `MOD-AUT-002` |
 
@@ -3151,6 +3155,7 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | レポートディレクトリ不在時 | `ERR-NOT-002` |
+| 設定 `output_dir` がリポジトリ外脱出・絶対パス・NUL文字を含む場合 | `ERR-VAL-006` |
 
 ## 2.120 INT-AUT-048 resolveReportFilePath
 | 項目 | 内容 |
@@ -3288,7 +3293,7 @@ tags:
 ### 2.124.3 例外
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
-| 認証不一致・Origin不正・静的パス逸脱時 | `ERR-VAL-006` |
+| 認証不一致・Origin不正・静的パス逸脱時・設定パス（`daemon.state_file_path` 等）境界違反時 | `ERR-VAL-006` |
 
 ## 2.125 INT-AUT-052 createGuiHttpServer
 | 項目 | 内容 |
@@ -3320,6 +3325,7 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | ソケットバインド失敗時 | `ERR-ENV-004` |
+| SSE接続時に設定 `daemon.state_file_path` へ不正パス・境界外パスが指定されていた場合 | `ERR-VAL-006` |
 
 ## 2.126 INT-AUT-053 serveGui
 | 項目 | 内容 |
@@ -4266,6 +4272,7 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | 状態取得失敗時 | `ERR-SYS-999` |
+| `state_json_path` 省略時の `daemon.state_file_path` にリポジトリ外脱出・絶対パス・NUL文字が指定された場合 | `ERR-VAL-006` |
 
 ## 2.163 INT-AUT-090 startManagedDaemon
 | 項目 | 内容 |
@@ -4292,6 +4299,7 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | 稼働中の二重起動要求時 | `ERR-VAL-007` |
+| `state_json_path` 省略時の `daemon.state_file_path` にリポジトリ外脱出・絶対パス・NUL文字が指定された場合 | `ERR-VAL-006` |
 
 ## 2.164 INT-AUT-091 stopManagedDaemon
 | 項目 | 内容 |
@@ -4317,7 +4325,7 @@ tags:
 ### 2.164.3 例外
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
-| タイムアウト未超過または未確認での強制終了要求時 | `ERR-VAL-006` |
+| タイムアウト未超過または未確認での強制終了要求時、または `daemon.state_file_path` 不正指定時 | `ERR-VAL-006` |
 
 ## 2.165 INT-AUT-092 appendDaemonLogLine
 | 項目 | 内容 |
@@ -4726,6 +4734,7 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | 状態ファイル未作成またはstat参照失敗時（`None` 返却で安全継続） | `ERR-NOT-002` |
+| `state_json_path` 省略時の `daemon.state_file_path` にリポジトリ外脱出・絶対パス・NUL文字が指定された場合 | `ERR-VAL-006` |
 
 ## 2.181 INT-AUT-108 resolveDodEnvType
 | 項目 | 内容 |
@@ -4809,12 +4818,12 @@ tags:
 ## 2.184 INT-AUT-111 resolveConfiguredRepoPath
 | 項目 | 内容 |
 | :--- | :--- |
-| 上位ID | `MOD-AUT-001` |
+| 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | 設定ファイルの相対パス（`daemon.state_file_path` / `daemon.pr_drafts_dir`）をリポジトリルート配下へ安全に解決し、絶対パスおよびリポジトリ外脱出パスを `ValueError` で遮断する |
-| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
-| 利用元 | `MOD-AUT-001` |
+| 目的 | 設定ファイルの相対パス（`daemon.state_file_path` / `daemon.pr_drafts_dir` / `repositories[].state_file_path` / `daily_report.{template_path,output_dir}` / `weekly_report.{template_path,output_dir}`）を `repo_root.resolve()` 配下へ安全に解決し、NUL文字・POSIX/Windows絶対パス・UNCパス・リポジトリ外脱出（シンボリックリンク含む）をホスト絶対パス非露出の `ValueError` で遮断する |
+| 提供元 | `MOD-AUT-002` (`scripts/sandbox_monitor.py`、`scripts/autonomous_daemon.py` より再エクスポート) |
+| 利用元 | `MOD-AUT-001`, `MOD-AUT-002` |
 
 ### 2.184.1 入力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
@@ -4831,7 +4840,7 @@ tags:
 ### 2.184.3 例外
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
-| 絶対パス指定またはリポジトリルート外へのパストラバーサル検知時 | `ERR-VAL-006` |
+| NUL文字・絶対パス（POSIX/Windowsドライブ/UNC）・リポジトリルート外へのパストラバーサル検知時 | `ERR-VAL-006` |
 
 ## 2.185 INT-AUT-112 computeGuiServerCodeSignature
 | 項目 | 内容 |

@@ -69,13 +69,21 @@ from daemon_process_manager import (  # noqa: E402
     start_managed_daemon,
     stop_managed_daemon,
 )
-# 環境監視・隔離・サニタイズ関数群をインポートします
+# 環境監視・隔離・サニタイズ・共通設定パス安全解決関数群をインポートします
 from sandbox_monitor import (  # noqa: E402
+    # 原子的JSON保存関数です
     _atomic_write_json,
+    # 実行環境区分判定関数です
     classify_execution_environment,
+    # 4層境界検査関数です
     inspect_worker_environment,
+    # 機密情報マスク関数です
     mask_sensitive_text,
+    # 脱獄ワーカー隔離関数です
     quarantine_escaped_worker,
+    # 共通設定パス安全解決関数です
+    resolve_configured_repo_path,
+    # レスポンスサニタイズ関数です
     sanitize_payload,
 )
 
@@ -401,12 +409,14 @@ def _get_state_file_signature(
         # 指定パスを対象とします
         target_path = state_json_path
     else:
-        # 統合設定から既定の daemon.state_file_path を解決します
+        # 統合設定から既定の daemon.state_file_path を取得します
         cfg = load_gui_config(repo_root)
-        # 相対パス設定値を取得します
-        rel_path = str(cfg.get("daemon", {}).get("state_file_path", "docs/reports/daemon_state.json"))
-        # リポジトリルート配下の絶対パスへ解決します
-        target_path = (repo_root / rel_path).resolve()
+        # 設定パスをリポジトリ境界検証付きで安全解決します
+        target_path = resolve_configured_repo_path(
+            repo_root=repo_root,
+            configured_path=cfg.get("daemon", {}).get("state_file_path"),
+            default_rel_path="docs/reports/daemon_state.json",
+        )
     # ファイルメタデータを取得して更新署名タプルを返却します
     try:
         # stat 情報を取得します
@@ -575,8 +585,8 @@ def _parse_report_file(
         # 未解決エスカレーションが0件のため閲覧確認用に acknowledged へ分類します
         reply_status = "acknowledged"
 
-    # 相対パスをPOSIX形式で取得します
-    rel_path = file_path.relative_to(repo_root).as_posix()
+    # 正規化済み基準で相対パスをPOSIX形式で取得します
+    rel_path = file_path.resolve().relative_to(repo_root.resolve()).as_posix()
     # サニタイズ済みレポートオブジェクトを返却します
     return sanitize_payload(
         {
@@ -594,13 +604,30 @@ def _parse_report_file(
 
 
 # @spec FN-AUT-049 INT-AUT-047 listAllReports
-# docs/reports/{daily,weekly}/ 配下の全レポート一覧を新しい順で収集する補助関数です
+# 設定出力ディレクトリ（既定 docs/reports/{daily,weekly}/）配下の全レポート一覧を新しい順で収集する補助関数です
 def list_all_reports(
     repo_root: Path,
     state: Dict[str, Any],
     report_type_filter: str = "all",
     include_body: bool = True,
 ) -> List[Dict[str, Any]]:
+    # 設定ファイルから日報および週報の出力先設定を読み込みます
+    cfg = load_gui_config(repo_root)
+    # 種別ごとの設定出力ディレクトリと既定相対パス対応表を構築します
+    dir_specs: Dict[str, Path] = {
+        # 日報出力ディレクトリを安全解決します
+        "daily": resolve_configured_repo_path(
+            repo_root=repo_root,
+            configured_path=cfg.get("daily_report", {}).get("output_dir"),
+            default_rel_path="docs/reports/daily",
+        ),
+        # 週報出力ディレクトリを安全解決します
+        "weekly": resolve_configured_repo_path(
+            repo_root=repo_root,
+            configured_path=cfg.get("weekly_report", {}).get("output_dir"),
+            default_rel_path="docs/reports/weekly",
+        ),
+    }
     # 収集結果リストを初期化します
     collected: List[Dict[str, Any]] = []
     # 走査対象種別リストを決定します
@@ -611,8 +638,8 @@ def list_all_reports(
         if r_type not in ("daily", "weekly"):
             # スキップします
             continue
-        # ディレクトリパスを構築します
-        r_dir = repo_root / "docs" / "reports" / r_type
+        # 検証済みの設定出力ディレクトリを取得します
+        r_dir = dir_specs[r_type]
         # ディレクトリが存在しない場合は次へ進みます
         if not r_dir.is_dir():
             # スキップします
@@ -909,8 +936,12 @@ def build_dashboard_snapshot(
 
     # PRドラフトディレクトリから既存の生成済みPRドラフトを走査します
     pr_draft_issues: Set[int] = set()
-    # PRドラフトディレクトリパスを取得します
-    pr_drafts_dir = repo_root / str(cfg.get("daemon", {}).get("pr_drafts_dir", "docs/reports/pr_drafts"))
+    # PRドラフトディレクトリパスをリポジトリ境界検証付きで安全解決します
+    pr_drafts_dir = resolve_configured_repo_path(
+        repo_root=repo_root,
+        configured_path=cfg.get("daemon", {}).get("pr_drafts_dir"),
+        default_rel_path="docs/reports/pr_drafts",
+    )
     # ディレクトリが存在する場合のみ番号を収集します
     if pr_drafts_dir.is_dir():
         # 各ドラフトファイル名からIssue番号を抽出します
@@ -954,10 +985,12 @@ def build_dashboard_snapshot(
             # 明示指定された状態ファイルパスを優先使用します
             repo_state_path = state_json_path
         else:
-            # 設定相対パスから解決します
-            cand_rel = Path(str(repo_entry.get("state_file_path", "docs/reports/daemon_state.json")))
-            # リポジトリルート配下であることを保証して解決します
-            repo_state_path = (repo_root / cand_rel).resolve()
+            # 設定相対パスをリポジトリ境界検証付きで安全解決します
+            repo_state_path = resolve_configured_repo_path(
+                repo_root=repo_root,
+                configured_path=repo_entry.get("state_file_path"),
+                default_rel_path="docs/reports/daemon_state.json",
+            )
         # 状態JSONを読み込んで正規化します
         repo_state = _load_state_file(repo_state_path)
         # active_sessionsの4層境界検査およびauto_quarantine_on_escape連動を実行します
@@ -1371,43 +1404,55 @@ def _resolve_report_file_path(repo_root: Path, report_id: str) -> Path:
         # 入力検証エラーを送出します
         raise ValueError(f"[ERR-VAL-006] 不正なレポートID形式です: {clean_id}")
 
-    # 許可ルートディレクトリ（docs/reports）の実パスを取得します
-    reports_root = (repo_root / "docs" / "reports").resolve()
+    # 統合設定から日報および週報の許可出力ディレクトリを安全解決します
+    cfg = load_gui_config(repo_root)
     # 日報ID（DR-YYYYMMDD-AM|MD|PM）の場合
     if m.group(1):
+        # 許可日報出力ディレクトリをリポジトリ境界検証付きで解決します
+        daily_dir = resolve_configured_repo_path(
+            repo_root=repo_root,
+            configured_path=cfg.get("daily_report", {}).get("output_dir"),
+            default_rel_path="docs/reports/daily",
+        )
         # 年月日文字列を構築します
         date_str = f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
         # スロット文字列を取得します
         slot_name = DAILY_SLOT_MAP[m.group(4)][0]
         # 想定日報ファイルパスを構築します
-        cand = (reports_root / "daily" / f"{date_str}_{slot_name}.md").resolve()
+        cand = (daily_dir / f"{date_str}_{slot_name}.md").resolve()
         # 許可ディレクトリ配下であることを保証します
-        if not cand.is_relative_to(reports_root):
+        if not cand.is_relative_to(daily_dir):
             # パス逸脱エラーを送出します
             raise ValueError("[ERR-VAL-006] レポート参照パスが許可ディレクトリ外です。")
         # 実在すれば返却します
         if cand.is_file():
             # 日報ファイルパスを返却します
             return cand
-        # ファイル名一致が無い場合も daily 配下の Frontmatter 走査で補完探索します
-        daily_dir = reports_root / "daily"
-        # dailyディレクトリが存在する場合
+        # ファイル名一致が無い場合も設定日報ディレクトリ配下の Frontmatter 走査で補完探索します
         if daily_dir.is_dir():
             # 各Markdownファイルを走査します
             for f_item in sorted(daily_dir.glob("*.md")):
-                # Frontmatter内の report_id 一致を確認します
-                if f'report_id: "{clean_id}"' in f_item.read_text(encoding="utf-8", errors="replace"):
+                # 実ファイルパスを正規化して境界検査します
+                resolved_item = f_item.resolve()
+                # 許可ディレクトリ内かつ Frontmatter 内の report_id 一致を確認します
+                if resolved_item.is_relative_to(daily_dir) and f'report_id: "{clean_id}"' in resolved_item.read_text(encoding="utf-8", errors="replace"):
                     # 一致ファイルを返却します
-                    return f_item.resolve()
+                    return resolved_item
         # 見つからない場合はリソース不在エラーを送出します
         raise FileNotFoundError(f"[ERR-NOT-002] 指定された日報ファイルが見つかりません: {clean_id}")
 
-    # 週報ID（WR-YYYY-Wnn）の場合
+    # 週報ID（WR-YYYY-Wnn）の場合の許可週報出力ディレクトリを安全解決します
+    weekly_dir = resolve_configured_repo_path(
+        repo_root=repo_root,
+        configured_path=cfg.get("weekly_report", {}).get("output_dir"),
+        default_rel_path="docs/reports/weekly",
+    )
+    # 年週文字列を取得します
     year_week = m.group(5)
     # 想定週報ファイルパスを構築します
-    cand = (reports_root / "weekly" / f"{year_week}_weekly_report.md").resolve()
+    cand = (weekly_dir / f"{year_week}_weekly_report.md").resolve()
     # 許可ディレクトリ配下であることを保証します
-    if not cand.is_relative_to(reports_root):
+    if not cand.is_relative_to(weekly_dir):
         # パス逸脱エラーを送出します
         raise ValueError("[ERR-VAL-006] レポート参照パスが許可ディレクトリ外です。")
     # 実在すれば返却します
@@ -1415,15 +1460,15 @@ def _resolve_report_file_path(repo_root: Path, report_id: str) -> Path:
         # 週報ファイルパスを返却します
         return cand
     # Frontmatter走査による補完探索を実行します
-    weekly_dir = reports_root / "weekly"
-    # weeklyディレクトリが存在する場合
     if weekly_dir.is_dir():
         # 各Markdownファイルを走査します
         for f_item in sorted(weekly_dir.glob("*.md")):
-            # Frontmatter内の report_id 一致を確認します
-            if f'report_id: "{clean_id}"' in f_item.read_text(encoding="utf-8", errors="replace"):
+            # 実ファイルパスを正規化して境界検査します
+            resolved_item = f_item.resolve()
+            # 許可ディレクトリ内かつ Frontmatter 内の report_id 一致を確認します
+            if resolved_item.is_relative_to(weekly_dir) and f'report_id: "{clean_id}"' in resolved_item.read_text(encoding="utf-8", errors="replace"):
                 # 一致ファイルを返却します
-                return f_item.resolve()
+                return resolved_item
     # 見つからない場合はリソース不在エラーを送出します
     raise FileNotFoundError(f"[ERR-NOT-002] 指定された週報ファイルが見つかりません: {clean_id}")
 
@@ -1473,8 +1518,8 @@ def append_report_reply_and_sync_state(
 
     # 対象レポートファイルパスを厳格検証付きで解決します
     report_path = _resolve_report_file_path(repo_root=repo_root, report_id=report_id)
-    # レポート種別（日報 / 週報）を判定します
-    r_type = "daily" if report_path.parent.name == "daily" else "weekly"
+    # カスタム output_dir 名利用時の誤判定を防ぐため report_id プレフィックスで種別（日報 / 週報）を判定します
+    r_type = "daily" if str(report_id or "").strip().startswith("DR-") else "weekly"
 
     # 基準JST現在時刻と時刻表示文字列を構築します
     current_dt = now_jst or datetime.now(JST)
@@ -1516,8 +1561,16 @@ def append_report_reply_and_sync_state(
 
     # daemon_state.json パスを解決します
     cfg = load_gui_config(repo_root)
-    # 状態ファイルパスを決定します
-    resolved_state_path = state_json_path or (repo_root / str(cfg.get("daemon", {}).get("state_file_path", "docs/reports/daemon_state.json")))
+    # 状態ファイルパスを明示指定優先・設定値時はリポジトリ境界検証付きで決定します
+    resolved_state_path = (
+        state_json_path
+        if state_json_path is not None
+        else resolve_configured_repo_path(
+            repo_root=repo_root,
+            configured_path=cfg.get("daemon", {}).get("state_file_path"),
+            default_rel_path="docs/reports/daemon_state.json",
+        )
+    )
     # 既存状態を読み込みます
     curr_state = _load_state_file(resolved_state_path)
 
@@ -1605,16 +1658,14 @@ def _update_repositories_config(repo_root: Path, body_obj: Any) -> Dict[str, Any
         if not REPO_ID_RE.match(repo_id):
             # 書式違反エラーを送出します
             raise ValueError(f"[ERR-VAL-006] リポジトリIDは owner/repo 形式で指定してください: {repo_id}")
-        # ローカルパスと状態ファイルパスにトラバーサルやホスト絶対パスが含まれないか検証します
+        # ローカルパスと状態ファイルパスにトラバーサルや絶対パス・NUL文字が含まれないかクロスプラットフォームで検証します
         local_rel = str(item.get("local_rel_path", ".")).strip() or "."
         # 状態ファイル相対パスを取得します
         state_rel = str(item.get("state_file_path", "docs/reports/daemon_state.json")).strip() or "docs/reports/daemon_state.json"
-        # 絶対パスや親ディレクトリ遡上を禁止します
-        for rel_val in (local_rel, state_rel):
-            # .. 遡上またはドライブ・先頭スラッシュを検知した場合は拒否します
-            if ".." in Path(rel_val).parts or Path(rel_val).is_absolute():
-                # セキュリティ違反エラーを送出します
-                raise ValueError(f"[ERR-VAL-006] 設定パスに絶対パスや親ディレクトリ参照は指定できません: {mask_sensitive_text(rel_val)}")
+        # local_rel_path をリポジトリ境界検証付きで検査します
+        resolve_configured_repo_path(repo_root=repo_root, configured_path=local_rel, default_rel_path=".")
+        # state_file_path をリポジトリ境界検証付きで検査します
+        resolve_configured_repo_path(repo_root=repo_root, configured_path=state_rel, default_rel_path="docs/reports/daemon_state.json")
         # 並行上限を整数として検証します
         max_conc = int(item.get("max_concurrent_issues", 1))
         # 1未満の値は拒否します
@@ -1859,8 +1910,6 @@ def handle_gui_http_request(
     gui_cfg = cfg["gui_server"]
     # ヘッダキーを小文字へ正規化した辞書を作成します
     hdrs = {str(k).lower(): str(v) for k, v in (headers or {}).items()}
-    # 状態JSONファイルパスを決定します
-    resolved_state_path = state_json_path or (repo_root / str(cfg.get("daemon", {}).get("state_file_path", "docs/reports/daemon_state.json")))
 
     # 1. 認証トークン検証（AUTONOMOUS_GUI_TOKEN 環境変数が設定されている場合のみ強制）
     token_env_name = str(gui_cfg.get("token_env_var", "AUTONOMOUS_GUI_TOKEN"))
@@ -1946,6 +1995,17 @@ def handle_gui_http_request(
                     }
                 ),
             )
+
+        # /healthz 以外のAPI処理前に状態JSONファイルパスをリポジトリ境界検証付きで安全解決します
+        resolved_state_path = (
+            state_json_path
+            if state_json_path is not None
+            else resolve_configured_repo_path(
+                repo_root=repo_root,
+                configured_path=cfg.get("daemon", {}).get("state_file_path"),
+                default_rel_path="docs/reports/daemon_state.json",
+            )
+        )
 
         # POST /api/v1/server/shutdown および POST /api/v1/server/restart (EXT-AUT-005)
         if upper_method == "POST" and req_path in ("/api/v1/server/shutdown", "/api/v1/server/restart"):
@@ -2293,8 +2353,12 @@ def handle_gui_http_request(
     except ValueError as exc:
         # 入力検証違反・パストラバーサル（ERR-VAL-006）は400/403で返却します
         msg = mask_sensitive_text(str(exc))
-        # ERR-VAL-006 のパス逸脱は403、その他は400とします
-        code = 403 if "許可ディレクトリ外" in msg or "絶対パス" in msg else 400
+        # ERR-VAL-006 のパス逸脱・絶対パス・NUL制御文字は403、その他は400とします
+        code = (
+            403
+            if ("許可ディレクトリ外" in msg or "絶対パス" in msg or "リポジトリルート外" in msg or "制御文字(NUL)" in msg)
+            else 400
+        )
         # 構造化エラーJSONを返却します
         return _json_response(code, {"error_code": "ERR-VAL-006", "message": msg})
     except FileNotFoundError as exc:
@@ -2534,6 +2598,32 @@ def create_gui_http_server(
                 once_only = str((q_map.get("once") or ["0"])[0]) in ("1", "true", "True")
                 # ハートビート秒数を取得します
                 hb_sec = max(1, int(cfg["gui_server"].get("sse_heartbeat_seconds", 15)))
+                # 初回送信時の状態ファイル更新署名を取得します（設定パス境界違反時は403応答で遮断します）
+                try:
+                    # 状態ファイル署名を取得します
+                    last_file_sig = _get_state_file_signature(resolved_root, state_json_path)
+                except ValueError as exc:
+                    # 境界逸脱・不正パス時は403 JSONエラーを組み立てます
+                    st, ct, body, extra = _json_response(
+                        403,
+                        {"error_code": "ERR-VAL-006", "message": mask_sensitive_text(str(exc))},
+                    )
+                    # ステータス送信します
+                    self.send_response(st)
+                    # ヘッダ設定します
+                    self.send_header("Content-Type", ct)
+                    # 長さ設定します
+                    self.send_header("Content-Length", str(len(body)))
+                    # セキュリティヘッダ設定します
+                    for hk, hv in extra.items():
+                        # ヘッダを出力します
+                        self.send_header(hk, hv)
+                    # ヘッダ終了します
+                    self.end_headers()
+                    # ボディを書き込みます
+                    self.wfile.write(body)
+                    # 処理を終了します
+                    return
 
                 # SSEレスポンスヘッダを送信します
                 self.send_response(200)
@@ -2554,8 +2644,6 @@ def create_gui_http_server(
 
                 # 初回接続時に最新スナップショットを即座に送信します
                 last_seen_ver = _SSE_STATE["version"]
-                # 初回送信時の状態ファイル更新署名を取得します
-                last_file_sig = _get_state_file_signature(resolved_root, state_json_path)
                 # ハートビート経過計測用の単調時計を記録します
                 last_hb_mono = time.monotonic()
                 # 1秒単位でファイル更新を検知するための待機ステップ秒数を算出します

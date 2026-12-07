@@ -2,9 +2,9 @@
 id: DOC-DD-001
 title: ソフトウェア構造設計書
 doc_type: detail_design
-version: 1.9.0
+version: 1.10.0
 status: Approved
-date: 2026-12-03
+date: 2026-12-07
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -40,6 +40,7 @@ tags:
 | 1.7.0 | 2026-11-29 | PBI-027 | 24H365D自律開発運用GUI監視・環境隔離監視モジュール（MOD-AUT-002）の追加（Approved） |
 | 1.8.0 | 2026-12-02 | PBI-028 | デスクトップアプリ風GUIランチャーおよびGUIデーモン起動・終了制御の追加に伴う MOD-AUT-002 の拡張（Approved） |
 | 1.9.0 | 2026-12-03 | PBI-029 | 7区分コミットタイミング・メッセージ規格およびcommit-msgフック追加に伴う MOD-SKL-001・MOD-AUT-001 の責務拡張 |
+| 1.10.0 | 2026-12-07 | PBI-045 | 循環インポート回避のため共通設定パス安全解決（FN-AUT-111）を MOD-AUT-002（scripts/sandbox_monitor.py）へ配置し MOD-AUT-001 から参照する依存構成へ更新 |
 
 # 2 モジュール構成
 
@@ -164,6 +165,7 @@ flowchart LR
 flowchart LR
     MOD_AUT["MOD-AUT-001 (自律開発・レポート)"] --> MOD_DOC["MOD-DOC-001 (規約・RTM検査)"]
     MOD_AUT --> MOD_SKL["MOD-SKL-001 (GitHub運用スキル)"]
+    MOD_AUT --> MOD_GUI["MOD-AUT-002 (共通設定パス安全解決・隔離監視)"]
 ```
 
 ## 2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール
@@ -173,7 +175,7 @@ flowchart LR
 | 状態 | Approved |
 | 後継ID | なし |
 | 主要ファイル | `scripts/autonomous_gui_server.py`, `scripts/daemon_process_manager.py`, `scripts/gui_desktop_launcher.py`, `scripts/sandbox_monitor.py`, `scripts/install_desktop_shortcut.ps1`, `scripts/install_desktop_shortcut.sh`, `scripts/launch_gui_desktop.ps1`, `scripts/launch_gui_desktop.vbs`, `scripts/launch_gui_desktop.sh`, `gui/index.html`, `gui/app.js`, `gui/styles.css`, `gui/manifest.json`, `gui/icons/` |
-| 責務 | マルチリポジトリテレメトリ集約、HTTP/SSE APIおよびWeb SPA配信、日報・週報GUI返答と状態即時同期、実行環境3区分・4層脱獄境界検査と自動隔離統制、デスクトップアプリ風ワンクリック起動・ショートカット導入、ならびにGUIからのデーモン起動・安全終了・プリフライト診断制御 |
+| 責務 | マルチリポジトリテレメトリ集約、HTTP/SSE APIおよびWeb SPA配信、日報・週報GUI返答と状態即時同期、実行環境3区分・4層脱獄境界検査と自動隔離統制、デスクトップアプリ風ワンクリック起動・ショートカット導入、GUIからのデーモン起動・安全終了・プリフライト診断制御、ならびに共通リポジトリ内設定パス安全解決（`FN-AUT-111`）の提供 |
 
 ### 2.9.1 依存関係
 ```mermaid

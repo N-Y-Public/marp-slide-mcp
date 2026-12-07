@@ -25,6 +25,8 @@ import sys
 import tempfile
 # HTTPサーバーバックグラウンド起動用スレッドモジュールをインポートします
 import threading
+# サブプロセスによるクリーンインポート検証用モジュールをインポートします
+import subprocess
 # Python標準の単体テストフレームワークおよびモック機能をインポートします
 import unittest
 from unittest import mock
@@ -51,12 +53,15 @@ from autonomous_gui_server import (  # noqa: E402
     _map_stage_to_kanban,
     _parse_report_file,
     _resolve_effective_sandbox_policy,
+    _resolve_report_file_path,
+    _update_repositories_config,
     append_report_reply_and_sync_state,
     build_dashboard_snapshot,
     compute_gui_server_code_signature,
     compute_repo_root_digest,
     create_gui_http_server,
     handle_gui_http_request,
+    list_all_reports,
     load_gui_config,
 )
 # 検査対象の環境監視・隔離関数群をインポートします
@@ -74,7 +79,10 @@ from gui_desktop_launcher import ensure_gui_server_running  # noqa: E402
 from autonomous_daemon import (  # noqa: E402
     _resolve_dod_env_type,
     execute_master_daemon_cycle,
+    scan_and_apply_daily_feedbacks,
 )
+# デーモンプロセスマネージャーの内部レジストリをインポートします
+from daemon_process_manager import _REGISTRY  # noqa: E402
 from generate_reports import generate_daily_and_weekly_reports  # noqa: E402
 
 
@@ -2021,6 +2029,348 @@ class TestGuiModelAndThinkingUiAndSecuritySystem(unittest.TestCase):
             # ホスト絶対パス非混入を検証します
             self.assertIsNone(host_path_re.search(content), f"Host path found in {rel_path}")
             # ハングル非混入を検証します
+            self.assertIsNone(hangul_re.search(content), f"Hangul found in {rel_path}")
+
+
+# @test TEST-IT-018
+# GUIサーバー・プロセスマネージャー設定パス安全解決とカスタムレポート出力先E2E連携の結合テストクラスです
+class TestGuiProcessManagerAndCustomReportDirIntegration(unittest.TestCase):
+    # AC-1: autonomous_gui_server の全設定パス解決で脱出・絶対パスが遮断されカスタム相対パスが動作することを検証します
+    def test_gui_server_configured_paths_guard_and_custom_paths(self) -> None:
+        # 一時リポジトリを作成します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートを正規化します
+            tmp_root = Path(tmp_dir).resolve()
+            # 必要ディレクトリ・テンプレート・GUI資産を準備します
+            _prepare_temp_repo(tmp_root)
+            # カスタム設定のレポートを1件生成します
+            cfg_path = tmp_root / "scripts" / "autonomous_config.json"
+            # 基本設定を読み込みます
+            cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+            # カスタム相対パスを設定します
+            cfg["daemon"]["state_file_path"] = "docs/custom_state/daemon_state.json"
+            # PRドラフト出力先をカスタム相対パスへ設定します
+            cfg["daemon"]["pr_drafts_dir"] = "docs/custom_pr_drafts"
+            # リポジトリ配列の状態パスもカスタム相対パスへ設定します
+            cfg["repositories"][0]["state_file_path"] = "docs/custom_state/daemon_state.json"
+            # 設定を保存します
+            cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+
+            # カスタムPRドラフトを作成してスナップショットへの反映を確認します
+            (tmp_root / "docs" / "custom_pr_drafts").mkdir(parents=True, exist_ok=True)
+            # ダミーPRドラフトを書き出します
+            (tmp_root / "docs" / "custom_pr_drafts" / "PR_issue_46_PBI-045.md").write_text("# PR\n", encoding="utf-8")
+            # 既定日報ディレクトリにテスト用日報を1件生成します
+            generate_daily_and_weekly_reports(repo_root=tmp_root, target_date="2026-12-08", time_jst="07:30", report_mode="daily")
+            # カスタム設定で署名がNone（未作成）かつ例外0件で取得できることを確認します
+            self.assertIsNone(_get_state_file_signature(tmp_root))
+            # ダッシュボードスナップショットがカスタムPRドラフトを検出することを確認します
+            snap = build_dashboard_snapshot(
+                repo_root=tmp_root,
+                fetch_github=False,
+                github_issues_fetcher=lambda _rid: [{"number": 46, "title": "issue 46", "state": "open", "labels": []}],
+                github_prs_fetcher=lambda _rid: [],
+            )
+            # PRドラフト状態が反映されたことを確認します
+            self.assertEqual(snap["issue_cards"][0]["pr_state"], "draft")
+            # レポート返答同期がカスタム状態ファイルへ保存されることを確認します
+            append_report_reply_and_sync_state(
+                repo_root=tmp_root,
+                report_id="DR-20261208-AM",
+                comment_text="確認完了 [APPROVE: ASM-046]",
+            )
+            # カスタム状態ファイルが生成されたことを確認します
+            custom_state_file = tmp_root / "docs" / "custom_state" / "daemon_state.json"
+            # 実在と署名取得を確認します
+            self.assertTrue(custom_state_file.is_file())
+            self.assertIsNotNone(_get_state_file_signature(tmp_root))
+
+            # 異常系1: daemon.state_file_path へ親ディレクトリ脱出パスを設定して全入口で遮断されることを検証します
+            bad_cfg = json.loads(json.dumps(cfg))
+            # 脱出パスを設定します
+            bad_cfg["daemon"]["state_file_path"] = "../outside/state.json"
+            # 設定を上書きします
+            cfg_path.write_text(json.dumps(bad_cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+
+            # _get_state_file_signature が ValueError [ERR-VAL-006] を送出することを確認します
+            with self.assertRaises(ValueError) as sig_ctx:
+                # 署名取得を試みます
+                _get_state_file_signature(tmp_root)
+            self.assertIn("ERR-VAL-006", str(sig_ctx.exception))
+
+            # append_report_reply_and_sync_state が ValueError [ERR-VAL-006] で遮断されることを確認します
+            with self.assertRaises(ValueError) as rep_ctx:
+                # 返答同期を試みます
+                append_report_reply_and_sync_state(
+                    repo_root=tmp_root,
+                    report_id="DR-20261208-AM",
+                    comment_text="脱出テスト",
+                )
+            self.assertIn("ERR-VAL-006", str(rep_ctx.exception))
+
+            # handle_gui_http_request が /healthz は200で返し、/api/v1/overview および /api/v1/daemon/status を403 ERR-VAL-006で遮断することを確認します
+            st_h, _ct_h, _body_h, _hdr_h = handle_gui_http_request("GET", "/healthz", {}, b"", tmp_root, fetch_github=False)
+            self.assertEqual(st_h, 200)
+            # APIエンドポイントへのアクセスを実行します
+            for api_ep in ("/api/v1/overview", "/api/v1/daemon/status"):
+                # リクエストを実行します
+                st_api, _ct_api, body_api, _hdr_api = handle_gui_http_request("GET", api_ep, {}, b"", tmp_root, fetch_github=False)
+                # HTTP 403を確認します
+                self.assertEqual(st_api, 403)
+                # 構造化エラーJSONを解析します
+                err_obj = json.loads(body_api.decode("utf-8"))
+                # エラーコードとホスト絶対パス非露出を確認します
+                self.assertEqual(err_obj["error_code"], "ERR-VAL-006")
+                self.assertNotIn(str(tmp_root), err_obj["message"])
+
+            # 異常系2: pr_drafts_dir および repositories[].state_file_path の絶対パス・脱出パス遮断を検証します
+            bad_cfg2 = json.loads(json.dumps(cfg))
+            # pr_drafts_dir へ脱出パスを設定します
+            bad_cfg2["daemon"]["pr_drafts_dir"] = "../outside_pr_drafts"
+            # 設定を上書きします
+            cfg_path.write_text(json.dumps(bad_cfg2, ensure_ascii=False, indent=2), encoding="utf-8")
+            # build_dashboard_snapshot が遮断されることを確認します
+            with self.assertRaises(ValueError):
+                # スナップショット構築を試みます
+                build_dashboard_snapshot(repo_root=tmp_root, fetch_github=False, github_issues_fetcher=lambda _r: [], github_prs_fetcher=lambda _r: [])
+
+            # pr_drafts_dir を戻し、repositories[].state_file_path へ絶対パスを設定します
+            bad_cfg2["daemon"]["pr_drafts_dir"] = "docs/custom_pr_drafts"
+            # POSIX絶対パスを設定します
+            bad_cfg2["repositories"][0]["state_file_path"] = "/tmp/outside_repo_state.json"
+            # 設定を上書きします
+            cfg_path.write_text(json.dumps(bad_cfg2, ensure_ascii=False, indent=2), encoding="utf-8")
+            # build_dashboard_snapshot が遮断されることを確認します
+            with self.assertRaises(ValueError):
+                # スナップショット構築を試みます
+                build_dashboard_snapshot(repo_root=tmp_root, fetch_github=False, github_issues_fetcher=lambda _r: [], github_prs_fetcher=lambda _r: [])
+
+            # 異常系3: _update_repositories_config がクロスプラットフォームWindows表記の絶対パスも遮断することを検証します
+            with self.assertRaises(ValueError):
+                # Windowsドライブ絶対パスを文字列連結で構築して投入します
+                _update_repositories_config(
+                    repo_root=tmp_root,
+                    body_obj={
+                        "repositories": [
+                            {
+                                "repo_id": "N-Y-Public/marp-slide-mcp",
+                                "state_file_path": "C:" + "\\outside\\repo_state.json",
+                            }
+                        ]
+                    },
+                )
+            # リポジトリ外にファイルが作成されていないことを確認します
+            self.assertFalse((tmp_root.parent / "outside").exists())
+
+    # AC-2: daemon_process_manager.pid_lock_path / stop_signal_path の境界検証とカスタム親ディレクトリ解決を検証します
+    def test_daemon_process_manager_pid_lock_path_guard(self) -> None:
+        # 一時リポジトリを作成します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートを正規化します
+            tmp_root = Path(tmp_dir).resolve()
+            # 設定環境を準備します
+            _prepare_temp_repo(tmp_root)
+            # 設定ファイルパスを取得します
+            cfg_path = tmp_root / "scripts" / "autonomous_config.json"
+            # 設定を読み込みます
+            cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+            # カスタム相対パスを設定します
+            cfg["daemon"]["state_file_path"] = "docs/custom_proc/nested/state.json"
+            # 設定を書き出します
+            cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+
+            # 有効カスタムパス時は親ディレクトリ配下へ解決されることを確認します
+            lock_p = _REGISTRY.pid_lock_path(tmp_root)
+            # 停止シグナルパスも同一ディレクトリへ解決されることを確認します
+            sig_p = _REGISTRY.stop_signal_path(tmp_root)
+            # 期待パスとの一致を検証します
+            self.assertEqual(lock_p, (tmp_root / "docs" / "custom_proc" / "nested" / "daemon.pid.json").resolve())
+            self.assertEqual(sig_p, (tmp_root / "docs" / "custom_proc" / "nested" / "daemon.stop.signal").resolve())
+
+            # 脱出パスおよび絶対パス設定時は ValueError [ERR-VAL-006] で遮断されることを確認します
+            for bad_state in ("../outside/state.json", "/tmp/outside_state.json", "C:" + "\\outside\\state.json"):
+                # 設定値を差し替えます
+                cfg["daemon"]["state_file_path"] = bad_state
+                # 設定を書き出します
+                cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+                # pid_lock_path の遮断を検証します
+                with self.assertRaises(ValueError) as lock_ctx:
+                    # 解決を試行します
+                    _REGISTRY.pid_lock_path(tmp_root)
+                self.assertIn("ERR-VAL-006", str(lock_ctx.exception))
+                # stop_signal_path の遮断を検証します
+                with self.assertRaises(ValueError) as sig_ctx:
+                    # 解決を試行します
+                    _REGISTRY.stop_signal_path(tmp_root)
+                self.assertIn("ERR-VAL-006", str(sig_ctx.exception))
+
+    # AC-4: daily_report.output_dir / weekly_report.output_dir カスタム設定での生成→GUI閲覧/返答→デーモン走査E2E連携を検証します
+    def test_custom_report_output_dirs_e2e_across_generator_gui_and_daemon(self) -> None:
+        # 一時リポジトリを作成します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートを正規化します
+            tmp_root = Path(tmp_dir).resolve()
+            # 必要ディレクトリと設定を準備します
+            _prepare_temp_repo(tmp_root)
+            # 設定ファイルパスを取得します
+            cfg_path = tmp_root / "scripts" / "autonomous_config.json"
+            # 設定を読み込みます
+            cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+            # 日報・週報の出力先を既定外カスタム相対パス（かつ daily/weekly 以外のディレクトリ名）へ変更します
+            cfg["daily_report"]["output_dir"] = "docs/custom_reports/d_out"
+            # 週報出力先を変更します
+            cfg["weekly_report"]["output_dir"] = "docs/custom_reports/w_out"
+            # 設定を保存します
+            cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+
+            # 1. 水曜16:00指定で日報と週報をカスタム出力先へ生成します
+            gen_res = generate_daily_and_weekly_reports(
+                repo_root=tmp_root,
+                target_date="2026-12-09",
+                time_jst="16:00",
+                report_mode="both",
+            )
+            # 生成ファイル一覧を検証します
+            self.assertEqual(
+                gen_res["generated_files"],
+                [
+                    "docs/custom_reports/d_out/2026-12-09_evening.md",
+                    "docs/custom_reports/w_out/2026-W50_weekly_report.md",
+                ],
+            )
+
+            # 2. GUI の list_all_reports() がカスタム出力先から日週報2件を収集できることを確認します
+            reports = list_all_reports(repo_root=tmp_root, state={}, report_type_filter="all", include_body=True)
+            # 収集ID一覧を取得します
+            collected_ids = {r["report_id"] for r in reports}
+            # 日報・週報双方が収集されたことを確認します
+            self.assertEqual(collected_ids, {"DR-20261209-PM", "WR-2026-W50"})
+
+            # 3. _resolve_report_file_path() および append_report_reply_and_sync_state() がカスタム出力先のファイルを解決・更新できることを確認します
+            resolved_daily = _resolve_report_file_path(tmp_root, "DR-20261209-PM")
+            # 解決パスがカスタムディレクトリ配下であることを確認します
+            self.assertEqual(resolved_daily, (tmp_root / "docs" / "custom_reports" / "d_out" / "2026-12-09_evening.md").resolve())
+            # 日報へGUI返答を追記します
+            daily_reply = append_report_reply_and_sync_state(
+                repo_root=tmp_root,
+                report_id="DR-20261209-PM",
+                comment_text="承認します [APPROVE: ASM-046]",
+            )
+            # report_type がカスタムディレクトリ名に引きずられず daily と判定されることを確認します
+            self.assertEqual(daily_reply["report_type"], "daily")
+            # 週報へもGUI返答を追記します
+            weekly_reply = append_report_reply_and_sync_state(
+                repo_root=tmp_root,
+                report_id="WR-2026-W50",
+                comment_text="優先順位を設定 [PRIORITY: #46]",
+            )
+            # 週報の種別判定と指示同期を確認します
+            self.assertEqual(weekly_reply["report_type"], "weekly")
+
+            # 4. デーモンの scan_and_apply_daily_feedbacks() がカスタム出力先の2ファイルを走査して状態反映できることを確認します
+            scanned_state = scan_and_apply_daily_feedbacks(repo_root=tmp_root, state={})
+            # 日報の承認IDおよび週報の優先Issue番号が状態へ反映されたことを確認します
+            self.assertIn("ASM-046", scanned_state["approved_ids"])
+            self.assertIn(46, scanned_state["priority_order"])
+
+            # 5. daily_report.output_dir へ脱出パスを設定した場合は list_all_reports および scan_and_apply_daily_feedbacks が遮断することを検証します
+            cfg["daily_report"]["output_dir"] = "../outside_reports"
+            # 不正設定を保存します
+            cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+            # list_all_reports の遮断を確認します
+            with self.assertRaises(ValueError):
+                # 収集を試みます
+                list_all_reports(repo_root=tmp_root, state={})
+            # scan_and_apply_daily_feedbacks の遮断を確認します
+            with self.assertRaises(ValueError):
+                # スキャンを試みます
+                scan_and_apply_daily_feedbacks(repo_root=tmp_root, state={})
+
+
+# @test TEST-ST-030
+# モジュール循環インポート非発生・SSE設定パス403応答・Q-09衛生検査の総合テストクラスです
+class TestSafePathModuleHierarchyAndQ09HygieneSystem(unittest.TestCase):
+    # AC-1, AC-6: モジュール再読込循環なし・SSE 403応答・全変更ファイルのQ-09衛生を検証します
+    def test_no_circular_imports_sse_guard_and_q09_hygiene(self) -> None:
+        # 1. 変更対象5モジュールすべてを別プロセスのクリーンな状態で別順序インポートしても循環インポートが発生しないことを確認します
+        scripts_dir_str = str((REPO_ROOT / "scripts").resolve())
+        # インポート順序バリエーションを定義します
+        import_orders = [
+            "import sandbox_monitor, generate_reports, autonomous_daemon, daemon_process_manager, autonomous_gui_server",
+            "import generate_reports, autonomous_gui_server, daemon_process_manager, autonomous_daemon, sandbox_monitor",
+        ]
+        # 各順序でクリーンサブプロセスを起動して検証します
+        for import_stmt in import_orders:
+            # サブプロセスでインポートを実行します
+            imp_proc = subprocess.run(
+                [sys.executable, "-c", f"import sys; sys.path.insert(0, {scripts_dir_str!r}); {import_stmt}"],
+                cwd=str(REPO_ROOT),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            # 終了コード0（循環インポートエラーなし）を確認します
+            self.assertEqual(imp_proc.returncode, 0, imp_proc.stderr)
+
+        # 2. 実HTTPサーバーの GET /api/v1/events へ不正 state_file_path 設定で接続した場合にプロセスを落とさず HTTP 403 ERR-VAL-006 を返すことを確認します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートを正規化します
+            tmp_root = Path(tmp_dir).resolve()
+            # 必要ファイルを準備します
+            _prepare_temp_repo(tmp_root)
+            # 設定ファイルパスを取得します
+            cfg_path = tmp_root / "scripts" / "autonomous_config.json"
+            # 設定を読み込みます
+            cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+            # 境界外パスを設定します
+            cfg["daemon"]["state_file_path"] = "../outside_sse.json"
+            # 設定を保存します
+            cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+            # ループバック一時ポートでGUIサーバーを起動します
+            httpd = create_gui_http_server(repo_root=tmp_root, host="127.0.0.1", port=0, fetch_github=False)
+            # バインド済みポートを取得します
+            port = httpd.server_address[1]
+            # 別スレッドで待受を開始します
+            srv_thread = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
+            # スレッドを開始します
+            srv_thread.start()
+            # 終了時に必ずサーバーを停止します
+            try:
+                # SSEエンドポイントへ接続して HTTPError(403) を検証します
+                with self.assertRaises(urllib.error.HTTPError) as http_ctx:
+                    # リクエストを発行します
+                    urllib.request.urlopen(f"http://127.0.0.1:{port}/api/v1/events?once=1", timeout=5)
+                # ステータスコード403を確認します
+                self.assertEqual(http_ctx.exception.code, 403)
+                # 構造化エラーJSON本文を確認します
+                err_payload = json.loads(http_ctx.exception.read().decode("utf-8"))
+                # エラーコードとホスト絶対パス非露出を確認します
+                self.assertEqual(err_payload["error_code"], "ERR-VAL-006")
+                self.assertNotIn(str(tmp_root), err_payload["message"])
+            finally:
+                # サーバーを安全停止します
+                httpd.shutdown()
+                httpd.server_close()
+
+        # 3. 変更対象全スクリプト・テストファイルの Q-09 セキュリティ検査（ホスト絶対パスおよびハングル文字混入ゼロ）を実行します
+        host_path_re = re.compile(r"(?:/Us" + r"ers/|/ho" + r"me/[A-Za-z]|[A-Za-z]:\\Users\\)")
+        # ハングル文字検出用正規表現です
+        hangul_re = re.compile(r"[\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f]")
+        # 対象ファイル一覧を順次検査します
+        for rel_path in (
+            "scripts/sandbox_monitor.py",
+            "scripts/autonomous_daemon.py",
+            "scripts/generate_reports.py",
+            "scripts/daemon_process_manager.py",
+            "scripts/autonomous_gui_server.py",
+            "tests/test_autonomous_dev_system.py",
+            "tests/test_autonomous_ops_gui.py",
+        ):
+            # ファイル内容をUTF-8で読み込みます
+            content = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
+            # ホスト絶対パス非混入を確認します
+            self.assertIsNone(host_path_re.search(content), f"Host path found in {rel_path}")
+            # ハングル非混入を確認します
             self.assertIsNone(hangul_re.search(content), f"Hangul found in {rel_path}")
 
 

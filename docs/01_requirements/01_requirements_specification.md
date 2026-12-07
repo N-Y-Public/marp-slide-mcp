@@ -2,7 +2,7 @@
 id: DOC-REQ-001
 title: 要件定義書
 doc_type: requirements
-version: 1.22.0
+version: 1.23.0
 status: Approved
 date: 2026-12-07
 author: N-Y-Public
@@ -53,6 +53,7 @@ tags:
 | 1.20.0 | 2026-12-07 | PBI-042 | Windows原子的JSON書込・読込リトライ耐性（REQ-FNC-013-AC11）、環境変数非依存host-hybrid実効ポリシー解決（REQ-FNC-014-AC10）、および常駐GUIサーバー鮮度検知・停止再起動制御要件（REQ-FNC-015-AC07）の追加（Approved） |
 | 1.21.0 | 2026-12-07 | PBI-043 | CLIエージェントプロバイダ別AIモデル・思考レベルカタログ定義とワーカーCLI伝播（REQ-FNC-013-AC12）、監視設定・カンバン表示拡張（REQ-FNC-014-AC11）、およびGUI起動設定のモデル・思考レベル選択制御要件（REQ-FNC-015-AC08）の追加（Approved） |
 | 1.22.0 | 2026-12-07 | PBI-044 | MCPサーバー（src/index.ts）におけるfileId・filenamePrefix・markdownPathのパストラバーサル検証および許可ディレクトリ境界検査要件（REQ-FNC-006-AC03, REQ-NFR-005拡充）の追加（Approved） |
+| 1.23.0 | 2026-12-07 | PBI-045 | 自律開発周辺スクリプト群（GUI・プロセス管理・レポート生成・デーモン）の設定パス安全解決統一・レポート出力先参照統一・相対repo_root正規化比較要件（REQ-FNC-013-AC13, REQ-FNC-014-AC12）の追加（Approved） |
 
 # 2 業務要件
 
@@ -320,6 +321,7 @@ tags:
 | `REQ-FNC-013-AC10` | テンプレート由来のMarkdown引用説明行（`>`開始行）・HTMLコメント・コードフェンス・インラインコード内例示およびプレースホルダID（`ASM-xxx`, `PBI-xxx`, `#xx`）を含む日報・週報が存在する状態 | `apply_maintainer_feedback` および `scan_and_apply_daily_feedbacks` を実行 | 例示文字列およびプレースホルダIDが `approved_ids`・`rejected_ids`・`priority_order` へ1件も誤抽出されず、非引用行の確定ID指示（`ASM-001`, `PBI-019`, `#22`）のみが状態辞書へ正確に反映されること |
 | `REQ-FNC-013-AC11` | Windows環境等の別プロセス参照により `_atomic_write_json` 実行時の `os.replace` で一時的な `PermissionError`（`WinError 5` / `WinError 32` または `EACCES` / `EBUSY`）が発生する状態、および上限超過・非リトライ `OSError` が発生する状態 | `_atomic_write_json` により状態JSONファイルを原子的に保存 | 1〜8回の一時競合は指数バックオフ付きリトライ後に原子的保存が成功して `.tmp_*.json` 残存が0件となり、上限（8回リトライ＝計9回試行）超過および非リトライ `OSError` 発生時は残存一時ファイルを確実に削除した上で元の例外が送出されること |
 | `REQ-FNC-013-AC12` | `scripts/autonomous_config.json` と `get_default_agent_providers()` に全5プロバイダ（`antigravity`, `claude-code`, `github-copilot`, `local-llm`, `custom`）のモデル・思考レベルカタログが完全同期定義された状態 | `--model-name`・`--thinking-level` CLI引数（または `AUTONOMOUS_MODEL_NAME`・`AUTONOMOUS_THINKING_LEVEL` 環境変数）を指定または未指定で `resolve_worker_command_templates`・`execute_stateless_worker_stage`・`run_master_orchestrator_daemon` を実行 | ホワイトリスト検証およびメタ文字拒否（`ERR-VAL-006`）の後にプロバイダ別の `--model` / `--effort` またはサブコマンド引数と環境変数が展開され、未指定および `"default"` 時は余分なフラグと連続空白を付与せず既存互換を保ち、起動ログ・`active_sessions`・`worker_history` へモデル名と思考レベルが記録されること |
+| `REQ-FNC-013-AC13` | `scripts/autonomous_config.json` に `daily_report.{template_path,output_dir}`・`weekly_report.{template_path,output_dir}`・`daemon.{state_file_path,pr_drafts_dir}` が設定された環境および相対パス `repo_root` 指定時 | `generate_daily_and_weekly_reports`、`scan_and_apply_daily_feedbacks`、および `execute_master_daemon_cycle` を実行 | 全設定パスが共通安全解決関数（`resolve_configured_repo_path`）でリポジトリ内相対パス検証され、絶対パス・NUL文字・リポジトリ外脱出は `ValueError [ERR-VAL-006]` で遮断され、カスタム `output_dir` への生成とフィードバック走査が整合し、`is_relative_to` / `relative_to` が `repo_root.resolve()` 基準で判定されること |
 
 ## 3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能
 | 項目 | 内容 |
@@ -344,6 +346,7 @@ tags:
 | `REQ-FNC-014-AC09` | 引用説明行に `ASM-xxx` または `ASM-001` 例示を含む保留事項0件の旧サンプル日報（`docs/reports/daily/2026-11-07_*.md`）および新規生成日報・週報、または表セル内に確定仮定ID（`ASM-001`）や要判断語を含む未返答日報が存在する状態 | `_parse_report_file` および `build_dashboard_snapshot` を実行 | HTMLコメント・コードフェンス・`>`引用説明行を除外した実本文基準で判定され、保留事項0件の日報・週報は `escalation_count == 0`・`reply_status == "acknowledged"`・平常時 `global_signal_level == "ALL_CLEAR"` となり、表セル内に確定仮定IDを含む未返答日報は引き続き `escalation_count >= 1`・`reply_status == "pending_decision"`・`ACTION_REQUIRED` と判定されること |
 | `REQ-FNC-014-AC10` | `daemon_state.json` 読込時に一時的な `PermissionError`・`JSONDecodeError` が発生する状態、および `AUTONOMOUS_HOST_HYBRID_BRIDGE` 未設定の `host-hybrid` 環境または `docker-isolated` / `cloud` 環境の `active_sessions` が存在する状態 | `_load_state_file`、`_resolve_effective_sandbox_policy`、および `_evaluate_sessions_with_auto_quarantine` を実行 | 読込の一時競合時は最大4回リトライ後に正規化済み実状態が復元され、正規 `host-hybrid` セッションは環境変数未設定下でも第2層 `WARNING` として `ERR-ENV-005` 誤隔離およびデーモン強制停止を受けず、`docker-isolated` / `cloud` での無許可 `local` 実行および第1・第3・第4層違反は引き続き `ERR-ENV-005` として隔離されること |
 | `REQ-FNC-014-AC11` | `GET /api/v1/config`、`PUT /api/v1/config/repositories`、`SCR-011-C02`、および `SCR-008-C06` が構成された監視GUI環境 | 設定参照・リポジトリ別 `model_name` / `thinking_level` 更新、および `build_dashboard_snapshot` によるカンバン生成を実行 | `GET /api/v1/config` が `agent_providers_catalog` を返却し、`PUT /api/v1/config/repositories` が省略時後方互換を保った上でカタログ登録値をホワイトリスト検証保存（不正時は `ERR-VAL-006`）し、`SCR-011-C02` のプロバイダ連動UIおよび `SCR-008-C06` カンバンカードのモデル・思考レベル（`"default"` 以外時）表示へ反映されること |
+| `REQ-FNC-014-AC12` | 監視GUIサーバー（`autonomous_gui_server.py`）およびデーモンプロセスマネージャー（`daemon_process_manager.py`）が `scripts/autonomous_config.json` を読み込む環境 | `daemon.state_file_path`・`daemon.pr_drafts_dir`・`repositories[].state_file_path`・`daily_report.output_dir`・`weekly_report.output_dir` にリポジトリ外脱出パス・絶対パスまたはリポジトリ内カスタム相対パスを設定して各API・スナップショット・レポート閲覧返答・PIDロック解決を実行 | 境界外・絶対パス・NUL文字は `ValueError [ERR-VAL-006]`（HTTP/SSE経由時はHTTP `403` `ERR-VAL-006` JSON、ホスト絶対パス非露出）で遮断され、カスタム相対パス時は生成・GUI閲覧・返答追記（`report_id` プレフィックス種別判定）・状態同期・PIDロック配置が整合すること |
 
 ## 3.15 REQ-FNC-015 監視GUIデスクトップアプリ風ワンクリック起動およびGUIからのデーモン起動・終了制御機能
 | 項目 | 内容 |

@@ -2,7 +2,7 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.21.0
+version: 1.22.0
 status: Approved
 date: 2026-12-07
 author: N-Y-Public
@@ -53,6 +53,7 @@ tags:
 | 1.19.0 | 2026-12-07 | PBI-042 | PRG-AUT-005（FN-AUT-062）・PRG-AUT-004（FN-AUT-045/008/010/054/109/110更新、FN-AUT-112〜114追加）・PRG-AUT-006（FN-AUT-100更新、FN-AUT-117追加）・PRG-AUT-008（FN-AUT-093/094/096/098更新、FN-AUT-115〜116追加）を反映（Approved） |
 | 1.20.0 | 2026-12-07 | PBI-043 | PRG-AUT-003（FN-AUT-006/007/023/039/040/106更新、FN-AUT-118〜120追加）・PRG-AUT-004（FN-AUT-008/010/042/053更新）・PRG-AUT-006（FN-AUT-072/079/080/085/086/100/101更新、FN-AUT-121〜122追加）・PRG-AUT-007（FN-AUT-087〜090更新）を反映（Approved） |
 | 1.21.0 | 2026-12-07 | PBI-044 | PRG-SRV-001へパストラバーサル検証関数（FN-SRV-019〜FN-SRV-021）を追加し、FN-SRV-002〜FN-SRV-008・FN-SRV-016・FN-SRV-017の処理論理・異常系を更新（Approved） |
+| 1.22.0 | 2026-12-07 | PBI-045 | FN-AUT-111の実体をPRG-AUT-005（scripts/sandbox_monitor.py）へ配置してPRG-AUT-003から再エクスポートし、PRG-AUT-002（FN-AUT-004）・PRG-AUT-003（FN-AUT-036/039）・PRG-AUT-004（FN-AUT-008〜010/048〜050/053/054/107）・PRG-AUT-007（FN-AUT-089〜091）の設定パス安全解決・出力先参照統一・正規化比較を更新（Approved） |
 
 # 2 プログラム
 
@@ -2398,13 +2399,14 @@ tags:
 
 #### 2.8.1.3 処理論理
 1. 設定ファイル（`scripts/autonomous_config.json`）から日報スケジュール（`07:30`, `11:50`, `18:00` JST）および週報スケジュール（`WED` `16:00` JST）を読み込む。
-2. 日報生成時は正本テンプレート `docs/templates/tpl_96_daily_report.md` を読み込み、バックログ状態・Stage A→B独立審査結果・品質ゲート実測値・エスカレーション事項を埋め込んで `docs/reports/daily/YYYY-MM-DD_{morning|midday|evening}.md` に出力する。
-3. 指定日時が水曜日 `16:00`（または明示的な週報生成指定時）の場合は、日報に加えて正本テンプレート `docs/templates/tpl_97_weekly_report.md` を読み込み、プロジェクトとりまとめ（上司層）向けに「課題または先週からの宿題」「実施した解決策」「結果・定量的効果」「新たな宿題事項と完了期限」「上位マネジメントへの相談・エスカレーション事項」を構造化して `docs/reports/weekly/YYYY-Wnn_weekly_report.md` に出力する。
+2. 日報生成時は `daily_report.template_path`（既定 `docs/templates/tpl_96_daily_report.md`）および `daily_report.output_dir`（既定 `docs/reports/daily`）を `resolveConfiguredRepoPath`（`FN-AUT-111`）で安全解決して読み込み、バックログ状態・Stage A→B独立審査結果・品質ゲート実測値・エスカレーション事項を埋め込んで `<output_dir>/YYYY-MM-DD_{morning|midday|evening}.md` に出力し、`generated_files` へは `repo_root.resolve()` 基準の相対POSIXパスを格納する。
+3. 指定日時が水曜日 `16:00`（または明示的な週報生成指定時）の場合は、日報に加えて `weekly_report.template_path`（既定 `docs/templates/tpl_97_weekly_report.md`）および `weekly_report.output_dir`（既定 `docs/reports/weekly`）を `FN-AUT-111` で安全解決して読み込み、プロジェクトとりまとめ（上司層）向けに構造化して `<output_dir>/YYYY-Wnn_weekly_report.md` に出力し、`generated_files` へは `repo_root.resolve()` 基準の相対POSIXパスを格納する。
 
 #### 2.8.1.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | 正本テンプレート不在 | `ERR-NOT-002` | エラーメッセージを出力し終了コード1で終了する |
+| テンプレートまたは出力先設定パスがNUL文字・絶対パス・リポジトリ外脱出を含む場合 | `ERR-VAL-006` | `ValueError` を送出してテンプレート読込およびファイル生成を遮断する |
 
 
 ### 2.8.2 FN-AUT-016 collectBacklogSummary
@@ -3069,13 +3071,14 @@ tags:
 | `FN-AUT-036-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.20.3 処理論理
-1. 入力パラメータ（`repo_root`, `state`）を受け取り、日報および週報ディレクトリ配下のメンテナー指示コメントを定期スキャンして状態へ反映する補助関数です。
+1. 入力パラメータ（`repo_root`, `state`）を受け取り、`load_autonomous_config(repo_root)` から `daily_report.output_dir`（既定 `docs/reports/daily`）および `weekly_report.output_dir`（既定 `docs/reports/weekly`）を取得し、`resolveConfiguredRepoPath`（`FN-AUT-111`）で安全解決したディレクトリ配下のメンテナー指示コメントを定期スキャンして状態へ反映する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.105 INT-AUT-032 scanAndApplyDailyFeedbacks|INT-AUT-032]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.9.20.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | 日週報ディレクトリ走査例外時 | `ERR-NOT-002` | 例外送出または異常ステータス返却により呼び出し元へ通知する |
+| 設定 `output_dir` がNUL文字・絶対パス・リポジトリ外脱出を含む場合 | `ERR-VAL-006` | `ValueError` を送出してリポジトリ外走査を遮断する |
 
 ### 2.9.21 FN-AUT-037 defaultStageADrafter
 | 項目 | 内容 |
@@ -3164,7 +3167,7 @@ tags:
 
 #### 2.9.23.3 処理論理
 1. 入力パラメータ（`repo_root`, `issues`, `state`, `now_jst`, `drafter_role`, `reviewer_role`, `developer_role`, `max_stage_a_retry`, `max_concurrent_issues`, `actual_github_login`, `actual_github_id`, `worker_runner`, `worker_commands`, `agent_provider`, `model_name`, `thinking_level`, `allow_builtin_fallback`, `which_fn`, `dod_checker`, `run_configured_dod`, `verbose`, `cycle_number`, `state_json_path`）を受け取り、モデル・思考レベルを検証解決した上で常駐オーケストレーターの1サイクル（時計監視レポート・フィードバック反映・1Issue自律実行・`active_sessions` / `worker_history` へのモデル・思考レベル記録）を処理する関数です。
-2. `allocatePbiIdForIssue` で対象Issue用PBI IDを決定し、工程遷移5ポイント（選定直後・Stage A・Review Gate・Stage B・DoD実行開始。`dod` 開始時は `resolveDodEnvType` (`FN-AUT-108`) で解決した環境区分と `pid` を記録）で `saveDaemonStateCheckpoint` による `daemon_state.json` 原子的保存を行い、本番モードStage B完了後は `verifyStageBCompletion` で空完了を遮断し、全終了経路で `active_sessions` と `in_progress_issues` をクリアして原子的保存する。
+2. `allocatePbiIdForIssue` で対象Issue用PBI IDを決定し、工程遷移5ポイント（選定直後・Stage A・Review Gate・Stage B・DoD実行開始。`dod` 開始時は `resolveDodEnvType` (`FN-AUT-108`) で解決した環境区分と `pid` を記録）で `saveDaemonStateCheckpoint` による `daemon_state.json` 原子的保存を行い、本番モードStage B完了後は `verifyStageBCompletion` で空完了を遮断し、全終了経路で `active_sessions` と `in_progress_issues` をクリアして原子的保存する。また、ログ表示用PBIパスおよびPRドラフト生成用 `done/` 配下PBIパスの `is_relative_to` / `relative_to` 比較・変換は `repo_root.resolve()` 基準で実行し、相対 `repo_root` 指定時もホスト絶対パス非露出のPOSIX相対パスを算出する。
 3. 処理結果を内部インターフェース [[02_internal_interface_specification#2.9 INT-AUT-003 executeMasterDaemonCycle|INT-AUT-003]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.9.23.4 異常系
@@ -3359,15 +3362,16 @@ tags:
 | `FN-AUT-111-OUT01` | 解決済みリポジトリ内パス | `repo_root.resolve()` 配下に検証された `Path` オブジェクト | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.30.3 処理論理
-1. `repo_root.resolve()` を基準ディレクトリとし、`configured_path` が空または未指定の場合は `default_rel_path` を採用する。
-2. 候補パスが絶対パスの場合は `ERR-VAL-006` として `ValueError` を送出する。
-3. `(resolved_root / candidate_path).resolve()` が `resolved_root` 配下（`is_relative_to(resolved_root)`）であることを検証し、リポジトリ外脱出時は `ERR-VAL-006` として `ValueError` を送出する。
-4. 検証を通過した解決済み `Path` を [[02_internal_interface_specification#2.184 INT-AUT-111 resolveConfiguredRepoPath|INT-AUT-111]] に従い返却する。
+1. 循環インポート回避のため関数実体は下層共通モジュール `scripts/sandbox_monitor.py`（`PRG-AUT-005`）へ配置し、`scripts/autonomous_daemon.py`（`PRG-AUT-003`）から再エクスポートして既存インポート互換を維持する。
+2. `repo_root.resolve()` を基準ディレクトリとし、`configured_path` が空または未指定の場合は `default_rel_path` を採用する。
+3. 候補文字列に NUL 文字（`\x00`）が含まれる場合、および POSIX 先頭 `/`・Windows ドライブ指定（`^[A-Za-z]:`）・UNC パス（`^\\`）・`Path.is_absolute()` に該当する絶対パス指定の場合は、`mask_sensitive_text()` を適用した上で `ERR-VAL-006` として `ValueError` を送出する。
+4. 区切り文字を `/` へ正規化して `(resolved_root / candidate_path).resolve()` を算出し、`resolved_root` 配下（`is_relative_to(resolved_root)`、リポジトリ外へのシンボリックリンク脱出を含む）であることを検証し、逸脱時は `mask_sensitive_text()` 適用済みメッセージで `ERR-VAL-006` の `ValueError` を送出する。
+5. 検証を通過した解決済み `Path` を [[02_internal_interface_specification#2.184 INT-AUT-111 resolveConfiguredRepoPath|INT-AUT-111]] に従い返却する。
 
 #### 2.9.30.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
-| 絶対パス指定またはリポジトリルート外へのパストラバーサル検知時 | `ERR-VAL-006` | ValueErrorを送出してリポジトリ外アクセスを遮断する |
+| NUL文字・絶対パス指定（POSIX/Windowsドライブ/UNC）またはリポジトリルート外へのパストラバーサル検知時 | `ERR-VAL-006` | ホスト固有絶対パス非露出のValueErrorを送出してリポジトリ外アクセスを遮断する |
 
 ### 2.9.31 FN-AUT-118 getProviderModelCatalog
 | 項目 | 内容 |
@@ -3475,7 +3479,7 @@ tags:
 | `FN-AUT-008-OUT01` | 統合スナップショット辞書 | KPI、リポジトリ要約、Issue・PRパイプラインカード一覧、および環境健全性サマリー | 必須 | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012]] |
 
 #### 2.10.1.3 処理論理
-1. `autonomous_config.json` から `repositories[]`（未定義時は既定の単一リポジトリ `N-Y-Public/marp-slide-mcp` を自動補完）および `daemon` 設定を読み込む。
+1. `autonomous_config.json` から `repositories[]`（未定義時は既定の単一リポジトリ `N-Y-Public/marp-slide-mcp` を自動補完）および `daemon` 設定を読み込む。`daemon.pr_drafts_dir` および各 `repositories[].state_file_path` は `resolveConfiguredRepoPath`（`FN-AUT-111`）で安全解決し、リポジトリ外脱出・絶対パス・NUL文字時は `ERR-VAL-006` で遮断する。
 2. 各リポジトリの `daemon_state.json`（後方互換モード時はルート状態ファイル）から `active_sessions`、`worker_history`、`completed_issues`、`escalated_issues`、`in_progress_issues`、`generated_prs` を読み取る。
 3. GitHub REST API キャッシュ（TTL 30秒）からOpen Issue一覧および関連PR一覧を取得し、各Issueの現在工程、担当エージェントロール、プロバイダ・モデル名・`thinking_level`、JST開始時刻、経過秒数（現在JST時刻との差分）、および工程ステータスを結合する。また、`resolveEffectiveSandboxPolicy`（`FN-AUT-109` へ `runtime_daemon["execution_mode"]` を伝搬）と `evaluateSessionsWithAutoQuarantine`（`FN-AUT-110`）を適用して `active_sessions` とアイドル制御層を同一ポリシーで4層検査し、状態変化時のみ `notify_sse_subscribers()` を発火して `sandbox_summary`（後方互換フィールド `quarantined_count` を含む）へ反映する。
 4. ホスト絶対パスとPIIを正規表現でマスクした上で `DAT-TYP-012` 形式のスナップショット辞書を返却する。
@@ -3484,6 +3488,7 @@ tags:
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | GitHub REST API タイムアウトまたはオフライン | `ERR-SYS-999` | 空のPR一覧およびローカル状態JSONのみで縮退応答を返しサーバーを停止しない |
+| `daemon.pr_drafts_dir` または `repositories[].state_file_path` 境界違反時 | `ERR-VAL-006` | `ValueError` を送出してリポジトリ外参照を遮断する |
 
 ### 2.10.2 FN-AUT-009 appendReportReplyAndSyncState
 | 項目 | 内容 |
@@ -3503,9 +3508,9 @@ tags:
 | `FN-AUT-009-OUT01` | 更新済み返答状態辞書 | 保存先相対パス、更新後返答ステータス、および `daemon_state.json` 同期結果 | 必須 | [[06_data_structure_specification#2.14 DAT-TYP-014 ReportSummaryAndReply|DAT-TYP-014]] |
 
 #### 2.10.2.3 処理論理
-1. `report_id` が正規表現 `^(?:DR-\d{8}-(?:AM|MD|PM)|WR-\d{4}-W\d{2})$` に一致するか検証し、`docs/reports/{daily,weekly}/` 配下の実在ファイルを解決する（正規化パスが許可ディレクトリ外の場合は `ERR-VAL-006` で拒否する）。
+1. `report_id` が正規表現 `^(?:DR-\d{8}-(?:AM|MD|PM)|WR-\d{4}-W\d{2})$` に一致するか検証し、`resolveReportFilePath`（`FN-AUT-050`）で設定 `daily_report.output_dir` / `weekly_report.output_dir` 配下の実在ファイルを解決する（正規化パスが許可ディレクトリ外の場合は `ERR-VAL-006` で拒否する）。また、種別判定（`"daily"` / `"weekly"`）は親ディレクトリ名ではなく `str(report_id or "").strip().startswith("DR-")` で判定する。
 2. 返答コメントにJSTタイムスタンプを付与して対象Markdownファイルの末尾コメント欄（日報 `## 5. メンテナーコメント記入欄` または週報コメント欄、存在しない場合はセクション末尾）へUTF-8で追記保存する。
-3. 追記テキストに `[APPROVE: ...]`、`[REJECT: ...]`、`[PRIORITY: #xx]` の指示タグが含まれる場合のみ `apply_maintainer_feedback` を呼び出して `daemon_state.json` を原子的書き込み（一時ファイル置換）で更新する。タグを含まない自由記述コメントの場合は状態管理配列を変更せず `report_replies` のみ更新する。
+3. 追記テキストに `[APPROVE: ...]`、`[REJECT: ...]`、`[PRIORITY: #xx]` の指示タグが含まれる場合のみ `apply_maintainer_feedback` を呼び出して `daemon.state_file_path`（`state_json_path` 省略時は `FN-AUT-111` で安全解決）を原子的書き込み（一時ファイル置換）で更新する。タグを含まない自由記述コメントの場合は状態管理配列を変更せず `report_replies` のみ更新する。
 4. 更新後の `DAT-TYP-014` 辞書を返却する。
 
 #### 2.10.2.4 異常系
@@ -3534,12 +3539,12 @@ tags:
 #### 2.10.3.3 処理論理
 1. `AUTONOMOUS_GUI_TOKEN` が設定されている場合は `Authorization: Bearer <token>` を定数時間比較で検証し、変更系（`POST` / `PUT`）リクエストに対して `Origin` または `Referer` が `allowed_origins` と一致するか検査する。
 2. 静的配信パス（`/`, `/app.js`, `/styles.css`）は `gui/` 配下へ厳格に正規化解決し、ディレクトリ外参照を遮断する。
-3. `/api/v1/overview`, `/api/v1/reports`, `/api/v1/reports/{id}/reply`, `/api/v1/environments`, `/api/v1/environments/{id}/quarantine`, `/api/v1/events`, `/api/v1/config`（`agent_providers_catalog` 含む）, `/healthz`, `/api/v1/daemon/*`（`GET /api/v1/daemon/status?provider=` のプロバイダ別プリフライト応答含む）, `/api/v1/server/shutdown`, `/api/v1/server/restart` を各ハンドラ関数へルーティングし、`GET /healthz` は起動時固定 `code_signature`・不可逆 `repo_root_digest`・`pid`・`execution_mode`・`started_at_jst`・`shutdown_supported`（ホスト絶対パス0件）を返却し、`GET /api/v1/environments` では `runtime_daemon["execution_mode"]` を伝搬した `resolveEffectiveSandboxPolicy`（`FN-AUT-109`）と `evaluateSessionsWithAutoQuarantine`（`FN-AUT-110`）を共通実行して `summary.quarantined_count` と最新 `audit_events` を含め、`POST /api/v1/server/{shutdown,restart}` は `requestGuiServerLifecycleAction`（`FN-AUT-114`）へ委譲し、全応答からホスト絶対パスを除去してJSONまたはSSEで返却する。
+3. ルーティング本体 `try:` ブロック内で `/healthz`（稼働確認応答）の直後に `state_json_path` 省略時の `daemon.state_file_path` を `FN-AUT-111` で安全解決し（不正時はHTTP `403` `ERR-VAL-006` JSON、ホスト絶対パス非露出を返却）、`/api/v1/overview`, `/api/v1/reports`, `/api/v1/reports/{id}/reply`, `/api/v1/environments`, `/api/v1/environments/{id}/quarantine`, `/api/v1/events`, `/api/v1/config`（`agent_providers_catalog` 含む）, `/healthz`, `/api/v1/daemon/*`（`GET /api/v1/daemon/status?provider=` のプロバイダ別プリフライト応答含む）, `/api/v1/server/shutdown`, `/api/v1/server/restart` を各ハンドラ関数へルーティングし、`GET /healthz` は起動時固定 `code_signature`・不可逆 `repo_root_digest`・`pid`・`execution_mode`・`started_at_jst`・`shutdown_supported`（ホスト絶対パス0件）を返却し、`GET /api/v1/environments` では `runtime_daemon["execution_mode"]` を伝搬した `resolveEffectiveSandboxPolicy`（`FN-AUT-109`）と `evaluateSessionsWithAutoQuarantine`（`FN-AUT-110`）を共通実行して `summary.quarantined_count` と最新 `audit_events` を含め、`POST /api/v1/server/{shutdown,restart}` は `requestGuiServerLifecycleAction`（`FN-AUT-114`）へ委譲し、全応答からホスト絶対パスを除去してJSONまたはSSEで返却する。
 
 #### 2.10.3.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
-| トークン不一致、Origin不正、または静的パス逸脱 | `ERR-VAL-006` | HTTP 401 または 403 構造化JSONエラーを返却する |
+| トークン不一致、Origin不正、静的パス逸脱、または設定パス（`daemon.state_file_path` 等）境界違反 | `ERR-VAL-006` | HTTP 401 または 403 構造化JSONエラー（ホスト絶対パス非露出）を返却する |
 | 未定義APIパスまたは予期しない例外 | `ERR-SYS-999` | HTTP 404 または 500 構造化JSONエラーを返却しサーバープロセスを維持する |
 
 
@@ -3761,7 +3766,7 @@ tags:
 1. 入力パラメータ（`file_path`, `repo_root`, `report_type`, `state`）を受け取り、レポートMarkdownファイルのFrontmatterおよびファイル名から `report_id`・`date_or_week`・`slot_label` を解決する。
 2. エスカレーション判定前に本文からコードフェンスブロック（`` ```...``` ``）、複数行を含むHTMLコメント（`<!-- ... -->`）、閉じタグ欠落コメント行（行頭 `<!--`）、およびMarkdown引用説明行（行頭 `>`）を除外した実本文を生成する（テーブルセル内のバッククォート付き確定仮定ID `` `ASM-001` `` は保持する）。
 3. 実本文に対して `ESCALATE`・`承認待ち`・`要判断`・`\bASM-\d{3}\b` の出現件数を算出し、「保留事項なし」のみかつ確定仮定ID・要判断語・承認待ち・`ESCALATE` 不在時は0件へ補正する。
-4. 返答状態は、GUI返答または手動記入あり時は `replied`、未返答かつ実本文にエスカレーションまたは確定仮定ID（`\bASM-\d{3}\b`）が1件以上存在する場合は `pending_decision`、0件の場合は `acknowledged` へ分類し、[[02_internal_interface_specification#2.118 INT-AUT-046 parseReportFile|INT-AUT-046]] の仕様に沿ってサニタイズ済み辞書を返却する。
+4. 返答状態は、GUI返答または手動記入あり時は `replied`、未返答かつ実本文にエスカレーションまたは確定仮定ID（`\bASM-\d{3}\b`）が1件以上存在する場合は `pending_decision`、0件の場合は `acknowledged` へ分類し、`file_rel_path` は `file_path.resolve().relative_to(repo_root.resolve()).as_posix()` で正規化算出して [[02_internal_interface_specification#2.118 INT-AUT-046 parseReportFile|INT-AUT-046]] の仕様に沿ってサニタイズ済み辞書を返却する。
 
 #### 2.10.11.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -3789,13 +3794,14 @@ tags:
 | `FN-AUT-049-OUT01` | 実行結果 | 返却値（`List[Dict[str, Any]]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.10.12.3 処理論理
-1. 入力パラメータ（`repo_root`, `state`, `report_type_filter`, `include_body`）を受け取り、docs/reports/{daily,weekly}/ 配下の全レポート一覧を新しい順で収集する補助関数です。
+1. 入力パラメータ（`repo_root`, `state`, `report_type_filter`, `include_body`）を受け取り、`loadGuiConfig` から `daily_report.output_dir`（既定 `docs/reports/daily`）および `weekly_report.output_dir`（既定 `docs/reports/weekly`）を取得して `resolveConfiguredRepoPath`（`FN-AUT-111`）で安全解決した各ディレクトリ配下の全レポート一覧を新しい順で収集する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.119 INT-AUT-047 listAllReports|INT-AUT-047]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.10.12.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | レポートディレクトリ不在時 | `ERR-NOT-002` | 例外送出または異常ステータス返却により呼び出し元へ通知する |
+| 設定 `output_dir` がNUL文字・絶対パス・リポジトリ外脱出を含む場合 | `ERR-VAL-006` | `ValueError` を送出してリポジトリ外参照を遮断する |
 
 ### 2.10.13 FN-AUT-050 resolveReportFilePath
 | 項目 | 内容 |
@@ -3816,7 +3822,7 @@ tags:
 | `FN-AUT-050-OUT01` | 実行結果 | 返却値（`Path` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.10.13.3 処理論理
-1. 入力パラメータ（`repo_root`, `report_id`）を受け取り、report_id の書式検証と許可ディレクトリ配下の実ファイルパス解決を行う補助関数です。
+1. 入力パラメータ（`repo_root`, `report_id`）を受け取り、`report_id` の書式検証後、`loadGuiConfig` から `daily_report.output_dir` / `weekly_report.output_dir` を取得して `resolveConfiguredRepoPath`（`FN-AUT-111`）で安全解決した許可ディレクトリ配下の実ファイルパスを解決する（`cand.is_relative_to(allowed_dir)` 検証およびFrontmatter補完走査を含む）。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.120 INT-AUT-048 resolveReportFilePath|INT-AUT-048]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.10.13.4 異常系
@@ -3897,7 +3903,7 @@ tags:
 | `FN-AUT-053-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.10.16.3 処理論理
-1. 入力パラメータ（`repo_root`, `body_obj`）を受け取り、リポジトリ設定配列（PUT /api/v1/config/repositories）を検証・保存する補助関数です。`active_agent_provider`・`model_name`（省略時はプロバイダ既定へ正規化）・`thinking_level`（省略時はモデル既定へ正規化）をカタログホワイトリスト検証し、先頭リポジトリの選択値を `daemon` セクションへも同期します。
+1. 入力パラメータ（`repo_root`, `body_obj`）を受け取り、リポジトリ設定配列（PUT /api/v1/config/repositories）を検証・保存する補助関数です。`local_rel_path`・`state_file_path` に対して `resolveConfiguredRepoPath`（`FN-AUT-111`）でクロスプラットフォーム＆リポジトリ境界検証を実施し、`active_agent_provider`・`model_name`（省略時はプロバイダ既定へ正規化）・`thinking_level`（省略時はモデル既定へ正規化）をカタログホワイトリスト検証し、先頭リポジトリの選択値を `daemon` セクションへも同期します。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.123 INT-AUT-051 updateRepositoriesConfig|INT-AUT-051]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.10.16.4 異常系
@@ -3930,13 +3936,14 @@ tags:
 
 #### 2.10.17.3 処理論理
 1. 入力パラメータ（`repo_root`, `host`, `port`, `state_json_path`, `fetch_github`, `github_issues_fetcher`, `github_prs_fetcher`）を受け取り、起動時固定の `server_meta`（`code_signature`, `repo_root_digest`, `pid`, `execution_mode`, `started_at_jst`, `shutdown_supported=True`）および非同期 `shutdown` / `restart` コールバックを備えたスレッド対応GUI HTTP/SSEサーバーを生成する。
-2. `GET /api/v1/events` のSSEループでは `getStateFileSignature`（`FN-AUT-107`）を用いて1秒間隔で `daemon_state.json` の更新署名 `(st_mtime_ns, st_size)` を監視し、別プロセス更新検知時に `event: snapshot` を即時プッシュし、変化なしの期間は既定ハートビート間隔（`hb_sec`）で `: heartbeat` を維持する。
+2. `GET /api/v1/events` のSSEループでは、200応答ヘッダ送信前に `getStateFileSignature`（`FN-AUT-107`）による初回署名取得を試行し、`daemon.state_file_path` 境界違反（`ValueError`）時はHTTP `403` `ERR-VAL-006` JSON（ホスト絶対パス非露出）を返却する。正常時は1秒間隔で `daemon_state.json` の更新署名 `(st_mtime_ns, st_size)` を監視し、別プロセス更新検知時に `event: snapshot` を即時プッシュし、変化なしの期間は既定ハートビート間隔（`hb_sec`）で `: heartbeat` を維持する。
 3. 処理結果を内部インターフェース [[02_internal_interface_specification#2.125 INT-AUT-052 createGuiHttpServer|INT-AUT-052]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.10.17.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | ソケットバインド失敗時 | `ERR-ENV-004` | 例外送出または異常ステータス返却により呼び出し元へ通知する |
+| SSE接続時に設定 `daemon.state_file_path` がリポジトリ境界外または不正パスの場合 | `ERR-VAL-006` | 200応答前にHTTP `403` 構造化JSONエラーを返却して接続を安全終了する |
 
 ### 2.10.18 FN-AUT-055 serveGui
 | 項目 | 内容 |
@@ -4013,13 +4020,14 @@ tags:
 | `FN-AUT-107-OUT01` | 更新署名タプル | `Optional[Tuple[int, int]]` 型 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.10.20.3 処理論理
-1. `state_json_path` が省略されている場合は `loadGuiConfig` から `daemon.state_file_path`（既定 `"docs/reports/daemon_state.json"`）を解決する。
+1. `state_json_path` が省略されている場合は `loadGuiConfig` から `daemon.state_file_path`（既定 `"docs/reports/daemon_state.json"`）を取得し、`resolveConfiguredRepoPath`（`FN-AUT-111`）でリポジトリルート配下へ安全解決する。
 2. `stat()` により `(st_mtime_ns, st_size)` タプルを取得して返却し、ファイル未作成時（`FileNotFoundError` / `OSError`）は例外送出せず `None` を返却し、[[02_internal_interface_specification#2.180 INT-AUT-107 getStateFileSignature|INT-AUT-107]] に従う。
 
 #### 2.10.20.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | 状態ファイル未作成時 | `ERR-NOT-002` | `None` を返却してSSEポーリングを安全に継続する |
+| 設定 `daemon.state_file_path` がNUL文字・絶対パス・リポジトリ外脱出を含む場合 | `ERR-VAL-006` | `ValueError` を送出してリポジトリ外参照を遮断する |
 
 ### 2.10.21 FN-AUT-109 resolveEffectiveSandboxPolicy
 | 項目 | 内容 |
@@ -5277,13 +5285,14 @@ tags:
 | `FN-AUT-089-OUT01` | デーモン状態辞書 | 稼働状態・PID・ログ配列（最大200行） | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
 
 #### 2.13.3.3 処理論理
-1. 管理中プロセスと `daemon.pid.json` の生存確認を行い、古いロックを自動回収した上で任意指定 `agent_provider`（不正値は `ERR-VAL-006`）に基づく最新状態・プリフライト診断・マスク済みログを返却する。
+1. `state_json_path` 省略時は内部 `_DaemonProcessRegistry.pid_lock_path()` にて `daemon.state_file_path` を `resolveConfiguredRepoPath`（`FN-AUT-111`）で安全解決した親ディレクトリ配下の `daemon.pid.json` および `daemon.stop.signal` を参照する。管理中プロセスと `daemon.pid.json` の生存確認を行い、古いロックを自動回収した上で任意指定 `agent_provider`（不正値は `ERR-VAL-006`）に基づく最新状態・プリフライト診断・マスク済みログを返却する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.162 INT-AUT-089 getDaemonRuntimeStatus|INT-AUT-089]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.13.3.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | 状態読込失敗時 | `ERR-SYS-999` | 例外送出または異常ステータス返却により呼び出し元へ通知する |
+| `state_json_path` 省略時の設定 `daemon.state_file_path` 境界違反時 | `ERR-VAL-006` | `ValueError` を送出してリポジトリ外参照を遮断する |
 
 ### 2.13.4 FN-AUT-090 startManagedDaemon
 | 項目 | 内容 |
@@ -5304,13 +5313,14 @@ tags:
 | `FN-AUT-090-OUT01` | 起動後状態辞書 | `RUNNING` 状態およびPID情報 | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
 
 #### 2.13.4.3 処理論理
-1. 排他ロックで二重起動を拒否し、`validateDaemonStartParams` 通過後の配列引数（`--model-name`, `--thinking-level` 含む）を `shell=False` で起動し、PIDロック保存と標準出力ログ収集スレッドを開始する。
+1. 排他ロックで二重起動を拒否し、`state_json_path` 省略時は `daemon.state_file_path` を `resolveConfiguredRepoPath`（`FN-AUT-111`）で安全解決した親ディレクトリへPIDロックを配置する。`validateDaemonStartParams` 通過後の配列引数（`--model-name`, `--thinking-level` 含む）を `shell=False` で起動し、PIDロック保存と標準出力ログ収集スレッドを開始する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.163 INT-AUT-090 startManagedDaemon|INT-AUT-090]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.13.4.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | 稼働中の二重起動要求時 | `ERR-VAL-007` | `RuntimeError` を送出しHTTP `409` で拒否する |
+| `state_json_path` 省略時の設定 `daemon.state_file_path` 境界違反時 | `ERR-VAL-006` | `ValueError` を送出してリポジトリ外書込を遮断する |
 
 ### 2.13.5 FN-AUT-091 stopManagedDaemon
 | 項目 | 内容 |
@@ -5331,13 +5341,13 @@ tags:
 | `FN-AUT-091-OUT01` | 停止処理状態辞書 | `STOPPING` または `STOPPED` 状態情報 | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
 
 #### 2.13.5.3 処理論理
-1. 停止シグナルファイル作成とOSグレースフル停止シグナル送信を行い、15秒タイムアウト超過かつ `confirmed=True` の場合のみ強制終了を許可する。
+1. `state_json_path` 省略時は `daemon.state_file_path` を `resolveConfiguredRepoPath`（`FN-AUT-111`）で安全解決した親ディレクトリ配下へ停止シグナルファイルを作成し、OSグレースフル停止シグナル送信を行い、15秒タイムアウト超過かつ `confirmed=True` の場合のみ強制終了を許可する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.164 INT-AUT-091 stopManagedDaemon|INT-AUT-091]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.13.5.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
-| タイムアウト未超過または未確認の強制終了要求時 | `ERR-VAL-006` | `ValueError` を送出しHTTP `400` で拒否する |
+| タイムアウト未超過または未確認の強制終了要求時、または設定 `daemon.state_file_path` 境界違反時 | `ERR-VAL-006` | `ValueError` を送出しHTTP `400` または `403` で拒否する |
 
 ### 2.13.6 FN-AUT-092 appendDaemonLogLine
 | 項目 | 内容 |

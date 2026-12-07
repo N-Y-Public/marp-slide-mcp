@@ -22,6 +22,8 @@ from datetime import datetime, timedelta, timezone
 import importlib.util
 # JSON形式データの検証用モジュールをインポートします
 import json
+# OS操作および作業ディレクトリ変更検証用モジュールをインポートします
+import os
 # 正規表現モジュールをインポートします
 import re
 # サブプロセス実行モジュールをインポートします
@@ -2546,6 +2548,280 @@ class TestModelAndThinkingCatalogAndCliPropagationUnit(unittest.TestCase):
             # 終了コード2とERR-VAL-006メッセージを確認します
             self.assertEqual(rc, 2)
             self.assertIn("ERR-VAL-006", err_buf.getvalue())
+
+
+# @test TEST-UT-022
+# 共通設定パス安全解決のクロスプラットフォーム堅牢化、generate_reports、および相対repo_root正規化比較の単体テストクラスです
+class TestSafePathResolutionAndRelativeRepoRootUnit(unittest.TestCase):
+    # AC-3, AC-5: resolve_configured_repo_path の再エクスポート互換・各種不正パス遮断を検証します
+    def test_resolve_configured_repo_path_cross_platform_and_symlink_guards(self) -> None:
+        # 循環インポート回避のため sandbox_monitor と autonomous_daemon の双方から同一関数が参照できることを確認します
+        from sandbox_monitor import resolve_configured_repo_path as monitor_resolver
+        # 同一オブジェクトであることを確認します
+        self.assertIs(resolve_configured_repo_path, monitor_resolver)
+
+        # 一時リポジトリを作成して境界検査を実施します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 正規化済みリポジトリルートを取得します
+            tmp_root = Path(tmp_dir).resolve()
+            # 不正入力パターン一覧を構築します（Windowsドライブ表記は文字列連結で静的パス検出を回避します）
+            invalid_inputs = [
+                # NUL文字混入です
+                "docs/reports/daem\x00on.json",
+                # POSIX絶対パスです
+                "/tmp/outside_state.json",
+                # Windowsドライブ絶対パス（バックスラッシュ）です
+                "C:" + "\\outside\\state.json",
+                # Windowsドライブ絶対パス（スラッシュ）です
+                "D:/outside/state.json",
+                # Windowsドライブ相対パス表記です
+                "C:relative_escape.json",
+                # Windows UNCパスです
+                "\\\\server\\share\\state.json",
+                # 親ディレクトリ脱出パスです
+                "../outside_state.json",
+                # バックスラッシュ親ディレクトリ脱出パスです
+                "..\\outside_state.json",
+            ]
+            # すべての不正パターンが ERR-VAL-006 付きの ValueError で遮断されることを確認します
+            for bad_val in invalid_inputs:
+                # 例外送出を検証します
+                with self.assertRaises(ValueError) as ctx:
+                    # 不正パスを投入します
+                    resolve_configured_repo_path(tmp_root, bad_val, "docs/reports/daemon_state.json")
+                # エラーコード ERR-VAL-006 が含まれることを確認します
+                self.assertIn("ERR-VAL-006", str(ctx.exception))
+                # ホストの一時ディレクトリ実パスがエラーメッセージへ露出していないことを確認します
+                self.assertNotIn(str(tmp_root), str(ctx.exception))
+
+            # リポジトリ外を指すシンボリックリンク脱出も遮断されることを検証します
+            outside_file = tmp_root.parent / "outside_symlink_target.json"
+            # 外部ダミーファイルを作成します
+            outside_file.write_text("{}", encoding="utf-8")
+            # シンボリックリンク作成を試行します
+            symlink_path = tmp_root / "escape_link.json"
+            # 環境でシンボリックリンクが許可されている場合のみ検証します
+            try:
+                # 外部ファイルを指すシンボリックリンクを作成します
+                os.symlink(str(outside_file), str(symlink_path))
+                # シンボリックリンク経由のリポジトリ外脱出が拒否されることを確認します
+                with self.assertRaises(ValueError) as sym_ctx:
+                    # シンボリックリンク相対パスを投入します
+                    resolve_configured_repo_path(tmp_root, "escape_link.json", "docs/reports/daemon_state.json")
+                # ERR-VAL-006 を確認します
+                self.assertIn("ERR-VAL-006", str(sym_ctx.exception))
+            except OSError:
+                # シンボリックリンク未許可環境ではスキップします
+                pass
+            finally:
+                # 外部ダミーファイルを後片付けします
+                if outside_file.exists():
+                    # ファイルを削除します
+                    outside_file.unlink(missing_ok=True)
+
+    # AC-3: generate_daily_and_weekly_reports の全4設定パス境界検証および相対repo_root時POSIX返却を検証します
+    def test_generate_reports_path_guard_and_relative_repo_root(self) -> None:
+        # 一時作業ディレクトリを作成します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートを正規化します
+            tmp_root = Path(tmp_dir).resolve()
+            # 必要ディレクトリを作成します
+            (tmp_root / "scripts").mkdir(parents=True, exist_ok=True)
+            # テンプレートディレクトリを作成します
+            (tmp_root / "docs" / "templates").mkdir(parents=True, exist_ok=True)
+            # テンプレートファイルを複製します
+            for tpl_name in ("tpl_96_daily_report.md", "tpl_97_weekly_report.md"):
+                # テンプレート本文を書き出します
+                (tmp_root / "docs" / "templates" / tpl_name).write_text(
+                    (REPO_ROOT / "docs" / "templates" / tpl_name).read_text(encoding="utf-8"),
+                    encoding="utf-8",
+                )
+            # 正常設定でカスタム出力先と相対 repo_root の動作を検証します
+            base_cfg = json.loads((REPO_ROOT / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"))
+            # 日報・週報の出力先をカスタム相対パスへ変更します
+            base_cfg["daily_report"]["output_dir"] = "docs/custom_reports/d_out"
+            # 週報出力先をカスタム相対パスへ変更します
+            base_cfg["weekly_report"]["output_dir"] = "docs/custom_reports/w_out"
+            # 設定ファイルを書き出します
+            (tmp_root / "scripts" / "autonomous_config.json").write_text(
+                json.dumps(base_cfg, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            # 元のカレントディレクトリを退避します
+            orig_cwd = os.getcwd()
+            # 親ディレクトリへ移動して相対パス Path(tmp_root.name) で呼び出します
+            try:
+                # 作業ディレクトリを一時ルートの親へ変更します
+                os.chdir(str(tmp_root.parent))
+                # 相対パスオブジェクトを生成します
+                rel_root = Path(tmp_root.name)
+                # 水曜16:00を指定して日報と週報の双方を生成します
+                res = generate_daily_and_weekly_reports(
+                    repo_root=rel_root,
+                    target_date="2026-12-09",
+                    time_jst="16:00",
+                    report_mode="both",
+                )
+            finally:
+                # カレントディレクトリを元に戻します
+                os.chdir(orig_cwd)
+            # 日報・週報双方が生成されたことを確認します
+            self.assertTrue(res["daily_emitted"])
+            self.assertTrue(res["weekly_emitted"])
+            # 返却パスがカスタム出力先基準のPOSIX相対パスであることを確認します
+            self.assertEqual(
+                res["generated_files"],
+                [
+                    "docs/custom_reports/d_out/2026-12-09_evening.md",
+                    "docs/custom_reports/w_out/2026-W50_weekly_report.md",
+                ],
+            )
+            # 実ファイルが生成されていることを確認します
+            for gen_rel in res["generated_files"]:
+                # 実在確認を行います
+                self.assertTrue((tmp_root / gen_rel).is_file())
+
+            # 全4設定項目（daily/weekly の template_path/output_dir）へ脱出・絶対パスを設定して遮断されることを検証します
+            escape_cases = [
+                ("daily_report", "template_path", "../outside_tpl.md"),
+                ("daily_report", "output_dir", "../outside_daily_out"),
+                ("weekly_report", "template_path", "/tmp/outside_weekly_tpl.md"),
+                ("weekly_report", "output_dir", "../outside_weekly_out"),
+            ]
+            # 各異常パターンを順次検証します
+            for section, key, bad_path in escape_cases:
+                # 設定辞書を複製します
+                bad_cfg = json.loads(json.dumps(base_cfg))
+                # 対象キーへ不正パスを設定します
+                bad_cfg[section][key] = bad_path
+                # 設定ファイルを上書きします
+                (tmp_root / "scripts" / "autonomous_config.json").write_text(
+                    json.dumps(bad_cfg, ensure_ascii=False, indent=2),
+                    encoding="utf-8",
+                )
+                # ValueError [ERR-VAL-006] で遮断されることを確認します
+                with self.assertRaises(ValueError) as err_ctx:
+                    # レポート生成を試行します
+                    generate_daily_and_weekly_reports(
+                        repo_root=tmp_root,
+                        target_date="2026-12-09",
+                        time_jst="16:00",
+                        report_mode="both",
+                    )
+                # エラーコードを確認します
+                self.assertIn("ERR-VAL-006", str(err_ctx.exception))
+            # 親ディレクトリへ外部ディレクトリが作成されていないことを確認します
+            self.assertFalse((tmp_root.parent / "outside_daily_out").exists())
+            self.assertFalse((tmp_root.parent / "outside_weekly_out").exists())
+
+    # AC-5: execute_master_daemon_cycle へ相対 repo_root を渡した場合の is_relative_to / relative_to 正規化を検証します
+    def test_execute_master_daemon_cycle_with_relative_repo_root(self) -> None:
+        # 一時リポジトリを作成します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 正規化済みリポジトリルートを取得します
+            tmp_root = Path(tmp_dir).resolve()
+            # 必要ディレクトリを作成します
+            for rel_d in (
+                "scripts",
+                "docs/templates",
+                "docs/backlog/todo",
+                "docs/backlog/in_progress",
+                "docs/backlog/done",
+                "docs/reports/pr_drafts",
+            ):
+                # ディレクトリを作成します
+                (tmp_root / rel_d).mkdir(parents=True, exist_ok=True)
+            # 設定ファイルとテンプレートを複製します
+            (tmp_root / "scripts" / "autonomous_config.json").write_text(
+                (REPO_ROOT / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            # テンプレートファイルを複製します
+            for tpl_name in ("tpl_96_daily_report.md", "tpl_97_weekly_report.md"):
+                # テンプレート本文を書き出します
+                (tmp_root / "docs" / "templates" / tpl_name).write_text(
+                    (REPO_ROOT / "docs" / "templates" / tpl_name).read_text(encoding="utf-8"),
+                    encoding="utf-8",
+                )
+            # 絶対パスでPBIを返し、かつ done/ へも配置するモックワーカーランナーを定義します
+            def _abs_path_worker(stage: str, cmd: str, cwd: Path, timeout_sec: int, env_vars: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+                # Stage A時は絶対パスを返すPBIを作成します
+                if stage == "stage_a":
+                    # todo配下へPBIを作成します
+                    pbi_f = tmp_root / "docs" / "backlog" / "todo" / "PBI-046_rel_root_probe.md"
+                    # 最小有効PBI内容を書き出します
+                    pbi_f.write_text(
+                        "---\npbi_id: \"PBI-046\"\ntitle: \"probe\"\ntype: \"bugfix\"\nstatus: \"todo\"\n"
+                        "priority: \"high\"\nrelated_issue_numbers: [46]\nrelated_req_ids: []\nrelated_mod_ids: []\nrelated_test_ids: []\n---\n\n"
+                        "# [PBI-046] probe\n\n> 関連 GitHub Issue: [#46 - probe](https://github.com/N-Y-Public/marp-slide-mcp/issues/46)\n\n"
+                        "## 1. ユーザーストーリー / 背景 (Why & Who)\n- ok\n\n## 2. スコープと仕様概要 (What)\n### 2.1 やること (In Scope)\n- ok\n\n"
+                        "### 2.2 やらないこと (Out of Scope)\n- ok\n\n## 3. 受け入れ基準 (Acceptance Criteria)\n"
+                        "- [ ] **AC-1:** Given A, When B, Then C\n\n## 4. 影響範囲・技術的メモ (Impact & Notes)\n- ok\n\n"
+                        "## 5. 実行ログ・トレーサビリティ記録 (AI記入欄)\n- ok\n",
+                        encoding="utf-8",
+                    )
+                    # 解決済み絶対パスを文字列で返却します（相対repo_rootと異なる形式でも安全に正規化比較されることを検証）
+                    return {"returncode": 0, "pbi_path": str(pbi_f)}
+                # Stage B時はdone/へPBIを移動して完了を模擬します
+                if stage == "stage_b":
+                    # todoからdoneへ移動します
+                    src_pbi = tmp_root / "docs" / "backlog" / "todo" / "PBI-046_rel_root_probe.md"
+                    # done先パスです
+                    dst_pbi = tmp_root / "docs" / "backlog" / "done" / "PBI-046_rel_root_probe.md"
+                    # 移動元が存在する場合のみ書き換えます
+                    if src_pbi.is_file():
+                        # 移動先へ保存します
+                        dst_pbi.write_text(src_pbi.read_text(encoding="utf-8"), encoding="utf-8")
+                        # 元ファイルを削除します
+                        src_pbi.unlink()
+                    # 正常終了を返却します
+                    return {"returncode": 0, "pbi_path": str(dst_pbi)}
+                # review_gate等は空成功返却とします
+                return {"returncode": 0}
+
+            # 親ディレクトリへ移動して相対 Path(tmp_root.name) で 1 サイクル実行します
+            orig_cwd = os.getcwd()
+            # 標準出力ログをキャプチャしてホスト絶対パス非露出も併せて検証します
+            out_buf = io.StringIO()
+            # 相対repo_rootでデーモンサイクルを実行します
+            try:
+                # カレントディレクトリを親へ変更します
+                os.chdir(str(tmp_root.parent))
+                # 相対repo_rootを作成します
+                rel_root = Path(tmp_root.name)
+                # 標準エラー出力ログをキャプチャしながら実行します
+                with contextlib.redirect_stderr(out_buf):
+                    # 1サイクルを実行します
+                    cycle_res = execute_master_daemon_cycle(
+                        repo_root=rel_root,
+                        issues=[{"number": 46, "title": "fix: relative root", "state": "open", "labels": ["bug"], "blocked_by": []}],
+                        state={},
+                        now_jst=datetime(2026, 12, 9, 10, 0, tzinfo=JST),
+                        worker_runner=_abs_path_worker,
+                        dod_checker=lambda _r, _i: (True, "ok"),
+                        verbose=True,
+                        state_json_path=rel_root / "docs" / "reports" / "daemon_state.json",
+                    )
+            finally:
+                # カレントディレクトリを元に戻します
+                os.chdir(orig_cwd)
+
+            # Issue #46 が完了扱いになっていることを確認します
+            self.assertIn(46, cycle_res["state"]["completed_issues"])
+            # PRドラフト相対パスが生成されたことを確認します
+            self.assertIn("docs/reports/pr_drafts/PR_issue_46_PBI-046.md", cycle_res["state"]["generated_prs"])
+            # PRドラフト本文にdone/配下のPOSIX相対パスが含まれ、ホスト一時ルート絶対パスが含まれないことを確認します
+            pr_text = (tmp_root / "docs" / "reports" / "pr_drafts" / "PR_issue_46_PBI-046.md").read_text(encoding="utf-8")
+            # 相対パス記載を確認します
+            self.assertIn("docs/backlog/done/PBI-046_rel_root_probe.md", pr_text)
+            # ホスト絶対パス非露出を確認します
+            self.assertNotIn(str(tmp_root), pr_text)
+            # コンソールログにもPBIの相対パスが出力され、ホスト一時ルート絶対パスが露出していないことを確認します
+            log_text = out_buf.getvalue()
+            # 相対パス表記を確認します
+            self.assertIn("PBI=docs/backlog/todo/PBI-046_rel_root_probe.md", log_text)
+            # ホスト絶対パス非露出を確認します
+            self.assertNotIn(str(tmp_root), log_text)
 
 
 # テストスクリプト直接実行時のエントリポイントです

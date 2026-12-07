@@ -56,11 +56,17 @@ from autonomous_daemon import (  # noqa: E402
     resolve_agent_cli_executable,
     validate_provider_model_and_thinking,
 )
-# 既存環境監視・サニタイズ・原子的JSON書込関数をインポートします
+# 既存環境監視・サニタイズ・原子的JSON書込・設定パス安全解決関数をインポートします
 from sandbox_monitor import (  # noqa: E402
+    # 原子的JSON保存関数です
     _atomic_write_json,
+    # 実行環境区分判定関数です
     classify_execution_environment,
+    # 機密情報マスク関数です
     mask_sensitive_text,
+    # 共通設定パス安全解決関数です
+    resolve_configured_repo_path,
+    # レスポンスサニタイズ関数です
     sanitize_payload,
 )
 
@@ -105,10 +111,14 @@ class _DaemonProcessRegistry:
             return state_json_path.parent / "daemon.pid.json"
         # 設定ファイルから既定状態ファイル相対パスを取得します
         cfg = load_autonomous_config(repo_root)
-        # 相対パスをPathオブジェクトへ変換します
-        rel_state = Path(str(cfg.get("daemon", {}).get("state_file_path", "docs/reports/daemon_state.json")))
+        # 設定パスをリポジトリ境界検証付きで安全解決します
+        resolved_state = resolve_configured_repo_path(
+            repo_root=repo_root,
+            configured_path=cfg.get("daemon", {}).get("state_file_path"),
+            default_rel_path="docs/reports/daemon_state.json",
+        )
         # 親ディレクトリにPIDロックファイルを配置するパスを返却します
-        return (repo_root / rel_state).parent / "daemon.pid.json"
+        return resolved_state.parent / "daemon.pid.json"
 
     # 停止シグナルファイルパスを解決するメソッドです
     def stop_signal_path(self, repo_root: Path, state_json_path: Optional[Path] = None) -> Path:
