@@ -2,7 +2,7 @@
 id: DOC-REQ-001
 title: 要件定義書
 doc_type: requirements
-version: 1.24.0
+version: 1.25.0
 status: Approved
 date: 2026-12-08
 author: N-Y-Public
@@ -55,6 +55,7 @@ tags:
 | 1.22.0 | 2026-12-07 | PBI-044 | MCPサーバー（src/index.ts）におけるfileId・filenamePrefix・markdownPathのパストラバーサル検証および許可ディレクトリ境界検査要件（REQ-FNC-006-AC03, REQ-NFR-005拡充）の追加（Approved） |
 | 1.23.0 | 2026-12-07 | PBI-045 | 自律開発周辺スクリプト群（GUI・プロセス管理・レポート生成・デーモン）の設定パス安全解決統一・レポート出力先参照統一・相対repo_root正規化比較要件（REQ-FNC-013-AC13, REQ-FNC-014-AC12）の追加（Approved） |
 | 1.24.0 | 2026-12-08 | PBI-046 | 24H365D運用監視GUI生データリアルタイム監視・7軸真実性検証機能要件（REQ-FNC-016）の追加およびREQ-NFR-009への完全読み取り専用プローブ・マスク済み永続生ログ統制追記（Approved） |
+| 1.25.0 | 2026-12-08 | PBI-047 | 複数Worktree環境でのDocker Compose既定アドレスプール枯渇防止（`network_mode: bridge`統一・`prune-networks`整理補助）要件（REQ-FNC-008-AC04, REQ-FNC-013-AC14, REQ-NFR-006拡充）の追加（Approved） |
 
 # 2 業務要件
 
@@ -225,6 +226,7 @@ tags:
 | `REQ-FNC-008-AC01` | GitHub外部書き込み操作前 | アカウント検証ゲートを実行 | 認証アカウントが期待値と不一致のときは直ちに処理が中断されること |
 | `REQ-FNC-008-AC02` | AntigravityおよびClaude Codeのプロジェクト構成 | ワークスペースMCP定義を検査 | `.agents/plugins/marp-slide-mcp-tools/` と `.mcp.json` の双方が `marp-slide-mcp` と `github-mcp-server` を `docker compose run --rm -T` で定義していること |
 | `REQ-FNC-008-AC03` | ホスト環境変数 `GITHUB_PAT_MARP_SLIDE_MCP` 設定環境 | プラグインMCP構成を検証しDocker起動を実行 | `mcp_config.json` に `${env:...}` プレースホルダーが含まれず親環境変数を継承してコンテナへトークンが渡ること |
+| `REQ-FNC-008-AC04` | 複数のGit Worktree環境で `docker-compose.yml` を用いて `app`・`github-mcp`・`autonomous-gui` を実行する構成 | `docker-compose.yml` のネットワーク定義および異なるプロジェクト名での `docker compose run --rm` 実行を検証 | 全3サービス（`app`, `github-mcp`, `autonomous-gui`）に `network_mode: bridge` が定義されてトップレベル `networks:` が存在せず、複数Worktreeからの連続実行でも新規ブリッジネットワークが作成されず既定アドレスプールを消費しないこと |
 
 ## 3.9 REQ-FNC-009 業界標準GitHub運用・エージェント支援機能
 | 項目 | 内容 |
@@ -323,6 +325,7 @@ tags:
 | `REQ-FNC-013-AC11` | Windows環境等の別プロセス参照により `_atomic_write_json` 実行時の `os.replace` で一時的な `PermissionError`（`WinError 5` / `WinError 32` または `EACCES` / `EBUSY`）が発生する状態、および上限超過・非リトライ `OSError` が発生する状態 | `_atomic_write_json` により状態JSONファイルを原子的に保存 | 1〜8回の一時競合は指数バックオフ付きリトライ後に原子的保存が成功して `.tmp_*.json` 残存が0件となり、上限（8回リトライ＝計9回試行）超過および非リトライ `OSError` 発生時は残存一時ファイルを確実に削除した上で元の例外が送出されること |
 | `REQ-FNC-013-AC12` | `scripts/autonomous_config.json` と `get_default_agent_providers()` に全5プロバイダ（`antigravity`, `claude-code`, `github-copilot`, `local-llm`, `custom`）のモデル・思考レベルカタログが完全同期定義された状態 | `--model-name`・`--thinking-level` CLI引数（または `AUTONOMOUS_MODEL_NAME`・`AUTONOMOUS_THINKING_LEVEL` 環境変数）を指定または未指定で `resolve_worker_command_templates`・`execute_stateless_worker_stage`・`run_master_orchestrator_daemon` を実行 | ホワイトリスト検証およびメタ文字拒否（`ERR-VAL-006`）の後にプロバイダ別の `--model` / `--effort` またはサブコマンド引数と環境変数が展開され、未指定および `"default"` 時は余分なフラグと連続空白を付与せず既存互換を保ち、起動ログ・`active_sessions`・`worker_history` へモデル名と思考レベルが記録されること |
 | `REQ-FNC-013-AC13` | `scripts/autonomous_config.json` に `daily_report.{template_path,output_dir}`・`weekly_report.{template_path,output_dir}`・`daemon.{state_file_path,pr_drafts_dir}` が設定された環境および相対パス `repo_root` 指定時 | `generate_daily_and_weekly_reports`、`scan_and_apply_daily_feedbacks`、および `execute_master_daemon_cycle` を実行 | 全設定パスが共通安全解決関数（`resolve_configured_repo_path`）でリポジトリ内相対パス検証され、絶対パス・NUL文字・リポジトリ外脱出は `ValueError [ERR-VAL-006]` で遮断され、カスタム `output_dir` への生成とフィードバック走査が整合し、`is_relative_to` / `relative_to` が `repo_root.resolve()` 基準で判定されること |
+| `REQ-FNC-013-AC14` | 複数のGit Worktree上で24H365DデーモンDoD検証（`docker compose run --rm app`）および開発補助スクリプト（`dev.ps1` / `dev.sh`）を実行する環境 | 異なるプロジェクト名で `docker compose run --rm app` を連続実行し、さらに `dev.ps1 prune-networks` / `dev.sh prune-networks`（`-DryRun` / `--dry-run`・通常実行・未対応オプション）を検証 | 新規ブリッジネットワークが増加せず既定アドレスプール枯渇が発生せず、`prune-networks` はラベル `com.docker.compose.network=default` かつ接続コンテナ0件の未使用ネットワークのみを対象としてドライラン表示・通常削除・未対応オプション非ゼロ終了が仕様通り動作すること |
 
 ## 3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能
 | 項目 | 内容 |
@@ -448,7 +451,7 @@ tags:
 | 状態 | Approved |
 | 後継ID | なし |
 | 大分類 | システム環境 |
-| 要求レベル | Docker Dev Container上でOS非依存かつAdobe Acrobat Reader互換 |
+| 要求レベル | Docker Dev Container上でOS非依存かつAdobe Acrobat Reader互換を維持し、複数Git Worktree併用時も全サービス組み込み `bridge` ネットワーク（`network_mode: bridge`）統一と未使用Compose既定ネットワーク整理補助（`prune-networks`）によりDocker既定アドレスプール枯渇を防止する |
 | 検証基準 | コンテナ内ビルドおよびフォント埋め込み検証 |
 
 ## 4.7 REQ-NFR-007 設計図書の記述一貫性・追跡性

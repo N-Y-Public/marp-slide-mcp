@@ -2,7 +2,7 @@
 id: DOC-DD-001
 title: ソフトウェア構造設計書
 doc_type: detail_design
-version: 1.11.0
+version: 1.12.0
 status: Approved
 date: 2026-12-08
 author: N-Y-Public
@@ -42,6 +42,7 @@ tags:
 | 1.9.0 | 2026-12-03 | PBI-029 | 7区分コミットタイミング・メッセージ規格およびcommit-msgフック追加に伴う MOD-SKL-001・MOD-AUT-001 の責務拡張 |
 | 1.10.0 | 2026-12-07 | PBI-045 | 循環インポート回避のため共通設定パス安全解決（FN-AUT-111）を MOD-AUT-002（scripts/sandbox_monitor.py）へ配置し MOD-AUT-001 から参照する依存構成へ更新 |
 | 1.11.0 | 2026-12-08 | PBI-046 | 生データリアルタイム監視・真実性検証機能（`FNC-016` / `scripts/raw_telemetry_collector.py` / `SCR-013`）の追加に伴う `MOD-AUT-002` の責務拡張（Approved） |
+| 1.12.0 | 2026-12-08 | PBI-047 | `docker-compose.yml`の`network_mode: bridge`統一および`dev.ps1`/`dev.sh`の`prune-networks`追加に伴う`MOD-INF-001`の拡張（Approved） |
 
 # 2 モジュール構成
 
@@ -113,8 +114,8 @@ flowchart LR
 | 上位ID | `FNC-008` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 主要ファイル | `docker-compose.yml`, `.agents/plugins/marp-slide-mcp-tools/plugin.json`, `.agents/plugins/marp-slide-mcp-tools/mcp_config.json`, `.mcp.json`, `.agents/mcp_config.json` |
-| 責務 | リポジトリ専用PAT環境変数バインド、Antigravityプラグイン・Claude `.mcp.json` 両対応の揮発性Docker Composeワンショット実行統制 |
+| 主要ファイル | `docker-compose.yml`, `dev.ps1`, `dev.sh`, `.agents/plugins/marp-slide-mcp-tools/plugin.json`, `.agents/plugins/marp-slide-mcp-tools/mcp_config.json`, `.mcp.json`, `.agents/mcp_config.json` |
+| 責務 | リポジトリ専用PAT環境変数バインド、Antigravityプラグイン・Claude `.mcp.json` 両対応の揮発性Docker Composeワンショット実行統制、全サービス組み込みbridgeネットワーク統一による複数Worktreeアドレスプール枯渇防止、および未使用Compose既定ネットワーク整理補助（prune-networks） |
 
 ### 2.5.1 依存関係
 ```mermaid

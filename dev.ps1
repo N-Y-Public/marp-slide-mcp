@@ -264,6 +264,94 @@ switch ($Command.ToLower()) {
         }
         Write-Host "✅ $count worktree(s) detached. All branch locks are now released for Antigravity IDE." -ForegroundColor Green
     }
+    "prune-networks" {
+        # 未使用Compose既定ネットワーク整理のドライラン判定フラグを初期化します
+        $isDryRun = $false
+        # 追加引数が指定されている場合のみオプションを解析します
+        if ($null -ne $RemainingArgs -and $RemainingArgs.Count -gt 0) {
+            # 引数配列を順番に走査してオプションを検証します
+            foreach ($arg in $RemainingArgs) {
+                # -DryRun または --dry-run オプションか判定します
+                if ($arg -match "^-{1,2}dry-?run$") {
+                    # ドライランモードを有効化します
+                    $isDryRun = $true
+                } else {
+                    # 未対応オプション時はサポート一覧を出力します
+                    Write-Error "Unsupported option for prune-networks: '$arg'. Supported options: -DryRun, --dry-run"
+                    # 非ゼロ終了コードで処理を中断します
+                    exit 1
+                }
+            }
+        }
+        # Compose既定ネットワークラベルを持つネットワークID一覧を取得します
+        $candidateIds = @(docker network ls -q --filter "label=com.docker.compose.network=default")
+        # ネットワーク一覧取得の終了コードが非ゼロの場合はエラー伝搬します
+        if ($LASTEXITCODE -ne 0) {
+            # Dockerコマンドの終了コードで終了します
+            exit $LASTEXITCODE
+        }
+        # 接続コンテナ0件の削除対象ネットワーク名リストを初期化します
+        $unusedNames = @()
+        # 取得した各ネットワークIDの接続コンテナ数を検査します
+        foreach ($netId in $candidateIds) {
+            # 空行や空白のみの要素はスキップします
+            if ([string]::IsNullOrWhiteSpace($netId)) {
+                # 次のネットワークIDへ進みます
+                continue
+            }
+            # ネットワーク名と接続コンテナ数をパイプ区切りで取得します
+            $inspectLine = docker network inspect --format "{{.Name}}|{{len .Containers}}" $netId.Trim()
+            # 検査コマンド失敗時は終了コードをそのまま伝搬します
+            if ($LASTEXITCODE -ne 0) {
+                # Dockerコマンドの終了コードで終了します
+                exit $LASTEXITCODE
+            }
+            # 返却行をパイプ記号で分割して名前と接続数を抽出します
+            $parts = "$inspectLine".Trim().Split("|", 2)
+            # 2要素に分解できた場合のみ判定対象とします
+            if ($parts.Length -eq 2) {
+                # ネットワーク名を取得します
+                $netName = $parts[0].Trim()
+                # 接続コンテナ数文字列を取得します
+                $connCount = $parts[1].Trim()
+                # 接続数が0かつDocker組み込みネットワーク以外のみ候補へ追加します
+                if ($connCount -eq "0" -and @("bridge", "host", "none") -notcontains $netName) {
+                    # 未使用の削除対象ネットワーク名を追加します
+                    $unusedNames += $netName
+                }
+            }
+        }
+        # 対象ネットワークの件数を算出します
+        $unusedCount = $unusedNames.Count
+        # ドライラン指定時は削除せず候補一覧と件数のみ表示します
+        if ($isDryRun) {
+            # ドライラン時の検出件数を標準出力へ表示します
+            Write-Host "Unused Compose default networks (dry-run): $unusedCount found" -ForegroundColor Cyan
+            # 検出された各ネットワーク名を列挙します
+            foreach ($uName in $unusedNames) {
+                # 候補ネットワーク名を1行ずつ表示します
+                Write-Host "  - $uName" -ForegroundColor Yellow
+            }
+            # 削除を実行せず正常終了します
+            exit 0
+        }
+        # 通常実行時の検出件数を標準出力へ表示します
+        Write-Host "Pruning unused Compose default networks: $unusedCount found" -ForegroundColor Cyan
+        # 削除対象ネットワーク名を列挙します
+        foreach ($uName in $unusedNames) {
+            # 削除対象ネットワーク名を1行ずつ表示します
+            Write-Host "  - $uName" -ForegroundColor Yellow
+        }
+        # ラベル限定で未使用のCompose既定ネットワークのみを強制削除します
+        docker network prune -f --filter "label=com.docker.compose.network=default"
+        # 削除コマンド失敗時は終了コードをそのまま伝搬します
+        if ($LASTEXITCODE -ne 0) {
+            # Dockerコマンドの終了コードで終了します
+            exit $LASTEXITCODE
+        }
+        # ネットワーク整理完了メッセージを表示します
+        Write-Host "✅ Unused Compose default networks pruned." -ForegroundColor Green
+    }
     default {
         Write-Host "Available commands:" -ForegroundColor Green
         Write-Host "  .\dev.ps1 start            - Start container in background"
@@ -276,5 +364,7 @@ switch ($Command.ToLower()) {
         Write-Host "  .\dev.ps1 gui-stop         - Gracefully stop the background GUI server"
         Write-Host "  .\dev.ps1 install-shortcut - Create desktop shortcut icon for 24H365D Ops GUI"
         Write-Host "  .\dev.ps1 unlock-worktrees - Release branch locks across worktrees for IDE checkout"
+        # 未使用Compose既定ネットワーク整理サブコマンドのヘルプ行を表示します
+        Write-Host "  .\dev.ps1 prune-networks   - Prune unused Compose default networks (supports -DryRun / --dry-run)"
     }
 }

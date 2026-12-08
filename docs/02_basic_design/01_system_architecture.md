@@ -2,7 +2,7 @@
 id: DOC-BD-001
 title: システム方式設計書
 doc_type: basic_design
-version: 1.9.0
+version: 1.10.0
 status: Approved
 date: 2026-12-08
 author: N-Y-Public
@@ -40,6 +40,7 @@ tags:
 | 1.7.0 | 2026-12-01 | PBI-027 | ADR-008へのLiquid Glassデザイン言語およびSIL OFL 1.1商用利用可能日本語フォント（`IBM Plex Sans JP` / `IBM Plex Mono`）選定追記（Approved） |
 | 1.8.0 | 2026-12-02 | PBI-028 | Web App Manifest・OS別ワンクリックランチャーおよびハイブリッドGUI管理デーモン制御方式（ADR-010）の追加（Approved） |
 | 1.9.0 | 2026-12-08 | PBI-046 | 生データリアルタイム監視コレクター（`PRG-AUT-009`）・`GET /api/v1/raw-telemetry`（`EXT-AUT-006`）・真実性検証ドロワー（`SCR-013`）構成の追記（Approved） |
+| 1.10.0 | 2026-12-08 | PBI-047 | 複数Worktree環境向けDocker Compose組み込みbridgeネットワーク統一方式（ADR-011）の追加（Approved） |
 
 # 2 システム構成
 
@@ -245,3 +246,14 @@ flowchart TB
 | 判断 | 確定済み仕様: ASM-005 / ASM-006 / ASM-007 / ASM-008 既存ゼロビルドWeb SPA資産へWeb App Manifest（`gui/manifest.json`）とSVG/PNG/ICOアイコンを統合し、OS別ワンクリックランチャー（Windows `.lnk`・PowerShell/VBS、macOS `.command`、Linux `.desktop`）でGUIサーバーのヘルスチェック・自動起動・Chrome/Edge `--app` モード起動を行う。また実行基盤はハイブリッド方式（案1）を採用し、デスクトップランチャー既定時はホスト側GUIコントロールプレーンがホスト導入済みCLI（`agy`・`claude`・`gh`・`ollama`）を呼び出しつつDoD検証をDockerコンテナ内へ橋渡しし、Dockerコンテナ単体起動や将来クラウド配置時はコンテナ内プロセス管理とプリフライト診断・シミュレーション試験モード切替を案内する。さらにGUIバックエンドはホワイトリスト検証済みオプションのみを `shell=False` で起動・PID排他ロック管理し、GUIウィンドウ閉鎖後もバックグラウンドで24H365D稼働を継続する |
 | 代替案 | Electron/Tauriによるネイティブアプリ化（クラウド・他端末展開の拡張性を放棄するため却下）、またはDockerコンテナ内専用化（ホスト側 `agy` CLI を直接起動できないため不採用） |
 | 影響 | 既存のWeb SPA資産・Docker環境・クラウド配置拡張性を100%保持したまま、デスクトップアイコン1クリック起動とGUI完結のデーモン開始・安全終了を提供できる |
+
+## 3.11 ADR-011 複数Worktree環境向け組み込みbridgeネットワーク統一方式
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `REQ-FNC-008` `REQ-FNC-013` `REQ-NFR-006` `REQ-CON-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 背景 | 複数のGit Worktreeから `docker compose run --rm app` や `docker compose run --rm -T github-mcp` を繰り返し実行するとWorktreeごとに `<dir>_default` ブリッジネットワークが蓄積し、Docker既定アドレスプール（約29〜31サブネット）枯渇エラー（`all predefined address pools have been fully subnetted`）によりコンテナ起動・DoD検証・MCPツール実行が停止する課題があった |
+| 判断 | `docker-compose.yml` の全3サービス（`app`, `github-mcp`, `autonomous-gui`）へ `network_mode: bridge` を明示設定してトップレベル `networks:` を定義しない構成とし、既蓄積の未使用Compose既定ネットワーク回収用に `dev.ps1` / `dev.sh` へ `prune-networks`（`-DryRun` / `--dry-run` 対応、`label=com.docker.compose.network=default` 限定）を追加する |
+| 代替案 | トップレベル `name:` 固定のみ（1サブネットを消費し続け他Worktreeの `docker compose down` 干渉が残存するため不採用）、または `networks: default: { name: bridge, external: true }`（Docker Engineのネットワークエイリアス制約エラーにより不適合） |
+| 影響 | Worktree数に依存せず新規サブネット消費を0件へ抑止し、Worktree間の `down` 非干渉とstdio MCP出力のネットワーク作成ログ抑止および `autonomous-gui` ポート公開（`127.0.0.1:8787:8787`）維持を同時に達成する |

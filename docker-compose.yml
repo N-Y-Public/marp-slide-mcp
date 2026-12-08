@@ -5,6 +5,8 @@ services:
       dockerfile: Dockerfile
     image: marp-slide-mcp-dev:latest
     container_name: marp-slide-mcp-app
+    # 組み込みbridgeネットワークを直接利用してWorktreeごとの新規サブネット消費を防止します
+    network_mode: bridge
     restart: unless-stopped
     volumes:
       - .:/workspaces/marp-slide-mcp:cached
@@ -29,6 +31,8 @@ services:
 
   github-mcp:
     image: ghcr.io/github/github-mcp-server:latest
+    # 組み込みbridgeネットワークを直接利用してWorktreeごとの新規サブネット消費を防止します
+    network_mode: bridge
     env_file:
       - path: .env
         required: false
@@ -38,6 +42,8 @@ services:
   autonomous-gui:
     image: marp-slide-mcp-dev:latest
     container_name: marp-slide-mcp-gui
+    # 組み込みbridgeネットワークを直接利用してWorktreeごとの新規サブネット消費を防止します
+    network_mode: bridge
     restart: unless-stopped
     volumes:
       - .:/workspaces/marp-slide-mcp:cached

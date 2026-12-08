@@ -2,7 +2,7 @@
 id: DOC-BD-002
 title: 機能仕様書
 doc_type: basic_design
-version: 1.14.0
+version: 1.15.0
 status: Approved
 date: 2026-12-08
 author: N-Y-Public
@@ -44,6 +44,7 @@ tags:
 | 1.12.0 | 2026-12-02 | PBI-028 | 監視GUIデスクトップワンクリック起動およびデーモン起動・終了制御機能（FNC-015）の追加（Approved） |
 | 1.13.0 | 2026-12-03 | PBI-029 | FNC-009への7区分コミットタイミング・メッセージ規格およびcommit-msgフック・24H365D整合の振る舞い反映 |
 | 1.14.0 | 2026-12-08 | PBI-046 | 24H365D運用監視GUI生データリアルタイム監視・真実性検証機能（FNC-016）の追加（Approved） |
+| 1.15.0 | 2026-12-08 | PBI-047 | FNC-008へ全サービス組み込みbridgeネットワーク統一およびdevスクリプトprune-networks整理補助の振る舞いを反映（Approved） |
 
 # 2 機能仕様
 
@@ -133,7 +134,7 @@ MCPツール（`generate_slide_deck`, `get_slide_deck`, `insert_slide`, `update_
 | 概要 | リポジトリ専用環境変数バインドおよび事前アカウント検証ゲート |
 
 ### 2.8.1 振る舞い
-Antigravity向けプラグイン（`.agents/plugins/marp-slide-mcp-tools/`）およびClaude Code向け設定（`.mcp.json`）から `docker compose run --rm -T` で `marp-slide-mcp` と `github-mcp-server` を起動する。プラグイン側 `mcp_config.json` には `${env:...}` 記述を置かず親プロセスのホスト環境変数 `GITHUB_PAT_MARP_SLIDE_MCP` を継承させ、外部書き込み操作の直前に `get_me` を実行して認証アカウントが期待値と一致する場合のみ書き込みを許可する。
+Antigravity向けプラグイン（`.agents/plugins/marp-slide-mcp-tools/`）およびClaude Code向け設定（`.mcp.json`）から `docker compose run --rm -T` で `marp-slide-mcp` と `github-mcp-server` を起動する。プラグイン側 `mcp_config.json` には `${env:...}` 記述を置かず親プロセスのホスト環境変数 `GITHUB_PAT_MARP_SLIDE_MCP` を継承させ、外部書き込み操作の直前に `get_me` を実行して認証アカウントが期待値と一致する場合のみ書き込みを許可する。さらに `docker-compose.yml` の全3サービス（`app`, `github-mcp`, `autonomous-gui`）へ `network_mode: bridge` を明示設定してトップレベル `networks:` を非定義とすることで複数Git Worktree併用時のDocker既定アドレスプール枯渇を防止し、`dev.ps1` / `dev.sh` の `prune-networks`（`-DryRun` / `--dry-run` 対応）によりラベル `com.docker.compose.network=default` かつ接続コンテナ0件の未使用ネットワークのみを整理可能とする。
 
 ## 2.9 FNC-009 業界標準GitHub運用・エージェント支援機能
 | 項目 | 内容 |
