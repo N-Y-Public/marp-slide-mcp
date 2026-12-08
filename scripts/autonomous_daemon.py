@@ -70,10 +70,16 @@ from sandbox_monitor import (  # noqa: E402
     classify_execution_environment,
     # 4層境界検査関数です
     inspect_worker_environment,
+    # Windows/POSIX両対応の共通PID生存確認関数です
+    is_pid_alive,
+    # ホストパス・機密情報マスク関数です
+    mask_sensitive_text,
     # 脱獄ワーカー隔離関数です
     quarantine_escaped_worker,
     # 共通設定パス安全解決関数（再エクスポート互換維持）です
     resolve_configured_repo_path,
+    # 状態辞書サニタイズ関数です
+    sanitize_payload,
 )
 # 生データコマンド監査・コンソール生ログ記録関数をインポートします
 from raw_telemetry_collector import (  # noqa: E402
@@ -1395,6 +1401,239 @@ def save_daemon_state_checkpoint(
         _atomic_write_json(state_json_path, curr_state)
 
 
+# @spec FN-AUT-142 INT-AUT-142 recoverStaleActiveSessions
+# 終了済みPIDまたは不正PIDの孤立セッションを除去し、紐づくin_progress_issuesを自動解放する関数です
+def recover_stale_active_sessions(
+    state: Dict[str, Any],
+    state_json_path: Optional[Path] = None,
+    trigger: str = "startup",
+    now_jst: Optional[datetime] = None,
+    pid_alive_fn: Optional[Callable[[int], bool]] = None,
+    verbose: bool = True,
+    cycle_number: Optional[int] = None,
+    max_audit_events: int = 200,
+    default_repo_id: str = "N-Y-Public/marp-slide-mcp",
+) -> Dict[str, Any]:
+    # 入力状態辞書を正規化します
+    curr_state = normalize_daemon_state(state)
+    # 使用するPID生存確認関数を決定します
+    checker = pid_alive_fn or is_pid_alive
+    # 保持するセッションリストを初期化します
+    kept_sessions: List[Dict[str, Any]] = []
+    # 回収対象の孤立セッション情報リストを初期化します
+    recovered_records: List[Dict[str, Any]] = []
+
+    # セッション内のissue_number値を例外なく整数へ正規化する内部補助関数です
+    def _safe_parse_issue_number(raw_val: Any) -> int:
+        # 真偽値はintサブクラスのため0として扱います
+        if isinstance(raw_val, bool):
+            # 0を返却します
+            return 0
+        # 整数変換を試行します
+        try:
+            # 整数へ変換します
+            num = int(raw_val)
+            # 正の整数の場合のみそのまま返し、それ以外は0を返します
+            return num if num > 0 else 0
+        except (TypeError, ValueError):
+            # 変換不能時は0を返却します
+            return 0
+
+    # 既存のactive_sessionsを1件ずつ走査して生存確認を行います
+    for raw_sess in curr_state.get("active_sessions", []):
+        # 辞書型要素を複製して検査対象とします
+        sess = dict(raw_sess)
+        # 隔離状態フラグを取得します
+        is_quarantined = bool(sess.get("quarantined", False))
+        # 稼働状態文字列を取得します（未設定時はRUNNINGとして扱います）
+        runtime_state = str(sess.get("runtime_state") or "RUNNING").strip().upper()
+        # 隔離済みまたはRUNNING以外のセッションは監査記録保護のため回収対象外として保持します
+        if is_quarantined or runtime_state != "RUNNING":
+            # セッションをそのまま保持リストへ追加します
+            kept_sessions.append(sess)
+            # 次のセッションへ進みます
+            continue
+
+        # セッションに記録されたPID値を取得します
+        raw_pid = sess.get("pid")
+        # 判定不能なPIDや死亡PIDを示す理由コードを初期化します
+        stale_note = ""
+        # 正規化済みPID整数値を初期化します
+        parsed_pid: Optional[int] = None
+        # PIDがNoneまたは真偽値の場合は不正PIDと判定します
+        if raw_pid is None or isinstance(raw_pid, bool):
+            # 不正PID理由を設定します
+            stale_note = "invalid_pid"
+        else:
+            # 整数変換を試行して正のPIDか検証します
+            try:
+                # 整数へ変換します
+                cand_pid = int(raw_pid)
+                # 0以下のPIDは不正PIDと判定します
+                if cand_pid <= 0:
+                    # 不正PID理由を設定します
+                    stale_note = "invalid_pid"
+                else:
+                    # 有効範囲の整数PIDを保持します
+                    parsed_pid = cand_pid
+            except (TypeError, ValueError):
+                # 変換不能値は不正PIDと判定します
+                stale_note = "invalid_pid"
+
+        # 有効な整数PIDが得られた場合はOS上の生存確認を実行します
+        if not stale_note and parsed_pid is not None:
+            # 生存確認関数が生存中を返した場合はそのまま保持します
+            if bool(checker(parsed_pid)):
+                # 生存中セッションを保持リストへ追加します
+                kept_sessions.append(sess)
+                # 次のセッションへ進みます
+                continue
+            # 終了済みPIDとして回収理由を設定します
+            stale_note = "pid_not_alive"
+
+        # 孤立セッションからIssue番号を安全に抽出します
+        issue_num = _safe_parse_issue_number(sess.get("issue_number"))
+        # 孤立セッションの記録用メタ情報を構築して追加します
+        recovered_records.append(
+            {
+                "session_id": str(sess.get("session_id", "")),
+                "repo_id": str(sess.get("repo_id") or default_repo_id),
+                "issue_number": issue_num,
+                "pid": parsed_pid,
+                "process_note": stale_note,
+            }
+        )
+
+    # 孤立セッションが0件の場合は状態更新・監査追記・ディスク保存を行わず冪等に終了します
+    if not recovered_records:
+        # 変更なしの結果辞書を返却します
+        return {
+            "recovered_sessions": [],
+            "released_issues": [],
+            "recovered_count": 0,
+            "state": curr_state,
+        }
+
+    # 残存する生存中RUNNINGセッションが担当しているIssue番号集合を抽出します
+    surviving_running_issues: Set[int] = set()
+    # 保持リスト内の各セッションを確認します
+    for kept in kept_sessions:
+        # 保持セッションの隔離状態を取得します
+        kept_quarantined = bool(kept.get("quarantined", False))
+        # 保持セッションの稼働状態を取得します
+        kept_runtime = str(kept.get("runtime_state") or "RUNNING").strip().upper()
+        # 非隔離かつRUNNING状態のセッションのみ生存担当中とみなします
+        if not kept_quarantined and kept_runtime == "RUNNING":
+            # 安全にIssue番号を取得します
+            kept_issue = _safe_parse_issue_number(kept.get("issue_number"))
+            # 正のIssue番号であれば集合へ追加します
+            if kept_issue > 0:
+                # 生存担当中Issue集合へ登録します
+                surviving_running_issues.add(kept_issue)
+
+    # 現在の進行中Issue集合を取得します
+    in_progress_set: Set[int] = {int(x) for x in curr_state.get("in_progress_issues", [])}
+    # 今回解放対象となったIssue番号集合を初期化します
+    released_set: Set[int] = set()
+    # 回収した各孤立セッションのIssue番号を検査します
+    for rec in recovered_records:
+        # 回収セッションのIssue番号を取得します
+        rec_issue = int(rec["issue_number"])
+        # 正のIssue番号かつ同一Issueに生存中RUNNINGセッションが残っていない場合のみ解放します
+        if rec_issue > 0 and rec_issue not in surviving_running_issues and rec_issue in in_progress_set:
+            # 進行中集合から対象Issueを削除します
+            in_progress_set.discard(rec_issue)
+            # 解放済みIssue集合へ追加します
+            released_set.add(rec_issue)
+
+    # 昇順ソートした解放Issueリストを作成します
+    released_issues = sorted(released_set)
+    # 回収処理用の現在JST時刻とISO8601秒単位文字列を決定します
+    current_dt = now_jst or datetime.now(JST)
+    # タイムスタンプ文字列を生成します
+    ts_iso = current_dt.isoformat(timespec="seconds")
+
+    # 状態辞書のactive_sessionsを更新します
+    curr_state["active_sessions"] = kept_sessions
+    # 状態辞書のin_progress_issuesを更新します
+    curr_state["in_progress_issues"] = sorted(in_progress_set)
+    # 最終更新JST時刻を更新します
+    curr_state["last_updated_at_jst"] = ts_iso
+
+    # 既存のsandbox_events配列をコピーして監査イベントを追記します
+    events: List[Dict[str, Any]] = [dict(ev) for ev in curr_state.get("sandbox_events", []) if isinstance(ev, dict)]
+    # 保持上限件数を1以上の整数へ正規化します
+    event_limit = max(1, int(max_audit_events))
+    # トリガー識別子文字列を正規化します
+    trigger_label = str(trigger or "startup")
+    # 回収した各セッションについて監査イベントを構築して追記します
+    for rec in recovered_records:
+        # 対象セッションのIssue番号を取得します
+        rec_issue = int(rec["issue_number"])
+        # 当該Issueが今回解放されたかを判定します
+        released_flag = rec_issue in released_set
+        # 監査詳細メッセージ文字列を組み立てます
+        detail_msg = (
+            f"孤立セッションを自動回収 (trigger={trigger_label}, "
+            f"pid={rec['pid']}, note={rec['process_note']}, "
+            f"released_issue={rec_issue if released_flag else 'kept'})"
+        )
+        # 監査イベント辞書を末尾へ追記します
+        events.append(
+            {
+                "timestamp_jst": ts_iso,
+                "session_id": rec["session_id"],
+                "repo_id": rec["repo_id"],
+                "issue_number": rec_issue,
+                "error_code": "NONE",
+                "action": "STALE_SESSION_RECOVERED",
+                "process_note": rec["process_note"],
+                "detail": mask_sensitive_text(detail_msg),
+            }
+        )
+    # 上限件数を超過した場合は末尾の最新イベントのみ残します
+    if len(events) > event_limit:
+        # 最新件数分へ切り詰めます
+        events = events[-event_limit:]
+    # 更新した監査イベント配列を状態辞書へ格納します
+    curr_state["sandbox_events"] = events
+
+    # リアルタイムコンソールログ出力用に回収セッション要約リストを作成します
+    summary_items = [
+        f"{rec['session_id']}(pid={rec['pid']}, issue=#{rec['issue_number']}, reason={rec['process_note']})"
+        for rec in recovered_records
+    ]
+    # サイクル番号付きの場合はステップ表示形式でログメッセージを組み立てます
+    if trigger_label == "cycle_start" and cycle_number is not None:
+        # サイクル開始時回収ログメッセージを組み立てます
+        log_msg = (
+            f"[Cycle #{cycle_number}] [Step 3.5/9: 孤立セッション回収] "
+            f"終了済み・不正PIDの孤立セッション {len(recovered_records)} 件を自動回収しました: "
+            f"[{', '.join(summary_items)}] | 解放Issue={released_issues}"
+        )
+    else:
+        # 起動時回収ログメッセージを組み立てます
+        log_msg = (
+            f"[DAEMON RECOVERY] ({trigger_label}) 終了済み・不正PIDの孤立セッション {len(recovered_records)} 件を自動回収しました: "
+            f"[{', '.join(summary_items)}] | 解放Issue={released_issues}"
+        )
+    # ホストパス・機密情報をマスクした上で標準エラー出力へログを出力します
+    _emit_daemon_log(mask_sensitive_text(log_msg), verbose=verbose, now_jst=current_dt)
+
+    # 保存先状態ファイルパスが指定されている場合はサニタイズして原子的JSON保存を行います
+    if state_json_path is not None:
+        # 一時ファイル経由で安全に状態JSONを置換保存します
+        _atomic_write_json(state_json_path, sanitize_payload(curr_state))
+
+    # 回収サマリーと更新済み状態辞書を返却します
+    return {
+        "recovered_sessions": recovered_records,
+        "released_issues": released_issues,
+        "recovered_count": len(recovered_records),
+        "state": curr_state,
+    }
+
+
 # @spec FN-AUT-031 INT-AUT-027 decodeSubprocessOutput
 # サブプロセスの標準出力・標準エラー出力バイト列をUTF-8およびシステムロケール（CP932等）に対応して安全に文字列化する補助関数です
 def _decode_subprocess_output(raw_bytes: Optional[bytes]) -> str:
@@ -2378,6 +2617,7 @@ def execute_master_daemon_cycle(
     verbose: bool = True,
     cycle_number: int = 1,
     state_json_path: Optional[Path] = None,
+    pid_alive_fn: Optional[Callable[[int], bool]] = None,
 ) -> Dict[str, Any]:
     # 1. 定時レポートの時計監視と自動生成を実行します
     rep_res = check_and_emit_scheduled_reports(repo_root=repo_root, state=state, now_jst=now_jst)
@@ -2491,6 +2731,21 @@ def execute_master_daemon_cycle(
         verbose=verbose,
         now_jst=now_jst,
     )
+
+    # 2.5 並行上限判定の直前に終了済み・不正PIDの孤立セッションを自動回収し、紐づくIssueを解放します
+    cycle_recovery = recover_stale_active_sessions(
+        state=curr_state,
+        state_json_path=state_json_path,
+        trigger="cycle_start",
+        now_jst=cycle_dt,
+        pid_alive_fn=pid_alive_fn,
+        verbose=verbose,
+        cycle_number=cycle_number,
+        max_audit_events=int(daemon_cfg.get("sandbox_monitor", {}).get("max_audit_events", 200)),
+        default_repo_id=telemetry_repo_id,
+    )
+    # 孤立セッション回収後の状態辞書を取得します
+    curr_state = cycle_recovery["state"]
 
     # 3. 既に完了済みまたはエスカレーション保留中のIssueを候補および進行中リストから除外します
     done_or_held: Set[int] = set(curr_state["completed_issues"]) | set(curr_state["escalated_issues"])
@@ -3214,6 +3469,7 @@ def run_master_orchestrator_daemon(
     dod_checker: Optional[Callable[[Path, Dict[str, Any]], Tuple[bool, str]]] = None,
     run_configured_dod: bool = False,
     verbose: bool = True,
+    pid_alive_fn: Optional[Callable[[int], bool]] = None,
 ) -> Dict[str, Any]:
     # 停止シグナル受信フラグを保持する辞書を定義します
     stop_flag = {"stop": False}
@@ -3262,6 +3518,20 @@ def run_master_orchestrator_daemon(
 
     # 監視対象のGitHubリポジトリ名文字列を決定します
     resolved_repo = github_repo or str(cfg.get("daemon", {}).get("github_repo", "N-Y-Public/marp-slide-mcp"))
+    # 前回強制終了等により残留した終了済みPIDの孤立セッションおよびin_progress_issuesを起動時に自動回収します
+    startup_recovery = recover_stale_active_sessions(
+        state=state,
+        state_json_path=state_json_path,
+        trigger="startup",
+        now_jst=None,
+        pid_alive_fn=pid_alive_fn,
+        verbose=verbose,
+        cycle_number=None,
+        max_audit_events=int(cfg.get("sandbox_monitor", {}).get("max_audit_events", 200)),
+        default_repo_id=resolved_repo,
+    )
+    # 起動時自動回収を反映した状態辞書で更新します
+    state = startup_recovery["state"]
     # CLIエージェントプロバイダ解決情報（プリフライト検査）を取得します
     cli_check = resolve_agent_cli_executable(
         repo_root=repo_root,
@@ -3418,6 +3688,7 @@ def run_master_orchestrator_daemon(
             verbose=verbose,
             cycle_number=iteration,
             state_json_path=state_json_path,
+            pid_alive_fn=pid_alive_fn,
         )
         # 状態を最新に更新します
         state = cycle_res["state"]

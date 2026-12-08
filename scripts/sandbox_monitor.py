@@ -14,6 +14,8 @@
 # ---------------------------------------------------------------------------
 # 日時およびタイムゾーン計算用モジュールをインポートします
 from datetime import datetime, timedelta, timezone
+# Windows環境でのプロセス生存照会用ctypesをインポートします
+import ctypes
 # POSIX/Windows一時ロックエラーコード判定用モジュールをインポートします
 import errno
 # JSON入出力モジュールをインポートします
@@ -695,3 +697,61 @@ def resolve_configured_repo_path(
         raise ValueError(f"[ERR-VAL-006] 設定パスがリポジトリルート外へ脱出しています: {mask_sensitive_text(raw_rel)}")
     # 検証済みのパスを返却します
     return resolved_target
+
+
+# @spec FN-AUT-141 INT-AUT-141 isPidAlive
+# 指定PIDのOSプロセスが現在生存しているかをWindows/POSIX両対応で判定する共通関数です
+def is_pid_alive(pid: Any) -> bool:
+    # 真偽値はintサブクラスのため不正PIDとして即座にFalseを返します
+    if isinstance(pid, bool):
+        # Falseを返却します
+        return False
+    # 整数への変換を試行します
+    try:
+        # 対象PIDを整数値へ変換します
+        pid_int = int(pid)
+    except (TypeError, ValueError):
+        # 変換不能な値は不在扱いとしてFalseを返却します
+        return False
+    # 1未満のPIDはOSプロセスとして生存していないためFalseを返します
+    if pid_int <= 0:
+        # Falseを返却します
+        return False
+    # Windows環境ではWin32 APIでプロセス終了コードを安全に照会します
+    if os.name == "nt":
+        # PROCESS_QUERY_LIMITED_INFORMATION権限フラグを設定します
+        access_flag = 0x1000
+        # 対象プロセスのカーネルハンドルを取得します
+        handle = ctypes.windll.kernel32.OpenProcess(access_flag, False, pid_int)
+        # ハンドル取得に失敗した場合はプロセス不在とみなします
+        if not handle:
+            # Falseを返却します
+            return False
+        # 取得したカーネルハンドルを確実に閉じるためtryブロックで保護します
+        try:
+            # 終了コード格納用のDWORD変数を初期化します
+            exit_code = ctypes.c_ulong()
+            # 終了コードの取得に失敗した場合はFalseを返却します
+            if not ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+                # Falseを返却します
+                return False
+            # STILL_ACTIVE (259) の場合のみ生存中と判定します
+            return int(exit_code.value) == 259
+        finally:
+            # 開いたカーネルハンドルを確実に解放します
+            ctypes.windll.kernel32.CloseHandle(handle)
+    # POSIX環境ではシグナル0送信でプロセス生存を確認します
+    try:
+        # シグナル0でプロセス存在確認を行います
+        os.kill(pid_int, 0)
+        # 例外が発生しなければ生存中と判定します
+        return True
+    except ProcessLookupError:
+        # 該当PIDが存在しない場合はFalseを返却します
+        return False
+    except PermissionError:
+        # 別ユーザー権限で生存中の場合はTrueを返却します
+        return True
+    except OSError:
+        # その他のOSエラー発生時は不在扱いとしてFalseを返却します
+        return False

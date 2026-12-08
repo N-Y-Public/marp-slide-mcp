@@ -2,9 +2,9 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.23.0
+version: 1.24.0
 status: Approved
-date: 2026-12-08
+date: 2026-12-09
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -55,6 +55,7 @@ tags:
 | 1.21.0 | 2026-12-07 | PBI-044 | PRG-SRV-001へパストラバーサル検証関数（FN-SRV-019〜FN-SRV-021）を追加し、FN-SRV-002〜FN-SRV-008・FN-SRV-016・FN-SRV-017の処理論理・異常系を更新（Approved） |
 | 1.22.0 | 2026-12-07 | PBI-045 | FN-AUT-111の実体をPRG-AUT-005（scripts/sandbox_monitor.py）へ配置してPRG-AUT-003から再エクスポートし、PRG-AUT-002（FN-AUT-004）・PRG-AUT-003（FN-AUT-036/039）・PRG-AUT-004（FN-AUT-008〜010/048〜050/053/054/107）・PRG-AUT-007（FN-AUT-089〜091）の設定パス安全解決・出力先参照統一・正規化比較を更新（Approved） |
 | 1.23.0 | 2026-12-08 | PBI-046 | 生データリアルタイム監視・真実性検証コレクター（`PRG-AUT-009`, `FN-AUT-123`〜`FN-AUT-133`）、`PRG-AUT-004`（`FN-AUT-134`）、および `PRG-AUT-006`（`FN-AUT-135`〜`FN-AUT-140`）のプログラム仕様を追加（Approved） |
+| 1.24.0 | 2026-12-09 | PBI-048 | `PRG-AUT-005` へ `FN-AUT-141`（`isPidAlive`）、`PRG-AUT-003` へ `FN-AUT-142`（`recoverStaleActiveSessions`）を追加し、`FN-AUT-007`・`FN-AUT-039`・`FN-AUT-089` の連携仕様を更新（Approved） |
 
 # 2 プログラム
 
@@ -2610,6 +2611,7 @@ tags:
 7. 審査結果が `PASS` の場合は、設定ファイルから解決した `stage_b` ワーカーコマンドテンプレートを渡して Stage B ワーカーを新規セッションで起動し、本番モード時は `verifyStageBCompletion`（`FN-AUT-105`）で対象Issue専用完了済みPBIと成果物差分を確認して空完了を遮断した上で、設定ファイルの `dod_commands`（ビルド・テスト・`verify_rtm.py`）および `verify_github_identity_gate` を実行する。
 8. DoD 合格時は `.github/pull_request_template.md` 準拠のPRドラフトを生成して当該Issueを `completed_issues` に記録し、停止せず次の未対応Issueのサイクルへ遷移する。
 9. `state_json_path` 不在時は例外なく空状態辞書から `normalize_daemon_state({})` で初期化し、初回保存時に親ディレクトリを含めて原子的生成する。また `state_json_path` 未指定時の `stop_signal_path` 解決も `daemon.state_file_path` 設定親ディレクトリ基準で行う。
+10. 起動時の状態読込・正規化直後（`while` ループ開始前）に `recoverStaleActiveSessions`（`FN-AUT-142`, `trigger="startup"`）を呼び出し、終了済みPID・不正PIDの孤立セッションと紐づく `in_progress_issues` を自動回収・原子的保存し、テスト注入用の任意引数 `pid_alive_fn` を各サイクルへも伝播する。
 
 #### 2.9.3.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -3159,7 +3161,7 @@ tags:
 | `FN-AUT-039-IN08` | max_stage_a_retryパラメータ | 入力パラメータ `max_stage_a_retry` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 | `FN-AUT-039-IN09` | max_concurrent_issuesパラメータ | 入力パラメータ `max_concurrent_issues` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 | `FN-AUT-039-IN10` | actual_github_loginパラメータ | 入力パラメータ `actual_github_login` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
-| `FN-AUT-039-IN11` | その他オプション群 | 追加制御パラメータ（`actual_github_id`, `worker_runner`, `worker_commands`, `agent_provider`, `allow_builtin_fallback`, `which_fn`, `dod_checker`, `run_configured_dod`, `verbose`, `cycle_number`, `state_json_path`） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-AUT-039-IN11` | その他オプション群 | 追加制御パラメータ（`actual_github_id`, `worker_runner`, `worker_commands`, `agent_provider`, `allow_builtin_fallback`, `which_fn`, `dod_checker`, `run_configured_dod`, `verbose`, `cycle_number`, `state_json_path`, `pid_alive_fn`） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.23.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
@@ -3167,7 +3169,7 @@ tags:
 | `FN-AUT-039-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.23.3 処理論理
-1. 入力パラメータ（`repo_root`, `issues`, `state`, `now_jst`, `drafter_role`, `reviewer_role`, `developer_role`, `max_stage_a_retry`, `max_concurrent_issues`, `actual_github_login`, `actual_github_id`, `worker_runner`, `worker_commands`, `agent_provider`, `model_name`, `thinking_level`, `allow_builtin_fallback`, `which_fn`, `dod_checker`, `run_configured_dod`, `verbose`, `cycle_number`, `state_json_path`）を受け取り、モデル・思考レベルを検証解決した上で常駐オーケストレーターの1サイクル（時計監視レポート・フィードバック反映・1Issue自律実行・`active_sessions` / `worker_history` へのモデル・思考レベル記録）を処理する関数です。
+1. 入力パラメータ（`repo_root`, `issues`, `state`, `now_jst`, `drafter_role`, `reviewer_role`, `developer_role`, `max_stage_a_retry`, `max_concurrent_issues`, `actual_github_login`, `actual_github_id`, `worker_runner`, `worker_commands`, `agent_provider`, `model_name`, `thinking_level`, `allow_builtin_fallback`, `which_fn`, `dod_checker`, `run_configured_dod`, `verbose`, `cycle_number`, `state_json_path`, `pid_alive_fn`）を受け取り、モデル・思考レベルを検証解決した上で並行上限判定の直前に `recoverStaleActiveSessions`（`FN-AUT-142`, `trigger="cycle_start"`）を呼び出して終了済み・不正PIDの孤立セッションと紐づく `in_progress_issues` を自動回収・記録し、常駐オーケストレーターの1サイクル（時計監視レポート・フィードバック反映・1Issue自律実行・`active_sessions` / `worker_history` へのモデル・思考レベル記録）を処理する関数です。
 2. `allocatePbiIdForIssue` で対象Issue用PBI IDを決定し、工程遷移5ポイント（選定直後・Stage A・Review Gate・Stage B・DoD実行開始。`dod` 開始時は `resolveDodEnvType` (`FN-AUT-108`) で解決した環境区分と `pid` を記録）で `saveDaemonStateCheckpoint` による `daemon_state.json` 原子的保存を行い、本番モードStage B完了後は `verifyStageBCompletion` で空完了を遮断し、全終了経路で `active_sessions` と `in_progress_issues` をクリアして原子的保存する。また、ログ表示用PBIパスおよびPRドラフト生成用 `done/` 配下PBIパスの `is_relative_to` / `relative_to` 比較・変換は `repo_root.resolve()` 基準で実行し、相対 `repo_root` 指定時もホスト絶対パス非露出のPOSIX相対パスを算出する。
 3. 処理結果を内部インターフェース [[02_internal_interface_specification#2.9 INT-AUT-003 executeMasterDaemonCycle|INT-AUT-003]] の仕様に沿って呼び出し元へ返却する。
 
@@ -3453,6 +3455,34 @@ tags:
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | カタログ検証違反・危険文字混入時 | `ERR-VAL-006` | `ValueError` を送出しサブプロセス起動を防止する |
+
+### 2.9.34 FN-AUT-142 recoverStaleActiveSessions
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.34.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-142-IN01` | stateパラメータ | デーモン状態辞書 | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+| `FN-AUT-142-IN02` | 回収制御オプション | `state_json_path`, `trigger`（`startup` / `cycle_start`）, `now_jst`, `pid_alive_fn`, `verbose`, `cycle_number`, `max_audit_events`, `default_repo_id` | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.9.34.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-142-OUT01` | 孤立セッション回収結果辞書 | `recovered_sessions`, `released_issues`, `recovered_count`, `state` | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+
+#### 2.9.34.3 処理論理
+1. `normalizeDaemonState`（`FN-AUT-022`）で状態辞書を正規化し、`active_sessions` の各要素を走査する。`quarantined == True` または `runtime_state` が `"RUNNING"` 以外（未設定時は `"RUNNING"` 扱い）のセッションは隔離・監査保護のため回収対象外として保持する。
+2. 非隔離かつ `"RUNNING"` のセッションについて `pid` を検査し、`None`・`bool`・整数変換不能・`0` 以下は `process_note="invalid_pid"`、正の整数かつ `(pid_alive_fn or is_pid_alive)(pid)` が `False` の場合は `process_note="pid_not_alive"` の孤立セッションとして除去する（生存確認が `True` の場合は保持する）。なお `issue_number` は非整数・欠落時に `0` へ安全フォールバックする。
+3. 回収件数が 0 件の場合は `last_updated_at_jst`・`sandbox_events`・ディスクファイルを更新せず即返却する（冪等）。1 件以上回収した場合は、生存中 `RUNNING` セッションが残っていない解放可能 Issue 番号のみ `in_progress_issues` から除去し、`last_updated_at_jst` 更新、`sandbox_events`（`action: "STALE_SESSION_RECOVERED"`, `error_code: "NONE"`, `max_audit_events` 上限）追記、`_emit_daemon_log` 出力、および `state_json_path` 指定時の `_atomic_write_json` 原子的保存（`sanitize_payload` 適用）を実行し、[[02_internal_interface_specification#2.218 INT-AUT-142 recoverStaleActiveSessions|INT-AUT-142]] に沿って結果を返却する。
+
+#### 2.9.34.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 状態ファイル原子的保存失敗時 | `ERR-SYS-001` | 例外送出により呼び出し元へ通知する |
 ## 2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー
 | 項目 | 内容 |
 | :--- | :--- |
@@ -4412,6 +4442,32 @@ tags:
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | 状態JSON原子書込失敗時 | `ERR-SYS-001` | 例外送出または異常ステータス返却により呼び出し元へ通知する |
+
+### 2.11.9 FN-AUT-141 isPidAlive
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.11 PRG-AUT-005 エージェント実行環境・脱獄境界監視モジュール|PRG-AUT-005]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.11.9.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-141-IN01` | pidパラメータ | 生存確認対象のプロセスID | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.11.9.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-141-OUT01` | 生存判定結果 | 真偽値（`bool` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.11.9.3 処理論理
+1. `isinstance(pid, bool)` の場合、整数変換に失敗する場合、または `int(pid) <= 0` の場合は `False` を返却する。
+2. Windows 環境（`os.name == "nt"`）では Win32 API `OpenProcess(0x1000, False, pid_int)`・`GetExitCodeProcess` により終了コード `259`（`STILL_ACTIVE`）のみ `True` と判定し、`finally` 節で必ず `CloseHandle` を呼び出す。POSIX 環境では `os.kill(pid_int, 0)` を実行し、成功または `PermissionError` 時は `True`、`ProcessLookupError` またはその他の `OSError` 時は `False` を返却し、[[02_internal_interface_specification#2.217 INT-AUT-141 isPidAlive|INT-AUT-141]] に沿って呼び出し元へ返す。
+
+#### 2.11.9.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| OSプロセス照会エラーまたは不正値入力時 | なし | `False` を返却して安全側で処理継続する |
 ## 2.12 PRG-AUT-006 24H365D運用監視GUIフロントエンドSPA
 | 項目 | 内容 |
 | :--- | :--- |
@@ -5461,7 +5517,7 @@ tags:
 | `FN-AUT-089-OUT01` | デーモン状態辞書 | 稼働状態・PID・ログ配列（最大200行） | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
 
 #### 2.13.3.3 処理論理
-1. `state_json_path` 省略時は内部 `_DaemonProcessRegistry.pid_lock_path()` にて `daemon.state_file_path` を `resolveConfiguredRepoPath`（`FN-AUT-111`）で安全解決した親ディレクトリ配下の `daemon.pid.json` および `daemon.stop.signal` を参照する。管理中プロセスと `daemon.pid.json` の生存確認を行い、古いロックを自動回収した上で任意指定 `agent_provider`（不正値は `ERR-VAL-006`）に基づく最新状態・プリフライト診断・マスク済みログを返却する。
+1. `state_json_path` 省略時は内部 `_DaemonProcessRegistry.pid_lock_path()` にて `daemon.state_file_path` を `resolveConfiguredRepoPath`（`FN-AUT-111`）で安全解決した親ディレクトリ配下の `daemon.pid.json` および `daemon.stop.signal` を参照する。管理中プロセスと `daemon.pid.json` の生存確認（`_DaemonProcessRegistry.is_pid_alive` は循環インポート回避のため `PRG-AUT-005` の `isPidAlive` (`FN-AUT-141`) へ委譲）を行い、古いロックを自動回収した上で任意指定 `agent_provider`（不正値は `ERR-VAL-006`）に基づく最新状態・プリフライト診断・マスク済みログを返却する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.162 INT-AUT-089 getDaemonRuntimeStatus|INT-AUT-089]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.13.3.4 異常系

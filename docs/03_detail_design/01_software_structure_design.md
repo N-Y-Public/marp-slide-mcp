@@ -2,9 +2,9 @@
 id: DOC-DD-001
 title: ソフトウェア構造設計書
 doc_type: detail_design
-version: 1.12.0
+version: 1.13.0
 status: Approved
-date: 2026-12-08
+date: 2026-12-09
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -43,6 +43,7 @@ tags:
 | 1.10.0 | 2026-12-07 | PBI-045 | 循環インポート回避のため共通設定パス安全解決（FN-AUT-111）を MOD-AUT-002（scripts/sandbox_monitor.py）へ配置し MOD-AUT-001 から参照する依存構成へ更新 |
 | 1.11.0 | 2026-12-08 | PBI-046 | 生データリアルタイム監視・真実性検証機能（`FNC-016` / `scripts/raw_telemetry_collector.py` / `SCR-013`）の追加に伴う `MOD-AUT-002` の責務拡張（Approved） |
 | 1.12.0 | 2026-12-08 | PBI-047 | `docker-compose.yml`の`network_mode: bridge`統一および`dev.ps1`/`dev.sh`の`prune-networks`追加に伴う`MOD-INF-001`の拡張（Approved） |
+| 1.13.0 | 2026-12-09 | PBI-048 | 共通PID生存確認（`FN-AUT-141`）の `MOD-AUT-002` 配置および起動時・サイクル開始時の孤立セッション自動回収（`FN-AUT-142`）の `MOD-AUT-001` 責務追記（Approved） |
 
 # 2 モジュール構成
 
@@ -160,7 +161,7 @@ flowchart LR
 | 状態 | Approved |
 | 後継ID | なし |
 | 主要ファイル | `scripts/autonomous_daemon.py`, `scripts/autonomous_dev_loop.py`, `scripts/generate_reports.py`, `scripts/autonomous_config.json`, `docs/templates/tpl_96_daily_report.md`, `docs/templates/tpl_97_weekly_report.md` |
-| 責務 | 常駐監視デーモンループ、時計監視による日報（1日3回）・週報（毎週水曜16:00）自動生成、非同期フィードバック定期スキャン、Issue優先度選定、工程別ステートレスAIワーカー呼び出し（7区分コミット規約連動のワーカープロンプト統制を含む）、Stage A→B別エージェント審査ゲート、DoD自動検証、およびPRドラフト生成 |
+| 責務 | 常駐監視デーモンループ、時計監視による日報（1日3回）・週報（毎週水曜16:00）自動生成、非同期フィードバック定期スキャン、Issue優先度選定、工程別ステートレスAIワーカー呼び出し（7区分コミット規約連動のワーカープロンプト統制を含む）、Stage A→B別エージェント審査ゲート、DoD自動検証、PRドラフト生成、ならびに起動時・サイクル開始時の終了済みPID孤立セッションおよび `in_progress_issues` 自動回収（`FN-AUT-142`） |
 
 ### 2.8.1 依存関係
 ```mermaid
@@ -177,7 +178,7 @@ flowchart LR
 | 状態 | Approved |
 | 後継ID | なし |
 | 主要ファイル | `scripts/autonomous_gui_server.py`, `scripts/daemon_process_manager.py`, `scripts/gui_desktop_launcher.py`, `scripts/sandbox_monitor.py`, `scripts/raw_telemetry_collector.py`, `scripts/install_desktop_shortcut.ps1`, `scripts/install_desktop_shortcut.sh`, `scripts/launch_gui_desktop.ps1`, `scripts/launch_gui_desktop.vbs`, `scripts/launch_gui_desktop.sh`, `gui/index.html`, `gui/app.js`, `gui/styles.css`, `gui/manifest.json`, `gui/icons/` |
-| 責務 | マルチリポジトリテレメトリ集約、HTTP/SSE APIおよびWeb SPA配信、日報・週報GUI返答と状態即時同期、実行環境3区分・4層脱獄境界検査と自動隔離統制、デスクトップアプリ風ワンクリック起動・ショートカット導入、GUIからのデーモン起動・安全終了・プリフライト診断制御、共通リポジトリ内設定パス安全解決（`FN-AUT-111`）、ならびに実実行コマンド台帳・生コンソール出力・Docker/AI/Git/GitHub API/ホストPC生データ収集と7軸真実性検証（`PRG-AUT-009` / `SCR-013`）の提供 |
+| 責務 | マルチリポジトリテレメトリ集約、HTTP/SSE APIおよびWeb SPA配信、日報・週報GUI返答と状態即時同期、実行環境3区分・4層脱獄境界検査と自動隔離統制、デスクトップアプリ風ワンクリック起動・ショートカット導入、GUIからのデーモン起動・安全終了・プリフライト診断制御、共通リポジトリ内設定パス安全解決（`FN-AUT-111`）・Windows/POSIX両対応の共通PID生存確認（`FN-AUT-141`）、ならびに実実行コマンド台帳・生コンソール出力・Docker/AI/Git/GitHub API/ホストPC生データ収集と7軸真実性検証（`PRG-AUT-009` / `SCR-013`）の提供 |
 
 ### 2.9.1 依存関係
 ```mermaid

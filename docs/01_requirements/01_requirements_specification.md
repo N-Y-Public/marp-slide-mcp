@@ -2,9 +2,9 @@
 id: DOC-REQ-001
 title: 要件定義書
 doc_type: requirements
-version: 1.25.0
+version: 1.26.0
 status: Approved
-date: 2026-12-08
+date: 2026-12-09
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -56,6 +56,7 @@ tags:
 | 1.23.0 | 2026-12-07 | PBI-045 | 自律開発周辺スクリプト群（GUI・プロセス管理・レポート生成・デーモン）の設定パス安全解決統一・レポート出力先参照統一・相対repo_root正規化比較要件（REQ-FNC-013-AC13, REQ-FNC-014-AC12）の追加（Approved） |
 | 1.24.0 | 2026-12-08 | PBI-046 | 24H365D運用監視GUI生データリアルタイム監視・7軸真実性検証機能要件（REQ-FNC-016）の追加およびREQ-NFR-009への完全読み取り専用プローブ・マスク済み永続生ログ統制追記（Approved） |
 | 1.25.0 | 2026-12-08 | PBI-047 | 複数Worktree環境でのDocker Compose既定アドレスプール枯渇防止（`network_mode: bridge`統一・`prune-networks`整理補助）要件（REQ-FNC-008-AC04, REQ-FNC-013-AC14, REQ-NFR-006拡充）の追加（Approved） |
+| 1.26.0 | 2026-12-09 | PBI-048 | デーモン起動時・サイクル開始時の終了済みPID孤立セッションおよびin_progress_issues自動回収要件（REQ-FNC-013-AC15追加・REQ-NFR-001拡充）の追加（Approved） |
 
 # 2 業務要件
 
@@ -326,6 +327,7 @@ tags:
 | `REQ-FNC-013-AC12` | `scripts/autonomous_config.json` と `get_default_agent_providers()` に全5プロバイダ（`antigravity`, `claude-code`, `github-copilot`, `local-llm`, `custom`）のモデル・思考レベルカタログが完全同期定義された状態 | `--model-name`・`--thinking-level` CLI引数（または `AUTONOMOUS_MODEL_NAME`・`AUTONOMOUS_THINKING_LEVEL` 環境変数）を指定または未指定で `resolve_worker_command_templates`・`execute_stateless_worker_stage`・`run_master_orchestrator_daemon` を実行 | ホワイトリスト検証およびメタ文字拒否（`ERR-VAL-006`）の後にプロバイダ別の `--model` / `--effort` またはサブコマンド引数と環境変数が展開され、未指定および `"default"` 時は余分なフラグと連続空白を付与せず既存互換を保ち、起動ログ・`active_sessions`・`worker_history` へモデル名と思考レベルが記録されること |
 | `REQ-FNC-013-AC13` | `scripts/autonomous_config.json` に `daily_report.{template_path,output_dir}`・`weekly_report.{template_path,output_dir}`・`daemon.{state_file_path,pr_drafts_dir}` が設定された環境および相対パス `repo_root` 指定時 | `generate_daily_and_weekly_reports`、`scan_and_apply_daily_feedbacks`、および `execute_master_daemon_cycle` を実行 | 全設定パスが共通安全解決関数（`resolve_configured_repo_path`）でリポジトリ内相対パス検証され、絶対パス・NUL文字・リポジトリ外脱出は `ValueError [ERR-VAL-006]` で遮断され、カスタム `output_dir` への生成とフィードバック走査が整合し、`is_relative_to` / `relative_to` が `repo_root.resolve()` 基準で判定されること |
 | `REQ-FNC-013-AC14` | 複数のGit Worktree上で24H365DデーモンDoD検証（`docker compose run --rm app`）および開発補助スクリプト（`dev.ps1` / `dev.sh`）を実行する環境 | 異なるプロジェクト名で `docker compose run --rm app` を連続実行し、さらに `dev.ps1 prune-networks` / `dev.sh prune-networks`（`-DryRun` / `--dry-run`・通常実行・未対応オプション）を検証 | 新規ブリッジネットワークが増加せず既定アドレスプール枯渇が発生せず、`prune-networks` はラベル `com.docker.compose.network=default` かつ接続コンテナ0件の未使用ネットワークのみを対象としてドライラン表示・通常削除・未対応オプション非ゼロ終了が仕様通り動作すること |
+| `REQ-FNC-013-AC15` | 強制終了やクラッシュにより終了済みPIDまたは不正PIDの `RUNNING` 孤立セッションと紐づく `in_progress_issues` が `docs/reports/daemon_state.json` に残留し、一方で生存中セッション・`QUARANTINED` 隔離済みセッション・`active_sessions` 未紐付けの `in_progress_issues` が混在し得る状態 | `run_master_orchestrator_daemon` 起動直後（初回サイクル前）および `execute_master_daemon_cycle` の並行上限判定前に、Windows/POSIX両対応の共通PID生存確認関数（`is_pid_alive`）を用いた孤立セッション自動回収処理を実行 | 終了済みPID・不正PIDの孤立セッションのみが `active_sessions` から除去され、同一Issueに生存中 `RUNNING` セッションが残らない場合のみ紐づくIssue番号が `in_progress_issues` から解放されて原子的保存・リアルタイムログ出力・`sandbox_events`（`action: "STALE_SESSION_RECOVERED"`）追記が行われ、`CONCURRENCY_LIMIT_REACHED` デッドロックを起こさず次Issueへ着手でき、回収0件時は書込なしの冪等動作となり、生存中・隔離済み・未紐付けエントリは誤回収されずに維持されること |
 
 ## 3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能
 | 項目 | 内容 |
@@ -401,8 +403,8 @@ tags:
 | 状態 | Approved |
 | 後継ID | なし |
 | 大分類 | 可用性 |
-| 要求レベル | Chromium探索4段階フォールバック、非対話Marp実行ハング防止（`--no-stdin`） |
-| 検証基準 | `CHROME_PATH` 未指定状態でのビルド成功 |
+| 要求レベル | Chromium探索4段階フォールバック、非対話Marp実行ハング防止（`--no-stdin`）、およびデーモン異常終了後の終了済みPID孤立セッション・`in_progress_issues`自動回収によるデッドロック防止 |
+| 検証基準 | `CHROME_PATH` 未指定状態でのビルド成功、および死亡PID残留状態ファイルからの自動回収・次Issue遷移テスト合格 |
 
 ## 4.2 REQ-NFR-002 性能・拡張性
 | 項目 | 内容 |

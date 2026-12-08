@@ -78,6 +78,8 @@ from autonomous_daemon import (  # noqa: E402
     load_autonomous_config,
     # 汎用CLIエージェント実行ファイル解決関数です
     resolve_agent_cli_executable,
+    # 孤立セッション自動回収関数です
+    recover_stale_active_sessions,
     # Antigravity CLI実行ファイル解決関数です
     resolve_agy_executable,
     # リポジトリ内設定パス安全解決関数です
@@ -103,6 +105,10 @@ from autonomous_dev_loop import (  # noqa: E402
     apply_maintainer_feedback,
     # Stage A→Bゲート審査関数です
     evaluate_stage_a_to_b_gate,
+    # ハングル文字検出パターン定数です
+    HANGUL_PATTERN,
+    # ホスト固有絶対パス検出パターン定数です
+    HOST_PATH_PATTERN,
     # 自律開発オーケストレーターCLIエントリポイントです
     main as autonomous_dev_loop_main,
     # 優先Issue選定関数です
@@ -110,10 +116,14 @@ from autonomous_dev_loop import (  # noqa: E402
     # GitHub事前アカウント検証ゲート関数です
     verify_github_identity_gate,
 )
-# 監視GUIバックエンドのレポート解析関数をインポートします
-from autonomous_gui_server import _parse_report_file  # noqa: E402
+# 監視GUIバックエンドのレポート解析・スナップショット・HTTPハンドラー関数をインポートします
+from autonomous_gui_server import _parse_report_file, build_dashboard_snapshot, handle_gui_http_request  # noqa: E402
+# デーモンプロセスマネージャーのレジストリをインポートします
+import daemon_process_manager  # noqa: E402
 # 日報・週報テンプレート生成関数をインポートします
 from generate_reports import generate_daily_and_weekly_reports  # noqa: E402
+# 下層共通モジュールのPID生存確認関数をインポートします
+from sandbox_monitor import is_pid_alive  # noqa: E402
 
 
 # @test TEST-UT-005
@@ -2822,6 +2832,623 @@ class TestSafePathResolutionAndRelativeRepoRootUnit(unittest.TestCase):
             self.assertIn("PBI=docs/backlog/todo/PBI-046_rel_root_probe.md", log_text)
             # ホスト絶対パス非露出を確認します
             self.assertNotIn(str(tmp_root), log_text)
+
+
+# @test TEST-UT-025
+# 共通PID生存確認および孤立セッション自動回収の単体テストクラスです
+class TestStaleDaemonSessionRecoveryUnit(unittest.TestCase):
+    # AC-1: 共通is_pid_aliveと_REGISTRY.is_pid_aliveの通常判定およびWindows/POSIX分岐検証メソッドです
+    def test_is_pid_alive_common_and_platform_branches(self) -> None:
+        # 1. 実プロセスの自PIDに対して両関数ともTrueを返すことを確認します
+        self.assertTrue(is_pid_alive(os.getpid()))
+        # プロセスマネージャー側委譲メソッドもTrueを返すことを確認します
+        self.assertTrue(daemon_process_manager._REGISTRY.is_pid_alive(os.getpid()))
+
+        # 2. 不正値・0以下・真偽値に対して両関数ともFalseを返すことを確認します
+        for invalid_pid in (0, -1, -999, None, True, False, "not-a-pid"):
+            # sandbox_monitor側の判定を確認します
+            self.assertFalse(is_pid_alive(invalid_pid))
+            # daemon_process_manager側の委譲結果もFalseであることを確認します
+            self.assertFalse(daemon_process_manager._REGISTRY.is_pid_alive(invalid_pid))
+
+        # 3. 存在しない十分大きな終了済みPIDに対してFalseを返すことを確認します
+        self.assertFalse(is_pid_alive(99999999))
+        # プロセスマネージャー側もFalseを返すことを確認します
+        self.assertFalse(daemon_process_manager._REGISTRY.is_pid_alive(99999999))
+
+        # 4. POSIX分岐（os.kill正常・PermissionError・ProcessLookupError・OSError）をモック検証します
+        with patch("sandbox_monitor.os.name", "posix"):
+            # os.killが例外なく完了する場合はTrueを返します
+            with patch("sandbox_monitor.os.kill", return_value=None):
+                # 生存判定を確認します
+                self.assertTrue(is_pid_alive(12345))
+            # 別ユーザー権限のPermissionError時は生存中としてTrueを返します
+            with patch("sandbox_monitor.os.kill", side_effect=PermissionError()):
+                # 生存判定を確認します
+                self.assertTrue(is_pid_alive(12345))
+            # ProcessLookupError時は不在としてFalseを返します
+            with patch("sandbox_monitor.os.kill", side_effect=ProcessLookupError()):
+                # 不在判定を確認します
+                self.assertFalse(is_pid_alive(12345))
+            # その他のOSError時は不在としてFalseを返します
+            with patch("sandbox_monitor.os.kill", side_effect=OSError("generic")):
+                # 不在判定を確認します
+                self.assertFalse(is_pid_alive(12345))
+
+        # 5. Windows分岐（Win32 OpenProcess・GetExitCodeProcess・CloseHandle）をモック検証します
+        class _FakeDword:
+            # テスト用DWORD値を初期化します
+            def __init__(self, value: int = 0) -> None:
+                # 値を保持します
+                self.value = value
+
+        # kernel32呼び出しを模擬するダミーオブジェクトを構築します
+        class _FakeKernel32:
+            # ダミー状態を初期化します
+            def __init__(self, handle_val: int, exit_ok: bool, exit_code_val: int) -> None:
+                # 返却ハンドル値を保持します
+                self.handle_val = handle_val
+                # GetExitCodeProcess成否を保持します
+                self.exit_ok = exit_ok
+                # 終了コードを保持します
+                self.exit_code_val = exit_code_val
+                # CloseHandleされたハンドル一覧を記録します
+                self.closed_handles = []
+
+            # OpenProcess模擬メソッドです
+            def OpenProcess(self, _access: int, _inherit: bool, _pid: int) -> int:
+                # 設定されたハンドル値を返します
+                return self.handle_val
+
+            # GetExitCodeProcess模擬メソッドです
+            def GetExitCodeProcess(self, _handle: int, ref_obj: Any) -> bool:
+                # 参照オブジェクトへ終了コードを設定します
+                ref_obj.value = self.exit_code_val
+                # 成否フラグを返します
+                return self.exit_ok
+
+            # CloseHandle模擬メソッドです
+            def CloseHandle(self, handle: int) -> bool:
+                # クローズされたハンドルを記録します
+                self.closed_handles.append(handle)
+                # Trueを返します
+                return True
+
+        # STILL_ACTIVE(259)時はTrueとなりCloseHandleが呼ばれることを検証します
+        fake_alive_k32 = _FakeKernel32(handle_val=42, exit_ok=True, exit_code_val=259)
+        # ダミーctypes名前空間を組み立てます
+        fake_ctypes_alive = type(
+            "_FakeCtypes",
+            (),
+            {
+                "c_ulong": _FakeDword,
+                "byref": staticmethod(lambda obj: obj),
+                "windll": type("_W", (), {"kernel32": fake_alive_k32})(),
+            },
+        )
+        # Windows環境としてSTILL_ACTIVEケースを検証します
+        with patch("sandbox_monitor.os.name", "nt"), patch("sandbox_monitor.ctypes", fake_ctypes_alive):
+            # 生存判定Trueを確認します
+            self.assertTrue(is_pid_alive(2001))
+            # カーネルハンドルが必ず閉じられたことを確認します
+            self.assertEqual(fake_alive_k32.closed_handles, [42])
+
+        # 終了コード0（終了済み）時はFalseとなりCloseHandleが呼ばれることを検証します
+        fake_dead_k32 = _FakeKernel32(handle_val=55, exit_ok=True, exit_code_val=0)
+        # ダミーctypes名前空間を組み立てます
+        fake_ctypes_dead = type(
+            "_FakeCtypes",
+            (),
+            {
+                "c_ulong": _FakeDword,
+                "byref": staticmethod(lambda obj: obj),
+                "windll": type("_W", (), {"kernel32": fake_dead_k32})(),
+            },
+        )
+        # Windows環境として終了済みケースを検証します
+        with patch("sandbox_monitor.os.name", "nt"), patch("sandbox_monitor.ctypes", fake_ctypes_dead):
+            # 不在判定Falseを確認します
+            self.assertFalse(is_pid_alive(2002))
+            # カーネルハンドルが必ず閉じられたことを確認します
+            self.assertEqual(fake_dead_k32.closed_handles, [55])
+
+        # ハンドル取得失敗(0)時はFalseを返すことを検証します
+        fake_null_k32 = _FakeKernel32(handle_val=0, exit_ok=True, exit_code_val=259)
+        # ダミーctypes名前空間を組み立てます
+        fake_ctypes_null = type(
+            "_FakeCtypes",
+            (),
+            {
+                "c_ulong": _FakeDword,
+                "byref": staticmethod(lambda obj: obj),
+                "windll": type("_W", (), {"kernel32": fake_null_k32})(),
+            },
+        )
+        # Windows環境としてハンドル無効ケースを検証します
+        with patch("sandbox_monitor.os.name", "nt"), patch("sandbox_monitor.ctypes", fake_ctypes_null):
+            # 不在判定Falseを確認します
+            self.assertFalse(is_pid_alive(2003))
+            # ハンドル未取得のためCloseHandleされないことを確認します
+            self.assertEqual(fake_null_k32.closed_handles, [])
+
+    # AC-3・AC-4・AC-5: 孤立セッション回収・保護・冪等性・同一Issue併存・破損データ安全処理の検証メソッドです
+    def test_recover_stale_active_sessions_rules_and_idempotency(self) -> None:
+        # 一時ディレクトリを作成して状態ファイル永続化と冪等性を検証します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 状態ファイルパスを準備します
+            state_path = Path(tmp_dir) / "docs" / "reports" / "daemon_state.json"
+            # 親ディレクトリを作成します
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            # 固定テスト時刻を定義します
+            fixed_now = datetime(2026, 12, 9, 10, 30, 0, tzinfo=JST)
+            # 混在テスト用の状態辞書を構築します
+            mixed_state: Dict[str, Any] = {
+                "in_progress_issues": [41, 42, 43, 44, 45, 99],
+                "active_sessions": [
+                    # 死亡PIDのRUNNINGセッション（Issue 41: 解放されるべき対象）
+                    {
+                        "session_id": "stateless-stage_a-issue-41-ROLE-PM",
+                        "repo_id": "N-Y-Public/marp-slide-mcp",
+                        "issue_number": 41,
+                        "runtime_state": "RUNNING",
+                        "pid": 77001,
+                    },
+                    # 不正PID(None)のRUNNINGセッション（Issue 42: 解放されるべき対象）
+                    {
+                        "session_id": "stateless-stage_b-issue-42-ROLE-DEV",
+                        "repo_id": "N-Y-Public/marp-slide-mcp",
+                        "issue_number": 42,
+                        "runtime_state": "RUNNING",
+                        "pid": None,
+                    },
+                    # 生存PIDのRUNNINGセッション（Issue 43: 保持されるべき対象）
+                    {
+                        "session_id": "stateless-stage_b-issue-43-ROLE-DEV",
+                        "repo_id": "N-Y-Public/marp-slide-mcp",
+                        "issue_number": 43,
+                        "runtime_state": "RUNNING",
+                        "pid": 88001,
+                    },
+                    # 同一Issue 44に対する死亡PIDと生存PIDの併存ケース（死亡側のみ除去しIssue 44は保持）
+                    {
+                        "session_id": "stateless-stage_a-issue-44-dead",
+                        "repo_id": "N-Y-Public/marp-slide-mcp",
+                        "issue_number": 44,
+                        "runtime_state": "RUNNING",
+                        "pid": -5,
+                    },
+                    {
+                        "session_id": "stateless-stage_b-issue-44-alive",
+                        "repo_id": "N-Y-Public/marp-slide-mcp",
+                        "issue_number": 44,
+                        "runtime_state": "RUNNING",
+                        "pid": 88002,
+                    },
+                    # QUARANTINED隔離済みセッション（死亡PIDでも保護保持）
+                    {
+                        "session_id": "stateless-stage_a-issue-45-quarantined",
+                        "repo_id": "N-Y-Public/marp-slide-mcp",
+                        "issue_number": 45,
+                        "runtime_state": "QUARANTINED",
+                        "quarantined": True,
+                        "pid": 77002,
+                    },
+                    # IDLE状態セッション（死亡PIDでも保護保持）
+                    {
+                        "session_id": "stateless-idle-issue-45",
+                        "repo_id": "N-Y-Public/marp-slide-mcp",
+                        "issue_number": 45,
+                        "runtime_state": "IDLE",
+                        "pid": 77003,
+                    },
+                    # issue_number破損値かつ真偽値PIDの異常セッション（例外停止せず回収）
+                    {
+                        "session_id": "corrupted-session-no-issue",
+                        "repo_id": "N-Y-Public/marp-slide-mcp",
+                        "issue_number": "not-an-int",
+                        "runtime_state": "RUNNING",
+                        "pid": True,
+                    },
+                ],
+                "sandbox_events": [{"action": "EXISTING_EVENT", "issue_number": 1} for _ in range(199)],
+            }
+            # 生存PID集合を定義します
+            alive_pids = {88001, 88002}
+            # 標準エラー出力のログを捕捉するためのストリームを準備します
+            err_buf = io.StringIO()
+            # 孤立セッション回収を実行します
+            with contextlib.redirect_stderr(err_buf):
+                # 最大監査件数200件指定で回収関数を実行します
+                res = recover_stale_active_sessions(
+                    state=mixed_state,
+                    state_json_path=state_path,
+                    trigger="cycle_start",
+                    now_jst=fixed_now,
+                    pid_alive_fn=lambda p: p in alive_pids,
+                    verbose=True,
+                    cycle_number=3,
+                    max_audit_events=200,
+                )
+
+            # 4件（Issue41死亡、Issue42 None、Issue44片割れ-5、破損True）が回収されたことを確認します
+            self.assertEqual(res["recovered_count"], 4)
+            # 解放されたIssue番号が [41, 42] のみであることを確認します（Issue44は生存併存のため保持）
+            self.assertEqual(res["released_issues"], [41, 42])
+            # 状態辞書のin_progress_issuesに生存中・併存中・隔離・未紐付け(99)が維持されていることを確認します
+            self.assertEqual(res["state"]["in_progress_issues"], [43, 44, 45, 99])
+            # 保持されたセッションID一覧を確認します
+            kept_ids = [s["session_id"] for s in res["state"]["active_sessions"]]
+            # 生存中2件・QUARANTINED1件・IDLE1件がすべて維持されていることを確認します
+            self.assertEqual(
+                kept_ids,
+                [
+                    "stateless-stage_b-issue-43-ROLE-DEV",
+                    "stateless-stage_b-issue-44-alive",
+                    "stateless-stage_a-issue-45-quarantined",
+                    "stateless-idle-issue-45",
+                ],
+            )
+            # sandbox_eventsが上限200件に維持されていることを確認します
+            self.assertEqual(len(res["state"]["sandbox_events"]), 200)
+            # 末尾4件がすべてSTALE_SESSION_RECOVEREDイベントであることを確認します
+            tail_events = res["state"]["sandbox_events"][-4:]
+            # 各イベントのaction・error_code・process_note・ホストパス非露出を確認します
+            self.assertEqual([ev["action"] for ev in tail_events], ["STALE_SESSION_RECOVERED"] * 4)
+            # 最初のイベントはpid_not_aliveであることを確認します
+            self.assertEqual(tail_events[0]["process_note"], "pid_not_alive")
+            # 2番目以降はinvalid_pidであることを確認します
+            self.assertEqual([ev["process_note"] for ev in tail_events[1:]], ["invalid_pid", "invalid_pid", "invalid_pid"])
+            # 破損issue_numberは0へ安全フォールバックされたことを確認します
+            self.assertEqual(tail_events[3]["issue_number"], 0)
+            # 監査イベントにホスト一時パスが露出していないことを確認します
+            self.assertIsNone(HOST_PATH_PATTERN.search(json.dumps(tail_events, ensure_ascii=False)))
+
+            # リアルタイムログ出力にセッションID・PID・解放Issueが含まれることを確認します
+            log_text = err_buf.getvalue()
+            # サイクル番号とステップ表記が含まれることを確認します
+            self.assertIn("[Cycle #3] [Step 3.5/9: 孤立セッション回収]", log_text)
+            # 回収セッションIDと解放Issueが含まれることを確認します
+            self.assertIn("stateless-stage_a-issue-41-ROLE-PM", log_text)
+            # 解放Issueリスト表記を確認します
+            self.assertIn("解放Issue=[41, 42]", log_text)
+            # ログへホスト絶対パスが露出していないことを確認します
+            self.assertNotIn(str(tmp_dir), log_text)
+
+            # ディスクへ原子的保存された内容が状態辞書と一致することを確認します
+            persisted = json.loads(state_path.read_text(encoding="utf-8"))
+            # 進行中Issueの永続化内容を確認します
+            self.assertEqual(persisted["in_progress_issues"], [43, 44, 45, 99])
+
+            # 回収0件時の冪等性を検証します（タイムスタンプ・監査イベント・ファイルを変更しない）
+            mtime_before = state_path.stat().st_mtime_ns
+            # 更新時刻を一時的に別時刻へ設定した上で0件回収を実行します
+            res["state"]["last_updated_at_jst"] = "2026-12-09T09:00:00+09:00"
+            # 空ストリームでログが出ないことも確認します
+            idle_buf = io.StringIO()
+            # 0件ケースを実行します
+            with contextlib.redirect_stderr(idle_buf):
+                # 残存セッションはすべて生存/保護対象のため0件回収となります
+                noop_res = recover_stale_active_sessions(
+                    state=res["state"],
+                    state_json_path=state_path,
+                    trigger="startup",
+                    now_jst=datetime(2026, 12, 9, 12, 0, 0, tzinfo=JST),
+                    pid_alive_fn=lambda p: p in alive_pids,
+                    verbose=True,
+                )
+            # 回収件数0件を確認します
+            self.assertEqual(noop_res["recovered_count"], 0)
+            # 解放Issueが空であることを確認します
+            self.assertEqual(noop_res["released_issues"], [])
+            # last_updated_at_jstが上書きされていないことを確認します
+            self.assertEqual(noop_res["state"]["last_updated_at_jst"], "2026-12-09T09:00:00+09:00")
+            # ログ出力が行われないことを確認します
+            self.assertEqual(idle_buf.getvalue(), "")
+            # 状態ファイルが書き換えられていないことを確認します
+            self.assertEqual(state_path.stat().st_mtime_ns, mtime_before)
+
+
+# @test TEST-IT-021
+# デーモン起動時・サイクル開始時の孤立セッション自動回収と次Issue進行の結合テストクラスです
+class TestStaleDaemonSessionRecoveryIntegration(unittest.TestCase):
+    # 結合テスト用の一時リポジトリ雛形を初期化する内部補助メソッドです
+    def _setup_minimal_repo(self, tmp_root: Path) -> None:
+        # テンプレートディレクトリを作成します
+        (tmp_root / "docs" / "templates").mkdir(parents=True, exist_ok=True)
+        # 日報ディレクトリを作成します
+        (tmp_root / "docs" / "reports" / "daily").mkdir(parents=True, exist_ok=True)
+        # PRドラフトディレクトリを作成します
+        (tmp_root / "docs" / "reports" / "pr_drafts").mkdir(parents=True, exist_ok=True)
+        # バックログディレクトリ群を作成します
+        for sub in ("todo", "in_progress", "done"):
+            # バックログサブディレクトリを作成します
+            (tmp_root / "docs" / "backlog" / sub).mkdir(parents=True, exist_ok=True)
+        # PRテンプレートファイルを配置します
+        (tmp_root / ".github").mkdir(parents=True, exist_ok=True)
+        # 最小PRテンプレートを書き込みます
+        (tmp_root / ".github" / "pull_request_template.md").write_text("# PR Template\n", encoding="utf-8")
+        # 日報・週報テンプレートを実リポジトリからコピーします
+        for tpl_name in ("tpl_96_daily_report.md", "tpl_97_weekly_report.md", "tpl_98_pbi_template.md"):
+            # テンプレート内容を複製します
+            (tmp_root / "docs" / "templates" / tpl_name).write_text(
+                (REPO_ROOT / "docs" / "templates" / tpl_name).read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+
+    # AC-2: 死亡PIDの孤立セッション残留状態でrun_master_orchestrator_daemonを起動し次Issueへ進む検証メソッドです
+    def test_daemon_startup_recovers_stale_session_and_proceeds_to_next_issue(self) -> None:
+        # 一時リポジトリを作成します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # ルートパスを取得します
+            tmp_root = Path(tmp_dir)
+            # 最小リポジトリ構成を準備します
+            self._setup_minimal_repo(tmp_root)
+            # 状態JSONファイルパスを定義します
+            state_path = tmp_root / "docs" / "reports" / "daemon_state.json"
+            # 死亡PID(888888)のIssue #41孤立セッションが残留した状態ファイルを書き込みます
+            stale_disk_state = {
+                "in_progress_issues": [41],
+                "active_sessions": [
+                    {
+                        "session_id": "stateless-stage_a-issue-41-ROLE-PM",
+                        "repo_id": "N-Y-Public/marp-slide-mcp",
+                        "issue_number": 41,
+                        "current_stage": "stage_a",
+                        "stage_status": "running",
+                        "agent_role": "ROLE-PM",
+                        "runtime_state": "RUNNING",
+                        "pid": 888888,
+                    }
+                ],
+                "max_concurrent_issues": 1,
+            }
+            # 状態JSONをディスクへ保存します
+            state_path.write_text(json.dumps(stale_disk_state, ensure_ascii=False, indent=2), encoding="utf-8")
+
+            # オープンIssue #52 のみをキューとして与えます
+            issues_queue = [
+                {
+                    "number": 52,
+                    "title": "fix: recover stale sessions on daemon startup",
+                    "state": "open",
+                    "labels": ["bug"],
+                    "blocked_by": [],
+                }
+            ]
+            # 標準エラー出力ログを捕捉します
+            err_buf = io.StringIO()
+            # 1サイクルだけシミュレーション起動して起動時自動回収→Issue #52着手を検証します
+            with contextlib.redirect_stderr(err_buf):
+                # マスターデーモンを起動します
+                daemon_res = run_master_orchestrator_daemon(
+                    repo_root=tmp_root,
+                    issues=issues_queue,
+                    state_json_path=state_path,
+                    max_iterations=1,
+                    poll_interval_seconds=0.0,
+                    now_jst_provider=lambda _i: datetime(2026, 12, 9, 9, 0, tzinfo=JST),
+                    max_concurrent_issues=1,
+                    allow_builtin_fallback=True,
+                    dod_checker=lambda _r, _i: (True, "ok"),
+                    verbose=True,
+                    pid_alive_fn=lambda _pid: False,
+                )
+
+            # CONCURRENCY_LIMIT_REACHEDにならずIssue #52が完了したことを確認します
+            self.assertEqual(daemon_res["cycle_logs"][0]["status"], "ISSUE_COMPLETED")
+            # 処理済みIssue番号が52であることを確認します
+            self.assertEqual(daemon_res["cycle_logs"][0]["processed_issue"], 52)
+            # 完了済みIssueに52が含まれることを確認します
+            self.assertIn(52, daemon_res["completed_issues"])
+            # 起動時回収ログが出力されたことを確認します
+            self.assertIn("[DAEMON RECOVERY] (startup)", err_buf.getvalue())
+            # 監査イベントに起動時回収記録が残っていることを確認します
+            recovered_evs = [
+                ev for ev in daemon_res["state"]["sandbox_events"] if ev.get("action") == "STALE_SESSION_RECOVERED"
+            ]
+            # Issue 41 の回収イベントが1件記録されていることを確認します
+            self.assertEqual(len(recovered_evs), 1)
+            # 対象Issue番号を確認します
+            self.assertEqual(recovered_evs[0]["issue_number"], 41)
+            # ディスク状態ファイルからIssue 41が解放されていることを確認します
+            disk_after = json.loads(state_path.read_text(encoding="utf-8"))
+            # 進行中Issueが空であることを確認します
+            self.assertEqual(disk_after["in_progress_issues"], [])
+
+    # AC-3・AC-4: execute_master_daemon_cycle開始時の死亡PID自動回収と生存PID維持の検証メソッドです
+    def test_cycle_start_recovers_dead_pid_and_preserves_alive_or_unlinked_busy(self) -> None:
+        # 一時リポジトリを作成します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # ルートパスを取得します
+            tmp_root = Path(tmp_dir)
+            # 最小リポジトリ構成を準備します
+            self._setup_minimal_repo(tmp_root)
+            # 状態ファイルパスを定義します
+            state_path = tmp_root / "docs" / "reports" / "daemon_state.json"
+
+            # 1. 死亡PID(99111)が残留した状態でexecute_master_daemon_cycleを実行します
+            dead_cycle_state: Dict[str, Any] = {
+                "in_progress_issues": [41],
+                "active_sessions": [
+                    {
+                        "session_id": "stateless-stage_b-issue-41-ROLE-DEV",
+                        "repo_id": "N-Y-Public/marp-slide-mcp",
+                        "issue_number": 41,
+                        "runtime_state": "RUNNING",
+                        "pid": 99111,
+                    }
+                ],
+            }
+            # サイクルログ捕捉用ストリームを準備します
+            err_buf = io.StringIO()
+            # 死亡PID判定モックで1サイクルを実行します
+            with contextlib.redirect_stderr(err_buf):
+                # 1サイクル実行します
+                res_dead = execute_master_daemon_cycle(
+                    repo_root=tmp_root,
+                    issues=[{"number": 52, "title": "fix: cycle recovery", "state": "open", "labels": ["bug"], "blocked_by": []}],
+                    state=dead_cycle_state,
+                    now_jst=datetime(2026, 12, 9, 10, 0, tzinfo=JST),
+                    max_concurrent_issues=1,
+                    allow_builtin_fallback=True,
+                    dod_checker=lambda _r, _i: (True, "ok"),
+                    verbose=True,
+                    cycle_number=2,
+                    state_json_path=state_path,
+                    pid_alive_fn=lambda pid: pid != 99111,
+                )
+            # 孤立セッションが自動回収され、Issue #52 が完了したことを確認します
+            self.assertEqual(res_dead["status"], "ISSUE_COMPLETED")
+            # 処理済みIssue番号が52であることを確認します
+            self.assertEqual(res_dead["processed_issue"], 52)
+            # サイクル開始時回収ログが出力されたことを確認します
+            self.assertIn("[Cycle #2] [Step 3.5/9: 孤立セッション回収]", err_buf.getvalue())
+
+            # 2. 生存中PID(os.getpid())のRUNNINGセッションがある場合はCONCURRENCY_LIMIT_REACHEDとなることを確認します
+            alive_cycle_state: Dict[str, Any] = {
+                "in_progress_issues": [41],
+                "active_sessions": [
+                    {
+                        "session_id": "stateless-stage_b-issue-41-alive",
+                        "repo_id": "N-Y-Public/marp-slide-mcp",
+                        "issue_number": 41,
+                        "runtime_state": "RUNNING",
+                        "pid": os.getpid(),
+                    }
+                ],
+            }
+            # 生存PIDで1サイクル実行します
+            res_alive = execute_master_daemon_cycle(
+                repo_root=tmp_root,
+                issues=[{"number": 53, "title": "feat: blocked by alive", "state": "open", "labels": ["feature"], "blocked_by": []}],
+                state=alive_cycle_state,
+                now_jst=datetime(2026, 12, 9, 10, 5, tzinfo=JST),
+                max_concurrent_issues=1,
+                allow_builtin_fallback=True,
+                verbose=False,
+                cycle_number=3,
+                pid_alive_fn=lambda pid: pid == os.getpid(),
+            )
+            # 生存セッションは誤回収されずCONCURRENCY_LIMIT_REACHEDになることを確認します
+            self.assertEqual(res_alive["status"], "CONCURRENCY_LIMIT_REACHED")
+            # Issue 41 が保持されていることを確認します
+            self.assertEqual(res_alive["state"]["in_progress_issues"], [41])
+            # 生存セッションが保持されていることを確認します
+            self.assertEqual(len(res_alive["state"]["active_sessions"]), 1)
+
+
+# @test TEST-ST-033
+# 孤立セッション自動回収の循環インポート非発生・GUI監査連携・Q-09衛生総合テストクラスです
+class TestStaleDaemonSessionRecoverySystem(unittest.TestCase):
+    # AC-1・AC-3・AC-6: 循環インポート非発生、GUIスナップショット監査連携、およびQ-09衛生検証メソッドです
+    def test_no_circular_imports_gui_audit_integration_and_q09_hygiene(self) -> None:
+        # 1. 別プロセスで複数インポート順序を検証し循環インポートが発生しないことを確認します
+        import_orders = [
+            "import sys; sys.path.insert(0, 'scripts'); import sandbox_monitor, autonomous_daemon, daemon_process_manager, autonomous_gui_server",
+            "import sys; sys.path.insert(0, 'scripts'); import daemon_process_manager, autonomous_daemon, sandbox_monitor, autonomous_gui_server",
+            "import sys; sys.path.insert(0, 'scripts'); import autonomous_daemon, daemon_process_manager, autonomous_gui_server, sandbox_monitor",
+        ]
+        # 各インポート順序を独立サブプロセスで実行します
+        for code in import_orders:
+            # Pythonサブプロセスを実行します
+            proc = subprocess.run(
+                [sys.executable, "-c", code],
+                cwd=str(REPO_ROOT),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            # 終了コード0で循環インポートエラーがないことを確認します
+            self.assertEqual(proc.returncode, 0, f"Import failed: {proc.stderr}")
+
+        # 2. 回収後の状態ファイルをGUIスナップショットへ読み込ませて監査イベント整合性を確認します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートパスを取得します
+            tmp_root = Path(tmp_dir)
+            # 設定ディレクトリを作成します
+            (tmp_root / "scripts").mkdir(parents=True, exist_ok=True)
+            # 状態出力先ディレクトリを作成します
+            (tmp_root / "docs" / "reports").mkdir(parents=True, exist_ok=True)
+            # 設定JSONを最小構成で複製します
+            cfg_data = json.loads((REPO_ROOT / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"))
+            # 一時ルートへ設定JSONを書き出します
+            (tmp_root / "scripts" / "autonomous_config.json").write_text(
+                json.dumps(cfg_data, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            # 状態ファイルパスを定義します
+            state_path = tmp_root / "docs" / "reports" / "daemon_state.json"
+            # 死亡PIDの孤立セッションを回収して状態ファイルを保存します
+            recover_stale_active_sessions(
+                state={
+                    "in_progress_issues": [41],
+                    "active_sessions": [
+                        {
+                            "session_id": "stateless-stage_a-issue-41-ROLE-PM",
+                            "repo_id": "N-Y-Public/marp-slide-mcp",
+                            "issue_number": 41,
+                            "runtime_state": "RUNNING",
+                            "pid": 999888,
+                        }
+                    ],
+                },
+                state_json_path=state_path,
+                trigger="startup",
+                now_jst=datetime(2026, 12, 9, 11, 0, tzinfo=JST),
+                pid_alive_fn=lambda _pid: False,
+                verbose=False,
+            )
+            # GUIスナップショットを構築して監査ログ件数と稼働ワーカー0件を確認します
+            snapshot = build_dashboard_snapshot(
+                repo_root=tmp_root,
+                state_json_path=state_path,
+                fetch_github=False,
+                now_jst=datetime(2026, 12, 9, 11, 1, tzinfo=JST),
+            )
+            # 稼働ワーカーが0件へ解放されていることを確認します
+            self.assertEqual(snapshot["kpi_summary"]["active_workers_count"], 0)
+            # 監査イベント件数が1件以上反映されていることを確認します
+            self.assertGreaterEqual(snapshot["sandbox_summary"]["recent_events_count"], 1)
+            # スナップショットJSONにホスト絶対パスが露出していないことを確認します
+            self.assertNotIn(str(tmp_root), json.dumps(snapshot, ensure_ascii=False))
+
+            # GET /api/v1/environments 経由でSTALE_SESSION_RECOVERED監査イベントが取得できることを確認します
+            status_code, _content_type, resp_body, _resp_headers = handle_gui_http_request(
+                method="GET",
+                raw_path="/api/v1/environments",
+                headers={},
+                body_bytes=b"",
+                repo_root=tmp_root,
+                state_json_path=state_path,
+                fetch_github=False,
+                now_jst=datetime(2026, 12, 9, 11, 1, tzinfo=JST),
+            )
+            # HTTP 200応答を確認します
+            self.assertEqual(status_code, 200)
+            # レスポンスJSONをパースします
+            env_payload = json.loads(resp_body.decode("utf-8"))
+            # STALE_SESSION_RECOVEREDイベントが監査イベント一覧に含まれることを確認します
+            self.assertTrue(
+                any(ev.get("action") == "STALE_SESSION_RECOVERED" for ev in env_payload.get("audit_events", []))
+            )
+            # レスポンスにホスト絶対パスが露出していないことを確認します
+            self.assertNotIn(str(tmp_root), json.dumps(env_payload, ensure_ascii=False))
+
+        # 3. 変更・新規作成対象4ファイルのQ-09（ホスト固有絶対パス・ハングル文字混入0件）を検査します
+        target_files = [
+            "scripts/sandbox_monitor.py",
+            "scripts/daemon_process_manager.py",
+            "scripts/autonomous_daemon.py",
+            "tests/test_autonomous_dev_system.py",
+        ]
+        # 各対象ファイルを行単位で静的走査します
+        for rel_path in target_files:
+            # ファイル全文を読み込みます
+            text = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
+            # ホスト固有絶対パス混入がないことを確認します
+            self.assertIsNone(HOST_PATH_PATTERN.search(text), f"Host path found in {rel_path}")
+            # ハングル文字混入がないことを確認します
+            self.assertIsNone(HANGUL_PATTERN.search(text), f"Hangul found in {rel_path}")
 
 
 # テストスクリプト直接実行時のエントリポイントです

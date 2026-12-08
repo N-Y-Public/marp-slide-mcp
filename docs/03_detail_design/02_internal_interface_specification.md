@@ -2,9 +2,9 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.16.0
+version: 1.17.0
 status: Approved
-date: 2026-12-08
+date: 2026-12-09
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -46,6 +46,7 @@ tags:
 | 1.14.0 | 2026-12-07 | PBI-044 | MCPパストラバーサル防御用内部I/F（INT-SRV-020〜INT-SRV-022）を追加し、INT-SRV-008・INT-SRV-009・INT-SRV-012〜INT-SRV-018のERR-VAL-001例外仕様を更新（Approved） |
 | 1.15.0 | 2026-12-07 | PBI-045 | INT-AUT-111（resolveConfiguredRepoPath）の提供元をMOD-AUT-002（scripts/sandbox_monitor.py、autonomous_daemon.py再エクスポート）へ拡充し、INT-AUT-002・004・005・032・046〜048・051・052・055・089〜091・107の設定パス安全解決・出力先参照統一・正規化比較仕様を更新（Approved） |
 | 1.16.0 | 2026-12-08 | PBI-046 | 生データリアルタイム監視・7軸真実性検証コレクター（`INT-AUT-123`〜`INT-AUT-133`）、GitHub APIテレメトリスナップショット（`INT-AUT-134`）、および `SCR-013` SPA制御関数（`INT-AUT-135`〜`INT-AUT-140`）の内部I/Fを追加（Approved） |
+| 1.17.0 | 2026-12-09 | PBI-048 | 共通PID生存確認（`INT-AUT-141`）および孤立セッション自動回収（`INT-AUT-142`）の内部I/F仕様を追加（Approved） |
 
 # 2 内部インターフェース
 
@@ -5651,3 +5652,54 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | 未知タブ名指定時 | `ERR-VAL-006` |
+
+## 2.217 INT-AUT-141 isPidAlive
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | Windows（Win32 API）およびPOSIX（`os.kill(pid, 0)`）の両環境で、指定PIDのOSプロセスが生存しているか判定する |
+| 提供元 | `MOD-AUT-002` (`scripts/sandbox_monitor.py`) |
+| 利用元 | `MOD-AUT-001`, `MOD-AUT-002` |
+
+### 2.217.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-141-IN01` | pidパラメータ | 生存確認対象のプロセスID（整数または不正値入力） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.217.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-141-OUT01` | 生存判定結果 | 生存中の場合 `True`、終了済み・未存在・不正PIDの場合 `False` | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.217.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| OSプロセス照会エラーまたは不正値（`bool`・非整数・`0` 以下）入力時 | なし（`False` 返却） |
+
+## 2.218 INT-AUT-142 recoverStaleActiveSessions
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `active_sessions` の終了済みPID・不正PIDの孤立セッションを除去し、紐づく `in_progress_issues` 解放・監査イベント追記・リアルタイムログ出力・原子的保存を行う |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.218.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-142-IN01` | stateパラメータ | デーモン状態辞書（`active_sessions`, `in_progress_issues`, `sandbox_events` を含む） | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+| `INT-AUT-142-IN02` | 回収制御オプション | `state_json_path`, `trigger`（`startup`/`cycle_start`）, `now_jst`, `pid_alive_fn`, `verbose`, `cycle_number`, `max_audit_events`, `default_repo_id` | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.218.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-142-OUT01` | 孤立セッション回収結果辞書 | `recovered_sessions`, `released_issues`, `recovered_count`, `state` を含む辞書 | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+
+### 2.218.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 状態ファイル原子的保存失敗時 | `ERR-SYS-001` |

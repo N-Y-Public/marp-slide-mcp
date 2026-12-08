@@ -17,8 +17,6 @@
 # ---------------------------------------------------------------------------
 # 最大200行のリングバッファ管理用dequeをインポートします
 from collections import deque
-# Windows環境でのプロセス生存・終了制御用ctypesをインポートします
-import ctypes
 # 日時およびタイムゾーン計算用モジュールをインポートします
 from datetime import datetime, timedelta, timezone
 # JSON入出力モジュールをインポートします
@@ -62,6 +60,8 @@ from sandbox_monitor import (  # noqa: E402
     _atomic_write_json,
     # 実行環境区分判定関数です
     classify_execution_environment,
+    # Windows/POSIX両対応の共通PID生存確認関数です
+    is_pid_alive,
     # 機密情報マスク関数です
     mask_sensitive_text,
     # 共通設定パス安全解決関数です
@@ -132,48 +132,8 @@ class _DaemonProcessRegistry:
 
     # 指定PIDのOSプロセスが生存しているか判定するメソッドです
     def is_pid_alive(self, pid: int) -> bool:
-        # 1未満のPIDは生存していないものとして扱います
-        if pid <= 0:
-            # Falseを返却します
-            return False
-        # Windows環境ではWin32 APIで終了コードを安全に確認します
-        if os.name == "nt":
-            # 読み取り専用のプロセス情報照会権限フラグです
-            access_flag = 0x1000
-            # プロセスハンドルを取得します
-            handle = ctypes.windll.kernel32.OpenProcess(access_flag, False, int(pid))
-            # ハンドル取得失敗時はプロセス不在とみなします
-            if not handle:
-                # Falseを返却します
-                return False
-            # ハンドルを確実に解放するためtryブロックで囲みます
-            try:
-                # 終了コード格納用DWORD変数を初期化します
-                exit_code = ctypes.c_ulong()
-                # 終了コード取得に失敗した場合はFalseを返却します
-                if not ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
-                    # Falseを返却します
-                    return False
-                # STILL_ACTIVE (259) の場合のみ生存中と判定します
-                return int(exit_code.value) == 259
-            finally:
-                # 開いたカーネルハンドルを閉じます
-                ctypes.windll.kernel32.CloseHandle(handle)
-        # POSIX環境ではシグナル0送信でプロセス生存を確認します
-        try:
-            # シグナル0で存在チェックを行います
-            os.kill(int(pid), 0)
-            # 例外が出なければ生存中と判定します
-            return True
-        except ProcessLookupError:
-            # プロセスが存在しない場合はFalseを返却します
-            return False
-        except PermissionError:
-            # 別ユーザー権限等で存在する場合はTrueを返却します
-            return True
-        except OSError:
-            # その他のOSエラー時は不在扱いとします
-            return False
+        # 共通下層モジュールのWindows/POSIX両対応生存確認関数へ委譲します
+        return is_pid_alive(pid)
 
     # PIDロックファイルを安全に読み込むメソッドです
     def read_pid_lock(self, lock_path: Path) -> Optional[Dict[str, Any]]:
