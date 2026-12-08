@@ -377,8 +377,26 @@ function buildMinimalCardHtml(card) {
   const ledClass = getStatusLedClass(card.stage_status);
   // リポジトリ短縮名（repo名部分）を抽出します
   const repoShort = String(card.repo_id || "").split("/").pop() || "repo";
-  // 経過時間文字列を整形します
-  const elapsedText = card.elapsed_seconds > 0 ? formatDuration(card.elapsed_seconds) : (card.pr_number ? `PR #${card.pr_number}` : "待機中");
+  // 関連PR番号の表示文字列をあらかじめ組み立てます
+  const prBadgeText = card.pr_number
+    ? (card.pr_state === "merged" ? `PR #${card.pr_number} (merged)` : `PR #${card.pr_number}`)
+    : "";
+  // 右上ステータス表示文字列を工程種別に応じて決定します
+  let elapsedText = "待機中";
+  // 完了済みステージの場合は過去の経過秒数よりPR情報または完了表記を優先します
+  if (card.current_stage === "completed") {
+    // PR番号が紐付く場合はPRバッジ、無い場合は完了を表示します
+    elapsedText = prBadgeText || "完了";
+  } else if (card.current_stage === "dod_pr") {
+    // PR準備済みステージではPRバッジ、無ければ経過時間またはPR準備済を表示します
+    elapsedText = prBadgeText || (card.elapsed_seconds > 0 ? formatDuration(card.elapsed_seconds) : "PR準備済");
+  } else if (card.elapsed_seconds > 0) {
+    // 進行中・審査中ステージでは経過時間を表示します
+    elapsedText = formatDuration(card.elapsed_seconds);
+  } else if (prBadgeText) {
+    // 経過時間が0でもPRが紐付いている場合はPR表記を表示します
+    elapsedText = prBadgeText;
+  }
   // 思考レベルが既定以外の場合はモデル名へ括弧書きで付記します
   const thinkingBadge = card.thinking_level && card.thinking_level !== "default" ? String(card.thinking_level) : "";
   // モデル名表示文字列を組み立てます

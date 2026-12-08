@@ -2,7 +2,7 @@
 id: DOC-RTM-001
 title: 要件追跡マトリクス
 doc_type: traceability
-version: 1.24.0
+version: 1.25.0
 status: Approved
 date: 2026-12-09
 author: N-Y-Public
@@ -54,6 +54,7 @@ tags:
 | 1.22.0 | 2026-12-08 | PBI-046 | 24H365D運用監視GUI生データリアルタイム監視・真実性検証画面（PBI-046, REQ-FNC-016, FNC-016, EXT-AUT-006, SCR-013, PRG-AUT-009, FN-AUT-123〜140, TEST-UT-023, TEST-IT-019, TEST-ST-031）の追跡行追加 |
 | 1.23.0 | 2026-12-08 | PBI-047 | 複数Worktree環境でのDocker Compose既定アドレスプール枯渇防止・`network_mode: bridge`統一・`prune-networks`整理補助（PBI-047, MOD-INF-001, TEST-UT-024, TEST-IT-020, TEST-ST-032）の追跡行追加 |
 | 1.24.0 | 2026-12-09 | PBI-048 | デーモン起動時・サイクル開始時の終了済みPID孤立セッション・in_progress_issues自動回収（PBI-048, FN-AUT-141/142, INT-AUT-141/142, TEST-UT-025, TEST-IT-021, TEST-ST-033）の追跡行追加 |
+| 1.25.0 | 2026-12-09 | PBI-049 | 監視GUIカンバン「完了・PR」レーンのGitHub Closed Issue・関連Open/Merged PR基準統一およびフロント完了表記整合（PBI-049, FN-AUT-143/144, INT-AUT-143/144, TEST-UT-026, TEST-IT-022, TEST-ST-034）の追跡行追加 |
 
 # 2 追跡表
 
@@ -163,16 +164,17 @@ tags:
 | [[PBI-047_fix_docker_compose_network_pool_exhaustion\|PBI-047]] | [[01_requirements_specification#4.6 REQ-NFR-006 システム環境・互換性\|REQ-NFR-006]] | [[02_functional_specification#2.8 FNC-008 GitHub MCP連携・PAT分離機能\|FNC-008]] | [[03_external_interface_specification#2.8 EXT-MCP-008 github_pre_execution_identity_gate\|EXT-MCP-008]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.5 MOD-INF-001 GitHub MCP連携インフラ\|MOD-INF-001]] | [[03_program_specification#2.6 PRG-DOC-001 設計図書構文検査器\|PRG-DOC-001]] | [[03_program_specification#2.6.17 FN-DOC-016 verifyAntigravityConfigs\|FN-DOC-016]] | [[01_test_specification#2.3 総合テスト\|TEST-ST-032]] | [[02_test_report#3.1 結果表\|TRS-ST-032-R01]] |
 | [[PBI-048_fix_stale_daemon_sessions_recovery\|PBI-048]] | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013]]<br>[[01_requirements_specification#4.1 REQ-NFR-001 可用性・信頼性\|REQ-NFR-001]] | [[02_functional_specification#2.13 FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン機能\|FNC-013]] | [[03_external_interface_specification#2.13 EXT-CLI-005 autonomous_daemon\|EXT-CLI-005]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | [[03_program_specification#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン\|PRG-AUT-003]] | [[03_program_specification#2.9.3 FN-AUT-007 runMasterOrchestratorDaemon\|FN-AUT-007]]<br>[[03_program_specification#2.9.23 FN-AUT-039 executeMasterDaemonCycle\|FN-AUT-039]]<br>[[03_program_specification#2.9.34 FN-AUT-142 recoverStaleActiveSessions\|FN-AUT-142]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-025]]<br>[[01_test_specification#2.2 結合テスト\|TEST-IT-021]]<br>[[01_test_specification#2.3 総合テスト\|TEST-ST-033]] | [[02_test_report#3.1 結果表\|TRS-UT-025-R01]]<br>[[02_test_report#3.1 結果表\|TRS-IT-021-R01]]<br>[[02_test_report#3.1 結果表\|TRS-ST-033-R01]] |
 | [[PBI-048_fix_stale_daemon_sessions_recovery\|PBI-048]] | [[01_requirements_specification#3.15 REQ-FNC-015 監視GUIデスクトップアプリ風ワンクリック起動およびGUIからのデーモン起動・終了制御機能\|REQ-FNC-015]]<br>[[01_requirements_specification#4.1 REQ-NFR-001 可用性・信頼性\|REQ-NFR-001]] | [[02_functional_specification#2.15 FNC-015 監視GUIデスクトップワンクリック起動およびデーモン起動・終了制御機能\|FNC-015]] | [[03_external_interface_specification#2.20 EXT-AUT-005 daemon_lifecycle_control_api\|EXT-AUT-005]] | [[07_screen_specification#3.12 SCR-012 デーモン起動前プリフライト確認・制御・リアルタイムログドロワー\|SCR-012]] | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | [[03_program_specification#2.11 PRG-AUT-005 エージェント実行環境・脱獄境界監視モジュール\|PRG-AUT-005]]<br>[[03_program_specification#2.13 PRG-AUT-007 デーモンプロセスライフサイクル管理モジュール\|PRG-AUT-007]] | [[03_program_specification#2.11.9 FN-AUT-141 isPidAlive\|FN-AUT-141]]<br>[[03_program_specification#2.13.3 FN-AUT-089 getDaemonRuntimeStatus\|FN-AUT-089]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-025]]<br>[[01_test_specification#2.3 総合テスト\|TEST-ST-033]] | [[02_test_report#3.1 結果表\|TRS-UT-025-R01]]<br>[[02_test_report#3.1 結果表\|TRS-ST-033-R01]] |
+| [[PBI-049_fix_kanban_done_lane_github_closed_issues\|PBI-049]] | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014]]<br>[[01_requirements_specification#4.9 REQ-NFR-009 GUI運用監視セキュリティ・隔離境界統制・商用OSS適合性\|REQ-NFR-009]] | [[02_functional_specification#2.14 FNC-014 24H365D自律開発運用GUI監視・レポート返答・環境隔離監視機能\|FNC-014]] | [[03_external_interface_specification#2.15 EXT-AUT-001 get_ops_overview_api\|EXT-AUT-001]]<br>[[03_external_interface_specification#2.18 EXT-AUT-004 realtime_events_and_config_api\|EXT-AUT-004]] | [[07_screen_specification#3.8 SCR-008 フルHD常時監視コックピット（計器盤カンバン）\|SCR-008]] | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | [[03_program_specification#2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー\|PRG-AUT-004]]<br>[[03_program_specification#2.12 PRG-AUT-006 24H365D運用監視GUIフロントエンドSPA\|PRG-AUT-006]] | [[03_program_specification#2.10.1 FN-AUT-008 buildDashboardSnapshot\|FN-AUT-008]]<br>[[03_program_specification#2.10.3 FN-AUT-010 handleGuiHttpRequest\|FN-AUT-010]]<br>[[03_program_specification#2.10.5 FN-AUT-042 loadGuiConfig\|FN-AUT-042]]<br>[[03_program_specification#2.10.17 FN-AUT-054 createGuiHttpServer\|FN-AUT-054]]<br>[[03_program_specification#2.10.26 FN-AUT-134 getGithubApiTelemetrySnapshot\|FN-AUT-134]]<br>[[03_program_specification#2.10.27 FN-AUT-143 fetchClosedIssuesFromGithub\|FN-AUT-143]]<br>[[03_program_specification#2.10.28 FN-AUT-144 fetchClosedPullsFromGithub\|FN-AUT-144]]<br>[[03_program_specification#2.12.10 FN-AUT-072 buildMinimalCardHtml\|FN-AUT-072]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-026]]<br>[[01_test_specification#2.2 結合テスト\|TEST-IT-022]]<br>[[01_test_specification#2.3 総合テスト\|TEST-ST-034]] | [[02_test_report#3.1 結果表\|TRS-UT-026-R01]]<br>[[02_test_report#3.1 結果表\|TRS-IT-022-R01]]<br>[[02_test_report#3.1 結果表\|TRS-ST-034-R01]] |
 
 ## 2.2 集計
 | 追跡指標 | 対象総数 | 追跡完了数 | 断絶数 |
 | :--- | :--- | :--- | :--- |
-| PBI追跡 | 41 | 41 | 0 |
+| PBI追跡 | 42 | 42 | 0 |
 | 機能要件追跡 | 16 | 16 | 0 |
 | 非機能要件追跡 | 9 | 9 | 0 |
 | モジュール追跡 | 9 | 9 | 0 |
 | プログラム追跡 | 15 | 15 | 0 |
-| 関数追跡（順方向・逆方向） | 216 | 216 | 0 |
-| 内部I/F追跡（有効216件＋廃止1件） | 217 | 217 | 0 |
-| 実装関数逆方向追跡（タグ付与済宣言関数） | 206 | 206 | 0 |
-| テストケース追跡 | 79 | 79 | 0 |
+| 関数追跡（順方向・逆方向） | 218 | 218 | 0 |
+| 内部I/F追跡（有効218件＋廃止1件） | 219 | 219 | 0 |
+| 実装関数逆方向追跡（タグ付与済宣言関数） | 208 | 208 | 0 |
+| テストケース追跡 | 82 | 82 | 0 |

@@ -159,6 +159,7 @@ def load_gui_config(repo_root: Path) -> Dict[str, Any]:
         "token_env_var": "AUTONOMOUS_GUI_TOKEN",
         "sse_heartbeat_seconds": 15,
         "github_cache_ttl_seconds": 30,
+        "done_lane_max_items": 10,
     }
     # 設定ファイルの値で上書きします
     gui_cfg = dict(gui_defaults)
@@ -166,6 +167,13 @@ def load_gui_config(repo_root: Path) -> Dict[str, Any]:
     if isinstance(raw_cfg.get("gui_server"), dict):
         # gui_server設定を反映します
         gui_cfg.update(raw_cfg["gui_server"])
+    # 完了レーン最大表示件数を1〜50の範囲へ正規化します
+    try:
+        # 整数変換して上下限で丸めます
+        gui_cfg["done_lane_max_items"] = max(1, min(50, int(gui_cfg.get("done_lane_max_items", 10))))
+    except (TypeError, ValueError):
+        # 不正値時は既定値の10へフォールバックします
+        gui_cfg["done_lane_max_items"] = 10
 
     # repositories[] 配列を取得します（未定義時は既定単一リポジトリを自動補完し100%後方互換性を維持します）
     raw_repos = raw_cfg.get("repositories")
@@ -309,6 +317,225 @@ def fetch_open_pulls_from_github(
                 "number": pr_num,
                 "title": pr_title,
                 "state": "draft" if bool(item.get("draft", False)) else str(item.get("state", "open")),
+                "head_ref": head_ref,
+                "linked_issues": sorted(linked_nums),
+            }
+        )
+    # PR一覧を返却します
+    return pulls_list
+
+
+# @spec FN-AUT-143 INT-AUT-143 fetchClosedIssuesFromGithub
+# GitHub REST API からクローズ済みIssue一覧（PR要素除外・降順上位limit件）を取得する補助関数です
+def fetch_closed_issues_from_github(
+    repo_root: Path,
+    github_repo: Optional[str] = None,
+    limit: int = 10,
+    timeout_sec: float = 8.0,
+    urlopen_fn: Optional[Callable[..., Any]] = None,
+    raise_on_error: bool = False,
+) -> List[Dict[str, Any]]:
+    # 設定からリポジトリ名を解決します
+    cfg = load_gui_config(repo_root)
+    # 対象リポジトリIDを決定します
+    target_repo = str(github_repo or cfg.get("daemon", {}).get("github_repo", "N-Y-Public/marp-slide-mcp")).strip()
+    # リポジトリIDがowner/repo書式に適合し、かつ親ディレクトリ参照(..)を含まないか検証します
+    if not REPO_ID_RE.match(target_repo) or ".." in target_repo:
+        # 例外送出モード時は入力検証エラーを送出します
+        if raise_on_error:
+            # 入力検証エラーを送出します
+            raise ValueError(f"[ERR-VAL-006] 不正なGitHubリポジトリ識別子です: {target_repo}")
+        # 通常時は空配列を返却します
+        return []
+    # 上限件数を1〜50の範囲へ正規化します
+    try:
+        # 整数変換して上下限で丸めます
+        clamped_limit = max(1, min(50, int(limit)))
+    except (TypeError, ValueError):
+        # 不正値時は既定の10件とします
+        clamped_limit = 10
+
+    # GitHub Closed Issues API エンドポイントURLを構築します
+    api_url = f"https://api.github.com/repos/{target_repo}/issues?state=closed&sort=updated&direction=desc&per_page=100"
+    # リクエストヘッダ辞書を構築します
+    headers: Dict[str, str] = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "marp-slide-mcp-autonomous-gui",
+    }
+    # 利用可能な認証トークンを取得します
+    token = _resolve_github_token(repo_root)
+    # トークンが存在する場合のみ認証ヘッダを付与します
+    if token:
+        # Bearerトークンヘッダを設定します
+        headers["Authorization"] = f"Bearer {token}"
+
+    # HTTPリクエストオブジェクトを生成します
+    req = urllib.request.Request(api_url, headers=headers, method="GET")
+    # 使用するurlopen関数を決定します
+    opener = urlopen_fn or urllib.request.urlopen
+    # 通信失敗時はraise_on_errorに応じて例外送出または空配列返却を行います
+    try:
+        # APIレスポンスを取得してパースします
+        with opener(req, timeout=timeout_sec) as resp:
+            # JSON配列へデコードします
+            raw_items = json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        # キャッシュ呼出時は上位へ例外伝播して空配列キャッシュ汚染を防ぎます
+        if raise_on_error:
+            # 元の例外を再送出します
+            raise
+        # 直接呼出時はオフライン安全値として空配列を返却します
+        return []
+
+    # 応答が配列でない場合のエラー処理を実行します
+    if not isinstance(raw_items, list):
+        # キャッシュ呼出時は形式異常として例外送出します
+        if raise_on_error:
+            # 形式エラーを送出します
+            raise ValueError("[ERR-SYS-999] GitHub Closed Issues APIの応答形式が配列ではありません。")
+        # 直接呼出時は空配列を返却します
+        return []
+
+    # 抽出した純粋なClosed Issue一覧を構築します
+    closed_list: List[Dict[str, Any]] = []
+    # 取得した各要素を走査します
+    for item in raw_items:
+        # 辞書型でない要素はスキップします
+        if not isinstance(item, dict):
+            # 次の要素へ進みます
+            continue
+        # GitHub Issues API に混在するPull Request要素は除外します
+        if "pull_request" in item:
+            # PR要素をスキップします
+            continue
+        # Issue番号が含まれない場合はスキップします
+        if "number" not in item:
+            # 次の要素へ進みます
+            continue
+        # ラベル配列を取得します
+        raw_labels = item.get("labels", [])
+        # リストでない場合は空リストに正規化します
+        if not isinstance(raw_labels, list):
+            # 空リストとします
+            raw_labels = []
+        # ラベル名文字列の配列へ変換します
+        label_names: List[str] = [
+            # 辞書形式ならname属性、文字列ならそのまま取得します
+            str(lbl.get("name", "")) if isinstance(lbl, dict) else str(lbl)
+            for lbl in raw_labels
+        ]
+        # 正規化したClosed Issue辞書を追加します
+        closed_list.append(
+            {
+                "number": int(item["number"]),
+                "title": str(item.get("title", "")),
+                "state": "closed",
+                "labels": label_names,
+                "closed_at": str(item.get("closed_at") or ""),
+                "updated_at": str(item.get("updated_at") or ""),
+            }
+        )
+    # クローズ日時・更新日時・Issue番号の降順で整列します
+    closed_list.sort(
+        key=lambda it: (str(it.get("closed_at") or ""), str(it.get("updated_at") or ""), int(it["number"])),
+        reverse=True,
+    )
+    # 上限件数以内へ切り詰めて返却します
+    return closed_list[:clamped_limit]
+
+
+# @spec FN-AUT-144 INT-AUT-144 fetchClosedPullsFromGithub
+# GitHub REST API からクローズ済みPull Request一覧（merged/closed区分・関連Issue番号付き）を取得する補助関数です
+def fetch_closed_pulls_from_github(
+    repo_root: Path,
+    github_repo: Optional[str] = None,
+    timeout_sec: float = 8.0,
+    urlopen_fn: Optional[Callable[..., Any]] = None,
+    raise_on_error: bool = False,
+) -> List[Dict[str, Any]]:
+    # 設定からリポジトリ名を解決します
+    cfg = load_gui_config(repo_root)
+    # 対象リポジトリIDを決定します
+    target_repo = str(github_repo or cfg.get("daemon", {}).get("github_repo", "N-Y-Public/marp-slide-mcp")).strip()
+    # リポジトリIDがowner/repo書式に適合し、かつ親ディレクトリ参照(..)を含まないか検証します
+    if not REPO_ID_RE.match(target_repo) or ".." in target_repo:
+        # 例外送出モード時は入力検証エラーを送出します
+        if raise_on_error:
+            # 入力検証エラーを送出します
+            raise ValueError(f"[ERR-VAL-006] 不正なGitHubリポジトリ識別子です: {target_repo}")
+        # 通常時は空配列を返却します
+        return []
+
+    # GitHub Closed Pulls API エンドポイントURLを構築します
+    api_url = f"https://api.github.com/repos/{target_repo}/pulls?state=closed&sort=updated&direction=desc&per_page=100"
+    # リクエストヘッダ辞書を構築します
+    headers: Dict[str, str] = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "marp-slide-mcp-autonomous-gui",
+    }
+    # 利用可能な認証トークンを取得します
+    token = _resolve_github_token(repo_root)
+    # トークンが存在する場合のみ認証ヘッダを付与します
+    if token:
+        # Bearerトークンヘッダを設定します
+        headers["Authorization"] = f"Bearer {token}"
+
+    # HTTPリクエストオブジェクトを生成します
+    req = urllib.request.Request(api_url, headers=headers, method="GET")
+    # 使用するurlopen関数を決定します
+    opener = urlopen_fn or urllib.request.urlopen
+    # 通信失敗時はraise_on_errorに応じて例外送出または空配列返却を行います
+    try:
+        # APIレスポンスを取得してパースします
+        with opener(req, timeout=timeout_sec) as resp:
+            # JSON配列へデコードします
+            raw_items = json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        # キャッシュ呼出時は上位へ例外伝播して空配列キャッシュ汚染を防ぎます
+        if raise_on_error:
+            # 元の例外を再送出します
+            raise
+        # 直接呼出時はオフライン安全値として空配列を返却します
+        return []
+
+    # 応答が配列でない場合のエラー処理を実行します
+    if not isinstance(raw_items, list):
+        # キャッシュ呼出時は形式異常として例外送出します
+        if raise_on_error:
+            # 形式エラーを送出します
+            raise ValueError("[ERR-SYS-999] GitHub Closed Pulls APIの応答形式が配列ではありません。")
+        # 直接呼出時は空配列を返却します
+        return []
+
+    # 抽出したClosed/Merged PR要約一覧を構築します
+    pulls_list: List[Dict[str, Any]] = []
+    # 各PR要素を走査します
+    for item in raw_items:
+        # 辞書型のみを処理します
+        if not isinstance(item, dict) or "number" not in item:
+            # スキップします
+            continue
+        # PR番号を取得します
+        pr_num = int(item["number"])
+        # タイトルを取得します
+        pr_title = str(item.get("title", ""))
+        # 本文を取得します
+        pr_body = str(item.get("body") or "")
+        # ブランチ名を取得します
+        head_ref = str((item.get("head") or {}).get("ref", ""))
+        # タイトル・本文・ブランチ名から関連Issue番号を推定抽出します
+        linked_nums = {
+            int(m)
+            for m in re.findall(r"(?:closes|fixes|resolves|issue[-_\s#]*|#)(\d+)", f"{pr_title} {pr_body} {head_ref}", flags=re.IGNORECASE)
+        }
+        # merged_at の有無で merged / closed を判定します
+        pr_state = "merged" if bool(item.get("merged_at")) else "closed"
+        # PR要約エントリを追加します
+        pulls_list.append(
+            {
+                "number": pr_num,
+                "title": pr_title,
+                "state": pr_state,
                 "head_ref": head_ref,
                 "linked_issues": sorted(linked_nums),
             }
@@ -1068,6 +1295,8 @@ def build_dashboard_snapshot(
     now_jst: Optional[datetime] = None,
     github_issues_fetcher: Optional[Callable[[str], List[Dict[str, Any]]]] = None,
     github_prs_fetcher: Optional[Callable[[str], List[Dict[str, Any]]]] = None,
+    github_closed_issues_fetcher: Optional[Callable[[str], List[Dict[str, Any]]]] = None,
+    github_closed_pulls_fetcher: Optional[Callable[[str], List[Dict[str, Any]]]] = None,
 ) -> Dict[str, Any]:
     # 基準となるJST現在時刻を決定します
     current_dt = now_jst or datetime.now(JST)
@@ -1079,6 +1308,8 @@ def build_dashboard_snapshot(
     sandbox_policy = cfg["sandbox_monitor"]
     # GitHubキャッシュ有効期限秒数を取得します
     ttl_sec = int(gui_cfg.get("github_cache_ttl_seconds", 30))
+    # 完了レーンの最大表示件数を取得します
+    done_lane_max = max(1, min(50, int(gui_cfg.get("done_lane_max_items", 10))))
     # 登録済み全リポジトリ配列を取得します
     repo_entries: List[Dict[str, Any]] = cfg["repositories"]
     # GUI管理下の実デーモン稼働状態を事前取得します
@@ -1215,14 +1446,128 @@ def build_dashboard_snapshot(
             # 取得無効時は空リストとします
             gh_pulls = []
 
-        # Issue番号別の関連PRマップを構築します
-        pr_by_issue: Dict[int, Dict[str, Any]] = {}
+        # GitHub Closed Issue一覧を取得します（オンライン取得成功時のみ一次ソース採用）
+        gh_closed_issues: List[Dict[str, Any]] = []
+        # オンラインClosed Issue取得成功フラグを初期化します
+        closed_issues_online = False
+        # Closed Issue取得は独立した例外境界で安全実行します
+        try:
+            # テスト用カスタムClosed Issueフェッチャーが注入されている場合
+            if github_closed_issues_fetcher is not None:
+                # 注入関数を呼び出して応答を取得します
+                fetched_closed = github_closed_issues_fetcher(repo_id)
+                # 有効なリストが返却された場合のみオンライン取得成功とします
+                if isinstance(fetched_closed, list):
+                    # オンライン取得成功フラグを立てます
+                    closed_issues_online = True
+                    # PR要素を除外して正規化したClosed Issue一覧を構築します
+                    norm_closed: List[Dict[str, Any]] = []
+                    # 取得要素を順次検査します
+                    for item in fetched_closed:
+                        # 辞書型かつPRでなくIssue番号を持つ要素のみ採用します
+                        if not isinstance(item, dict) or "pull_request" in item or "number" not in item:
+                            # スキップします
+                            continue
+                        # ラベル配列を取得します
+                        raw_lbls = item.get("labels", [])
+                        # リストでない場合は空リストとします
+                        if not isinstance(raw_lbls, list):
+                            # 空リストとします
+                            raw_lbls = []
+                        # ラベル名配列へ変換します
+                        lbl_list = [str(l.get("name", "")) if isinstance(l, dict) else str(l) for l in raw_lbls]
+                        # 正規化済み辞書を追加します
+                        norm_closed.append(
+                            {
+                                "number": int(item["number"]),
+                                "title": str(item.get("title", "")),
+                                "state": "closed",
+                                "labels": lbl_list,
+                                "closed_at": str(item.get("closed_at") or ""),
+                                "updated_at": str(item.get("updated_at") or ""),
+                            }
+                        )
+                    # クローズ日時・更新日時・番号の降順で上位件数へ絞り込みます
+                    norm_closed.sort(
+                        key=lambda it: (str(it.get("closed_at") or ""), str(it.get("updated_at") or ""), int(it["number"])),
+                        reverse=True,
+                    )
+                    # 上限件数以内に設定します
+                    gh_closed_issues = norm_closed[:done_lane_max]
+            elif fetch_github and enabled and github_issues_fetcher is None:
+                # TTLキャッシュ付きでGitHub REST APIからClosed Issueを取得します（失敗時は例外送出）
+                gh_closed_issues = _get_cached_github_items(
+                    kind="closed_issues",
+                    repo_root=repo_root,
+                    repo_id=repo_id,
+                    ttl_seconds=ttl_sec,
+                    fetcher_fn=lambda rid=repo_id, lim=done_lane_max: fetch_closed_issues_from_github(
+                        repo_root=repo_root,
+                        github_repo=rid,
+                        limit=lim,
+                        raise_on_error=True,
+                    ),
+                )
+                # オンライン取得成功フラグを立てます
+                closed_issues_online = True
+        except Exception:
+            # 通信失敗時はローカルcompleted_issuesへ安全フォールバックします
+            closed_issues_online = False
+            # 空リストへ初期化します
+            gh_closed_issues = []
+
+        # GitHub Closed/Merged PR一覧を独立した例外境界で取得します（失敗時もClosed Issue表示を維持します）
+        gh_closed_pulls: List[Dict[str, Any]] = []
+        # Closed PR取得エラーがClosed Issue表示を止めないよう個別に捕捉します
+        try:
+            # テスト用カスタムClosed PRフェッチャーが注入されている場合
+            if github_closed_pulls_fetcher is not None:
+                # 注入関数を呼び出して応答を取得します
+                fetched_cp = github_closed_pulls_fetcher(repo_id)
+                # 有効なリストであれば正規化して保持します
+                if isinstance(fetched_cp, list):
+                    # 番号を持つ辞書要素のみ抽出します
+                    gh_closed_pulls = [dict(x) for x in fetched_cp if isinstance(x, dict) and "number" in x]
+            elif fetch_github and enabled and github_prs_fetcher is None and github_issues_fetcher is None:
+                # TTLキャッシュ付きでGitHub REST APIからClosed/Merged PRを取得します
+                gh_closed_pulls = _get_cached_github_items(
+                    kind="closed_pulls",
+                    repo_root=repo_root,
+                    repo_id=repo_id,
+                    ttl_seconds=ttl_sec,
+                    fetcher_fn=lambda rid=repo_id: fetch_closed_pulls_from_github(
+                        repo_root=repo_root,
+                        github_repo=rid,
+                        raise_on_error=True,
+                    ),
+                )
+        except Exception:
+            # Closed PR取得失敗時は空配列としてClosed Issue表示を継続します
+            gh_closed_pulls = []
+
+        # Issue番号別のOpen/Draft PRマップを構築します
+        open_pr_by_issue: Dict[int, Dict[str, Any]] = {}
         # 各Open PRを走査します
         for pr_obj in gh_pulls:
             # 関連Issue番号ごとにマップへ格納します
             for linked_no in pr_obj.get("linked_issues", []):
-                # 最初のPRを紐付けます
-                pr_by_issue.setdefault(int(linked_no), pr_obj)
+                # 最初のOpen PRを紐付けます
+                open_pr_by_issue.setdefault(int(linked_no), pr_obj)
+
+        # Issue番号別のClosed/Merged PRマップをmerged優先・新しいPR番号優先で構築します
+        closed_pr_by_issue: Dict[int, Dict[str, Any]] = {}
+        # merged優先およびPR番号降順で並べ替えます
+        sorted_closed_pulls = sorted(
+            gh_closed_pulls,
+            key=lambda p: (1 if str(p.get("state", "")).lower() == "merged" else 0, int(p.get("number", 0))),
+            reverse=True,
+        )
+        # 各Closed/Merged PRを走査します
+        for cpr_obj in sorted_closed_pulls:
+            # 関連Issue番号ごとに最優先PRを紐付けます
+            for linked_no in cpr_obj.get("linked_issues", []):
+                # 既に上位PRが紐付いていなければ登録します
+                closed_pr_by_issue.setdefault(int(linked_no), cpr_obj)
 
         # 状態管理内の完了・進行・保留Issue集合を取得します
         completed_set = {int(x) for x in repo_state.get("completed_issues", [])}
@@ -1248,23 +1593,57 @@ def build_dashboard_snapshot(
             # 評価済みセッション一覧を追加します
             env_statuses.extend(repo_env_statuses)
 
-        # Open Issue と状態ファイルのみに存在するIssue番号の和集合を組み立てます
+        # Open Issue・Closed Issue・状態ファイル由来Issueの統合マップを組み立てます
         issues_map: Dict[int, Dict[str, Any]] = {}
+        # Open Issue番号集合を記録します（再オープンIssueはOpen側を優先するため）
+        open_issue_nums: Set[int] = set()
         # GitHubから取得したOpen Issueを格納します
         for gh_it in gh_issues:
+            # Issue番号を整数で取得します
+            op_no = int(gh_it["number"])
+            # Open集合へ追加します
+            open_issue_nums.add(op_no)
             # 番号をキーに格納します
-            issues_map[int(gh_it["number"])] = dict(gh_it)
-        # 進行中・保留・直近完了（Open PR紐付または最新3件）もカードへ補完します
-        recent_completed = sorted(completed_set)[-3:] if completed_set else []
-        # 状態由来Issue番号を走査します
-        for st_no in sorted(in_progress_set | escalated_set | set(recent_completed) | set(active_by_issue.keys())):
+            issues_map[op_no] = dict(gh_it)
+
+        # オンライン取得されたGitHub Closed Issue番号集合を初期化します
+        closed_issue_nums: Set[int] = set()
+        # オンライン時はGitHub Closed Issueを完了カードの一次ソースとして格納します
+        if closed_issues_online:
+            # 各Closed Issueを走査します
+            for cl_it in gh_closed_issues:
+                # Issue番号を整数で取得します
+                cl_no = int(cl_it["number"])
+                # Open Issue側と重複する再オープン済みIssueはOpen側を優先します
+                if cl_no not in open_issue_nums:
+                    # オンラインClosed集合へ登録します
+                    closed_issue_nums.add(cl_no)
+                    # 実タイトル・実ラベル付きで格納します
+                    issues_map[cl_no] = dict(cl_it)
+        else:
+            # オフライン・通信障害時はローカルcompleted_issues（直近最大done_lane_max件）へ安全フォールバックします
+            recent_completed = sorted(completed_set)[-done_lane_max:] if completed_set else []
+            # ローカル完了済みIssueを走査します
+            for st_no in recent_completed:
+                # GitHub一覧に無い場合のみローカル補完オブジェクトを追加します
+                if st_no not in issues_map:
+                    # ローカル状態ベースの基本Issue情報を作成します
+                    issues_map[st_no] = {
+                        "number": st_no,
+                        "title": f"Issue #{st_no}",
+                        "state": "closed",
+                        "labels": [],
+                    }
+
+        # 進行中・保留・稼働中セッションの未登録Issueをローカル状態から補完します
+        for st_no in sorted(in_progress_set | escalated_set | set(active_by_issue.keys())):
             # GitHub一覧に無い場合のみローカル補完オブジェクトを追加します
             if st_no not in issues_map:
                 # ローカル状態ベースの基本Issue情報を作成します
                 issues_map[st_no] = {
                     "number": st_no,
                     "title": f"Issue #{st_no}",
-                    "state": "closed" if st_no in completed_set else "open",
+                    "state": "open",
                     "labels": [],
                 }
 
@@ -1281,8 +1660,20 @@ def build_dashboard_snapshot(
             # 正常状態とします
             repo_health = "OK"
 
-        # フィルタ対象であればリポジトリ単位KPIを加算しカードを生成します
-        repo_open_count = len([it for it in gh_issues]) if gh_issues else len([no for no in issues_map if no not in completed_set])
+        # フィルタ対象であればリポジトリ単位KPIを加算しカードを生成します（Closed IssueはOpen計上から除外します）
+        repo_open_count = (
+            len(gh_issues)
+            if gh_issues
+            else len(
+                [
+                    no
+                    for no, it in issues_map.items()
+                    if str(it.get("state", "open")).lower() != "closed"
+                    and no not in closed_issue_nums
+                    and (closed_issues_online or no not in completed_set)
+                ]
+            )
+        )
         # リポジトリ要約オブジェクトを構築します
         repo_summaries.append(
             {
@@ -1316,12 +1707,23 @@ def build_dashboard_snapshot(
         # Open PR数を加算します
         open_prs_total += len(gh_pulls)
 
+        # 当該リポジトリのIssueカード一時配列を初期化します
+        repo_cards: List[Dict[str, Any]] = []
         # 当該リポジトリの各Issueについてカンバンカードを構築します
         for issue_no in sorted(issues_map.keys()):
             # Issue基本情報を取得します
             issue_obj = issues_map[issue_no]
-            # 紐付くPR情報を取得します
-            linked_pr = pr_by_issue.get(issue_no)
+            # GitHub確認済みClosed Issueか判定します
+            is_github_closed = closed_issues_online and (issue_no in closed_issue_nums)
+            # オフラインフォールバック時のローカル完了済みIssueか判定します
+            is_offline_completed = (not closed_issues_online) and (issue_no in completed_set)
+            # 完了IssueにはOpen優先→Closed/Merged PR、Open IssueにはOpen/Draft PRのみを紐付けます
+            if is_github_closed or is_offline_completed:
+                # Open PRを優先し無ければClosed/Merged PRを参照します
+                linked_pr = open_pr_by_issue.get(issue_no) or closed_pr_by_issue.get(issue_no)
+            else:
+                # Open Issueへ過去Closed PRが誤って紐付くのを防ぎます
+                linked_pr = open_pr_by_issue.get(issue_no)
             # 履歴エントリ一覧を取得します
             hist_list = history_by_issue.get(issue_no, [])
             # 最新履歴エントリを取得します
@@ -1329,14 +1731,19 @@ def build_dashboard_snapshot(
             # 稼働中セッションエントリを取得します
             active_sess = active_by_issue.get(issue_no)
 
-            # 現在工程とステータスを決定します
-            if issue_no in escalated_set:
+            # 現在工程とステータスを決定します（GitHub確認済みClosed Issueは過去escalated/pr_draftより優先してcompletedとします）
+            if is_github_closed:
+                # GitHub上Closed確定のため常にcompleted/passed（100%）とします
+                curr_stage = "completed"
+                # ステータスをpassedに設定します
+                stage_status = "passed"
+            elif issue_no in escalated_set:
                 # 保留・隔離状態です
                 curr_stage = "escalated"
                 # ステータスをescalatedに設定します
                 stage_status = "escalated"
-            elif issue_no in completed_set:
-                # PRまたは完了状態です
+            elif is_offline_completed:
+                # オフラインフォールバック時のPRまたは完了状態です
                 curr_stage = "dod_pr" if (linked_pr or issue_no in pr_draft_issues) else "completed"
                 # ステータスをpassedに設定します
                 stage_status = "passed"
@@ -1351,7 +1758,7 @@ def build_dashboard_snapshot(
                 # ステータスをreviewingまたはrunningに設定します
                 stage_status = "reviewing" if curr_stage == "review_gate" else "running"
             elif linked_pr or issue_no in pr_draft_issues:
-                # 関連PRが存在する場合はPR段階とします
+                # 関連Open PRまたはドラフトが存在する場合はPR段階とします
                 curr_stage = "dod_pr"
                 # ステータスをpassedに設定します
                 stage_status = "passed"
@@ -1365,8 +1772,16 @@ def build_dashboard_snapshot(
             kanban_col, progress_pct = _map_stage_to_kanban(curr_stage, stage_status)
             # PR番号とPR状態を決定します
             pr_number = int(linked_pr["number"]) if linked_pr else None
-            # PR状態を決定します
-            pr_state = str(linked_pr["state"]) if linked_pr else ("draft" if issue_no in pr_draft_issues else "none")
+            # PR状態を決定します（GitHub確認済みClosed Issueではローカルpr_drafts残留によるdraft誤補完を抑止します）
+            if linked_pr:
+                # 紐付け済みPRの実際状態を設定します
+                pr_state = str(linked_pr["state"])
+            elif is_github_closed:
+                # 実PR未紐付けのClosed Issueはnoneとします
+                pr_state = "none"
+            else:
+                # ローカルPRドラフトが存在する場合のみdraftとします
+                pr_state = "draft" if issue_no in pr_draft_issues else "none"
             # 担当ロール・プロバイダ・モデル・思考レベル・開始時刻・経過時間・環境区分を解決します
             src_meta = active_sess if active_sess is not None else latest_hist
             # 稼働中起動オプション辞書を取得します
@@ -1397,8 +1812,8 @@ def build_dashboard_snapshot(
             # 実行環境区分を取得します
             env_type = str(src_meta.get("env_type", repo_entry.get("env_policy", "local-vm")))
 
-            # Issueカード辞書を組み立てます
-            issue_cards.append(
+            # Issueカード辞書をリポジトリ内一時リストへ追加します
+            repo_cards.append(
                 {
                     "repo_id": repo_id,
                     "issue_number": issue_no,
@@ -1423,6 +1838,24 @@ def build_dashboard_snapshot(
                     },
                 }
             )
+
+        # 完了・PRレーン以外のカードを抽出します
+        non_done_cards = [c for c in repo_cards if c.get("kanban_column") != "done_pr"]
+        # 完了・PRレーンのOpen/Draft PRカード（dod_pr）を抽出します
+        dod_pr_cards = [c for c in repo_cards if c.get("kanban_column") == "done_pr" and c.get("current_stage") == "dod_pr"]
+        # 完了・PRレーンの完了済みカード（completed）を抽出します
+        completed_cards = [c for c in repo_cards if c.get("kanban_column") == "done_pr" and c.get("current_stage") != "dod_pr"]
+        # 完了済みカードはclosed_at・updated_at・issue_number降順で整列します
+        completed_cards.sort(
+            key=lambda c: (
+                str(issues_map.get(int(c["issue_number"]), {}).get("closed_at") or ""),
+                str(issues_map.get(int(c["issue_number"]), {}).get("updated_at") or ""),
+                int(c["issue_number"]),
+            ),
+            reverse=True,
+        )
+        # 整列済みカードを全体一覧へ追加します
+        issue_cards.extend(non_done_cards + dod_pr_cards + completed_cards)
 
     # 稼働中セッションが明示記録されていない場合もローカルホストコンテナ状態を代表表示します
     if not env_statuses:
@@ -2059,6 +2492,8 @@ def handle_gui_http_request(
     github_prs_fetcher: Optional[Callable[[str], List[Dict[str, Any]]]] = None,
     server_meta: Optional[Dict[str, Any]] = None,
     lifecycle_callbacks: Optional[Dict[str, Callable[[], None]]] = None,
+    github_closed_issues_fetcher: Optional[Callable[[str], List[Dict[str, Any]]]] = None,
+    github_closed_pulls_fetcher: Optional[Callable[[str], List[Dict[str, Any]]]] = None,
 ) -> Tuple[int, str, bytes, Dict[str, str]]:
     # 統合設定を読み込みます
     cfg = load_gui_config(repo_root)
@@ -2303,6 +2738,8 @@ def handle_gui_http_request(
                 now_jst=now_jst,
                 github_issues_fetcher=github_issues_fetcher,
                 github_prs_fetcher=github_prs_fetcher,
+                github_closed_issues_fetcher=github_closed_issues_fetcher,
+                github_closed_pulls_fetcher=github_closed_pulls_fetcher,
             )
             # 200 JSONレスポンスを返却します
             return _json_response(200, snapshot)
@@ -2625,6 +3062,8 @@ def create_gui_http_server(
     fetch_github: bool = True,
     github_issues_fetcher: Optional[Callable[[str], List[Dict[str, Any]]]] = None,
     github_prs_fetcher: Optional[Callable[[str], List[Dict[str, Any]]]] = None,
+    github_closed_issues_fetcher: Optional[Callable[[str], List[Dict[str, Any]]]] = None,
+    github_closed_pulls_fetcher: Optional[Callable[[str], List[Dict[str, Any]]]] = None,
 ) -> ThreadingHTTPServer:
     # 解決済みリポジトリルートを保持します
     resolved_root = repo_root.resolve()
@@ -2849,6 +3288,8 @@ def create_gui_http_server(
                         fetch_github=fetch_github,
                         github_issues_fetcher=github_issues_fetcher,
                         github_prs_fetcher=github_prs_fetcher,
+                        github_closed_issues_fetcher=github_closed_issues_fetcher,
+                        github_closed_pulls_fetcher=github_closed_pulls_fetcher,
                     )
                     # SSEフレーム文字列を構築します
                     frame = f"event: snapshot\ndata: {json.dumps(snap, ensure_ascii=False)}\n\n".encode("utf-8")
@@ -2887,6 +3328,8 @@ def create_gui_http_server(
                                 fetch_github=fetch_github,
                                 github_issues_fetcher=github_issues_fetcher,
                                 github_prs_fetcher=github_prs_fetcher,
+                                github_closed_issues_fetcher=github_closed_issues_fetcher,
+                                github_closed_pulls_fetcher=github_closed_pulls_fetcher,
                             )
                             # スナップショットイベントを送出します
                             self.wfile.write(f"event: snapshot\ndata: {json.dumps(snap, ensure_ascii=False)}\n\n".encode("utf-8"))
@@ -2922,6 +3365,8 @@ def create_gui_http_server(
                 github_prs_fetcher=github_prs_fetcher,
                 server_meta=startup_meta,
                 lifecycle_callbacks=lifecycle_map,
+                github_closed_issues_fetcher=github_closed_issues_fetcher,
+                github_closed_pulls_fetcher=github_closed_pulls_fetcher,
             )
             # ステータスコードを送信します
             self.send_response(status_code)

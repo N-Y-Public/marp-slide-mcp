@@ -2,7 +2,7 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.24.0
+version: 1.25.0
 status: Approved
 date: 2026-12-09
 author: N-Y-Public
@@ -56,6 +56,7 @@ tags:
 | 1.22.0 | 2026-12-07 | PBI-045 | FN-AUT-111の実体をPRG-AUT-005（scripts/sandbox_monitor.py）へ配置してPRG-AUT-003から再エクスポートし、PRG-AUT-002（FN-AUT-004）・PRG-AUT-003（FN-AUT-036/039）・PRG-AUT-004（FN-AUT-008〜010/048〜050/053/054/107）・PRG-AUT-007（FN-AUT-089〜091）の設定パス安全解決・出力先参照統一・正規化比較を更新（Approved） |
 | 1.23.0 | 2026-12-08 | PBI-046 | 生データリアルタイム監視・真実性検証コレクター（`PRG-AUT-009`, `FN-AUT-123`〜`FN-AUT-133`）、`PRG-AUT-004`（`FN-AUT-134`）、および `PRG-AUT-006`（`FN-AUT-135`〜`FN-AUT-140`）のプログラム仕様を追加（Approved） |
 | 1.24.0 | 2026-12-09 | PBI-048 | `PRG-AUT-005` へ `FN-AUT-141`（`isPidAlive`）、`PRG-AUT-003` へ `FN-AUT-142`（`recoverStaleActiveSessions`）を追加し、`FN-AUT-007`・`FN-AUT-039`・`FN-AUT-089` の連携仕様を更新（Approved） |
+| 1.25.0 | 2026-12-09 | PBI-049 | `PRG-AUT-004` へ `FN-AUT-143`（`fetchClosedIssuesFromGithub`）・`FN-AUT-144`（`fetchClosedPullsFromGithub`）を追加し、`FN-AUT-008`・`FN-AUT-010`・`FN-AUT-042`・`FN-AUT-054`・`PRG-AUT-006`（`FN-AUT-072`）の完了レーンGitHub基準統一および完了表記優先仕様を更新（Approved） |
 
 # 2 プログラム
 
@@ -3510,10 +3511,11 @@ tags:
 | `FN-AUT-008-OUT01` | 統合スナップショット辞書 | KPI、リポジトリ要約、Issue・PRパイプラインカード一覧、および環境健全性サマリー | 必須 | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012]] |
 
 #### 2.10.1.3 処理論理
-1. `autonomous_config.json` から `repositories[]`（未定義時は既定の単一リポジトリ `N-Y-Public/marp-slide-mcp` を自動補完）および `daemon` 設定を読み込む。`daemon.pr_drafts_dir` および各 `repositories[].state_file_path` は `resolveConfiguredRepoPath`（`FN-AUT-111`）で安全解決し、リポジトリ外脱出・絶対パス・NUL文字時は `ERR-VAL-006` で遮断する。
+1. `autonomous_config.json` から `repositories[]`（未定義時は既定の単一リポジトリ `N-Y-Public/marp-slide-mcp` を自動補完）および `daemon`・`gui_server`（`done_lane_max_items` 既定 10・範囲 1〜50）設定を読み込む。`daemon.pr_drafts_dir` および各 `repositories[].state_file_path` は `resolveConfiguredRepoPath`（`FN-AUT-111`）で安全解決し、リポジトリ外脱出・絶対パス・NUL文字時は `ERR-VAL-006` で遮断する。
 2. 各リポジトリの `daemon_state.json`（後方互換モード時はルート状態ファイル）から `active_sessions`、`worker_history`、`completed_issues`、`escalated_issues`、`in_progress_issues`、`generated_prs` を読み取る。
-3. GitHub REST API キャッシュ（TTL 30秒）からOpen Issue一覧および関連PR一覧を取得し、各Issueの現在工程、担当エージェントロール、プロバイダ・モデル名・`thinking_level`、JST開始時刻、経過秒数（現在JST時刻との差分）、および工程ステータスを結合する。また、`resolveEffectiveSandboxPolicy`（`FN-AUT-109` へ `runtime_daemon["execution_mode"]` を伝搬）と `evaluateSessionsWithAutoQuarantine`（`FN-AUT-110`）を適用して `active_sessions` とアイドル制御層を同一ポリシーで4層検査し、状態変化時のみ `notify_sse_subscribers()` を発火して `sandbox_summary`（後方互換フィールド `quarantined_count` を含む）へ反映する。
-4. ホスト絶対パスとPIIを正規表現でマスクした上で `DAT-TYP-012` 形式のスナップショット辞書を返却する。
+3. GitHub REST API キャッシュ（TTL 30秒、`kind="issues"`, `"pulls"`, `"closed_issues"`, `"closed_pulls"`）から Open Issue 一覧・Open PR 一覧を取得し、続けて `closed_issues`（`FN-AUT-143`）と `closed_pulls`（`FN-AUT-144`）をそれぞれ独立した `try/except` ブロックで取得する（`closed_pulls` 失敗時でも `closed_issues` 表示を継続する）。オンライン取得成功時（`github_closed_issues_fetcher` がリストを返却した場合、または `fetch_github=True` かつ `enabled=True` かつ `github_issues_fetcher is None` で `FN-AUT-143` 取得が成功した場合）は `closed_issues_online = True` として GitHub Closed Issue（`(closed_at, updated_at, number)` 降順上位 `done_lane_max_items` 件）を完了レーンの一次データソースとし、ローカル `completed_issues` による固定タイトル補完を抑止する（オンライン 0 件時もローカルへフォールバックしない）。通信障害・`fetch_github=False`・無効リポジトリ・既存モックテスト互換（`github_issues_fetcher` 注入かつ `github_closed_issues_fetcher` 未注入）時は `closed_issues_online = False` としてローカル `completed_issues`（直近最大 `done_lane_max_items` 件）へ安全フォールバックする。
+4. Open Issue と Closed Issue の双方に出現した再オープン Issue は Open を優先して `closed_issue_nums` から除外する。一方、`closed_issues_online == True` かつ `issue_no in closed_issue_nums` の GitHub 確認済み Closed Issue については、過去のローカル `escalated_set`・`in_progress_set`・`pr_draft_issues`・`linked_pr` より優先して常に `current_stage = "completed"`・`stage_status = "passed"`・`progress_percent = 100` とし、`linked_pr` 不在時にローカル `pr_drafts` から `pr_state = "draft"` へ誤補完せず `"none"` とする。関連 PR は Open Issue には Open/Draft PR のみ、Closed Issue には Open/Draft PR 優先→Closed PR（`merged` 優先・新しい PR 番号優先）を紐付ける。`kpi_summary.open_prs_count` は Open PR 件数のみ、`repo_open_count` は `state != "closed"` かつ `closed_issue_nums` 外のみを集計する。`done_pr` レーンカードは `dod_pr` の後に `completed` を `(closed_at, updated_at, issue_number)` 降順で整列する。また、`resolveEffectiveSandboxPolicy`（`FN-AUT-109` へ `runtime_daemon["execution_mode"]` を伝搬）と `evaluateSessionsWithAutoQuarantine`（`FN-AUT-110`）を適用して `active_sessions` とアイドル制御層を同一ポリシーで4層検査し、状態変化時のみ `notify_sse_subscribers()` を発火して `sandbox_summary`（後方互換フィールド `quarantined_count` を含む）へ反映する。
+5. ホスト絶対パスとPIIを正規表現でマスクした上で `DAT-TYP-012` 形式のスナップショット辞書を返却する。
 
 #### 2.10.1.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -3570,7 +3572,7 @@ tags:
 #### 2.10.3.3 処理論理
 1. `AUTONOMOUS_GUI_TOKEN` が設定されている場合は `Authorization: Bearer <token>` を定数時間比較で検証し、変更系（`POST` / `PUT`）リクエストに対して `Origin` または `Referer` が `allowed_origins` と一致するか検査する。
 2. 静的配信パス（`/`, `/app.js`, `/styles.css`）は `gui/` 配下へ厳格に正規化解決し、ディレクトリ外参照を遮断する。
-3. ルーティング本体 `try:` ブロック内で `/healthz`（稼働確認応答）の直後に `state_json_path` 省略時の `daemon.state_file_path` を `FN-AUT-111` で安全解決し（不正時はHTTP `403` `ERR-VAL-006` JSON、ホスト絶対パス非露出を返却）、`/api/v1/overview`, `/api/v1/reports`, `/api/v1/reports/{id}/reply`, `/api/v1/environments`, `/api/v1/environments/{id}/quarantine`, `/api/v1/events`, `/api/v1/config`（`agent_providers_catalog` 含む）, `/healthz`, `/api/v1/daemon/*`（`GET /api/v1/daemon/status?provider=` のプロバイダ別プリフライト応答含む）, `/api/v1/server/shutdown`, `/api/v1/server/restart` を各ハンドラ関数へルーティングし、`GET /healthz` は起動時固定 `code_signature`・不可逆 `repo_root_digest`・`pid`・`execution_mode`・`started_at_jst`・`shutdown_supported`（ホスト絶対パス0件）を返却し、`GET /api/v1/environments` では `runtime_daemon["execution_mode"]` を伝搬した `resolveEffectiveSandboxPolicy`（`FN-AUT-109`）と `evaluateSessionsWithAutoQuarantine`（`FN-AUT-110`）を共通実行して `summary.quarantined_count` と最新 `audit_events` を含め、`POST /api/v1/server/{shutdown,restart}` は `requestGuiServerLifecycleAction`（`FN-AUT-114`）へ委譲し、全応答からホスト絶対パスを除去してJSONまたはSSEで返却する。
+3. ルーティング本体 `try:` ブロック内で `/healthz`（稼働確認応答）の直後に `state_json_path` 省略時の `daemon.state_file_path` を `FN-AUT-111` で安全解決し（不正時はHTTP `403` `ERR-VAL-006` JSON、ホスト絶対パス非露出を返却）、`/api/v1/overview`（任意注入 `github_closed_issues_fetcher` / `github_closed_pulls_fetcher` の `buildDashboardSnapshot` 伝播を含む）, `/api/v1/reports`, `/api/v1/reports/{id}/reply`, `/api/v1/environments`, `/api/v1/environments/{id}/quarantine`, `/api/v1/events`, `/api/v1/config`（`agent_providers_catalog` 含む）, `/healthz`, `/api/v1/daemon/*`（`GET /api/v1/daemon/status?provider=` のプロバイダ別プリフライト応答含む）, `/api/v1/server/shutdown`, `/api/v1/server/restart` を各ハンドラ関数へルーティングし、`GET /healthz` は起動時固定 `code_signature`・不可逆 `repo_root_digest`・`pid`・`execution_mode`・`started_at_jst`・`shutdown_supported`（ホスト絶対パス0件）を返却し、`GET /api/v1/environments` では `runtime_daemon["execution_mode"]` を伝搬した `resolveEffectiveSandboxPolicy`（`FN-AUT-109`）と `evaluateSessionsWithAutoQuarantine`（`FN-AUT-110`）を共通実行して `summary.quarantined_count` と最新 `audit_events` を含め、`POST /api/v1/server/{shutdown,restart}` は `requestGuiServerLifecycleAction`（`FN-AUT-114`）へ委譲し、全応答からホスト絶対パスを除去してJSONまたはSSEで返却する。
 
 #### 2.10.3.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -3623,7 +3625,7 @@ tags:
 | `FN-AUT-042-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.10.5.3 処理論理
-1. 入力パラメータ（`repo_root`）を受け取り、GUIサーバー・マルチリポジトリ（`model_name`, `thinking_level` 補完含む）・環境監視の設定を既定値補完付きで読み込む補助関数です。
+1. 入力パラメータ（`repo_root`）を受け取り、GUIサーバー（`done_lane_max_items` の既定値 `10`・`1`〜`50` 正規化含む）・マルチリポジトリ（`model_name`, `thinking_level` 補完含む）・環境監視の設定を既定値補完付きで読み込む補助関数です。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.112 INT-AUT-040 loadGuiConfig|INT-AUT-040]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.10.5.4 異常系
@@ -3959,6 +3961,8 @@ tags:
 | `FN-AUT-054-IN05` | fetch_githubパラメータ | 入力パラメータ `fetch_github` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 | `FN-AUT-054-IN06` | github_issues_fetcherパラメータ | 入力パラメータ `github_issues_fetcher` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 | `FN-AUT-054-IN07` | github_prs_fetcherパラメータ | 入力パラメータ `github_prs_fetcher` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-AUT-054-IN08` | github_closed_issues_fetcherパラメータ | 任意注入のClosed Issue取得関数 `github_closed_issues_fetcher` | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-AUT-054-IN09` | github_closed_pulls_fetcherパラメータ | 任意注入のClosed PR取得関数 `github_closed_pulls_fetcher` | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.10.17.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
@@ -3966,7 +3970,7 @@ tags:
 | `FN-AUT-054-OUT01` | 実行結果 | 返却値（`ThreadingHTTPServer` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.10.17.3 処理論理
-1. 入力パラメータ（`repo_root`, `host`, `port`, `state_json_path`, `fetch_github`, `github_issues_fetcher`, `github_prs_fetcher`）を受け取り、起動時固定の `server_meta`（`code_signature`, `repo_root_digest`, `pid`, `execution_mode`, `started_at_jst`, `shutdown_supported=True`）および非同期 `shutdown` / `restart` コールバックを備えたスレッド対応GUI HTTP/SSEサーバーを生成する。
+1. 入力パラメータ（`repo_root`, `host`, `port`, `state_json_path`, `fetch_github`, `github_issues_fetcher`, `github_prs_fetcher`, `github_closed_issues_fetcher`, `github_closed_pulls_fetcher`）を受け取り、起動時固定の `server_meta`（`code_signature`, `repo_root_digest`, `pid`, `execution_mode`, `started_at_jst`, `shutdown_supported=True`）および非同期 `shutdown` / `restart` コールバックを備えたスレッド対応GUI HTTP/SSEサーバーを生成し、`/api/v1/overview` および `/api/v1/events` のスナップショット構築へ全フェッチャーを伝播する。
 2. `GET /api/v1/events` のSSEループでは、200応答ヘッダ送信前に `getStateFileSignature`（`FN-AUT-107`）による初回署名取得を試行し、`daemon.state_file_path` 境界違反（`ValueError`）時はHTTP `403` `ERR-VAL-006` JSON（ホスト絶対パス非露出）を返却する。正常時は1秒間隔で `daemon_state.json` の更新署名 `(st_mtime_ns, st_size)` を監視し、別プロセス更新検知時に `event: snapshot` を即時プッシュし、変化なしの期間は既定ハートビート間隔（`hb_sec`）で `: heartbeat` を維持する。
 3. 処理結果を内部インターフェース [[02_internal_interface_specification#2.125 INT-AUT-052 createGuiHttpServer|INT-AUT-052]] の仕様に沿って呼び出し元へ返却する。
 
@@ -4217,6 +4221,61 @@ tags:
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | テレメトリ取得例外時 | `ERR-SYS-999` | 空スナップショットを安全に返却する |
+
+### 2.10.27 FN-AUT-143 fetchClosedIssuesFromGithub
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー|PRG-AUT-004]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.10.27.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-143-IN01` | 取得対象と上限制御パラメータ | `repo_root`（必須）、`github_repo`・`limit`（1〜50既定10）・`timeout_sec`・`urlopen_fn`・`raise_on_error`（既定 `False`） | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016-F08]] |
+
+#### 2.10.27.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-143-OUT01` | Closed Issue一覧 | PR除外済み・`closed_at`/`updated_at`/`number` 降順上位 `limit` 件の辞書配列 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.10.27.3 処理論理
+1. `loadGuiConfig` から対象 `owner/repo` を解決し、`REPO_ID_RE` で検証する（不適合時は `raise_on_error=True` なら `ValueError [ERR-VAL-006]` を送出し、`False` なら `[]` を返却する）。
+2. `/repos/{target_repo}/issues?state=closed&sort=updated&direction=desc&per_page=100` へ `_resolve_github_token` 付きの HTTP GET 要求を送信する（通信・JSONデコード・非配列エラー時は `raise_on_error=True` で送出、`False` で `[]` 返却）。
+3. `"pull_request"` キーを含む PR 要素を除外し、`(closed_at, updated_at, number)` 降順で整列して上位 `clamped_limit` 件を [[02_internal_interface_specification#2.219 INT-AUT-143 fetchClosedIssuesFromGithub|INT-AUT-143]] 仕様に沿って返却する。
+
+#### 2.10.27.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| `REPO_ID_RE` 不適合リポジトリ指定時 | `ERR-VAL-006` | `raise_on_error=True` 時は `ValueError` を送出し、`False` 時は `[]` を返却する |
+| GitHub API 通信失敗・JSON異常時 | `ERR-SYS-999` | `raise_on_error=True` 時は例外を再送出してキャッシュ汚染を防ぎ、`False` 時は `[]` を返却する |
+
+### 2.10.28 FN-AUT-144 fetchClosedPullsFromGithub
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー|PRG-AUT-004]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.10.28.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-144-IN01` | 取得対象と通信パラメータ | `repo_root`（必須）、`github_repo`・`timeout_sec`・`urlopen_fn`・`raise_on_error`（既定 `False`） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.10.28.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-144-OUT01` | Closed/Merged PR一覧 | `number`, `title`, `state`（`merged` / `closed`）, `head_ref`, `linked_issues` を含む辞書配列 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.10.28.3 処理論理
+1. `loadGuiConfig` から対象 `owner/repo` を解決し、`REPO_ID_RE` で検証する。
+2. `/repos/{target_repo}/pulls?state=closed&sort=updated&direction=desc&per_page=100` を取得し、`merged_at` 非空を `"merged"`、空を `"closed"` と判定した上で `fetchOpenPullsFromGithub` と同一の正規表現で `linked_issues` を抽出し、[[02_internal_interface_specification#2.220 INT-AUT-144 fetchClosedPullsFromGithub|INT-AUT-144]] 仕様に沿って返却する。
+
+#### 2.10.28.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| `REPO_ID_RE` 不適合リポジトリ指定時 | `ERR-VAL-006` | `raise_on_error=True` 時は `ValueError` を送出し、`False` 時は `[]` を返却する |
+| GitHub API 通信失敗・JSON異常時 | `ERR-SYS-999` | `raise_on_error=True` 時は例外を再送出してキャッシュ汚染を防ぎ、`False` 時は `[]` を返却する |
 ## 2.11 PRG-AUT-005 エージェント実行環境・脱獄境界監視モジュール
 | 項目 | 内容 |
 | :--- | :--- |
@@ -4731,7 +4790,8 @@ tags:
 
 #### 2.12.10.3 処理論理
 1. 入力パラメータ（`card`）を受け取り、`thinking_level` が `'default'` 以外のときはモデル名へ思考レベルを併記した上で、SCR-008-C06 最大3行ミニマルカードのHTML文字列をエスケープ安全に構築する関数です。
-2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.144 INT-AUT-072 buildMinimalCardHtml|INT-AUT-072]] の仕様に沿って呼び出し元へ返却する。
+2. 右上ステータス文字列は、`card.current_stage === "completed"` 時は過去 `worker_history` 由来の `elapsed_seconds > 0` より PR/完了表記を優先し、`card.pr_number` ありなら `PR #<num> (merged)`（`pr_state === "merged"` 時）または `PR #<num>`、PR なしなら `"完了"` とします。`card.current_stage === "dod_pr"` 時は `card.pr_number` ありなら `PR #<num> (merged)` / `PR #<num>`、PR なし時は `elapsed_seconds > 0` で経過時間・0 時は `"PR準備済"` とします。その他の進行中・待機中ステージでは `elapsed_seconds > 0` で経過時間、`pr_number` ありで `PR #<num>`、それ以外は `"待機中"` を出力します。
+3. 処理結果を内部インターフェース [[02_internal_interface_specification#2.144 INT-AUT-072 buildMinimalCardHtml|INT-AUT-072]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.12.10.4 異常系
 | 条件 | エラーコード | 動作 |

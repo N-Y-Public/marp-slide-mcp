@@ -2,7 +2,7 @@
 id: DOC-DD-001
 title: ソフトウェア構造設計書
 doc_type: detail_design
-version: 1.13.0
+version: 1.14.0
 status: Approved
 date: 2026-12-09
 author: N-Y-Public
@@ -44,6 +44,7 @@ tags:
 | 1.11.0 | 2026-12-08 | PBI-046 | 生データリアルタイム監視・真実性検証機能（`FNC-016` / `scripts/raw_telemetry_collector.py` / `SCR-013`）の追加に伴う `MOD-AUT-002` の責務拡張（Approved） |
 | 1.12.0 | 2026-12-08 | PBI-047 | `docker-compose.yml`の`network_mode: bridge`統一および`dev.ps1`/`dev.sh`の`prune-networks`追加に伴う`MOD-INF-001`の拡張（Approved） |
 | 1.13.0 | 2026-12-09 | PBI-048 | 共通PID生存確認（`FN-AUT-141`）の `MOD-AUT-002` 配置および起動時・サイクル開始時の孤立セッション自動回収（`FN-AUT-142`）の `MOD-AUT-001` 責務追記（Approved） |
+| 1.14.0 | 2026-12-09 | PBI-049 | 監視GUIカンバン「完了・PR」レーンのGitHub Closed Issue・Closed/Merged PR取得（`FN-AUT-143`, `FN-AUT-144`）およびオフライン安全フォールバックに伴う `MOD-AUT-002` の責務追記（Approved） |
 
 # 2 モジュール構成
 
@@ -178,7 +179,7 @@ flowchart LR
 | 状態 | Approved |
 | 後継ID | なし |
 | 主要ファイル | `scripts/autonomous_gui_server.py`, `scripts/daemon_process_manager.py`, `scripts/gui_desktop_launcher.py`, `scripts/sandbox_monitor.py`, `scripts/raw_telemetry_collector.py`, `scripts/install_desktop_shortcut.ps1`, `scripts/install_desktop_shortcut.sh`, `scripts/launch_gui_desktop.ps1`, `scripts/launch_gui_desktop.vbs`, `scripts/launch_gui_desktop.sh`, `gui/index.html`, `gui/app.js`, `gui/styles.css`, `gui/manifest.json`, `gui/icons/` |
-| 責務 | マルチリポジトリテレメトリ集約、HTTP/SSE APIおよびWeb SPA配信、日報・週報GUI返答と状態即時同期、実行環境3区分・4層脱獄境界検査と自動隔離統制、デスクトップアプリ風ワンクリック起動・ショートカット導入、GUIからのデーモン起動・安全終了・プリフライト診断制御、共通リポジトリ内設定パス安全解決（`FN-AUT-111`）・Windows/POSIX両対応の共通PID生存確認（`FN-AUT-141`）、ならびに実実行コマンド台帳・生コンソール出力・Docker/AI/Git/GitHub API/ホストPC生データ収集と7軸真実性検証（`PRG-AUT-009` / `SCR-013`）の提供 |
+| 責務 | マルチリポジトリテレメトリ集約、GitHub Closed Issue・Closed/Merged PRのTTLキャッシュ取得（`FN-AUT-143`, `FN-AUT-144`）による「完了・PR」レーン整合化とオフライン安全フォールバック、HTTP/SSE APIおよびWeb SPA配信、日報・週報GUI返答と状態即時同期、実行環境3区分・4層脱獄境界検査と自動隔離統制、デスクトップアプリ風ワンクリック起動・ショートカット導入、GUIからのデーモン起動・安全終了・プリフライト診断制御、共通リポジトリ内設定パス安全解決（`FN-AUT-111`）・Windows/POSIX両対応の共通PID生存確認（`FN-AUT-141`）、ならびに実実行コマンド台帳・生コンソール出力・Docker/AI/Git/GitHub API/ホストPC生データ収集と7軸真実性検証（`PRG-AUT-009` / `SCR-013`）の提供 |
 
 ### 2.9.1 依存関係
 ```mermaid

@@ -2,9 +2,9 @@
 id: DOC-DD-006
 title: データ構造仕様書
 doc_type: detail_design
-version: 1.11.0
+version: 1.12.0
 status: Approved
-date: 2026-12-08
+date: 2026-12-09
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -40,6 +40,7 @@ tags:
 | 1.9.0 | 2026-12-07 | PBI-043 | `DAT-TYP-013-F13`（`thinking_level`）、`DAT-TYP-016-F06`・`DAT-TYP-017-F07/F08`（プロバイダ別モデル・思考レベルカタログ）、および `DAT-TYP-018-F08/F09`（`model_name`, `thinking_level`）の追加（Approved） |
 | 1.10.0 | 2026-12-07 | PBI-044 | `DAT-TYP-001-F01`（`filenamePrefix`）の値域・書式を日本語識別子互換の安全文字集合へ統一（Approved） |
 | 1.11.0 | 2026-12-08 | PBI-046 | 生データ統合スナップショット構造体（`DAT-TYP-020`）および7軸真実性クロスチェック項目構造体（`DAT-TYP-021`）を追加（Approved） |
+| 1.12.0 | 2026-12-09 | PBI-049 | 監視GUIサーバー設定構造体へ完了レーン最大表示件数 `DAT-TYP-016-F08`（`done_lane_max_items`）を追加（Approved） |
 
 # 2 データ構造
 
@@ -335,6 +336,7 @@ tags:
 | `DAT-TYP-016-F05` | SSEハートビート秒数 | `sse_heartbeat_sec` | `number` | 1〜3 | `5`〜`60` 秒 | `15` | 必須 |
 | `DAT-TYP-016-F06` | 監視対象リポジトリ設定配列 | `repositories` | `object[]` | 1〜50 | `owner/repo`・並行上限・プロバイダ・`model_name`・`thinking_level`・環境ポリシー一覧（`GET /api/v1/config` では `agent_providers_catalog` を併せて返却） | なし | 必須 |
 | `DAT-TYP-016-F07` | 脱獄自動隔離ポリシー | `sandbox_policy` | `object` | — | `auto_quarantine_on_escape`（既定 `true`）、`allow_host_local_mode`（既定 `false`）、`allow_host_hybrid_mode`（既定 `true`） | なし | 必須 |
+| `DAT-TYP-016-F08` | 完了レーン最大表示件数 | `done_lane_max_items` | `number` | 1〜2 | `1`〜`50` の整数 | `10` | 任意 |
 
 ## 2.17 DAT-TYP-017 DaemonControlStatus
 | 項目 | 内容 |

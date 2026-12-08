@@ -2,7 +2,7 @@
 id: DOC-REQ-001
 title: 要件定義書
 doc_type: requirements
-version: 1.26.0
+version: 1.27.0
 status: Approved
 date: 2026-12-09
 author: N-Y-Public
@@ -57,6 +57,7 @@ tags:
 | 1.24.0 | 2026-12-08 | PBI-046 | 24H365D運用監視GUI生データリアルタイム監視・7軸真実性検証機能要件（REQ-FNC-016）の追加およびREQ-NFR-009への完全読み取り専用プローブ・マスク済み永続生ログ統制追記（Approved） |
 | 1.25.0 | 2026-12-08 | PBI-047 | 複数Worktree環境でのDocker Compose既定アドレスプール枯渇防止（`network_mode: bridge`統一・`prune-networks`整理補助）要件（REQ-FNC-008-AC04, REQ-FNC-013-AC14, REQ-NFR-006拡充）の追加（Approved） |
 | 1.26.0 | 2026-12-09 | PBI-048 | デーモン起動時・サイクル開始時の終了済みPID孤立セッションおよびin_progress_issues自動回収要件（REQ-FNC-013-AC15追加・REQ-NFR-001拡充）の追加（Approved） |
+| 1.27.0 | 2026-12-09 | PBI-049 | 監視GUIカンバン「完了・PR」レーンのGitHub Closed Issue・関連Open/Merged PR基準統一、オフライン安全フォールバック、およびフロント完了表記整合要件（REQ-FNC-014-AC13）の追加（Approved） |
 
 # 2 業務要件
 
@@ -353,6 +354,7 @@ tags:
 | `REQ-FNC-014-AC10` | `daemon_state.json` 読込時に一時的な `PermissionError`・`JSONDecodeError` が発生する状態、および `AUTONOMOUS_HOST_HYBRID_BRIDGE` 未設定の `host-hybrid` 環境または `docker-isolated` / `cloud` 環境の `active_sessions` が存在する状態 | `_load_state_file`、`_resolve_effective_sandbox_policy`、および `_evaluate_sessions_with_auto_quarantine` を実行 | 読込の一時競合時は最大4回リトライ後に正規化済み実状態が復元され、正規 `host-hybrid` セッションは環境変数未設定下でも第2層 `WARNING` として `ERR-ENV-005` 誤隔離およびデーモン強制停止を受けず、`docker-isolated` / `cloud` での無許可 `local` 実行および第1・第3・第4層違反は引き続き `ERR-ENV-005` として隔離されること |
 | `REQ-FNC-014-AC11` | `GET /api/v1/config`、`PUT /api/v1/config/repositories`、`SCR-011-C02`、および `SCR-008-C06` が構成された監視GUI環境 | 設定参照・リポジトリ別 `model_name` / `thinking_level` 更新、および `build_dashboard_snapshot` によるカンバン生成を実行 | `GET /api/v1/config` が `agent_providers_catalog` を返却し、`PUT /api/v1/config/repositories` が省略時後方互換を保った上でカタログ登録値をホワイトリスト検証保存（不正時は `ERR-VAL-006`）し、`SCR-011-C02` のプロバイダ連動UIおよび `SCR-008-C06` カンバンカードのモデル・思考レベル（`"default"` 以外時）表示へ反映されること |
 | `REQ-FNC-014-AC12` | 監視GUIサーバー（`autonomous_gui_server.py`）およびデーモンプロセスマネージャー（`daemon_process_manager.py`）が `scripts/autonomous_config.json` を読み込む環境 | `daemon.state_file_path`・`daemon.pr_drafts_dir`・`repositories[].state_file_path`・`daily_report.output_dir`・`weekly_report.output_dir` にリポジトリ外脱出パス・絶対パスまたはリポジトリ内カスタム相対パスを設定して各API・スナップショット・レポート閲覧返答・PIDロック解決を実行 | 境界外・絶対パス・NUL文字は `ValueError [ERR-VAL-006]`（HTTP/SSE経由時はHTTP `403` `ERR-VAL-006` JSON、ホスト絶対パス非露出）で遮断され、カスタム相対パス時は生成・GUI閲覧・返答追記（`report_id` プレフィックス種別判定）・状態同期・PIDロック配置が整合すること |
+| `REQ-FNC-014-AC13` | 監視GUIサーバー（`autonomous_gui_server.py`）およびフロントエンドSPA（`gui/app.js`）が稼働し、GitHub上のClosed Issue・関連Open/Merged PRとローカル `daemon_state.json` の `completed_issues`・`escalated_issues`・`pr_drafts/` が存在する状態 | オンライン（Closed Issue複数件または0件）・API通信障害または `--no-github-fetch` オフライン・単一/マルチリポジトリ切替の各条件で `build_dashboard_snapshot`・`GET /api/v1/overview`・`buildMinimalCardHtml` を実行 | オンライン時はTTLキャッシュ付きで取得したGitHub Closed Issue（PR要素除外・降順上位 `done_lane_max_items` 件）を一次データソースとして実タイトル・実状態・関連Open/Merged PRを「完了・PR」レーンへ反映し（ローカル残骸 `completed_issues` 補完・`pr_drafts` 誤分類・過去 `escalated_issues` 上書きを抑止、オンライン0件時もローカルへ誤フォールバックしない）、オフライン/障害時のみローカル `completed_issues` へ安全フォールバックし、KPI水増しとフロント完了カード「待機中」誤表示を防ぎつつQ-09（ホストパス・トークン非露出）を満たすこと |
 
 ## 3.15 REQ-FNC-015 監視GUIデスクトップアプリ風ワンクリック起動およびGUIからのデーモン起動・終了制御機能
 | 項目 | 内容 |

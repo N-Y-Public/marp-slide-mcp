@@ -2,7 +2,7 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.17.0
+version: 1.18.0
 status: Approved
 date: 2026-12-09
 author: N-Y-Public
@@ -47,6 +47,7 @@ tags:
 | 1.15.0 | 2026-12-07 | PBI-045 | INT-AUT-111（resolveConfiguredRepoPath）の提供元をMOD-AUT-002（scripts/sandbox_monitor.py、autonomous_daemon.py再エクスポート）へ拡充し、INT-AUT-002・004・005・032・046〜048・051・052・055・089〜091・107の設定パス安全解決・出力先参照統一・正規化比較仕様を更新（Approved） |
 | 1.16.0 | 2026-12-08 | PBI-046 | 生データリアルタイム監視・7軸真実性検証コレクター（`INT-AUT-123`〜`INT-AUT-133`）、GitHub APIテレメトリスナップショット（`INT-AUT-134`）、および `SCR-013` SPA制御関数（`INT-AUT-135`〜`INT-AUT-140`）の内部I/Fを追加（Approved） |
 | 1.17.0 | 2026-12-09 | PBI-048 | 共通PID生存確認（`INT-AUT-141`）および孤立セッション自動回収（`INT-AUT-142`）の内部I/F仕様を追加（Approved） |
+| 1.18.0 | 2026-12-09 | PBI-049 | GitHub Closed Issue取得（`INT-AUT-143`）およびClosed/Merged PR取得（`INT-AUT-144`）の追加、ならびに `INT-AUT-004`/`040`/`052`/`055`/`072` への完了レーン基準統一・完了表記仕様の反映（Approved） |
 
 # 2 内部インターフェース
 
@@ -284,7 +285,7 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | 登録された全リポジトリのGitHub Open Issue・PR情報、状態JSON（`daemon_state.json`）、アクティブワーカー工程・モデル・経過時間を統合し、GUIダッシュボード用スナップショットを構築する |
+| 目的 | 登録された全リポジトリのGitHub Open/Closed Issue・Open/Merged PR情報（TTLキャッシュ付き）、状態JSON（`daemon_state.json`）、アクティブワーカー工程・モデル・経過時間を統合し、オフライン時安全フォールバック付きでGUIダッシュボード用スナップショットを構築する |
 | 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
 | 利用元 | `MOD-AUT-002` (`gui/app.js`) |
 
@@ -2947,7 +2948,7 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | GUIサーバー・マルチリポジトリ・環境監視の設定を既定値補完付きで読み込む補助関数です |
+| 目的 | GUIサーバー（`done_lane_max_items` 正規化含む）・マルチリポジトリ・環境監視の設定を既定値補完付きで読み込む補助関数です |
 | 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
 | 利用元 | `MOD-AUT-002` |
 
@@ -3286,6 +3287,8 @@ tags:
 | `INT-AUT-055-IN08` | now_jstパラメータ | 入力パラメータ `now_jst` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 | `INT-AUT-055-IN09` | github_issues_fetcherパラメータ | 入力パラメータ `github_issues_fetcher` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 | `INT-AUT-055-IN10` | github_prs_fetcherパラメータ | 入力パラメータ `github_prs_fetcher` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-055-IN11` | github_closed_issues_fetcherパラメータ | 任意注入のClosed Issue取得関数 `github_closed_issues_fetcher` | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-055-IN12` | github_closed_pulls_fetcherパラメータ | 任意注入のClosed PR取得関数 `github_closed_pulls_fetcher` | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 ### 2.124.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
@@ -3317,6 +3320,8 @@ tags:
 | `INT-AUT-052-IN05` | fetch_githubパラメータ | 入力パラメータ `fetch_github` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 | `INT-AUT-052-IN06` | github_issues_fetcherパラメータ | 入力パラメータ `github_issues_fetcher` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 | `INT-AUT-052-IN07` | github_prs_fetcherパラメータ | 入力パラメータ `github_prs_fetcher` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-052-IN08` | github_closed_issues_fetcherパラメータ | 任意注入のClosed Issue取得関数 `github_closed_issues_fetcher` | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-052-IN09` | github_closed_pulls_fetcherパラメータ | 任意注入のClosed PR取得関数 `github_closed_pulls_fetcher` | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 ### 2.125.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
@@ -3803,7 +3808,7 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | SCR-008-C06 最大3行ミニマルカードのHTML文字列をエスケープ安全に構築する関数です |
+| 目的 | SCR-008-C06 最大3行ミニマルカードのHTML文字列を、完了カードのPR/「完了」表記優先制御付きでエスケープ安全に構築する関数です |
 | 提供元 | `MOD-AUT-002` (`gui/app.js`) |
 | 利用元 | `MOD-AUT-002` |
 
@@ -5703,3 +5708,64 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | 状態ファイル原子的保存失敗時 | `ERR-SYS-001` |
+
+## 2.219 INT-AUT-143 fetchClosedIssuesFromGithub
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | GitHub REST API から対象リポジトリのクローズ済み Issue 一覧（PR 要素を除外し、`closed_at`・`updated_at`・`number` 降順で上限 `limit` 件）を取得する |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.219.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-143-IN01` | repo_rootパラメータ | リポジトリルートディレクトリ `repo_root` | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-143-IN02` | github_repoパラメータ | 対象リポジトリID `owner/repo`（省略時は設定値） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-143-IN03` | limitパラメータ | 取得上限件数（1〜50、既定10） | 任意 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016-F08]] |
+| `INT-AUT-143-IN04` | timeout_secパラメータ | HTTPタイムアウト秒数（既定 8.0） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-143-IN05` | urlopen_fnパラメータ | テスト用HTTPオープナー関数 | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-143-IN06` | raise_on_errorパラメータ | エラー時に例外を再送出するか（既定 `False`） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.219.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-143-OUT01` | Closed Issue一覧 | 純粋なClosed Issue要約辞書配列（`List[Dict[str, Any]]`） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.219.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| `REPO_ID_RE` 不適合リポジトリID指定時（`raise_on_error=True` 時送出、`False` 時 `[]` 返却） | `ERR-VAL-006` |
+| 通信失敗・タイムアウト・非配列JSON応答時（`raise_on_error=True` 時例外送出、`False` 時 `[]` 返却） | `ERR-SYS-999` |
+
+## 2.220 INT-AUT-144 fetchClosedPullsFromGithub
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | GitHub REST API から対象リポジトリのクローズ済み Pull Request 一覧（`merged` / `closed` 区分および関連 Issue 番号を含む）を取得する |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.220.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-144-IN01` | repo_rootパラメータ | リポジトリルートディレクトリ `repo_root` | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-144-IN02` | github_repoパラメータ | 対象リポジトリID `owner/repo`（省略時は設定値） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-144-IN03` | timeout_secパラメータ | HTTPタイムアウト秒数（既定 8.0） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-144-IN04` | urlopen_fnパラメータ | テスト用HTTPオープナー関数 | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-144-IN05` | raise_on_errorパラメータ | エラー時に例外を再送出するか（既定 `False`） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.220.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-144-OUT01` | Closed/Merged PR一覧 | PR番号・状態（`merged`/`closed`）・`linked_issues` を含む辞書配列（`List[Dict[str, Any]]`） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.220.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| `REPO_ID_RE` 不適合リポジトリID指定時（`raise_on_error=True` 時送出、`False` 時 `[]` 返却） | `ERR-VAL-006` |
+| 通信失敗・タイムアウト・非配列JSON応答時（`raise_on_error=True` 時例外送出、`False` 時 `[]` 返却） | `ERR-SYS-999` |

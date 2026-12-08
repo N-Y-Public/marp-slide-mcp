@@ -38,7 +38,7 @@ import time
 # ファイルパス操作用のPathクラスをインポートします
 from pathlib import Path
 # 型ヒント用モジュールをインポートします
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 # リポジトリルートパスを解決します
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -47,6 +47,9 @@ sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
 # 検査対象のGUIバックエンド関数群をインポートします
 from autonomous_gui_server import (  # noqa: E402
+    _GITHUB_API_TELEMETRY,
+    _GITHUB_CACHE,
+    _GITHUB_CACHE_LOCK,
     _evaluate_sessions_with_auto_quarantine,
     _get_state_file_signature,
     _load_state_file,
@@ -60,6 +63,9 @@ from autonomous_gui_server import (  # noqa: E402
     compute_gui_server_code_signature,
     compute_repo_root_digest,
     create_gui_http_server,
+    fetch_closed_issues_from_github,
+    fetch_closed_pulls_from_github,
+    get_github_api_telemetry_snapshot,
     handle_gui_http_request,
     list_all_reports,
     load_gui_config,
@@ -2364,6 +2370,606 @@ class TestSafePathModuleHierarchyAndQ09HygieneSystem(unittest.TestCase):
             "scripts/daemon_process_manager.py",
             "scripts/autonomous_gui_server.py",
             "tests/test_autonomous_dev_system.py",
+            "tests/test_autonomous_ops_gui.py",
+        ):
+            # ファイル内容をUTF-8で読み込みます
+            content = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
+            # ホスト絶対パス非混入を確認します
+            self.assertIsNone(host_path_re.search(content), f"Host path found in {rel_path}")
+            # ハングル非混入を確認します
+            self.assertIsNone(hangul_re.search(content), f"Hangul found in {rel_path}")
+
+
+# @test TEST-UT-026
+# GitHub Closed Issue/PR取得・完了レーン一次ソース統一・オフラインフォールバックの単体テストクラスです
+class TestKanbanDoneLaneGithubClosedIssuesUnit(unittest.TestCase):
+    # モジュールグローバルなGitHubキャッシュおよびテレメトリを初期化する補助メソッドです
+    def _clear_github_cache(self) -> None:
+        # キャッシュロックを取得して両辞書をクリアします
+        with _GITHUB_CACHE_LOCK:
+            # キャッシュ辞書を空にします
+            _GITHUB_CACHE.clear()
+            # テレメトリ辞書を空にします
+            _GITHUB_API_TELEMETRY.clear()
+
+    # AC-1: fetch_closed_issues_from_github と fetch_closed_pulls_from_github の抽出・除外・整列・例外制御を検証します
+    def test_fetch_closed_issues_and_pulls_filtering_and_errors(self) -> None:
+        # 一時リポジトリを作成してテストを実行します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートを正規化します
+            root = Path(tmp_dir).resolve()
+            # テンプレートと設定ファイルを配置します
+            _prepare_temp_repo(root)
+
+            # モックHTTPレスポンスオブジェクトを生成するヘルパー関数です
+            def _make_resp(payload: Any) -> Any:
+                # コンテキストマネージャ対応の擬似レスポンスクラスを定義します
+                class _FakeResp:
+                    # 開始時に自身を返します
+                    def __enter__(self) -> "_FakeResp":
+                        # 自身を返却します
+                        return self
+
+                    # 終了時に何もしません
+                    def __exit__(self, *_args: Any) -> None:
+                        # 終了処理は不要です
+                        return None
+
+                    # UTF-8 JSONバイト列を返却します
+                    def read(self) -> bytes:
+                        # JSON文字列をUTF-8エンコードして返します
+                        return json.dumps(payload, ensure_ascii=False).encode("utf-8")
+
+                # インスタンスを返却します
+                return _FakeResp()
+
+            # PR混在および複数Closed Issueを返すモックopenerを定義します
+            def _closed_issues_opener(req: Any, timeout: float = 8.0) -> Any:
+                # URLとタイムアウトが有効であることを確認します
+                self.assertIn("state=closed", req.full_url)
+                self.assertGreater(timeout, 0)
+                # PR要素（pull_requestキー付き）と順序違いClosed Issue3件を返却します
+                return _make_resp(
+                    [
+                        {
+                            "number": 99,
+                            "title": "PR item should be excluded",
+                            "state": "closed",
+                            "pull_request": {"url": "https://api.github.com/repos/N-Y-Public/marp-slide-mcp/pulls/99"},
+                            "closed_at": "2026-12-08T12:00:00Z",
+                            "updated_at": "2026-12-08T12:00:00Z",
+                        },
+                        {
+                            "number": 45,
+                            "title": "fix: mcp traversal",
+                            "state": "closed",
+                            "labels": [{"name": "bug"}],
+                            "closed_at": "2026-12-07T10:00:00Z",
+                            "updated_at": "2026-12-07T10:00:00Z",
+                        },
+                        {
+                            "number": 52,
+                            "title": "fix: stale daemon sessions",
+                            "state": "closed",
+                            "labels": ["bug", "priority:high"],
+                            "closed_at": "2026-12-08T11:00:00Z",
+                            "updated_at": "2026-12-08T11:00:00Z",
+                        },
+                        {
+                            "number": 46,
+                            "title": "feat: raw telemetry",
+                            "state": "closed",
+                            "labels": [{"name": "feature"}],
+                            "closed_at": "2026-12-08T09:00:00Z",
+                            "updated_at": "2026-12-08T09:00:00Z",
+                        },
+                    ]
+                )
+
+            # limit=2で取得しPR除外およびclosed_at降順上位2件（52, 46）となることを確認します
+            closed_items = fetch_closed_issues_from_github(
+                repo_root=root,
+                github_repo="N-Y-Public/marp-slide-mcp",
+                limit=2,
+                urlopen_fn=_closed_issues_opener,
+            )
+            # 取得件数および順序・フィールド内容を検証します
+            self.assertEqual([it["number"] for it in closed_items], [52, 46])
+            self.assertEqual(closed_items[0]["labels"], ["bug", "priority:high"])
+            self.assertEqual(closed_items[1]["labels"], ["feature"])
+
+            # 不正リポジトリIDに対してraise_on_error=Falseで空配列・TrueでValueError(ERR-VAL-006)となることを確認します
+            self.assertEqual(fetch_closed_issues_from_github(repo_root=root, github_repo="../bad", raise_on_error=False), [])
+            # 例外送出モードを検証します
+            with self.assertRaises(ValueError) as bad_repo_ctx:
+                # 不正リポジトリを指定します
+                fetch_closed_issues_from_github(repo_root=root, github_repo="../bad", raise_on_error=True)
+            # ERR-VAL-006が含まれることを確認します
+            self.assertIn("ERR-VAL-006", str(bad_repo_ctx.exception))
+
+            # 通信エラー時のraise_on_error分岐を検証します
+            def _failing_opener(_req: Any, timeout: float = 8.0) -> Any:
+                # 通信例外を送出します
+                raise RuntimeError("network down")
+
+            # False時は空配列を返却します
+            self.assertEqual(
+                fetch_closed_issues_from_github(repo_root=root, urlopen_fn=_failing_opener, raise_on_error=False),
+                [],
+            )
+            # True時は例外を再送出します
+            with self.assertRaises(RuntimeError):
+                # 通信エラー呼出を実行します
+                fetch_closed_issues_from_github(repo_root=root, urlopen_fn=_failing_opener, raise_on_error=True)
+
+            # Closed/Merged PR取得関数でmerged/closed区分とlinked_issues抽出を検証します
+            def _closed_pulls_opener(req: Any, timeout: float = 8.0) -> Any:
+                # Closed Pulls API URLであることを確認します
+                self.assertIn("/pulls?state=closed", req.full_url)
+                # マージ済みPRと未マージ終了PRを返却します
+                return _make_resp(
+                    [
+                        {
+                            "number": 102,
+                            "title": "fix: stale sessions (#52)",
+                            "body": "Closes #52",
+                            "merged_at": "2026-12-08T11:30:00Z",
+                            "head": {"ref": "fix/antigravity-2.0/issue-52/stale"},
+                        },
+                        {
+                            "number": 101,
+                            "title": "abandoned PR for #46",
+                            "body": "",
+                            "merged_at": None,
+                            "head": {"ref": "chore/issue-46/abandoned"},
+                        },
+                    ]
+                )
+
+            # Closed PR一覧を取得します
+            closed_prs = fetch_closed_pulls_from_github(repo_root=root, urlopen_fn=_closed_pulls_opener)
+            # 1件目がmerged・2件目がclosedかつlinked_issuesが抽出されることを確認します
+            self.assertEqual(closed_prs[0]["state"], "merged")
+            self.assertEqual(closed_prs[0]["linked_issues"], [52])
+            self.assertEqual(closed_prs[1]["state"], "closed")
+            self.assertEqual(closed_prs[1]["linked_issues"], [46])
+
+            # Closed PR取得でも不正リポジトリ・通信エラーのraise_on_error分岐が整合することを確認します
+            self.assertEqual(fetch_closed_pulls_from_github(repo_root=root, github_repo="bad", raise_on_error=False), [])
+            # 例外送出モードを検証します
+            with self.assertRaises(ValueError):
+                # 不正リポジトリを指定します
+                fetch_closed_pulls_from_github(repo_root=root, github_repo="bad", raise_on_error=True)
+            # 通信失敗False時を確認します
+            self.assertEqual(fetch_closed_pulls_from_github(repo_root=root, urlopen_fn=_failing_opener, raise_on_error=False), [])
+            # 通信失敗True時を確認します
+            with self.assertRaises(RuntimeError):
+                # 通信エラー呼出を実行します
+                fetch_closed_pulls_from_github(repo_root=root, urlopen_fn=_failing_opener, raise_on_error=True)
+
+            # load_gui_configのdone_lane_max_items正規化（既定10・下限1・上限50・不正値10）を検証します
+            self.assertEqual(load_gui_config(root)["gui_server"]["done_lane_max_items"], 10)
+            # 設定ファイルパスを取得します
+            cfg_path = root / "scripts" / "autonomous_config.json"
+            # 設定を読み込みます
+            cfg_data = json.loads(cfg_path.read_text(encoding="utf-8"))
+            # 上限超過値を設定して保存します
+            cfg_data["gui_server"]["done_lane_max_items"] = 999
+            cfg_path.write_text(json.dumps(cfg_data, ensure_ascii=False, indent=2), encoding="utf-8")
+            self.assertEqual(load_gui_config(root)["gui_server"]["done_lane_max_items"], 50)
+            # 下限未満値を設定して保存します
+            cfg_data["gui_server"]["done_lane_max_items"] = 0
+            cfg_path.write_text(json.dumps(cfg_data, ensure_ascii=False, indent=2), encoding="utf-8")
+            self.assertEqual(load_gui_config(root)["gui_server"]["done_lane_max_items"], 1)
+            # 不正文字列値を設定して保存します
+            cfg_data["gui_server"]["done_lane_max_items"] = "invalid"
+            cfg_path.write_text(json.dumps(cfg_data, ensure_ascii=False, indent=2), encoding="utf-8")
+            self.assertEqual(load_gui_config(root)["gui_server"]["done_lane_max_items"], 10)
+
+    # AC-2, AC-3, AC-4: オンライン統一・レビュー指摘1〜3・0件非フォールバック・通信障害時縮退を検証します
+    def test_snapshot_done_lane_online_zero_offline_and_partial_failure(self) -> None:
+        # テスト前にキャッシュを初期化します
+        self._clear_github_cache()
+        # 一時リポジトリを作成します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートを正規化します
+            root = Path(tmp_dir).resolve()
+            # テンプレートと設定ファイルを配置します
+            _prepare_temp_repo(root)
+            # 古いテスト残骸completed_issues=[26]および過去escalated_issues=[51]を含む状態JSONを作成します
+            state_path = root / "docs" / "reports" / "daemon_state.json"
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            state_path.write_text(
+                json.dumps(
+                    {
+                        "completed_issues": [26],
+                        "escalated_issues": [51],
+                        "in_progress_issues": [],
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            # 過去残留PRドラフトファイル（Issue #51用）を配置します
+            pr_drafts = root / "docs" / "reports" / "pr_drafts"
+            pr_drafts.mkdir(parents=True, exist_ok=True)
+            (pr_drafts / "PR_issue_51_old.md").write_text("# old draft", encoding="utf-8")
+
+            # 1. オンライン時：Open(#44/#45)・Closed(#52/#51/再オープン#44)・OpenPR(#44)・MergedPR(#52)・ClosedPR(#45)をテストします
+            snap_online = build_dashboard_snapshot(
+                repo_root=root,
+                state_json_path=state_path,
+                github_issues_fetcher=lambda _rid: [
+                    {"number": 44, "title": "fix: kanban done lane", "state": "open", "labels": ["bug"]},
+                    {"number": 45, "title": "fix: open issue with old closed PR", "state": "open", "labels": ["bug"]},
+                ],
+                github_prs_fetcher=lambda _rid: [
+                    {"number": 201, "title": "PR for #44", "state": "open", "linked_issues": [44]},
+                ],
+                github_closed_issues_fetcher=lambda _rid: [
+                    {
+                        "number": 51,
+                        "title": "feat: earlier closed issue",
+                        "state": "closed",
+                        "labels": ["enhancement"],
+                        "closed_at": "2026-12-07T08:00:00Z",
+                        "updated_at": "2026-12-07T08:00:00Z",
+                    },
+                    {
+                        "number": 52,
+                        "title": "fix: latest closed issue",
+                        "state": "closed",
+                        "labels": ["bug"],
+                        "closed_at": "2026-12-08T10:00:00Z",
+                        "updated_at": "2026-12-08T10:00:00Z",
+                    },
+                    {
+                        "number": 44,
+                        "title": "stale closed duplicate of reopened #44",
+                        "state": "closed",
+                        "labels": ["bug"],
+                        "closed_at": "2026-12-06T00:00:00Z",
+                        "updated_at": "2026-12-06T00:00:00Z",
+                    },
+                ],
+                github_closed_pulls_fetcher=lambda _rid: [
+                    {"number": 199, "title": "Closed PR #45", "state": "closed", "linked_issues": [45]},
+                    {"number": 200, "title": "Merged PR #52", "state": "merged", "linked_issues": [52]},
+                ],
+            )
+            # done_prレーンのカードを抽出します
+            done_cards = [c for c in snap_online["issue_cards"] if c["kanban_column"] == "done_pr"]
+            # 再オープン#44はdod_pr先頭、続いて#52（新しいClosed）、#51（古いClosed）の順で並び、残骸#26は混入しないことを確認します
+            self.assertEqual([c["issue_number"] for c in done_cards], [44, 52, 51])
+            # #44はOpen優先かつOpen PR紐付きでdod_pr/88%であることを確認します
+            self.assertEqual(done_cards[0]["current_stage"], "dod_pr")
+            self.assertEqual(done_cards[0]["progress_percent"], 88)
+            self.assertEqual(done_cards[0]["pr_number"], 201)
+            # #52はMerged PR紐付きかつcompleted/100%であることを確認します
+            self.assertEqual(done_cards[1]["current_stage"], "completed")
+            self.assertEqual(done_cards[1]["progress_percent"], 100)
+            self.assertEqual(done_cards[1]["pr_number"], 200)
+            self.assertEqual(done_cards[1]["pr_state"], "merged")
+            # #51は過去escalated_issuesや残留pr_draftsに影響されずcompleted/pr_state=noneであることを確認します
+            self.assertEqual(done_cards[2]["current_stage"], "completed")
+            self.assertEqual(done_cards[2]["pr_state"], "none")
+            # #45はOpen Issueであり過去Closed PR(#199)でdod_prへ誤分類されないことを確認します
+            card_45 = next(c for c in snap_online["issue_cards"] if c["issue_number"] == 45)
+            self.assertEqual(card_45["kanban_column"], "waiting")
+            self.assertEqual(card_45["pr_state"], "none")
+            # KPIがOpen PR件数(1)およびOpen Issue件数(2)のみを集計していることを確認します
+            self.assertEqual(snap_online["kpi_summary"]["open_prs_count"], 1)
+            self.assertEqual(snap_online["kpi_summary"]["open_issues_count"], 2)
+
+            # 2. オンラインでClosed Issueが0件（空配列）かつOpen Issueも0件の時、ローカルcompleted_issues=[26]へ誤フォールバックしないことを検証します
+            state_path.write_text(
+                json.dumps({"completed_issues": [26], "escalated_issues": [], "in_progress_issues": []}, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            snap_zero = build_dashboard_snapshot(
+                repo_root=root,
+                state_json_path=state_path,
+                github_issues_fetcher=lambda _rid: [],
+                github_prs_fetcher=lambda _rid: [],
+                github_closed_issues_fetcher=lambda _rid: [],
+                github_closed_pulls_fetcher=lambda _rid: [],
+            )
+            # done_prレーンに#26が表示されず0件であり、open_issues_countも0であることを確認します
+            self.assertEqual([c for c in snap_zero["issue_cards"] if c["kanban_column"] == "done_pr"], [])
+            self.assertEqual(snap_zero["kpi_summary"]["open_issues_count"], 0)
+
+            # 3. closed_pullsのみ例外で失敗しclosed_issuesが成功する場合に、closed_issues表示が継続することを検証します
+            def _err_closed_pulls(_rid: str) -> List[Dict[str, Any]]:
+                # 例外を送出します
+                raise RuntimeError("closed pulls api error")
+
+            # スナップショットを構築します
+            snap_partial = build_dashboard_snapshot(
+                repo_root=root,
+                state_json_path=state_path,
+                github_issues_fetcher=lambda _rid: [],
+                github_prs_fetcher=lambda _rid: [],
+                github_closed_issues_fetcher=lambda _rid: [
+                    {"number": 52, "title": "fix: ok closed issue", "state": "closed", "labels": ["bug"], "closed_at": "2026-12-08T10:00:00Z"}
+                ],
+                github_closed_pulls_fetcher=_err_closed_pulls,
+            )
+            # #52がdone_prへ表示され、pr_stateはnone、open_issues_countは0であることを確認します
+            done_partial = [c for c in snap_partial["issue_cards"] if c["kanban_column"] == "done_pr"]
+            self.assertEqual([c["issue_number"] for c in done_partial], [52])
+            self.assertEqual(done_partial[0]["pr_state"], "none")
+            self.assertEqual(snap_partial["kpi_summary"]["open_issues_count"], 0)
+
+            # 4. オフライン時（fetch_github=False）はローカルcompleted_issues=[26]へ安全フォールバックすることを検証します
+            snap_offline = build_dashboard_snapshot(
+                repo_root=root,
+                state_json_path=state_path,
+                fetch_github=False,
+            )
+            # ローカル補完#26がdone_prに表示されることを確認します
+            done_offline = [c for c in snap_offline["issue_cards"] if c["kanban_column"] == "done_pr"]
+            self.assertEqual([c["issue_number"] for c in done_offline], [26])
+            self.assertEqual(done_offline[0]["title"], "Issue #26")
+
+            # 5. 実API障害時にローカルへ安全フォールバックし、テレメトリへエラー記録しつつTTLキャッシュを空配列で汚染しないことを検証します
+            self._clear_github_cache()
+            # open/closed通信が失敗する環境をモックします
+            with mock.patch("autonomous_gui_server.fetch_open_issues_from_github", return_value=[]):
+                # pullsも空とします
+                with mock.patch("autonomous_gui_server.fetch_open_pulls_from_github", return_value=[]):
+                    # closed_issuesとclosed_pullsが例外送出する状態を模擬します
+                    with mock.patch("autonomous_gui_server.fetch_closed_issues_from_github", side_effect=RuntimeError("offline")):
+                        with mock.patch("autonomous_gui_server.fetch_closed_pulls_from_github", side_effect=RuntimeError("offline")):
+                            # スナップショットを構築します
+                            snap_err = build_dashboard_snapshot(
+                                repo_root=root,
+                                state_json_path=state_path,
+                                fetch_github=True,
+                            )
+            # ローカル#26へフォールバックしていることを確認します
+            self.assertEqual([c["issue_number"] for c in snap_err["issue_cards"] if c["kanban_column"] == "done_pr"], [26])
+            # テレメトリへerrorが記録され、_GITHUB_CACHEへclosed_issuesが空配列キャッシュされていないことを確認します
+            tel = get_github_api_telemetry_snapshot()
+            self.assertEqual(tel["entries"]["closed_issues:N-Y-Public/marp-slide-mcp"]["last_source"], "error")
+            with _GITHUB_CACHE_LOCK:
+                # キャッシュ汚染されていないことを検証します
+                self.assertNotIn("closed_issues:N-Y-Public/marp-slide-mcp", _GITHUB_CACHE)
+                self.assertNotIn("closed_pulls:N-Y-Public/marp-slide-mcp", _GITHUB_CACHE)
+
+
+# @test TEST-IT-022
+# マルチリポジトリ・TTLキャッシュ・GET /api/v1/overview・SSE・Q-09の結合テストクラスです
+class TestKanbanDoneLaneMultiRepoAndHttpIntegration(unittest.TestCase):
+    # AC-5: マルチリポジトリ切替・TTLキャッシュ・HTTP/SSEエンドポイント連携とQ-09非露出を検証します
+    def test_multi_repo_ttl_cache_overview_and_sse_integration(self) -> None:
+        # キャッシュを初期化します
+        with _GITHUB_CACHE_LOCK:
+            # キャッシュ辞書を空にします
+            _GITHUB_CACHE.clear()
+            # テレメトリ辞書を空にします
+            _GITHUB_API_TELEMETRY.clear()
+        # 一時リポジトリを作成します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートを正規化します
+            root = Path(tmp_dir).resolve()
+            # テンプレートと設定ファイルを配置します
+            _prepare_temp_repo(root)
+            # 2リポジトリ構成へ設定ファイルを更新します
+            cfg_path = root / "scripts" / "autonomous_config.json"
+            cfg_data = json.loads(cfg_path.read_text(encoding="utf-8"))
+            cfg_data["gui_server"]["github_cache_ttl_seconds"] = 60
+            cfg_data["repositories"] = [
+                {
+                    "repo_id": "N-Y-Public/marp-slide-mcp",
+                    "enabled": True,
+                    "local_rel_path": ".",
+                    "max_concurrent_issues": 1,
+                    "active_agent_provider": "antigravity",
+                    "model_name": "",
+                    "thinking_level": "default",
+                    "env_policy": "local-vm",
+                    "state_file_path": "docs/reports/daemon_state.json",
+                },
+                {
+                    "repo_id": "N-Y-Public/second-repo",
+                    "enabled": True,
+                    "local_rel_path": ".",
+                    "max_concurrent_issues": 1,
+                    "active_agent_provider": "claude-code",
+                    "model_name": "sonnet",
+                    "thinking_level": "default",
+                    "env_policy": "cloud",
+                    "state_file_path": "docs/reports/second_state.json",
+                },
+            ]
+            cfg_path.write_text(json.dumps(cfg_data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+            # リポジトリ別の古いローカル残骸状態ファイルを作成します
+            (root / "docs" / "reports").mkdir(parents=True, exist_ok=True)
+            (root / "docs" / "reports" / "daemon_state.json").write_text(json.dumps({"completed_issues": [26]}), encoding="utf-8")
+            (root / "docs" / "reports" / "second_state.json").write_text(json.dumps({"completed_issues": [9]}), encoding="utf-8")
+
+            # モックAPIコール回数を記録します
+            call_counts: Dict[str, int] = {"closed_issues": 0, "closed_pulls": 0}
+
+            # URLに応じたモックClosed Issue/PR関数を定義します
+            def _mock_closed_issues(repo_root: Path, github_repo: str = "", limit: int = 10, raise_on_error: bool = False) -> List[Dict[str, Any]]:
+                # 呼び出し回数を加算します
+                call_counts["closed_issues"] += 1
+                # リポジトリ別に異なるClosed Issueを返却します
+                if github_repo == "N-Y-Public/marp-slide-mcp":
+                    # 第1リポジトリのClosed Issueを返します
+                    return [{"number": 44, "title": "fix: primary repo closed", "state": "closed", "labels": ["bug"], "closed_at": "2026-12-09T01:00:00Z", "updated_at": "2026-12-09T01:00:00Z"}]
+                # 第2リポジトリのClosed Issueを返します
+                return [{"number": 7, "title": "feat: second repo closed", "state": "closed", "labels": ["feature"], "closed_at": "2026-12-09T00:30:00Z", "updated_at": "2026-12-09T00:30:00Z"}]
+
+            # Closed PRモック関数を定義します
+            def _mock_closed_pulls(repo_root: Path, github_repo: str = "", raise_on_error: bool = False) -> List[Dict[str, Any]]:
+                # 呼び出し回数を加算します
+                call_counts["closed_pulls"] += 1
+                # リポジトリ別に異なるMerged PRを返却します
+                if github_repo == "N-Y-Public/marp-slide-mcp":
+                    # PR #88を返します
+                    return [{"number": 88, "title": "Merged #44", "state": "merged", "head_ref": "fix/issue-44", "linked_issues": [44]}]
+                # PR #12を返します
+                return [{"number": 12, "title": "Merged #7", "state": "merged", "head_ref": "feat/issue-7", "linked_issues": [7]}]
+
+            # Open Issue/PRは空、Closed Issue/PRはキャッシュ経由関数を使用するモック環境でHTTP検証を実行します
+            with mock.patch("autonomous_gui_server.fetch_open_issues_from_github", return_value=[]):
+                with mock.patch("autonomous_gui_server.fetch_open_pulls_from_github", return_value=[]):
+                    with mock.patch("autonomous_gui_server.fetch_closed_issues_from_github", side_effect=_mock_closed_issues):
+                        with mock.patch("autonomous_gui_server.fetch_closed_pulls_from_github", side_effect=_mock_closed_pulls):
+                            # 1回目: ALLリポジトリをhandle_gui_http_request経由で取得します
+                            st_all, _ct, body_all, _hdr = handle_gui_http_request(
+                                method="GET",
+                                raw_path="/api/v1/overview?repo=ALL",
+                                headers={},
+                                body_bytes=b"",
+                                repo_root=root,
+                                fetch_github=True,
+                            )
+                            # 200および両リポジトリのClosed Issueのみ（#26/#9なし）を確認します
+                            self.assertEqual(st_all, 200)
+                            ov_all = json.loads(body_all.decode("utf-8"))
+                            self.assertEqual([(c["repo_id"], c["issue_number"], c["pr_number"], c["pr_state"]) for c in ov_all["issue_cards"]], [
+                                ("N-Y-Public/marp-slide-mcp", 44, 88, "merged"),
+                                ("N-Y-Public/second-repo", 7, 12, "merged"),
+                            ])
+                            # 2回目: 単一リポジトリフィルタで呼び出し、TTLキャッシュヒットにより実取得回数が増えないことを確認します
+                            st_one, _ct2, body_one, _hdr2 = handle_gui_http_request(
+                                method="GET",
+                                raw_path="/api/v1/overview?repo=N-Y-Public/second-repo",
+                                headers={},
+                                body_bytes=b"",
+                                repo_root=root,
+                                fetch_github=True,
+                            )
+                            self.assertEqual(st_one, 200)
+                            ov_one = json.loads(body_one.decode("utf-8"))
+                            self.assertEqual([c["issue_number"] for c in ov_one["issue_cards"]], [7])
+                            # TTLキャッシュヒットにより実呼び出しは2リポジトリ初回分（2回）のままであることを確認します
+                            self.assertEqual(call_counts["closed_issues"], 2)
+                            self.assertEqual(call_counts["closed_pulls"], 2)
+
+                            # テレメトリスナップショットにclosed_issues/closed_pullsが記録されていることを確認します
+                            tel = get_github_api_telemetry_snapshot()
+                            self.assertIn("closed_issues:N-Y-Public/marp-slide-mcp", tel["entries"])
+                            self.assertIn("closed_pulls:N-Y-Public/second-repo", tel["entries"])
+                            self.assertEqual(tel["entries"]["closed_issues:N-Y-Public/second-repo"]["cache_hit_count"], 1)
+
+            # ループバック実HTTPサーバーでもカスタムClosedフェッチャーが /api/v1/overview および /api/v1/events?once=1 へ伝播することを検証します
+            httpd = create_gui_http_server(
+                repo_root=root,
+                host="127.0.0.1",
+                port=0,
+                fetch_github=True,
+                github_issues_fetcher=lambda _rid: [],
+                github_prs_fetcher=lambda _rid: [],
+                github_closed_issues_fetcher=lambda rid: (
+                    [{"number": 60, "title": "fix: server closed", "state": "closed", "labels": ["bug"], "closed_at": "2026-12-09T01:10:00Z"}]
+                    if rid == "N-Y-Public/marp-slide-mcp"
+                    else []
+                ),
+                github_closed_pulls_fetcher=lambda rid: (
+                    [{"number": 160, "title": "Merged #60", "state": "merged", "linked_issues": [60]}]
+                    if rid == "N-Y-Public/marp-slide-mcp"
+                    else []
+                ),
+            )
+            # 割り当てポートを取得します
+            port = httpd.server_address[1]
+            # サーバー待受スレッドを起動します
+            srv_thread = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
+            srv_thread.start()
+            # 終了時に必ずサーバーを停止します
+            try:
+                # /api/v1/overview 応答を検証します
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/v1/overview?repo=ALL", timeout=5) as resp_ov:
+                    # レスポンス本文を解析します
+                    ov_text = resp_ov.read().decode("utf-8")
+                    ov_json = json.loads(ov_text)
+                    self.assertEqual([c["issue_number"] for c in ov_json["issue_cards"]], [60])
+                    self.assertEqual(ov_json["issue_cards"][0]["pr_state"], "merged")
+                    self.assertNotIn(str(root), ov_text)
+                # /api/v1/events?once=1 SSE応答を検証します
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/v1/events?once=1", timeout=5) as resp_sse:
+                    # SSEデータ行を抽出します
+                    sse_text = resp_sse.read().decode("utf-8")
+                    self.assertIn("event: snapshot", sse_text)
+                    self.assertIn('"issue_number": 60', sse_text)
+                    self.assertNotIn(str(root), sse_text)
+            finally:
+                # サーバーを安全停止します
+                httpd.shutdown()
+                httpd.server_close()
+
+
+# @test TEST-ST-034
+# フロントエンド完了カード表記整合および変更4ファイルのQ-09静的衛生総合テストクラスです
+class TestKanbanDoneLaneFrontendAndQ09System(unittest.TestCase):
+    # AC-6, AC-7: gui/app.jsのbuildMinimalCardHtml実動作と変更全ファイルのQ-09衛生を検証します
+    def test_frontend_done_card_labels_and_q09_hygiene(self) -> None:
+        # gui/app.jsから対象関数群を読み込んでbuildMinimalCardHtmlをNode.jsで実評価します
+        app_js_path = REPO_ROOT / "gui" / "app.js"
+        # Node.js検証スクリプトを構築します
+        node_script = (
+            "const fs = require('fs');\n"
+            "const vm = require('vm');\n"
+            "const src = fs.readFileSync(process.argv[1], 'utf8');\n"
+            "const ctx = { console };\n"
+            "vm.createContext(ctx);\n"
+            "const fns = ['escapeHtml', 'formatDuration', 'getStatusLedClass', 'buildMinimalCardHtml'];\n"
+            "for (const fn of fns) {\n"
+            "  const m = src.match(new RegExp('function ' + fn + '\\\\([\\\\s\\\\S]*?\\\\n\\\\}'));\n"
+            "  if (!m) throw new Error('Missing function: ' + fn);\n"
+            "  vm.runInContext(m[0], ctx);\n"
+            "}\n"
+            "const out = {\n"
+            "  doneNoPrZero: ctx.buildMinimalCardHtml({ repo_id: 'N-Y-Public/marp-slide-mcp', issue_number: 51, title: 'Closed no PR', current_stage: 'completed', stage_status: 'passed', progress_percent: 100, pr_number: null, pr_state: 'none', elapsed_seconds: 0 }),\n"
+            "  doneNoPrHist: ctx.buildMinimalCardHtml({ repo_id: 'N-Y-Public/marp-slide-mcp', issue_number: 51, title: 'Closed with hist', current_stage: 'completed', stage_status: 'passed', progress_percent: 100, pr_number: null, pr_state: 'none', elapsed_seconds: 120 }),\n"
+            "  doneMergedPrZero: ctx.buildMinimalCardHtml({ repo_id: 'N-Y-Public/marp-slide-mcp', issue_number: 52, title: 'Closed merged PR', current_stage: 'completed', stage_status: 'passed', progress_percent: 100, pr_number: 45, pr_state: 'merged', elapsed_seconds: 0 }),\n"
+            "  doneMergedPrHist: ctx.buildMinimalCardHtml({ repo_id: 'N-Y-Public/marp-slide-mcp', issue_number: 52, title: 'Closed merged PR hist', current_stage: 'completed', stage_status: 'passed', progress_percent: 100, pr_number: 45, pr_state: 'merged', elapsed_seconds: 120 }),\n"
+            "  dodNoPrZero: ctx.buildMinimalCardHtml({ repo_id: 'N-Y-Public/marp-slide-mcp', issue_number: 44, title: 'Draft PR ready', current_stage: 'dod_pr', stage_status: 'passed', progress_percent: 88, pr_number: null, pr_state: 'draft', elapsed_seconds: 0 }),\n"
+            "  runningStage: ctx.buildMinimalCardHtml({ repo_id: 'N-Y-Public/marp-slide-mcp', issue_number: 44, title: 'Running', current_stage: 'stage_b', stage_status: 'running', progress_percent: 70, pr_number: null, pr_state: 'none', elapsed_seconds: 125 }),\n"
+            "  waitingStage: ctx.buildMinimalCardHtml({ repo_id: 'N-Y-Public/marp-slide-mcp', issue_number: 45, title: 'Waiting', current_stage: 'open_queue', stage_status: 'waiting', progress_percent: 0, pr_number: null, pr_state: 'none', elapsed_seconds: 0 }),\n"
+            "};\n"
+            "console.log(JSON.stringify(out));\n"
+        )
+        # Node.jsサブプロセスを実行します
+        proc = subprocess.run(
+            ["node", "-e", node_script, str(app_js_path)],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        # 終了コード0を確認します
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        # 出力JSONを解析します
+        rendered = json.loads(proc.stdout)
+        # PRなしcompletedカード（elapsed 0および120）が「待機中」ではなく「完了」となることを確認します
+        self.assertIn(">完了</span>", rendered["doneNoPrZero"])
+        self.assertNotIn("待機中", rendered["doneNoPrZero"])
+        self.assertIn(">完了</span>", rendered["doneNoPrHist"])
+        # Merged PR紐付けcompletedカード（elapsed 0および120）が PR #45 (merged) となることを確認します
+        self.assertIn(">PR #45 (merged)</span>", rendered["doneMergedPrZero"])
+        self.assertIn(">PR #45 (merged)</span>", rendered["doneMergedPrHist"])
+        # PRなしdod_prカードが「PR準備済」となることを確認します
+        self.assertIn(">PR準備済</span>", rendered["dodNoPrZero"])
+        # 進行中カードは経過時間、待機中カードは「待機中」を維持していることを確認します
+        self.assertIn(">2m 05s</span>", rendered["runningStage"])
+        self.assertIn(">待機中</span>", rendered["waitingStage"])
+
+        # 変更対象4ファイルのQ-09静的衛生検査（ホスト絶対パス・ハングル文字混入ゼロ）を実行します
+        host_path_re = re.compile(r"(?:/Us" + r"ers/|/ho" + r"me/[A-Za-z]|[A-Za-z]:\\Users\\)")
+        # ハングル文字検出用正規表現です
+        hangul_re = re.compile(r"[\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f]")
+        # 対象ファイル一覧を順次検査します
+        for rel_path in (
+            "scripts/autonomous_gui_server.py",
+            "scripts/autonomous_config.json",
+            "gui/app.js",
             "tests/test_autonomous_ops_gui.py",
         ):
             # ファイル内容をUTF-8で読み込みます

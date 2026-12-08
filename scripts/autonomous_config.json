@@ -364,7 +364,8 @@
     ],
     "token_env_var": "AUTONOMOUS_GUI_TOKEN",
     "sse_heartbeat_seconds": 15,
-    "github_cache_ttl_seconds": 30
+    "github_cache_ttl_seconds": 30,
+    "done_lane_max_items": 10
   },
   "repositories": [
     {
