@@ -2,9 +2,9 @@
 id: DOC-REQ-001
 title: 要件定義書
 doc_type: requirements
-version: 1.28.0
+version: 1.29.0
 status: Approved
-date: 2026-12-09
+date: 2026-12-10
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -59,6 +59,7 @@ tags:
 | 1.26.0 | 2026-12-09 | PBI-048 | デーモン起動時・サイクル開始時の終了済みPID孤立セッションおよびin_progress_issues自動回収要件（REQ-FNC-013-AC15追加・REQ-NFR-001拡充）の追加（Approved） |
 | 1.27.0 | 2026-12-09 | PBI-049 | 監視GUIカンバン「完了・PR」レーンのGitHub Closed Issue・関連Open/Merged PR基準統一、オフライン安全フォールバック、およびフロント完了表記整合要件（REQ-FNC-014-AC13）の追加（Approved） |
 | 1.28.0 | 2026-12-09 | PBI-050 | PBI・PR本文・Issue完了コメント・日報・週報への管理職向け平易「解説」章（4項目）必須化、テンプレート整備、および3系統検査器拡張要件（REQ-FNC-009-AC07, REQ-FNC-010-AC03, REQ-FNC-011-AC05, REQ-FNC-013-AC16）の追加（Approved） |
+| 1.29.0 | 2026-12-10 | PBI-051 | 独立レビュー判定基準4区分（MUST/HUMAN-CHECK/SHOULD/NITS）の明確化、多観点チェックリスト正本テンプレート（`tpl_94_independent_review.md`）新設、および24H365Dデーモン独立AIレビュー併用要件（REQ-FNC-009-AC08, REQ-FNC-011-AC06, REQ-FNC-013-AC17, REQ-NFR-008拡充）の追加（Approved） |
 
 # 2 業務要件
 
@@ -250,6 +251,7 @@ tags:
 | `REQ-FNC-009-AC05` | `.githooks/commit-msg` および `.githooks/pre-commit` フック検証機構 | 規約適合・変更なし空コミット・除外対象・規格違反の各コミットを検査 | 規約準拠メッセージ・`N/A` 空コミット・除外対象（`Merge ` / `Revert `）・`SKIP_COMMIT_MSG_CHECK=1` が終了コード0で通過し、記号欠落・未定義記号・理由欠落の `N/A`・`chore` 以外の `N/A` が非ゼロ終了コードで遮断されること |
 | `REQ-FNC-009-AC06` | Stage A修正時の追加コミット運用・Worktreeデタッチ・24H365D自律デーモン設定 | 関連文書・`scripts/autonomous_daemon.py`・`scripts/autonomous_config.json` を検査 | Stage A指摘修正時の追加コミット（`--amend` 禁止）・`[B6-RTM]` コミット後のWorktreeデタッチ・24H365Dワーカープロンプトへの同一規約適用が反映され、`AGENTS.md` と `GEMINI.md` が完全一致し `.agents/rules/ipa-process-gate.md` が24,000バイト以下であること |
 | `REQ-FNC-009-AC07` | 対象5文書ひな型（`docs/templates/tpl_98_pbi_template.md`, `.github/pull_request_template.md`, `docs/templates/tpl_95_issue_completion_comment.md`, `docs/templates/tpl_96_daily_report.md`, `docs/templates/tpl_97_weekly_report.md`）およびスキル・ルール・ガイド文書群 | 5種文書の平易解説章規定および同期制約を検査 | 5種すべてのひな型と関連統制文書へ、管理職向け平易「解説」章（PBI・PR・日報・週報は `## 0. 解説`、Issue完了コメントは `## 1. 解説`）と統一4項目（`### 背景`, `### 作業内容`, `### 未対応時の影響・実害`, `### 実施による効果`）が定義され、`AGENTS.md` と `GEMINI.md` の完全一致および `.agents/rules/ipa-process-gate.md` の24,000バイト以下制約が維持されること |
+| `REQ-FNC-009-AC08` | `.agents/rules/ipa-process-gate.md`、`.agents/skills/ipa-pbi-orchestrator/SKILL.md`、`.agents/skills/ipa-qa-engineer/SKILL.md`、`IPA_FRAMEWORK_SETUP.md`、`AGENTS.md`、`GEMINI.md`、および `docs/templates/tpl_94_independent_review.md` | 独立レビュー4区分判定基準と多観点チェックリストテンプレートを検査 | `MUST`（格下げ禁止・1件で無条件 `REJECT`）・`HUMAN-CHECK`（4点セット出力・手動人間確認と24H365D日報計上）・`SHOULD`（今回対応または新規PBI/Issue切り出しの二択必須）・`NITS`（対応不要）の定義とStage A→B 6観点・Stage B 7観点の根拠表必須（一言通過禁止）が整備され、`ipa-process-gate.md` が24,000バイト以下、`AGENTS.md` と `GEMINI.md` が完全一致であること |
 
 ## 3.10 REQ-FNC-010 設計図書記述規約・構文検査機能
 | 項目 | 内容 |
@@ -284,6 +286,7 @@ tags:
 | `REQ-FNC-011-AC03` | 週報テンプレート（`tpl_97_weekly_report.md`）と毎週水曜 `16:00` のスケジュール設定 | 水曜 `16:00` のスケジュール判定または週報生成コマンドを実行 | プロジェクトとりまとめ（上司層）向けに「課題または先週からの宿題」「解決アプローチ」「結果・効果」「新たな宿題事項と完了期限」を備えた週報が `docs/reports/weekly/` に生成されること |
 | `REQ-FNC-011-AC04` | 日報に記入されたメンテナーの非同期指示コメント（承認・差し戻し・優先度変更） | フィードバック解析を実行 | 指示内容がパースされ、保留タスクの承認状態および次回着手キュー順序に反映されること |
 | `REQ-FNC-011-AC05` | `scripts/autonomous_dev_loop.py` の `review-gate`（`evaluate_stage_a_to_b_gate`）と `validate-doc --doc-type {pbi\|pr\|issue-comment\|daily-report\|weekly-report} --file <path>`、および `scripts/generate_reports.py` | 5種文書の単体検証、Stage A ゲート審査、および日報・週報のテンプレート生成を実行 | 「解説」章・4項目・非空・平易度（`[EXP-TOO-TECHNICAL]`）が機械検査されて違反時は固有エラーコード付きで拒否・非ゼロ終了し、日報・週報生成出力に `## 0. 解説` 4項目が未置換プレースホルダ0件かつ `apply_maintainer_feedback` 誤抽出0件で生成されること |
+| `REQ-FNC-011-AC06` | `scripts/autonomous_dev_loop.py` の `parse_independent_review_output` および `scripts/generate_reports.py` の `generate_daily_and_weekly_reports`（`daemon_state.json` 連携） | 独立AIレビュー出力の構文・根拠検査および `HUMAN-CHECK` 保留状態での日報生成を実行 | 6観点未充足・一言通過のみ（根拠欠落）・4点セット欠落・JSON解析不能時は `ERR-VAL-008` として `REJECT` 判定され、`HUMAN-CHECK` 保留項目（`HC-{issue}-{seq}`）が存在する場合は日報セクション2の6列表へ状態 `"要判断（承認待ち）"` で自動計上され、状態ファイル不在時は空状態フォールバックすること |
 
 ## 3.12 REQ-FNC-012 中見出し（セクションディバイダー）スライド生成・章別目次機能
 | 項目 | 内容 |
@@ -334,6 +337,7 @@ tags:
 | `REQ-FNC-013-AC14` | 複数のGit Worktree上で24H365DデーモンDoD検証（`docker compose run --rm app`）および開発補助スクリプト（`dev.ps1` / `dev.sh`）を実行する環境 | 異なるプロジェクト名で `docker compose run --rm app` を連続実行し、さらに `dev.ps1 prune-networks` / `dev.sh prune-networks`（`-DryRun` / `--dry-run`・通常実行・未対応オプション）を検証 | 新規ブリッジネットワークが増加せず既定アドレスプール枯渇が発生せず、`prune-networks` はラベル `com.docker.compose.network=default` かつ接続コンテナ0件の未使用ネットワークのみを対象としてドライラン表示・通常削除・未対応オプション非ゼロ終了が仕様通り動作すること |
 | `REQ-FNC-013-AC15` | 強制終了やクラッシュにより終了済みPIDまたは不正PIDの `RUNNING` 孤立セッションと紐づく `in_progress_issues` が `docs/reports/daemon_state.json` に残留し、一方で生存中セッション・`QUARANTINED` 隔離済みセッション・`active_sessions` 未紐付けの `in_progress_issues` が混在し得る状態 | `run_master_orchestrator_daemon` 起動直後（初回サイクル前）および `execute_master_daemon_cycle` の並行上限判定前に、Windows/POSIX両対応の共通PID生存確認関数（`is_pid_alive`）を用いた孤立セッション自動回収処理を実行 | 終了済みPID・不正PIDの孤立セッションのみが `active_sessions` から除去され、同一Issueに生存中 `RUNNING` セッションが残らない場合のみ紐づくIssue番号が `in_progress_issues` から解放されて原子的保存・リアルタイムログ出力・`sandbox_events`（`action: "STALE_SESSION_RECOVERED"`）追記が行われ、`CONCURRENCY_LIMIT_REACHED` デッドロックを起こさず次Issueへ着手でき、回収0件時は書込なしの冪等動作となり、生存中・隔離済み・未紐付けエントリは誤回収されずに維持されること |
 | `REQ-FNC-013-AC16` | `scripts/autonomous_daemon.py` の `_default_stage_a_drafter`・`generate_pr_draft_file`・`generate_issue_completion_comment_file`、および `scripts/autonomous_config.json` と `get_default_agent_providers()` | PBIドラフト・PRドラフト・Issue完了コメントドラフトの生成および全4組み込みプロバイダの `stage_a` コマンド解決を実行 | 各生成物が管理職向け平易「解説」章4項目を備えて `validate-doc` を通過し、`scripts/autonomous_config.json` と `get_default_agent_providers()` の全4組み込みプロバイダの `stage_a` ワーカープロンプトへ `## 0. 解説` 記載指示が完全同期反映されること |
+| `REQ-FNC-013-AC17` | `scripts/autonomous_config.json`・`get_default_agent_providers()`・`load_autonomous_config()` に `multi_agent_gate.enable_ai_stage_a_review` と全4プロバイダの `worker_commands.review_ai`（`{issue_title}` 非埋込）が同期定義された環境 | 24H365Dデーモンで静的 `review-gate` 通過後に独立AIレビュー（`ROLE-ARCH` / `review_ai`）を実行 | `MUST` 指摘または `ERR-VAL-008` 解析失敗時は前回要約（`review_feedback`）を引き継いで `max_stage_a_retry` 内で `stage_a` 再起票し、`cli_missing`/`returncode=127` 時は `CLI_AGENT_MISSING_SKIPPED` へ隔離し、`HUMAN-CHECK` 時は `ESCALATE` 遷移と `human_check_items` 保存を行い、`PASS` 時は Stage B へ移行しつつ既存テスト互換構成も破壊しないこと |
 
 ## 3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能
 | 項目 | 内容 |
@@ -480,7 +484,7 @@ tags:
 | 状態 | Approved |
 | 後継ID | なし |
 | 大分類 | 運用・保守性 |
-| 要求レベル | 24H365D自律稼働においてStage A起票エージェントとStage A→Bゲート審査エージェントの同一ID自己承認を100%拒否し、独立エージェント審査を強制する（24H365D時はDoD変更なし・自律作業上限はPRまで・mainマージは人間判断とし、手動開発時は独立セッションレビューを人間レビューの補助に限定して人間の明示的許可でStage Bへ移行する） |
+| 要求レベル | 24H365D自律稼働においてStage A起票エージェントとStage A→Bゲート審査エージェントの同一ID自己承認を100%拒否し、独立エージェント審査（静的構文審査に加え、多観点チェックリストに基づく独立AIレビュアーによる `MUST` ブロッカー非格下げ・`HUMAN-CHECK` 4点セット切り出し・`SHOULD` 放置禁止・`NITS` 任意の4区分判定）を強制する（24H365D時はDoD変更なし・自律作業上限はPRまで・mainマージは人間判断とし、手動開発時は独立セッションレビューを人間レビューの補助に限定して人間の明示的許可でStage Bへ移行する） |
 | 検証基準 | 同一エージェントID指定時のゲート拒否単体テストおよびシステムテスト |
 
 ## 4.9 REQ-NFR-009 GUI運用監視セキュリティ・隔離境界統制・商用OSS適合性

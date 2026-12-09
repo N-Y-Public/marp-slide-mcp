@@ -2,9 +2,9 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.19.0
+version: 1.20.0
 status: Approved
-date: 2026-12-09
+date: 2026-12-10
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -49,6 +49,7 @@ tags:
 | 1.17.0 | 2026-12-09 | PBI-048 | 共通PID生存確認（`INT-AUT-141`）および孤立セッション自動回収（`INT-AUT-142`）の内部I/F仕様を追加（Approved） |
 | 1.18.0 | 2026-12-09 | PBI-049 | GitHub Closed Issue取得（`INT-AUT-143`）およびClosed/Merged PR取得（`INT-AUT-144`）の追加、ならびに `INT-AUT-004`/`040`/`052`/`055`/`072` への完了レーン基準統一・完了表記仕様の反映（Approved） |
 | 1.19.0 | 2026-12-09 | PBI-050 | 5種ドキュメント平易「解説」章検査（`INT-DOC-020`, `INT-AUT-145`, `INT-AUT-146`）およびIssue完了コメントドラフト生成（`INT-AUT-147`）の追加、ならびに `INT-DOC-012`/`018`・`INT-AUT-001`/`002`/`009`/`033`/`034` の追従更新（Approved） |
+| 1.20.0 | 2026-12-10 | PBI-051 | 独立AIレビュー構造化出力解析（`INT-AUT-148`）の追加、および `INT-AUT-002`/`003`/`019`/`020`/`037` の `human_check_items`・`review_ai`・`enable_ai_stage_a_review` 対応更新（Approved） |
 
 # 2 内部インターフェース
 
@@ -235,7 +236,7 @@ tags:
 | 上位ID | `MOD-AUT-001` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | テンプレートから `## 0. 解説` 4項目を含む日報（07:30/11:50/18:00）および週報（毎週水曜16:00）を生成する |
+| 目的 | テンプレートから `## 0. 解説` 4項目および保留中 `human_check_items` エスカレーション行（`state_dict` または `daemon.state_file_path` 連携）を含む日報（07:30/11:50/18:00）および週報（毎週水曜16:00）を生成する |
 | 提供元 | `MOD-AUT-001` (`scripts/generate_reports.py`) |
 | 利用元 | `MOD-AUT-001` |
 
@@ -243,6 +244,7 @@ tags:
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `INT-AUT-002-IN01` | スケジュール・基準日時 | 実行日時および対象スロット指定 | 必須 | [[06_data_structure_specification#2.9 DAT-TYP-009 ReportScheduleConfig|DAT-TYP-009]] |
+| `INT-AUT-002-IN02` | state_dictパラメータ | 保留中 `human_check_items` を含む任意の状態辞書（省略時は `daemon.state_file_path` を安全参照、不在時は空状態） | 任意 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
 
 ### 2.8.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
@@ -261,24 +263,25 @@ tags:
 | 上位ID | `MOD-AUT-001` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | 常駐オーケストレーターの1サイクル（定時レポート判定・日報フィードバックスキャン・工程別ステートレスAIワーカー呼び出し・独立ゲート審査・DoD検証・PR生成・次Issue遷移）を実行する |
+| 目的 | 常駐オーケストレーターの1サイクル（定時レポート判定・日報フィードバックスキャン・工程別ステートレスAIワーカー呼び出し・静的およびAI併用独立ゲート審査・DoD検証・PR生成・次Issue遷移）を実行する |
 | 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
 | 利用元 | `MOD-AUT-001` (`scripts/autonomous_dev_loop.py`) |
 
 ### 2.9.1 入力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `INT-AUT-003-IN01` | デーモン状態・実行構成 | リポジトリパス、Issueリスト、状態管理辞書、現在日時、およびワーカーランナー構成 | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+| `INT-AUT-003-IN01` | デーモン状態・実行構成 | リポジトリパス、Issueリスト、状態管理辞書、現在日時、ワーカーランナー構成、および任意 `ai_review_runner` | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
 
 ### 2.9.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `INT-AUT-003-OUT01` | サイクル実行結果 | 更新後の状態管理辞書、生成レポート一覧、処理対象Issue結果、および生成PRドラフトパス | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+| `INT-AUT-003-OUT01` | サイクル実行結果 | 更新後の状態管理辞書（`human_check_items` 含む）、生成レポート一覧、処理対象Issue結果、および生成PRドラフトパス | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
 
 ### 2.9.3 例外
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | 自己承認試行またはゲート審査違反時 | `ERR-VAL-005` |
+| AI独立レビュー出力不正・根拠欠落・解析不能時 | `ERR-VAL-008` |
 
 ## 2.10 INT-AUT-004 collectMultiRepoTelemetry
 | 項目 | 内容 |
@@ -2379,7 +2382,7 @@ tags:
 | 上位ID | `MOD-AUT-001` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | autonomous_config.jsonと完全一致する全組み込みCLIエージェントプロバイダ定義辞書を返す補助関数です |
+| 目的 | autonomous_config.jsonと完全一致する全組み込みCLIエージェントプロバイダ定義辞書（`stage_a`・`review_gate`・`review_ai`・`stage_b` 含む）を返す補助関数です |
 | 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
 | 利用元 | `MOD-AUT-001` |
 
@@ -2404,7 +2407,7 @@ tags:
 | 上位ID | `MOD-AUT-001` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | 自律開発設定ファイル（autonomous_config.json）を読み込み、不在時はトップレベルworker_commandsを空辞書{}としたフォールバック辞書を返す補助関数です |
+| 目的 | 自律開発設定ファイル（autonomous_config.json）を読み込み、不在時は `multi_agent_gate.enable_ai_stage_a_review: True` およびトップレベルworker_commandsを空辞書{}としたフォールバック辞書を返す補助関数です |
 | 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
 | 利用元 | `MOD-AUT-001` |
 
@@ -2799,7 +2802,7 @@ tags:
 | 上位ID | `MOD-AUT-001` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | 1工程（stage_a / review_gate / stage_b）ごとに独立したステートレスワーカーを実行・破棄する関数です |
+| 目的 | 1工程（stage_a / review_gate / review_ai / stage_b）ごとに独立したステートレスワーカーを実行・破棄する関数です |
 | 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
 | 利用元 | `MOD-AUT-001` |
 
@@ -2816,7 +2819,7 @@ tags:
 | `INT-AUT-037-IN08` | worker_cmd_templateパラメータ | 入力パラメータ `worker_cmd_template` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 | `INT-AUT-037-IN09` | agent_providerパラメータ | 入力パラメータ `agent_provider` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 | `INT-AUT-037-IN10` | allow_builtin_fallbackパラメータ | 入力パラメータ `allow_builtin_fallback` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
-| `INT-AUT-037-IN11` | その他オプション群 | 追加制御パラメータ（`which_fn`） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-037-IN11` | その他オプション群 | 追加制御パラメータ（`which_fn`, `drafter_role`） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 ### 2.107.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
@@ -5879,3 +5882,28 @@ tags:
 | :--- | :--- |
 | 完了コメントドラフト書込失敗時 | `ERR-SYS-001` |
 | 設定 `daemon.pr_drafts_dir` がリポジトリ外脱出を含む場合 | `ERR-VAL-006` |
+
+## 2.225 INT-AUT-148 parseIndependentReviewOutput
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 独立AIレビュアー（`review_ai`）の出力テキストからJSON構造（4区分指摘およびStage A→B 6観点根拠表）を抽出し、根拠欠落・一言通過・構文破損を `ERR-VAL-008` としてフェイルクローズ判定する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_dev_loop.py`) |
+| 利用元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+
+### 2.225.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-148-IN01` | raw_textパラメータ | 独立AIレビュアーが出力した生テキスト | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.225.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-148-OUT01` | 構造化レビュー結果 | 判定・6観点表・4区分指摘配列・違反メッセージ配列を含む辞書 | 必須 | [[06_data_structure_specification#2.22 DAT-TYP-022 IndependentReviewResult|DAT-TYP-022]] |
+
+### 2.225.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| JSON解析不能・6観点未充足・確認根拠の定型句のみ・4点セット欠落時 | `ERR-VAL-008` |

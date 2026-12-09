@@ -2,9 +2,9 @@
 id: DOC-DD-006
 title: データ構造仕様書
 doc_type: detail_design
-version: 1.12.0
+version: 1.13.0
 status: Approved
-date: 2026-12-09
+date: 2026-12-10
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -41,6 +41,7 @@ tags:
 | 1.10.0 | 2026-12-07 | PBI-044 | `DAT-TYP-001-F01`（`filenamePrefix`）の値域・書式を日本語識別子互換の安全文字集合へ統一（Approved） |
 | 1.11.0 | 2026-12-08 | PBI-046 | 生データ統合スナップショット構造体（`DAT-TYP-020`）および7軸真実性クロスチェック項目構造体（`DAT-TYP-021`）を追加（Approved） |
 | 1.12.0 | 2026-12-09 | PBI-049 | 監視GUIサーバー設定構造体へ完了レーン最大表示件数 `DAT-TYP-016-F08`（`done_lane_max_items`）を追加（Approved） |
+| 1.13.0 | 2026-12-10 | PBI-051 | `DAT-TYP-011` へ `DAT-TYP-011-F08`（`human_check_items`）を追加し、独立AIレビュー解析結果構造体 `DAT-TYP-022 IndependentReviewResult` を追加（Approved） |
 
 # 2 データ構造
 
@@ -229,6 +230,7 @@ tags:
 | `DAT-TYP-011-F05` | 生成PRドラフト配列 | `generated_prs` | `string[]` | 0〜1000 | 相対ファイルパスの配列 | `[]` | 任意 |
 | `DAT-TYP-011-F06` | 進行中Issue配列 | `in_progress_issues` | `number[]` | 0〜10 | 現在着手中のIssue番号の配列 | `[]` | 任意 |
 | `DAT-TYP-011-F07` | 最大同時並行Issue数 | `max_concurrent_issues` | `number` | 1〜2 | 1以上の整数 | `1` | 必須 |
+| `DAT-TYP-011-F08` | 人間判断待ち項目配列 | `human_check_items` | `object[]` | 0〜500 | `{ id, issue_number, pbi_id, topic, options, recommendation, impact_if_undecided, status }` | `[]` | 任意 |
 
 ## 2.12 DAT-TYP-012 MultiRepoDashboardOverview
 | 項目 | 内容 |
@@ -439,3 +441,22 @@ tags:
 | `DAT-TYP-021-F05` | 生データの根拠値 | `raw_evidence` | `string` | 0〜300 | OS・Docker・Git・GitHub API・ファイルの実測根拠値 | `''` | 必須 |
 | `DAT-TYP-021-F06` | 判定補足詳細 | `detail` | `string` | 0〜500 | 乖離理由または一致根拠の補足説明 | `''` | 必須 |
 | `DAT-TYP-021-F07` | 遷移先詳細タブID | `target_tab` | `string` | 1〜20 | `'commands' \| 'console' \| 'docker' \| 'ai' \| 'host'` | `'ai'` | 必須 |
+
+## 2.22 DAT-TYP-022 IndependentReviewResult
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | なし |
+| 状態 | Approved |
+| 後継ID | なし |
+| 実装上の宣言位置 | `scripts/autonomous_dev_loop.py` |
+
+### 2.22.1 フィールド
+| フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `DAT-TYP-022-F01` | 総合ゲート判定 | `decision` | `string` | 4〜8 | `'PASS' \| 'REJECT' \| 'ESCALATE'` | なし | 必須 |
+| `DAT-TYP-022-F02` | 多観点チェックリスト配列 | `checklist` | `object[]` | 6 | 観点 `1..6` の `{ perspective_id, perspective_name, evidence, judgment }` 配列 | `[]` | 必須 |
+| `DAT-TYP-022-F03` | ブロッカー指摘配列 | `must_items` | `object[]` | 0〜50 | `MUST` 指摘オブジェクト配列 | `[]` | 必須 |
+| `DAT-TYP-022-F04` | 人間確認事項配列 | `human_check_items` | `object[]` | 0〜50 | 4点セット（`topic`, `options`, `recommendation`, `impact_if_undecided`）保持配列 | `[]` | 必須 |
+| `DAT-TYP-022-F05` | 推奨改善指摘配列 | `should_items` | `object[]` | 0〜50 | `SHOULD` 指摘（`action` 必須）配列 | `[]` | 必須 |
+| `DAT-TYP-022-F06` | 軽微指摘配列 | `nits_items` | `object[]` | 0〜50 | `NITS` 指摘配列 | `[]` | 必須 |
+| `DAT-TYP-022-F07` | 構文・根拠違反リスト | `violations` | `string[]` | 0〜50 | `[ERR-VAL-008]` 等の違反メッセージ配列 | `[]` | 必須 |

@@ -2,9 +2,9 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.26.0
+version: 1.27.0
 status: Approved
-date: 2026-12-09
+date: 2026-12-10
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -58,6 +58,7 @@ tags:
 | 1.24.0 | 2026-12-09 | PBI-048 | `PRG-AUT-005` へ `FN-AUT-141`（`isPidAlive`）、`PRG-AUT-003` へ `FN-AUT-142`（`recoverStaleActiveSessions`）を追加し、`FN-AUT-007`・`FN-AUT-039`・`FN-AUT-089` の連携仕様を更新（Approved） |
 | 1.25.0 | 2026-12-09 | PBI-049 | `PRG-AUT-004` へ `FN-AUT-143`（`fetchClosedIssuesFromGithub`）・`FN-AUT-144`（`fetchClosedPullsFromGithub`）を追加し、`FN-AUT-008`・`FN-AUT-010`・`FN-AUT-042`・`FN-AUT-054`・`PRG-AUT-006`（`FN-AUT-072`）の完了レーンGitHub基準統一および完了表記優先仕様を更新（Approved） |
 | 1.26.0 | 2026-12-09 | PBI-050 | `PRG-DOC-001` へ `FN-DOC-020`、`PRG-AUT-001` へ `FN-AUT-145`・`FN-AUT-146`、`PRG-AUT-003` へ `FN-AUT-147` を追加し、`FN-DOC-012`/`018`・`FN-AUT-002`/`004`/`015`/`023`/`037`/`038` の5種文書平易「解説」章対応を更新（Approved） |
+| 1.27.0 | 2026-12-10 | PBI-051 | `PRG-AUT-001` へ `FN-AUT-148`（`parseIndependentReviewOutput`）を追加し、`PRG-SKL-001`・`PRG-AUT-002`（`FN-AUT-004`）・`PRG-AUT-003`（`FN-AUT-005`〜`007`, `FN-AUT-022`〜`024`）の独立レビュー4区分判定・`review_ai` 併用・`human_check_items` 日報計上仕様を更新（Approved） |
 
 # 2 プログラム
 
@@ -1636,7 +1637,7 @@ tags:
 | 上位ID | [[01_software_structure_design#2.6 MOD-SKL-001 GitHub運用支援スキル体系|MOD-SKL-001]] |
 | 状態 | Approved |
 | 後継ID | なし |
-| 実装ファイル | `.agents/skills/github-workflows/SKILL.md`, `.agents/skills/marp-slides/SKILL.md`, `.agents/skills/marp-slides/references/slide_patterns.md`, `.agents/skills/marp-slides/examples/sample_deck_payload.json`, `prompts/mcp_slide_generator.md`, `.githooks/commit-msg`, `.githooks/pre-commit`, `.agents/skills/ipa-pbi-orchestrator/SKILL.md`, `.agents/rules/ipa-process-gate.md`, `AGENTS.md`, `GEMINI.md` |
+| 実装ファイル | `.agents/skills/github-workflows/SKILL.md`, `.agents/skills/marp-slides/SKILL.md`, `.agents/skills/marp-slides/references/slide_patterns.md`, `.agents/skills/marp-slides/examples/sample_deck_payload.json`, `prompts/mcp_slide_generator.md`, `.githooks/commit-msg`, `.githooks/pre-commit`, `.agents/skills/ipa-pbi-orchestrator/SKILL.md`, `.agents/skills/ipa-qa-engineer/SKILL.md`, `.agents/rules/ipa-process-gate.md`, `AGENTS.md`, `GEMINI.md`, `IPA_FRAMEWORK_SETUP.md`, `docs/templates/tpl_94_independent_review.md` |
 | 所属モジュール | `MOD-SKL-001` |
 
 ### 2.5.1 スキル処理手順仕様
@@ -1651,9 +1652,10 @@ tags:
 
 #### 2.5.1.3 手動開発モードStage Aゲート・独立補助レビュー論理
 1. 手動開発モードでは、ブランチ名検査・是正および `docs/backlog/todo/PBI-xxx_*.md` 起票（Stage A）完了後、起票セッションとは分離された別コンテキストの独立セッション（Antigravity 2.0 では `invoke_subagent` による独立レビュアーサブエージェント）を起動し、さらに Docker 内で `scripts/autonomous_dev_loop.py review-gate --pbi <path> --drafter ROLE-PM --reviewer ROLE-ARCH` を実行する。
-2. 独立セッションレビュー結果に `REJECT` 相当の不備があれば Stage A 内で PBI を修正する。
-3. 独立セッションのレビュー結果（判定・指摘・確認論点）を人間レビューの補助情報として提示した上で、ツール実行を必ず停止し、人間の明示的な移行許可を受領するまで Stage B（Step 1〜5）を実行しない。
-4. 24H365D自律デーモンモードでは作業工程を同一としつつ、Stage A→B 移行のみ独立審査エージェント（`ROLE-ARCH`）が自動判定し、DoD コマンド（`npm run build`, `unittest`, `verify_rtm.py`）は現状のまま維持して PR（または PR ドラフト）生成までを自律実施し、最終的な `main` マージは人間判断に委ねる。
+2. 独立セッションレビューでは `docs/templates/tpl_94_independent_review.md` に定める Stage A→B 6観点チェックリスト（Stage B 最終監査時は7観点）の全観点で「確認根拠（参照ファイル・箇所）＋判定」を表形式記入し、確認根拠なしの「問題なし」一言通過を禁止する。指摘は `MUST`（ブロッカー・格下げ禁止・1件で無条件 `REJECT`）、`HUMAN-CHECK`（①論点 ②選択肢 ③AI推奨案と理由 ④未決定時の影響の4点セット必須）、`SHOULD`（今回対応または新規PBI/Issue切り出しの二択必須で放置禁止）、`NITS`（対応・起票不要の完全任意）の4区分で分類する。
+3. 独立セッションレビュー結果に `MUST`（`REJECT` 相当の不備）があれば Stage A 内で PBI を修正する。
+4. 独立セッションのレビュー結果（4区分判定・確認根拠表・`HUMAN-CHECK` 論点）を人間レビューの補助情報として提示した上で、ツール実行を必ず停止し、人間の明示的な移行許可を受領するまで Stage B（Step 1〜5）を実行しない。
+5. 24H365D自律デーモンモードでは作業工程を同一としつつ、Stage A→B 移行のみ独立審査エージェント（`ROLE-ARCH`）が静的 `review-gate` と独立AIレビュー（`review_ai`）を併用して自動判定し、DoD コマンド（`npm run build`, `unittest`, `verify_rtm.py`）は現状のまま維持して PR（または PR ドラフト）生成までを自律実施し、最終的な `main` マージは人間判断に委ねる。
 
 #### 2.5.1.4 マクロ・ナラティブ章立て構成論理（全体結論起点SCQA展開）
 1. 入力資料またはユーザー要求を分析し、資料全体を通じて最も伝えたい全体結論（Governing Thought / Core Message）を1文で特定し、冒頭の導入スライド（エグゼクティブサマリ）の `claim` に配置する。
@@ -2460,6 +2462,33 @@ tags:
 | :--- | :--- | :--- |
 | 対象ファイル不在時 | `ERR-NOT-002` | `[ERR-NOT-002]` 違反付きの `FAIL` 辞書を返却する |
 | 未対応 `doc_type` 指定時 | `ERR-VAL-006` | `[ERR-VAL-006]` 違反付きの `FAIL` 辞書を返却する |
+
+### 2.7.9 FN-AUT-148 parseIndependentReviewOutput
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.7 PRG-AUT-001 自律開発オーケストレーター|PRG-AUT-001]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.7.9.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-148-IN01` | raw_textパラメータ | 独立AIレビュアー出力テキスト | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.7.9.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-148-OUT01` | 構造化レビュー結果 | 判定・6観点表・4区分指摘配列・違反メッセージ配列を含む辞書 | 必須 | [[06_data_structure_specification#2.22 DAT-TYP-022 IndependentReviewResult|DAT-TYP-022]] |
+
+#### 2.7.9.3 処理論理
+1. `raw_text` から ```json ... ``` コードブロック（複数時は最後または有効なJSONオブジェクト）または生JSONオブジェクトを抽出してパースする。空文字またはJSON解析不能時は `decision="REJECT"` と `[ERR-VAL-008]` 違反を返す。
+2. `checklist` が Stage A→B の6観点（`perspective_id` `1`〜`6`）をすべて網羅しているか検証し、各観点の `evidence` が空または定型句のみ（`問題なし`, `異常なし`, `OK`, `LGTM`, `確認済み`, `-`, `N/A`）で具体的なファイルパス・箇所参照・記述を欠く場合は一言通過禁止違反（`[ERR-VAL-008]`）を記録する。
+3. `must_items`、`human_check_items`（各要素に `topic`, `options`, `recommendation`, `impact_if_undecided` の4点セット必須）、`should_items`、`nits_items` を検証し、違反または `must_items` 1件以上の場合は `decision="REJECT"`、違反0件・`must_items` 0件で `human_check_items` 1件以上の場合は `decision="ESCALATE"`、すべてクリア時は `decision="PASS"` を [[02_internal_interface_specification#2.225 INT-AUT-148 parseIndependentReviewOutput|INT-AUT-148]] に沿って返却する。
+
+#### 2.7.9.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| JSON解析不能・6観点欠落・定型句のみ一言通過・4点セット欠落時 | `ERR-VAL-008` | フェイルクローズとして `decision="REJECT"` と `[ERR-VAL-008]` 違反リストを返却する |
 ## 2.8 PRG-AUT-002 日報・週報テンプレート生成ツール
 | 項目 | 内容 |
 | :--- | :--- |
@@ -2479,7 +2508,7 @@ tags:
 #### 2.8.1.1 入力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `FN-AUT-004-IN01` | スケジュール・実行日時パラメータ | 実行モード（日報3回枠：`07:30`, `11:50`, `18:00` / 週報枠：水曜 `16:00`） | 必須 | [[06_data_structure_specification#2.9 DAT-TYP-009 ReportScheduleConfig|DAT-TYP-009]] |
+| `FN-AUT-004-IN01` | スケジュール・実行日時パラメータ | 実行モード（日報3回枠：`07:30`, `11:50`, `18:00` / 週報枠：水曜 `16:00`）および任意 `state_dict` | 必須 | [[06_data_structure_specification#2.9 DAT-TYP-009 ReportScheduleConfig|DAT-TYP-009]] |
 
 #### 2.8.1.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
@@ -2488,7 +2517,7 @@ tags:
 
 #### 2.8.1.3 処理論理
 1. 設定ファイル（`scripts/autonomous_config.json`）から日報スケジュール（`07:30`, `11:50`, `18:00` JST）および週報スケジュール（`WED` `16:00` JST）を読み込む。
-2. 日報生成時は `daily_report.template_path`（既定 `docs/templates/tpl_96_daily_report.md`）および `daily_report.output_dir`（既定 `docs/reports/daily`）を `resolveConfiguredRepoPath`（`FN-AUT-111`）で安全解決して読み込み、`## 0. 解説` 4項目（`EXPLANATION_BACKGROUND`, `EXPLANATION_WORK_CONTENT`, `EXPLANATION_IMPACT_WITHOUT_ACTION`, `EXPLANATION_EXPECTED_EFFECT`）の平易文、バックログ状態、Stage A→B独立審査結果、品質ゲート実測値、およびエスカレーション事項を埋め込んで `<output_dir>/YYYY-MM-DD_{morning|midday|evening}.md` に出力し、`generated_files` へは `repo_root.resolve()` 基準の相対POSIXパスを格納する。
+2. 日報生成時は `daily_report.template_path`（既定 `docs/templates/tpl_96_daily_report.md`）および `daily_report.output_dir`（既定 `docs/reports/daily`）を `resolveConfiguredRepoPath`（`FN-AUT-111`）で安全解決して読み込み、`custom_context` に `escalation_rows` が未指定の場合は `state_dict`（未指定時は `daemon.state_file_path` を `FN-AUT-111` で安全解決して読込、ファイル不在時は空状態フォールバック）から `status == "pending"` の `human_check_items`（および `escalated_issues`）を抽出して日報セクション2の6列表（状態列 `"要判断（承認待ち）"`）へ出力する。併せて `## 0. 解説` 4項目・バックログ状態・Stage A→B独立審査結果・品質ゲート実測値を埋め込んで `<output_dir>/YYYY-MM-DD_{morning|midday|evening}.md` に出力し、`generated_files` へ `repo_root.resolve()` 基準の相対POSIXパスを格納する。
 3. 指定日時が水曜日 `16:00`（または明示的な週報生成指定時）の場合は、日報に加えて `weekly_report.template_path`（既定 `docs/templates/tpl_97_weekly_report.md`）および `weekly_report.output_dir`（既定 `docs/reports/weekly`）を `FN-AUT-111` で安全解決して読み込み、`## 0. 解説` 4項目の平易文を含めてプロジェクトとりまとめ（上司層）向けに構造化して `<output_dir>/YYYY-Wnn_weekly_report.md` に出力し、`generated_files` へは `repo_root.resolve()` 基準の相対POSIXパスを格納する。
 
 #### 2.8.1.4 異常系
@@ -2632,7 +2661,7 @@ tags:
 #### 2.9.1.3 処理論理
 1. JST現在時刻（`HH:MM`）および日付（`YYYY-MM-DD`）・曜日を取得する。
 2. 設定ファイルの日報スケジュール（`07:30`, `11:50`, `18:00`）および週報スケジュール（水曜 `16:00`）と照合し、到達している対象スロットを特定する。
-3. 状態辞書の `emitted_reports` を確認し、当該日付・スロットが未発行である場合のみ `generate_daily_and_weekly_reports` を呼び出してレポートを出力する。
+3. 状態辞書の `emitted_reports` を確認し、当該日付・スロットが未発行である場合のみ `generate_daily_and_weekly_reports` へ `state_dict=norm_state` を渡して呼び出し、保留中 `human_check_items` を含むレポートを出力する。
 4. 発行完了したスロット識別子を `emitted_reports` に記録し、同一スロットの重複生成を防止する。
 
 #### 2.9.1.4 異常系
@@ -2650,7 +2679,7 @@ tags:
 #### 2.9.2.1 入力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `FN-AUT-006-IN01` | 工程・ワーカー実行設定 | 実行対象工程（`stage_a` / `review_gate` / `stage_b`）、対象Issue情報、およびエージェントロールID | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+| `FN-AUT-006-IN01` | 工程・ワーカー実行設定 | 実行対象工程（`stage_a` / `review_gate` / `review_ai` / `stage_b`）、対象Issue情報、エージェントロールID、および任意 `drafter_role` | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
 
 #### 2.9.2.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
@@ -2658,11 +2687,11 @@ tags:
 | `FN-AUT-006-OUT01` | ワーカー実行結果 | 独立ワーカーセッションの終了コード、生成PBIパス、および標準出力ログ | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
 
 #### 2.9.2.3 処理論理
-1. カスタムワーカーランナー（`worker_runner`）が注入されていない場合、選択されたCLIエージェントプロバイダ（`antigravity`, `claude-code`, `github-copilot`, `local-llm`, `custom`）または `worker_commands` から対象工程（`stage_a` 起票、`review_gate` 独立審査、`stage_b` 実装）のコマンドテンプレートを解決する。
+1. カスタムワーカーランナー（`worker_runner`）が注入されていない場合、選択されたCLIエージェントプロバイダ（`antigravity`, `claude-code`, `github-copilot`, `local-llm`, `custom`）または `worker_commands` から対象工程（`stage_a` 起票、`review_gate` 静的審査、`review_ai` 独立AI多観点レビュー、`stage_b` 実装）のコマンドテンプレートを解決する。
 2. コマンドテンプレート内の `{cli_bin}` プレースホルダまたは先頭コマンドに対して `resolve_agent_cli_executable` を実行し、環境変数オーバーライド、システム `PATH`、またはOS別の標準インストール先から実行ファイルパスを検証・解決する。
 3. 本番実行モード（`allow_builtin_fallback=False` が既定値）において、コマンドテンプレートが未設定または対象CLIバイナリがホスト上に存在しない場合は、空の成功（`returncode: 0`）や内蔵スタブPBI生成へフォールバックせず、終了コード `127` とCLI導入案内メッセージを返却する。
-4. CLIバイナリが存在する場合は `buildWorkerCliModelArgs`（`FN-AUT-120`）で展開前モデル・思考レベル検証（`ERR-VAL-006`）および `{model_args}`・`{thinking_args}`・`{local_model_name}`・`{model_name}`・`{thinking_level}` 生成を行い、`{cli_bin}`, `{issue_number}`, `{pbi_id}`, `{pbi_path}`, `{agent_role}` とともに展開し、`AUTONOMOUS_MODEL_NAME`・`AUTONOMOUS_THINKING_LEVEL` 環境変数を付与して新規サブプロセスを独立セッションとして起動・待機する。Windows環境での文字コード不一致障害（`UnicodeDecodeError` / CP932）を排除するため、サブプロセス呼び出し時はバイト列で取得して安全にUTF-8/システムロケールデコードする。冪等レジューム判定および `stage_a` 完了後のPBI探索では `require_explicit_match=True` で対象Issueとの厳密一致を強制し、冪等レジューム時は返却辞書に `"resumed": True` を設定する。
-5. オフライン検証・テスト用に `allow_builtin_fallback=True`（`--simulate-workers`）が明示指定された場合のみ、決定論的シミュレーションワーカーを実行する。
+4. CLIバイナリが存在する場合は `buildWorkerCliModelArgs`（`FN-AUT-120`）で展開前モデル・思考レベル検証（`ERR-VAL-006`）および `{model_args}`・`{thinking_args}`・`{local_model_name}`・`{model_name}`・`{thinking_level}` 生成を行い、`{cli_bin}`, `{issue_number}`, `{pbi_id}`, `{pbi_path}`, `{agent_role}`, `{drafter_role}`（`drafter_role` 指定時はそれを優先展開）, `{reviewer_role}`（Q-09保護のため `review_ai` テンプレートには外部由来 `{issue_title}` を埋め込まず、リトライ時のみ `issue_info["review_feedback"]` を安全展開）とともに展開し、`AUTONOMOUS_MODEL_NAME`・`AUTONOMOUS_THINKING_LEVEL` 環境変数を付与して新規サブプロセスを独立セッションとして起動・待機する。Windows環境での文字コード不一致障害（`UnicodeDecodeError` / CP932）を排除するため、サブプロセス呼び出し時はバイト列で取得して安全にUTF-8/システムロケールデコードする。冪等レジューム判定および `stage_a` 完了後のPBI探索では `require_explicit_match=True` で対象Issueとの厳密一致を強制し、冪等レジューム時は返却辞書に `"resumed": True` を設定する。
+5. オフライン検証・テスト用に `allow_builtin_fallback=True`（`--simulate-workers`）が明示指定された場合のみ、決定論的シミュレーションワーカーを実行し、`stage_name == "review_ai"` 時は6観点具体根拠付き `PASS` 構造化JSONを `stdout` として返却する。
 6. 工程完了後にサブプロセスを終了させてコンテキストを完全に破棄し、実行結果（終了コード・出力パス・標準出力・標準エラー）を返却する。
 
 #### 2.9.2.4 異常系
@@ -2693,8 +2722,8 @@ tags:
 2. `checkAndEmitScheduledReports`（`FN-AUT-005`）を実行し、定時レポート（日報3回・水曜週報）の到達スロットがあれば即時生成する。
 3. `docs/reports/daily/` 配下の日報ファイルを走査し、`apply_maintainer_feedback`（`FN-AUT-003`）によりメンテナーの非同期指示タグを状態データへ反映する。
 4. `--issues-json` が未指定の場合は GitHub REST API（`/repos/{owner}/{repo}/issues?state=open`）を自動照会して Open Issue 一覧を取得し（Pull Request を除外し本文から依存関係を抽出）、同時並行Issue上限（デフォルト `max_concurrent_issues = 1`）を確認した上で、完了済み（`completed_issues`）およびエスカレーション保留中（`escalated_issues`）を除いた未対応Issueから `select_next_priority_issue`（`FN-AUT-001`）で最優先Issueを1件選定する。
-5. 最優先Issueに対して `allocatePbiIdForIssue`（`FN-AUT-104`）でPBI IDを解決し、工程遷移ごとに `saveDaemonStateCheckpoint`（`FN-AUT-106`）で `daemon_state.json` へチェックポイント保存を行いながら、設定ファイルから解決した `stage_a` ワーカーコマンドテンプレートを渡して `executeStatelessWorkerStage`（`FN-AUT-006`）を起動する。ワーカーが非ゼロ終了した場合（CLI未導入 `127` 含む）または対象Issueへ厳密一致するPBIが生成されなかった場合はゲート審査へ進まず、リトライまたは `STAGE_A_FAILED_SKIPPED` として `escalated_issues` に隔離する。Stage A が正常終了した場合は起票者（`ROLE-PM`）とは異なる独立審査者（`ROLE-ARCH`）で `evaluate_stage_a_to_b_gate`（`FN-AUT-002`）を実行する。
-6. 審査結果が `REJECT` の場合は最大リトライ回数（2回）まで Stage A を再実行し、超過時または `ESCALATE` 時は当該Issueを `escalated_issues` に記録して `active_sessions` と `in_progress_issues` をクリア保存した上で次サイクルで別Issueへ自動遷移する。
+5. 最優先Issueに対して `allocatePbiIdForIssue`（`FN-AUT-104`）でPBI IDを解決し、工程遷移ごとに `saveDaemonStateCheckpoint`（`FN-AUT-106`）で `daemon_state.json` へチェックポイント保存を行いながら、設定ファイルから解決した `stage_a` ワーカーコマンドテンプレートを渡して `executeStatelessWorkerStage`（`FN-AUT-006`）を起動する。ワーカーが非ゼロ終了した場合（CLI未導入 `127` 含む）または対象Issueへ厳密一致するPBIが生成されなかった場合はゲート審査へ進まず、リトライまたは `STAGE_A_FAILED_SKIPPED` として `escalated_issues` に隔離する。Stage A が正常終了した場合は起票者（`ROLE-PM`）とは異なる独立審査者（`ROLE-ARCH`）で `evaluate_stage_a_to_b_gate`（`FN-AUT-002`）を実行し、静的検査が `PASS` かつ `multi_agent_gate.enable_ai_stage_a_review == True`（かつ任意引数 `ai_review_runner` 指定または `worker_runner is None`）の場合は `executeStatelessWorkerStage(stage_name="review_ai", drafter_role=drafter_role, ...)` で独立AI多観点レビューを実行し、`parseIndependentReviewOutput`（`FN-AUT-148`）で判定する（`cli_missing`/`127` 時は即 `CLI_AGENT_MISSING_SKIPPED` 隔離、非ゼロ終了時は `ERR-VAL-008` `REJECT`）。
+6. 審査結果が `REJECT`（`MUST` 1件以上または `ERR-VAL-008`）の場合は前回の `violations`/`must_items` 要約を `issue_info["review_feedback"]` へ格納して最大リトライ回数（2回）まで Stage A を再実行し、超過時は `escalated_issues` に記録して次Issueへ遷移する。審査結果が `ESCALATE`（`HUMAN-CHECK` 1件以上または未承認 `ASM-NNN`）時は `human_check_items`（`HC-{issue_number}-{seq:02d}`）を状態辞書へ保存し、`active_sessions` と `in_progress_issues` をクリア保存した上で次サイクルで別Issueへ自動遷移する。
 7. 審査結果が `PASS` の場合は、設定ファイルから解決した `stage_b` ワーカーコマンドテンプレートを渡して Stage B ワーカーを新規セッションで起動し、本番モード時は `verifyStageBCompletion`（`FN-AUT-105`）で対象Issue専用完了済みPBIと成果物差分を確認して空完了を遮断した上で、設定ファイルの `dod_commands`（ビルド・テスト・`verify_rtm.py`）および `verify_github_identity_gate` を実行する。
 8. DoD 合格時は `.github/pull_request_template.md` 準拠のPRドラフトを生成して当該Issueを `completed_issues` に記録し、停止せず次の未対応Issueのサイクルへ遷移する。
 9. `state_json_path` 不在時は例外なく空状態辞書から `normalize_daemon_state({})` で初期化し、初回保存時に親ディレクトリを含めて原子的生成する。また `state_json_path` 未指定時の `stop_signal_path` 解決も `daemon.state_file_path` 設定親ディレクトリ基準で行う。
@@ -2779,7 +2808,7 @@ tags:
 | `FN-AUT-022-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.6.3 処理論理
-1. 入力パラメータ（`raw_state`）を受け取り、デーモン状態辞書を初期値付きで正規化する補助関数です。
+1. 入力パラメータ（`raw_state`）を受け取り、デーモン状態辞書を初期値（`human_check_items: []` を含む）付きで正規化する補助関数です。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.90 INT-AUT-018 normalizeDaemonState|INT-AUT-018]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.9.6.4 異常系
@@ -2805,7 +2834,7 @@ tags:
 | `FN-AUT-023-OUT01` | 実行結果 | 返却値（`Dict[str, Dict[str, Any]]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.7.3 処理論理
-1. 入力パラメータ（なし）を受け取り、全組み込み非カスタム4プロバイダ（`antigravity`, `claude-code`, `github-copilot`, `local-llm`）および `custom` プロバイダの定義辞書（`default_model`, `default_thinking_level`, `model_flag_template`, `thinking_level_flag_template`, `models[]` カタログおよび `{model_args}`/`{thinking_args}`/`{local_model_name}` 対応 `worker_commands` 含む）を構築する。各組み込み非カスタムプロバイダの `stage_a` には `docs/backlog/todo/{pbi_id}_*.md` 起票・`related_issue_numbers: [{issue_number}]` 付与・`'> 関連 GitHub Issue:'` 引用ブロック付与・`'## 0. 解説'`（4項目）の平易記述・`[A-Plan]docs: ...` コミット指示を定義し、`stage_b` には `[B1-Req]〜[B6-RTM]` 指示を定義して `scripts/autonomous_config.json` と完全一致させる。
+1. 入力パラメータ（なし）を受け取り、全組み込み非カスタム4プロバイダ（`antigravity`, `claude-code`, `github-copilot`, `local-llm`）および `custom` プロバイダの定義辞書（`default_model`, `default_thinking_level`, `model_flag_template`, `thinking_level_flag_template`, `models[]` カタログおよび `{model_args}`/`{thinking_args}`/`{local_model_name}` 対応 `worker_commands` 含む）を構築する。各組み込み非カスタムプロバイダの `stage_a` には `docs/backlog/todo/{pbi_id}_*.md` 起票・`related_issue_numbers: [{issue_number}]` 付与・`'> 関連 GitHub Issue:'` 引用ブロック付与・`'## 0. 解説'`（4項目）の平易記述・`[A-Plan]docs: ...` コミット指示を定義し、`review_gate` に加えて `{issue_title}` を含まない `review_ai`（`docs/templates/tpl_94_independent_review.md` 準拠6観点JSON出力指示）を定義し、`stage_b` には `[B1-Req]〜[B6-RTM]` 指示を定義して `scripts/autonomous_config.json` と完全一致させる。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.91 INT-AUT-019 getDefaultAgentProviders|INT-AUT-019]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.9.7.4 異常系
@@ -2831,7 +2860,7 @@ tags:
 | `FN-AUT-024-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.8.3 処理論理
-1. 入力パラメータ（`repo_root`）を受け取り、`scripts/autonomous_config.json` が存在する場合はUTF-8で読み込んでJSONパースした辞書を返却する。ファイル不在時は `get_default_agent_providers()` を用いたフォールバック辞書を構築し、トップレベル `daemon.worker_commands` を空辞書 `{}`（ユーザーカスタム上書き専用）として生成する。
+1. 入力パラメータ（`repo_root`）を受け取り、`scripts/autonomous_config.json` が存在する場合はUTF-8で読み込んでJSONパースした辞書を返却する。ファイル不在時は `get_default_agent_providers()` を用いたフォールバック辞書を構築し、`multi_agent_gate.enable_ai_stage_a_review: True` およびトップレベル `daemon.worker_commands` を空辞書 `{}`（ユーザーカスタム上書き専用）として生成する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.92 INT-AUT-020 loadAutonomousConfig|INT-AUT-020]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.9.8.4 異常系

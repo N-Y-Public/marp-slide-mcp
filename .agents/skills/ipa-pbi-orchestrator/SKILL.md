@@ -84,11 +84,11 @@ flowchart LR
 1. **PBI起票のみの実施（設計書・コード編集の禁止）**:
    直ちに設計書やコードを編集せず、`docs/templates/tpl_98_pbi_template.md` のフォーマットに従い `docs/backlog/todo/PBI-xxx_<slug>.md` を作成し、冒頭 `## 0. 解説` に技術部門の管理職が承認判断できる平易な4項目（`### 背景`, `### 作業内容`, `### 未対応時の影響・実害`, `### 実施による効果`）を実装詳細なしで記述した上で、曖昧さ4分類（【未定義】【多義】【暗黙】【矛盾】）を検出・整理する。
 2. **独立セッションによる補助レビュー（手動開発モード時）**:
-   手動開発モードでは人間への提示前に、起票セッションとはコンテキストを分離した独立セッション（Antigravity 2.0 では `invoke_subagent` による独立レビュアーサブエージェント）を起動し、さらに Docker 内で `autonomous_dev_loop.py review-gate --pbi docs/backlog/todo/PBI-xxx_*.md --drafter ROLE-PM --reviewer ROLE-ARCH` を実行する。指摘があれば Stage A 内で是正する。
+   手動開発モードでは人間への提示前に、起票セッションとはコンテキストを分離した独立セッション（Antigravity 2.0 では `invoke_subagent` による独立レビュアーサブエージェント）を起動し、`docs/templates/tpl_94_independent_review.md` の Stage A→B 6観点チェックリスト（確認根拠表の記入必須・根拠なしの一言通過禁止）および4区分判定基準（`MUST`［格下げ禁止・1件で無条件 `REJECT`］/`HUMAN-CHECK`［①論点 ②選択肢 ③AI推奨案と理由 ④未決定時の影響の4点セット］/`SHOULD`［今回対応または新規PBI/Issue切り出し必須で放置禁止］/`NITS`［対応・起票不要の完全任意］）でレビューを実施し、さらに Docker 内で `autonomous_dev_loop.py review-gate --pbi docs/backlog/todo/PBI-xxx_*.md --drafter ROLE-PM --reviewer ROLE-ARCH` を実行する。`MUST` 指摘があれば Stage A 内で是正する。
 3. **【強制停止ゲート】人間へのレビュー依頼（手動開発モード時）**:
-   手動開発モードでは、作成した PBI と独立セッションの補助レビュー結果を人間レビューの補助情報として提示し、**ここで必ずツール実行を停止して人間の承認待ちとする**（Stage A 停止中は Worktree デタッチを行わない）。独立セッションが `PASS` を返した場合であっても、人間から「問題ない。Stage B まで完了させよ」等の明示的な移行許可を受領するまで Stage B（第4章 Phase 1〜6）へ絶対に進まない。また、レビュー指摘で PBI を修正した後に Stage A→B ゲートへ到達した際も、`git commit --amend` は使用せず追加の `[A-Plan]docs: ...` コミットを作成する。
+   手動開発モードでは、作成した PBI と独立セッションの補助レビュー結果（6観点根拠表および `HUMAN-CHECK` 4点セットを含む）を人間レビューの補助情報として提示し、**ここで必ずツール実行を停止して人間の承認待ちとする**（Stage A 停止中は Worktree デタッチを行わない）。独立セッションが `PASS` を返した場合であっても、人間から「問題ない。Stage B まで完了させよ」等の明示的な移行許可を受領するまで Stage B（第4章 Phase 1〜6）へ絶対に進まない。また、レビュー指摘で PBI を修正した後に Stage A→B ゲートへ到達した際も、`git commit --amend` は使用せず追加の `[A-Plan]docs: ...` コミットを作成する。
 4. **24H365D自律運用時のマルチエージェントStage A→Stage B移行ゲート審査（例外ルート）**:
-   `scripts/autonomous_daemon.py`（または `autonomous_dev_loop.py run-daemon`）による24H365D自律開発運用時のみ、作業工程は手動時と同一のまま、Stage AからStage Bへの移行ゲートの判断を**起票エージェント（`pbi-drafter-agent` / `ROLE-PM`）とは異なる独立した厳格なレビュアーエージェント（`stage-gate-reviewer-agent` / `ROLE-ARCH`）**が実施し、`PASS` 時のみ人間の明示的指示なしで `[A-Plan]` コミット後に Stage B へ移行する（自己承認は `ERR-VAL-005` で拒否、未承認 `ASM-NNN` 時は `ESCALATE` として日報へ計上）。なお、24H365D時の DoD（`npm run build`, `unittest`, `verify_rtm.py`）は現状のまま不変とし、AIの自律作業上限は PR（または PR ドラフト）まで、最終的な `main` マージは必ず人間の判断とする。
+   `scripts/autonomous_daemon.py`（または `autonomous_dev_loop.py run-daemon`）による24H365D自律開発運用時のみ、作業工程は手動時と同一のまま、Stage AからStage Bへの移行ゲートの判断を**起票エージェント（`pbi-drafter-agent` / `ROLE-PM`）とは異なる独立した厳格なレビュアーエージェント（`stage-gate-reviewer-agent` / `ROLE-ARCH`）**が実施する。静的検査（`evaluate_stage_a_to_b_gate`、自己承認 `ERR-VAL-005` 拒否）通過後、`multi_agent_gate.enable_ai_stage_a_review` が有効であれば独立セッション（`review_ai`）による `tpl_94_independent_review.md` 6観点レビューを併用し、`MUST` または `ERR-VAL-008` 時は `review_feedback` を引き継いで再起票、`HUMAN-CHECK`・未承認 `ASM-NNN` 時は `ESCALATE` として日報セクション2へ自動計上し、`PASS` 時のみ人間の明示的指示なしで `[A-Plan]` コミット後に Stage B へ移行する。なお、24H365D時の DoD（`npm run build`, `unittest`, `verify_rtm.py`）は現状のまま不変とし、AIの自律作業上限は PR（または PR ドラフト）まで、最終的な `main` マージは必ず人間の判断とする。
 5. **定型テンプレートによる日報（1日3回）・週報（毎週水曜16:00）の発行**:
    - **日報**: 毎日 `07:30`（朝刊）、`11:50`（昼刊）、`18:00`（夕刊）の3回、必ず正本テンプレート `docs/templates/tpl_96_daily_report.md`（`## 0. 解説` 4項目含む）を用いてメンテナー向けに生成する（`scripts/generate_reports.py`）。
    - **週報**: 毎週水曜日 `16:00` に日報と併せて、必ず正本テンプレート `docs/templates/tpl_97_weekly_report.md`（`## 0. 解説` 4項目含む）を用いてプロジェクトとりまとめ（メンテナーの上司層）向けに生成する。週報は細かな実装詳細ではなく「何が課題または先週からの宿題で、どのような解決を行って、結果がどうで、新たな宿題事項はいつまでの何なのか」が一目でわかる構成とする。
@@ -147,7 +147,7 @@ flowchart LR
    ```bash
    docker compose run --rm app python3 .agents/skills/ipa-traceability-validator/scripts/verify_rtm.py
    ```
-4. `[B6-RTM]` コミットを作成した後、`git checkout --detach` で Worktree をデタッチし、`.agents/rules/ipa-process-gate.md` 第6章の「工程ゲート判定フォーマット」に従って完了レポートをユーザーへ出力する。
+4. `[B6-RTM]` コミット作成前に `docs/templates/tpl_94_independent_review.md` の Stage B 最終レビュー7観点（確認根拠表必須・`SHOULD` の「今回対応」または「バックログ切り出し」完了、`MUST` 0件）を `ipa-qa-engineer` と連携して確認し、`[B6-RTM]` コミット後に `git checkout --detach` で Worktree をデタッチし、`.agents/rules/ipa-process-gate.md` 第6章の「工程ゲート判定フォーマット」に従って完了レポートをユーザーへ出力する。
 
 ---
 
@@ -157,6 +157,7 @@ flowchart LR
 - [ ] PBIの `related_req_ids`, `related_mod_ids`, `related_test_ids` に実在するIDが漏れなく記録されているか。
 - [ ] マスター設計書（要件定義・方式設計・詳細設計・テスト仕様・RTM）の差分更新が完了しているか。
 - [ ] 変更したソースコードが「全行直上平易コメント規則」を100%遵守し、Docker内ビルド（`npm run build`）が成功しているか。
+- [ ] Stage A→B（6観点）および Stage B 最終レビュー（7観点）が `docs/templates/tpl_94_independent_review.md` の4区分基準（`MUST`/`HUMAN-CHECK`/`SHOULD`/`NITS`）および確認根拠表に従って完了しているか（`MUST` 0件、`SHOULD` 放置 0件）。
 - [ ] `verify_rtm.py` が `PBI_ID` を含むトレーサビリティ検査で `PASS (Exit Code 0)` となり、PBIファイルが `docs/backlog/done/` へ移動されているか。
 
 > **設計図書の記述規約**: 設計図書の記述は `docs/00_project_charter/03_documentation_standard.md`（`DOC-GOV-003`）と `docs/00_project_charter/04_id_numbering_rules.md`（`DOC-GOV-004`）に従い、図書別の章構造は `docs/templates/tpl_*.md` を正本とする。規約適合は `verify_doc_syntax.py`（`verify_rtm.py` から呼び出し）で機械検査する。

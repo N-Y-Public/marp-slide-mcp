@@ -53,6 +53,8 @@ from autonomous_dev_loop import (  # noqa: E402
     apply_maintainer_feedback,
     # Stage A→B独立ゲート審査関数です
     evaluate_stage_a_to_b_gate,
+    # 独立AIレビュー構造化出力解析関数です
+    parse_independent_review_output,
     # 最優先未着手Issue選定関数です
     select_next_priority_issue,
     # スラッグ生成補助関数です
@@ -154,6 +156,8 @@ def normalize_daemon_state(raw_state: Optional[Dict[str, Any]] = None) -> Dict[s
     base["active_sessions"] = [dict(x) for x in base.get("active_sessions", []) if isinstance(x, dict)]
     # 実行環境・脱獄境界監視の監査イベント配列を正規化します
     base["sandbox_events"] = [dict(x) for x in base.get("sandbox_events", []) if isinstance(x, dict)]
+    # 独立AIレビューで発生したHUMAN-CHECK項目配列を正規化します
+    base["human_check_items"] = [dict(x) for x in base.get("human_check_items", []) if isinstance(x, dict)]
     # GUIレポート返答ステータス・コメント記録辞書を正規化します
     base["report_replies"] = dict(base.get("report_replies", {})) if isinstance(base.get("report_replies"), dict) else {}
     # マルチリポジトリ別進捗状態マップを正規化します
@@ -228,6 +232,7 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
             "worker_commands": {
                 "stage_a": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions --print \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票、Frontmatterへの related_issue_numbers: [{issue_number}] 付与、'> 関連 GitHub Issue:' 引用ブロック付与、'## 0. 解説'（4項目）の平易記述、および [A-Plan]docs: ... コミット) を規約準拠で実行せよ\"",
                 "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
+                "review_ai": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions --print \"独立審査ロール {reviewer_role} として {pbi_path} (Issue #{issue_number} / {pbi_id}) を docs/templates/tpl_94_independent_review.md の Stage A->B 6観点チェックリストと4区分基準（MUST/HUMAN-CHECK/SHOULD/NITS）で精査し、第4章契約のJSONブロックのみを標準出力へ出力せよ\"",
                 "stage_b": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions --print \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] の各フェーズ1コミット・変更なし時は chore: N/A 理由 の --allow-empty コミットで設計・実装・テスト・RTM更新) を完遂せよ\"",
             },
         },
@@ -270,6 +275,7 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
             "worker_commands": {
                 "stage_a": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions -p \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票、Frontmatterへの related_issue_numbers: [{issue_number}] 付与、'> 関連 GitHub Issue:' 引用ブロック付与、'## 0. 解説'（4項目）の平易記述、および [A-Plan]docs: ... コミット) を規約準拠で実行せよ\"",
                 "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
+                "review_ai": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions -p \"独立審査ロール {reviewer_role} として {pbi_path} (Issue #{issue_number} / {pbi_id}) を docs/templates/tpl_94_independent_review.md の Stage A->B 6観点チェックリストと4区分基準（MUST/HUMAN-CHECK/SHOULD/NITS）で精査し、第4章契約のJSONブロックのみを標準出力へ出力せよ\"",
                 "stage_b": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions -p \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] の各フェーズ1コミット・変更なし時は chore: N/A 理由 の --allow-empty コミットで設計・実装・テスト・RTM更新) を完遂せよ\"",
             },
         },
@@ -312,6 +318,7 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
             "worker_commands": {
                 "stage_a": "\"{cli_bin}\" copilot suggest -t shell{model_args} \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票、Frontmatterへの related_issue_numbers: [{issue_number}] 付与、'> 関連 GitHub Issue:' 引用ブロック付与、'## 0. 解説'（4項目）の平易記述、および [A-Plan]docs: ... コミット) を規約準拠で実行せよ\"",
                 "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
+                "review_ai": "\"{cli_bin}\" -p{model_args} \"独立審査ロール {reviewer_role} として {pbi_path} (Issue #{issue_number} / {pbi_id}) を docs/templates/tpl_94_independent_review.md の Stage A->B 6観点チェックリストと4区分基準（MUST/HUMAN-CHECK/SHOULD/NITS）で精査し、第4章契約のJSONブロックのみを標準出力へ出力せよ\"",
                 "stage_b": "\"{cli_bin}\" copilot suggest -t shell{model_args} \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] 各フェーズ1コミット・変更なし時は chore: N/A 理由 で設計・実装・テスト・RTM更新) を完遂せよ\"",
             },
         },
@@ -348,6 +355,7 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
             "worker_commands": {
                 "stage_a": "\"{cli_bin}\" run {local_model_name} \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票、Frontmatterへの related_issue_numbers: [{issue_number}] 付与、'> 関連 GitHub Issue:' 引用ブロック付与、'## 0. 解説'（4項目）の平易記述、および [A-Plan]docs: ... コミット) を規約準拠で実行せよ\"",
                 "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
+                "review_ai": "\"{cli_bin}\" run {local_model_name} \"独立審査ロール {reviewer_role} として {pbi_path} (Issue #{issue_number} / {pbi_id}) を docs/templates/tpl_94_independent_review.md の Stage A->B 6観点チェックリストと4区分基準（MUST/HUMAN-CHECK/SHOULD/NITS）で精査し、第4章契約のJSONブロックのみを標準出力へ出力せよ\"",
                 "stage_b": "\"{cli_bin}\" run {local_model_name} \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] 各フェーズ1コミット・変更なし時は chore: N/A 理由 で設計・実装・テスト・RTM更新) を完遂せよ\"",
             },
         },
@@ -406,6 +414,7 @@ def load_autonomous_config(repo_root: Path) -> Dict[str, Any]:
         # マルチエージェント審査設定の既定値です
         "multi_agent_gate": {
             "enforce_distinct_stage_reviewer": True,
+            "enable_ai_stage_a_review": True,
             "drafter_role": "ROLE-PM",
             "reviewer_role": "ROLE-ARCH",
             "qa_auditor_role": "ROLE-QA",
@@ -1974,12 +1983,13 @@ def check_and_emit_scheduled_reports(
             slot_key = f"{date_str}_{sched_time}_daily"
             # まだ当該スロットを発行していない場合のみ生成を実行します
             if slot_key not in emitted_set:
-                # テンプレートから日報を直接生成します
+                # テンプレートから日報を直接生成します（保留中HUMAN-CHECK計上のため状態辞書も渡します）
                 res = generate_daily_and_weekly_reports(
                     repo_root=repo_root,
                     target_date=date_str,
                     time_jst=sched_time,
                     report_mode="daily",
+                    state_dict=norm_state,
                 )
                 # 生成されたファイルパスを記録します
                 newly_generated.extend(res.get("generated_files", []))
@@ -1998,6 +2008,7 @@ def check_and_emit_scheduled_reports(
                 target_date=date_str,
                 time_jst=weekly_time,
                 report_mode="both",
+                state_dict=norm_state,
             )
             # 生成されたファイルパスを記録します
             for gen_file in res.get("generated_files", []):
@@ -2139,8 +2150,33 @@ related_test_ids: ["TEST-UT-008"]
     return pbi_path
 
 
+# @spec FN-AUT-006 INT-AUT-037 _buildSimulatedReviewAiStdout
+# シミュレーションモード時に独立AIレビュー（review_ai）用の6観点具体根拠付きPASS JSON文字列を生成する補助関数です
+def _build_simulated_review_ai_stdout(pbi_path: Optional[Path], pbi_id: str, issue_num: int) -> str:
+    # PBIファイル表示名を取得します
+    pbi_ref = pbi_path.name if pbi_path else f"{pbi_id}.md"
+    # 6観点すべての具体根拠を含む構造化PASS JSONを構築します
+    sim_payload = {
+        "decision": "PASS",
+        "checklist": [
+            {"perspective_id": 1, "perspective_name": "元Issue網羅性", "evidence": f"{pbi_ref} L15-L50 と Issue #{issue_num} 要件を突合し網羅を確認", "judgment": "PASS"},
+            {"perspective_id": 2, "perspective_name": "既存コードベース実態整合性", "evidence": f"{pbi_ref} 第2章・第4章と scripts/autonomous_daemon.py 整合を確認", "judgment": "PASS"},
+            {"perspective_id": 3, "perspective_name": "境界値・異常系定義", "evidence": f"{pbi_ref} AC-1 終了コード0およびエラー時隔離定義を確認", "judgment": "PASS"},
+            {"perspective_id": 4, "perspective_name": "セキュリティ・規約適合", "evidence": f"{pbi_ref} 全文にホスト絶対パス・PII・ハングル混入0件を確認", "judgment": "PASS"},
+            {"perspective_id": 5, "perspective_name": "曖昧さ4分類排除とHUMAN-CHECK妥当性", "evidence": f"{pbi_ref} AC-1 に禁止曖昧語0件・未承認ASM-NNNなしを確認", "judgment": "PASS"},
+            {"perspective_id": 6, "perspective_name": "ACの機械的テスト可能性", "evidence": f"{pbi_ref} AC-1 が Given-When-Then と終了コード0で検証可能と確認", "judgment": "PASS"},
+        ],
+        "must_items": [],
+        "human_check_items": [],
+        "should_items": [],
+        "nits_items": [],
+    }
+    # フェンスドJSON文字列として返却します
+    return "```json\n" + json.dumps(sim_payload, ensure_ascii=False, indent=2) + "\n```"
+
+
 # @spec FN-AUT-006 INT-AUT-037 executeStatelessWorkerStage
-# 1工程（stage_a / review_gate / stage_b）ごとに独立したステートレスワーカーを実行・破棄する関数です
+# 1工程（stage_a / review_gate / review_ai / stage_b）ごとに独立したステートレスワーカーを実行・破棄する関数です
 def execute_stateless_worker_stage(
     stage_name: str,
     issue_info: Dict[str, Any],
@@ -2155,6 +2191,7 @@ def execute_stateless_worker_stage(
     thinking_level: Optional[str] = None,
     allow_builtin_fallback: bool = False,
     which_fn: Optional[Callable[[str], Optional[str]]] = None,
+    drafter_role: Optional[str] = None,
 ) -> Dict[str, Any]:
     # 独立したワーカーセッション識別子を生成します
     session_id = f"stateless-{stage_name}-issue-{issue_info['issue_number']}-{agent_role}"
@@ -2216,6 +2253,12 @@ def execute_stateless_worker_stage(
             model_name=model_name,
             thinking_level=thinking_level,
         )
+        # シミュレーション出力文字列を決定します（review_ai時は6観点構造化PASS JSONを返します）
+        sim_stdout = (
+            _build_simulated_review_ai_stdout(sim_pbi, pbi_id, int(issue_info["issue_number"]))
+            if stage_name == "review_ai"
+            else f"Simulated {stage_name} in isolated stateless session {session_id}"
+        )
         # シミュレーション完了結果を返却します
         return {
             "stage": stage_name,
@@ -2225,7 +2268,7 @@ def execute_stateless_worker_stage(
             "session_id": session_id,
             "returncode": 0,
             "pbi_path": str(sim_pbi) if sim_pbi else "",
-            "stdout": f"Simulated {stage_name} in isolated stateless session {session_id}",
+            "stdout": sim_stdout,
             "stderr": "",
             "session_destroyed": True,
         }
@@ -2308,6 +2351,12 @@ def execute_stateless_worker_stage(
                     model_name=model_name,
                     thinking_level=thinking_level,
                 )
+                # フォールバック出力文字列を決定します（review_ai時は6観点構造化PASS JSONを返します）
+                fb_stdout = (
+                    _build_simulated_review_ai_stdout(sim_pbi, pbi_id, int(issue_info["issue_number"]))
+                    if stage_name == "review_ai"
+                    else f"Simulated {stage_name} (fallback due to missing CLI in simulate mode)"
+                )
                 # シミュレーションフォールバック結果を返却します
                 return {
                     "stage": stage_name,
@@ -2317,7 +2366,7 @@ def execute_stateless_worker_stage(
                     "session_id": session_id,
                     "returncode": 0,
                     "pbi_path": str(sim_pbi) if sim_pbi else "",
-                    "stdout": f"Simulated {stage_name} (fallback due to missing CLI in simulate mode)",
+                    "stdout": fb_stdout,
                     "stderr": "",
                     "session_destroyed": True,
                 }
@@ -2358,7 +2407,7 @@ def execute_stateless_worker_stage(
     safe_title = str(issue_info.get("title", "")).replace('"', "'")
     # 対象Issue番号を整数として取得します
     target_issue_num = int(issue_info["issue_number"])
-    # format で各プレースホルダを展開します
+    # format で各プレースホルダを展開します（review_ai等で起票ロールと審査ロールの区別を保ちます）
     cmd_str = effective_template.format(
         cli_bin=cli_bin_value,
         issue_number=target_issue_num,
@@ -2366,8 +2415,8 @@ def execute_stateless_worker_stage(
         pbi_path=str(pbi_path or ""),
         pbi_id=pbi_id,
         agent_role=agent_role,
-        drafter_role=agent_role,
-        reviewer_role="ROLE-ARCH",
+        drafter_role=drafter_role or agent_role,
+        reviewer_role=agent_role if stage_name in ("review_gate", "review_ai") else "ROLE-ARCH",
         model_args=cli_args_info["model_args"],
         thinking_args=cli_args_info["thinking_args"],
         local_model_name=cli_args_info["local_model_name"],
@@ -2451,6 +2500,10 @@ def execute_stateless_worker_stage(
     sub_env["AUTONOMOUS_MODEL_NAME"] = str(cli_args_info["model_name"])
     # カスタムCLIやサブプロセス向けに選択済み思考レベルを環境変数へ設定します
     sub_env["AUTONOMOUS_THINKING_LEVEL"] = str(cli_args_info["thinking_level"])
+    # Stage Aリトライ時の差し戻し指摘フィードバックがある場合は環境変数経由で安全に引き渡します
+    if stage_name == "stage_a" and issue_info.get("review_feedback"):
+        # 前回独立レビューのMUST指摘要約を環境変数へ設定します
+        sub_env["AUTONOMOUS_REVIEW_FEEDBACK"] = str(issue_info.get("review_feedback"))
 
     # 6. サブプロセスを新規起動し完了まで待機します（内部スレッドでのUnicodeDecodeErrorを100%防ぐためバイト列で取得します）
     worker_started_mono = time.monotonic()
@@ -2794,6 +2847,7 @@ def execute_master_daemon_cycle(
     cycle_number: int = 1,
     state_json_path: Optional[Path] = None,
     pid_alive_fn: Optional[Callable[[int], bool]] = None,
+    ai_review_runner: Optional[Callable[[str, Dict[str, Any], Path, str, Optional[Path]], Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     # 1. 定時レポートの時計監視と自動生成を実行します
     rep_res = check_and_emit_scheduled_reports(repo_root=repo_root, state=state, now_jst=now_jst)
@@ -3231,10 +3285,182 @@ def execute_master_daemon_cycle(
         )
         # ゲート審査結果ログをコンソールへリアルタイム出力します
         _emit_daemon_log(
-            f"[Cycle #{cycle_number}] [Issue #{issue_num} | Step 5/9: ゲート審査結果] 判定={gate_result.get('decision')} (違反={len(gate_result.get('violations', []))}件, 未承認仮定={gate_result.get('unapproved_assumptions', [])})",
+            f"[Cycle #{cycle_number}] [Issue #{issue_num} | Step 5/9: 静的ゲート審査結果] 判定={gate_result.get('decision')} (違反={len(gate_result.get('violations', []))}件, 未承認仮定={gate_result.get('unapproved_assumptions', [])})",
             verbose=verbose,
             now_jst=now_jst,
         )
+        # 静的審査がPASSし、かつ独立AIレビュー（review_ai）の実行対象条件を満たす場合は独立AIセッションを実行します
+        enable_ai_review = bool(daemon_cfg.get("multi_agent_gate", {}).get("enable_ai_stage_a_review", True))
+        # 本番（worker_runner未注入）または明示ai_review_runner注入時のみ独立AIレビューを起動します（レガシーworker_runner互換維持）
+        should_run_ai_review = enable_ai_review and (ai_review_runner is not None or worker_runner is None)
+        # 静的審査PASSかつ独立AIレビュー有効時の処理です
+        if gate_result["decision"] == "PASS" and should_run_ai_review:
+            # 独立AIレビュー開始日時（JST）を記録します
+            ai_rev_started_dt = now_jst or datetime.now(JST)
+            # review_ai 開始状態を原子的チェックポイント保存します
+            save_daemon_state_checkpoint(
+                curr_state=curr_state,
+                state_json_path=state_json_path,
+                repo_id=telemetry_repo_id,
+                issue_number=issue_num,
+                current_stage="review_ai",
+                stage_status="reviewing",
+                agent_role=reviewer_role,
+                agent_provider=telemetry_provider,
+                model_name=telemetry_model,
+                thinking_level=telemetry_thinking,
+                env_type=telemetry_env_type,
+                started_at_jst=ai_rev_started_dt.isoformat(timespec="seconds"),
+                now_jst=ai_rev_started_dt,
+            )
+            # 独立AIレビュー開始ログを出力します
+            _emit_daemon_log(
+                f"[Cycle #{cycle_number}] [Issue #{issue_num} | Step 5/9: 独立AI多観点レビュー ({attempt}/{max_stage_a_retry})] ロール {reviewer_role} で6観点精査を実行中...",
+                verbose=verbose,
+                now_jst=now_jst,
+            )
+            # 経過時間計測用の単調時計を取得します
+            ai_rev_t0 = time.monotonic()
+            # 独立セッションでreview_aiワーカーを起動・破棄します
+            review_ai_res = execute_stateless_worker_stage(
+                stage_name="review_ai",
+                issue_info=selected,
+                repo_root=repo_root,
+                agent_role=reviewer_role,
+                pbi_path=pbi_path,
+                pbi_id=pbi_id,
+                worker_runner=ai_review_runner,
+                worker_cmd_template=resolved_worker_cmds.get("review_ai"),
+                agent_provider=agent_provider,
+                model_name=worker_model_arg,
+                thinking_level=worker_thinking_arg,
+                allow_builtin_fallback=allow_builtin_fallback,
+                which_fn=which_fn,
+                drafter_role=drafter_role,
+            )
+            # 独立AIレビュー所要秒数を算出します
+            ai_rev_elapsed = max(0, int(round(time.monotonic() - ai_rev_t0)))
+            # 完了JST時刻を算出します
+            ai_rev_finished_dt = ai_rev_started_dt + timedelta(seconds=ai_rev_elapsed)
+            # ワーカー実行履歴へ独立AIレビューセッション記録を追記します
+            curr_state["worker_history"].append(
+                {
+                    "repo_id": telemetry_repo_id,
+                    "issue_number": issue_num,
+                    "stage": "review_ai",
+                    "attempt": attempt,
+                    "agent_role": reviewer_role,
+                    "agent_provider": telemetry_provider,
+                    "model_name": telemetry_model,
+                    "thinking_level": telemetry_thinking,
+                    "env_type": telemetry_env_type,
+                    "started_at_jst": ai_rev_started_dt.isoformat(timespec="seconds"),
+                    "finished_at_jst": ai_rev_finished_dt.isoformat(timespec="seconds"),
+                    "elapsed_seconds": ai_rev_elapsed,
+                    "returncode": review_ai_res.get("returncode", 0),
+                    "session_id": review_ai_res["session_id"],
+                    "session_destroyed": review_ai_res["session_destroyed"],
+                }
+            )
+            # CLI未導入（cli_missingまたは127）時はリトライせず即隔離へ抜けます
+            if review_ai_res.get("cli_missing") or review_ai_res.get("returncode") == 127:
+                # CLI未導入エラーを設定します
+                stage_a_worker_error = (
+                    review_ai_res.get("stderr")
+                    or review_ai_res.get("stdout")
+                    or f"review_ai worker exited with code {review_ai_res.get('returncode')}"
+                )
+                # CLI未導入フラグを有効化します
+                cli_missing_aborted = True
+                # ループを中断します
+                break
+            # その他の非ゼロ終了コードはERR-VAL-008のREJECTとしてリトライ対象にします
+            if review_ai_res.get("returncode", 0) != 0:
+                # 非ゼロ終了違反メッセージを構築します
+                ai_err_msg = (
+                    f"[ERR-VAL-008] 独立AIレビュー（review_ai）が非ゼロ終了しました (returncode={review_ai_res.get('returncode')}): "
+                    f"{review_ai_res.get('stderr') or review_ai_res.get('stdout') or ''}"
+                ).strip()
+                # REJECT結果を構築します
+                gate_result = {
+                    "pbi_id": pbi_id,
+                    "drafter_agent_id": drafter_role,
+                    "reviewer_agent_id": reviewer_role,
+                    "decision": "REJECT",
+                    "violations": [ai_err_msg],
+                    "escalations": [],
+                }
+            else:
+                # 構造化レビュー出力を厳格解析します
+                parsed_ai = parse_independent_review_output(review_ai_res.get("stdout", ""))
+                # 解析失敗またはMUST存在によりREJECTの場合
+                if parsed_ai["decision"] == "REJECT":
+                    # 構文違反とMUST指摘を結合します
+                    ai_violations = list(parsed_ai.get("violations", [])) + [
+                        f"[MUST] {m.get('id', 'MUST')}: {m.get('title', '')} ({m.get('reason', '')})"
+                        for m in parsed_ai.get("must_items", [])
+                    ]
+                    # ゲート結果をREJECTへ更新します
+                    gate_result = {
+                        "pbi_id": pbi_id,
+                        "drafter_agent_id": drafter_role,
+                        "reviewer_agent_id": reviewer_role,
+                        "decision": "REJECT",
+                        "violations": ai_violations or ["[ERR-VAL-008] 独立AIレビューがREJECTを返却しました。"],
+                        "escalations": [],
+                        "independent_review": parsed_ai,
+                    }
+                # HUMAN-CHECK項目が存在しESCALATEの場合
+                elif parsed_ai["decision"] == "ESCALATE":
+                    # 既存のHUMAN-CHECK ID集合を取得します
+                    existing_hc_ids = {str(x.get("id", "")) for x in curr_state.get("human_check_items", []) if isinstance(x, dict)}
+                    # 今回追加されたHUMAN-CHECK項目を状態辞書へ保存します
+                    esc_msgs: List[str] = []
+                    # HUMAN-CHECK項目を1件ずつ登録します
+                    for hc_seq, hc_raw in enumerate(parsed_ai.get("human_check_items", []), start=1):
+                        # 管理IDをHC-{issue}-{seq}形式へ確定します
+                        raw_hc_id = str(hc_raw.get("id", "")).strip()
+                        # 適切なHC-接頭辞がない場合は標準採番を適用します
+                        hc_id = raw_hc_id if raw_hc_id.startswith("HC-") else f"HC-{issue_num}-{hc_seq:02d}"
+                        # 既存IDと重複しない場合のみ状態辞書へ追記します
+                        if hc_id not in existing_hc_ids:
+                            # 構造化HUMAN-CHECKレコードを作成します
+                            curr_state["human_check_items"].append(
+                                {
+                                    "id": hc_id,
+                                    "issue_number": issue_num,
+                                    "pbi_id": pbi_id,
+                                    "topic": str(hc_raw.get("topic", "")).strip(),
+                                    "options": list(hc_raw.get("options", [])) if isinstance(hc_raw.get("options"), list) else [str(hc_raw.get("options", "")).strip()],
+                                    "recommendation": str(hc_raw.get("recommendation", "")).strip(),
+                                    "impact_if_undecided": str(hc_raw.get("impact_if_undecided", "")).strip(),
+                                    "status": "pending",
+                                }
+                            )
+                            # 登録済みID集合へ追加します
+                            existing_hc_ids.add(hc_id)
+                        # エスカレーション要約文を追加します
+                        esc_msgs.append(f"{hc_id}: {str(hc_raw.get('topic', '')).strip()}")
+                    # ゲート結果をESCALATEへ更新します
+                    gate_result = {
+                        "pbi_id": pbi_id,
+                        "drafter_agent_id": drafter_role,
+                        "reviewer_agent_id": reviewer_role,
+                        "decision": "ESCALATE",
+                        "violations": [],
+                        "escalations": esc_msgs,
+                        "independent_review": parsed_ai,
+                    }
+                else:
+                    # PASS時は解析済みレビュー結果を添付します
+                    gate_result["independent_review"] = parsed_ai
+            # 独立AIレビュー後の最終ゲート判定ログを出力します
+            _emit_daemon_log(
+                f"[Cycle #{cycle_number}] [Issue #{issue_num} | Step 5/9: 独立AIレビュー判定] 判定={gate_result.get('decision')} (違反={len(gate_result.get('violations', []))}件, HUMAN-CHECK={len(gate_result.get('escalations', []))}件)",
+                verbose=verbose,
+                now_jst=now_jst,
+            )
+
         # PASSまたはESCALATEの場合はリトライループを抜けます
         if gate_result["decision"] in ("PASS", "ESCALATE"):
             # ループを終了します
@@ -3243,6 +3469,8 @@ def execute_master_daemon_cycle(
         if any("ERR-VAL-005" in v for v in gate_result.get("violations", [])):
             # ループを終了します
             break
+        # リトライ継続時は前回の指摘要約を次回stage_aへ引き継ぎます
+        selected["review_feedback"] = "; ".join(str(v) for v in gate_result.get("violations", []))
 
     # Stage A ワーカー自体が失敗した場合（CLI未導入・コマンド未設定・非ゼロ終了）は空PRを作らず保留隔離します
     if stage_a_worker_error is not None:

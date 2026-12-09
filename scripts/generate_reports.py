@@ -117,6 +117,7 @@ def resolve_daily_slot(time_jst: str, config: Dict[str, Any]) -> Tuple[str, str,
 
 
 # @spec FN-AUT-004 INT-AUT-002 generateDailyAndWeeklyReports
+# @spec FN-AUT-004 INT-AUT-002 generateDailyAndWeeklyReports
 # スケジュール設定と正本テンプレートに基づき日報および週報を生成する関数です
 def generate_daily_and_weekly_reports(
     repo_root: Path,
@@ -124,6 +125,7 @@ def generate_daily_and_weekly_reports(
     time_jst: str = "07:30",
     report_mode: str = "auto",
     custom_context: Optional[Dict[str, Any]] = None,
+    state_dict: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     # 相対パス計算用に正規化済みリポジトリルートを算出します
     resolved_root = repo_root.resolve()
@@ -234,13 +236,89 @@ def generate_daily_and_weekly_reports(
             if in_prog_pbis
             else "| なし | 進行中タスクなし | - | - | 待機中 |"
         )
-        # エスカレーション行を構築します
-        escalation_rows = str(
-            ctx.get(
-                "escalation_rows",
-                "| なし | - | 保留事項なし | 現在メンテナー判断待ちのブロッカーはありません | 自律ループ継続 | 解消済み |",
+        # エスカレーション行を構築します（custom_context明示指定がない場合は状態辞書の保留中human_check_itemsを参照します）
+        if "escalation_rows" in ctx:
+            # カスタムコンテキスト指定の行文字列をそのまま使用します
+            escalation_rows = str(ctx["escalation_rows"])
+        else:
+            # 状態辞書を初期化します（引数指定優先、未指定時はdaemon.state_file_pathから安全読込）
+            resolved_state: Dict[str, Any] = dict(state_dict) if isinstance(state_dict, dict) else {}
+            # 引数 state_dict が未指定の場合は状態JSONファイルの安全解決・読込を試行します
+            if state_dict is None:
+                # 状態ファイルの相対設定値を取得します
+                state_rel = config.get("daemon", {}).get("state_file_path", "docs/reports/daemon_state.json")
+                # 状態ファイルパスをリポジトリ境界検証付きで解決します
+                try:
+                    # リポジトリ境界内の状態ファイルパスを算出します
+                    state_file_path = resolve_configured_repo_path(
+                        repo_root=resolved_root,
+                        configured_path=state_rel,
+                        default_rel_path="docs/reports/daemon_state.json",
+                    )
+                    # 状態ファイルが存在する場合のみUTF-8で読み込みます
+                    if state_file_path.is_file():
+                        # JSONをパースして状態辞書を取得します
+                        loaded_st = json.loads(state_file_path.read_text(encoding="utf-8"))
+                        # 辞書型の場合のみ採用します
+                        if isinstance(loaded_st, dict):
+                            # 読込済み状態辞書を設定します
+                            resolved_state = loaded_st
+                except ValueError:
+                    # 設定パス不正時は上位へ伝搬させます
+                    raise
+                except Exception:
+                    # 破損JSON等の読込失敗時は空状態フォールバックで継続します
+                    resolved_state = {}
+            # 保留中HUMAN-CHECK項目からセクション2用Markdown行リストを構築します
+            esc_lines: List[str] = []
+            # 状態辞書に記録されているHUMAN-CHECK項目を走査します
+            raw_hc_items = resolved_state.get("human_check_items", [])
+            # 記録済みのIssue番号集合を追跡します
+            hc_issue_nums: set = set()
+            # リスト型の場合のみ各項目を整形します
+            if isinstance(raw_hc_items, list):
+                # 各HUMAN-CHECK項目を6列表へ変換します
+                for hc in raw_hc_items:
+                    # 辞書以外はスキップします
+                    if not isinstance(hc, dict):
+                        # 次項目へ進みます
+                        continue
+                    # 保留状態（pendingまたは未指定）のみ日報へ計上します
+                    if str(hc.get("status", "pending")).strip().lower() != "pending":
+                        # 処理済み項目はスキップします
+                        continue
+                    # 管理ID文字列を取得します
+                    hc_id = str(hc.get("id", "HC-000-01")).replace("|", "/")
+                    # 対象Issue番号を取得します
+                    hc_issue = hc.get("issue_number")
+                    # 対象PBI IDを取得します
+                    hc_pbi = str(hc.get("pbi_id", "PBI-xxx")).replace("|", "/")
+                    # Issue番号が有効なら記録済み集合へ追加します
+                    if hc_issue is not None:
+                        # 整数化して集合へ追加します
+                        hc_issue_nums.add(int(hc_issue))
+                    # 対象列文字列を組み立てます
+                    target_disp = f"Issue #{hc_issue} / `{hc_pbi}`" if hc_issue is not None else f"`{hc_pbi}`"
+                    # 論点を整形します
+                    topic_txt = str(hc.get("topic", "")).replace("|", "/").replace("\n", " ").strip()
+                    # 選択肢一覧を整形します
+                    opts_val = hc.get("options", [])
+                    # 選択肢をスラッシュ連結文字列へ変換します
+                    opts_txt = " / ".join(str(o).replace("|", "/").replace("\n", " ").strip() for o in opts_val) if isinstance(opts_val, list) else str(opts_val).replace("|", "/").replace("\n", " ").strip()
+                    # 未決定時の影響を整形します
+                    imp_txt = str(hc.get("impact_if_undecided", "")).replace("|", "/").replace("\n", " ").strip()
+                    # AI推奨案を整形します
+                    rec_txt = str(hc.get("recommendation", "")).replace("|", "/").replace("\n", " ").strip()
+                    # 内容・背景列を組み立てます
+                    detail_txt = f"論点: {topic_txt} / 選択肢: {opts_txt} / 未決定時の影響: {imp_txt}"
+                    # 6列表の1行として追加します（状態列はGUI検知語「要判断（承認待ち）」を使用）
+                    esc_lines.append(f"| `{hc_id}` | {target_disp} | HUMAN-CHECK | {detail_txt} | {rec_txt} | 要判断（承認待ち） |")
+            # 保留中HUMAN-CHECK行がある場合は改行連結し、ない場合は既定の保留事項なし行を使用します
+            escalation_rows = (
+                "\n".join(esc_lines)
+                if esc_lines
+                else "| なし | - | 保留事項なし | 現在メンテナー判断待ちのブロッカーはありません | 自律ループ継続 | 解消済み |"
             )
-        )
         # 次回着手キュー行を構築します
         upcoming_lines = (
             "\n".join(

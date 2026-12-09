@@ -165,7 +165,7 @@ Issue #xxx に対応せよ
 ```text
 通常スライドに発表者ノート（speakerNotes）を付与・取得できるようにしたい。PBIを作成して確認を求めよ。
 ```
-- **AIの動作（Stage A / `[A-Plan]`）**: `docs/templates/tpl_98_pbi_template.md` に従い、`docs/backlog/todo/PBI-xxx_*.md`（冒頭 `## 0. 解説` 4項目の平易記述 + Why / What / Given-When-Then形式のAC）を作成し、起票セッションとは分離された独立セッション（`invoke_subagent` 等）＋ Docker 内 `autonomous_dev_loop.py review-gate` による補助レビューを実施した上で、その結果を添えて人間に内容確認を求め、**人間の明示的許可が出るまで必ず停止**します（独立セッションが `PASS` でも自動進行しません。承認受領後に `[A-Plan]docs: ...` コミットを作成します）。なお、PR本文（`.github/pull_request_template.md`）・Issue完了コメント（`docs/templates/tpl_95_issue_completion_comment.md`）・日報（`tpl_96_daily_report.md`）・週報（`tpl_97_weekly_report.md`）の解説章も `autonomous_dev_loop.py validate-doc` で単体検査できます。
+- **AIの動作（Stage A / `[A-Plan]`）**: `docs/templates/tpl_98_pbi_template.md` に従い、`docs/backlog/todo/PBI-xxx_*.md`（冒頭 `## 0. 解説` 4項目の平易記述 + Why / What / Given-When-Then形式のAC）を作成し、起票セッションとは分離された独立セッション（`docs/templates/tpl_94_independent_review.md` の6観点チェックリスト・根拠表必須・`MUST`/`HUMAN-CHECK`/`SHOULD`/`NITS` 4区分判定）＋ Docker 内 `autonomous_dev_loop.py review-gate` による補助レビューを実施した上で、その結果（`HUMAN-CHECK` 4点セット含む）を添えて人間に内容確認を求め、**人間の明示的許可が出るまで必ず停止**します（独立セッションが `PASS` でも自動進行しません。承認受領後に `[A-Plan]docs: ...` コミットを作成します）。なお、PR本文（`.github/pull_request_template.md`）・Issue完了コメント（`docs/templates/tpl_95_issue_completion_comment.md`）・日報（`tpl_96_daily_report.md`）・週報（`tpl_97_weekly_report.md`）の解説章も `autonomous_dev_loop.py validate-doc` で単体検査できます。
 
 #### ステップ3: PBI確認後、Antigravity に設計〜実装〜テストの一気通貫実行を指示する
 ```text
@@ -193,7 +193,7 @@ docs/backlog/todo/PBI-001_sample.md について、ipa-pbi-orchestrator スキ�
 | 工程 | 実行主体（手動 / 24H365D） | 必須成果物 | 合否判定基準・判定手段 |
 | :--- | :--- | :--- | :--- |
 | **0. Stage A: PBI起票・解析 (`[A-Plan]`)** | 手動: 対話エージェント<br>24H365D: `stage_a` ワーカー（`ROLE-PM`） | `docs/backlog/todo/PBI-xxx_*.md` | ・タスク開始時プロトコル（`git branch -m` によるブランチ規約是正）完了<br>・`tpl_98` 準拠（Frontmatter 8項目、5章、GWT形式AC、禁止曖昧語 0件、Q-09 違反 0件）<br>・レビュー承認後 `[A-Plan]` コミット作成（修正時は `--amend` せず追加コミット） |
-| **0.5 Stage A→B 移行ゲート** | 手動: 独立セッション補助レビュー ＋ **人間承認**<br>24H365D: 独立審査エージェント（`ROLE-ARCH`） | レビュー結果 / ゲート判定 | ・**手動時**: 別コンテキストの独立セッション（`invoke_subagent` 等）＋ Docker 内 `review-gate` を**人間レビューの補助**として実行後、**人間が明示的に移行許可**した場合のみ合格（自動移行禁止）<br>・**24H365D時**: `evaluate_stage_a_to_b_gate` が自己承認（`ERR-VAL-005`）を拒否し `PASS` 判定時のみ移行（`REJECT` は最大2回再起票、`ESCALATE` は日報 `[APPROVE:]` 待ち） |
+| **0.5 Stage A→B 移行ゲート** | 手動: 独立セッション補助レビュー ＋ **人間承認**<br>24H365D: 独立審査エージェント（`ROLE-ARCH`） | レビュー結果 / ゲート判定（`tpl_94` 6観点＋4区分） | ・**手動時**: 別コンテキストの独立セッション（`tpl_94_independent_review.md` 6観点・根拠表必須・`MUST`/`HUMAN-CHECK`/`SHOULD`/`NITS` 4区分）＋ Docker 内 `review-gate` を**人間レビューの補助**として実行後、**人間が明示的に移行許可**した場合のみ合格（自動移行禁止）<br>・**24H365D時**: `evaluate_stage_a_to_b_gate` が自己承認（`ERR-VAL-005`）を拒否し、`review_ai`（`parse_independent_review_output`）が根拠表6観点・`MUST` 0件（根拠欠落は `ERR-VAL-008` `REJECT`）を確認して `PASS` 判定時のみ移行（`REJECT` は最大2回再起票、`HUMAN-CHECK`・`ASM-NNN` 時は `ESCALATE` 保留し日報セクション2へ自動計上） |
 | **1. 要件定義（差分 / `[B1-Req]`）** | `ipa-requirements-analyst` | `docs/01_requirements/01_requirements_specification.md` | ・`REQ-*` と GWT 形式 AC の追記（`bugfix` は既存要件特定）、未確定事項の `【仮定: ASM-NNN】` 化、PBI `related_req_ids` 記録、`[B1-Req]` コミット作成 |
 | **2. 方式設計（差分 / `[B2-Arch]`）** | `ipa-system-architect` | `docs/02_basic_design/*.md` | ・機能の振る舞い・外部I/F（`EXT-*`）・エラーコード一覧更新（変更なし時は `[B2-Arch]chore: N/A {理由}` の `--allow-empty` 空コミット作成） |
 | **3. 詳細設計（差分 / `[B3-Detail]`）** | `ipa-detail-designer` | `docs/03_detail_design/*.md` | ・影響調査、`MOD-*`/`PRG-*`/`FN-*` 差分更新、PBI `related_mod_ids` 記録、`[B3-Detail]` コミット作成（**実装前設計書差分ゲートの通過条件**） |

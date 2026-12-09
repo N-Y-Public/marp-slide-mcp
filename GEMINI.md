@@ -104,10 +104,10 @@ flowchart LR
 > [!IMPORTANT]
 > **Stage A → Stage B 移行ゲート分岐（手動開発 vs 24H365D自律デーモン）**:
 > - **手動開発モード（対話セッションでの「Issue #xxx に対応せよ」等の依頼時）**:
->   1. Stage A（ブランチ是正 ＋ `docs/backlog/todo/PBI-xxx_*.md` への `## 0. 解説` 4項目・平易記述を含む起票）を完了したら、**起票セッションとは分離された別コンテキストの独立セッション（`invoke_subagent` 等）および Docker 内 `autonomous_dev_loop.py review-gate` による補助レビュー**を実施する。
->   2. 独立レビュー結果を**人間レビューの補助情報**として添えた上で人間に PBI レビューを依頼し、**必ずツール実行を停止する**。独立レビューが `PASS` であっても、**人間から明示的な承認指示（「問題ない」「Stage Bへ進め」等）を受領するまで Stage B（フェーズ 1〜6）へ絶対に進まないこと**。
+>   1. Stage A（ブランチ是正 ＋ `docs/backlog/todo/PBI-xxx_*.md` への `## 0. 解説` 4項目・平易記述を含む起票）を完了したら、**起票セッションとは分離された別コンテキストの独立セッション（`docs/templates/tpl_94_independent_review.md` の6観点チェックリスト・根拠表必須・`MUST`/`HUMAN-CHECK`/`SHOULD`/`NITS` 4区分判定）および Docker 内 `autonomous_dev_loop.py review-gate` による補助レビュー**を実施する（`MUST` は格下げ禁止で1件でも無条件 `REJECT`、`HUMAN-CHECK` は4点セット必須、`SHOULD` は今回対応または新規PBI/Issue切り出し必須、`NITS` は任意）。
+>   2. 独立レビュー結果（`HUMAN-CHECK` 4点セットを含む）を**人間レビューの補助情報**として添えた上で人間に PBI レビューを依頼し、**必ずツール実行を停止する**。独立レビューが `PASS` であっても、**人間から明示的な承認指示（「問題ない」「Stage Bへ進め」等）を受領するまで Stage B（フェーズ 1〜6）へ絶対に進まないこと**。
 > - **24H365D自律デーモンモード（`scripts/autonomous_daemon.py` / `run-daemon` 実行時）**:
->   - 作業工程は手動時と完全に同一としつつ、この場合のみ Stage A→Stage B 移行を独立審査エージェント（`ROLE-ARCH` による `evaluate_stage_a_to_b_gate`）が人間の明示的指示なしで判定・進行する。24H365D時の DoD（`npm run build`, `unittest`, `verify_rtm.py`）は現状のまま不変とし、AIの自律作業上限は **PR作成（またはPRドラフト生成）まで**、最終的な `main` マージは必ず人間の判断とする。
+>   - 作業工程は手動時と完全に同一としつつ、この場合のみ Stage A→Stage B 移行を独立審査エージェント（`ROLE-ARCH` による `evaluate_stage_a_to_b_gate` ＋ `review_ai` 独立AI多観点レビュー併用）が人間の明示的指示なしで判定・進行する（`HUMAN-CHECK` 時は `ESCALATE` 遷移し日報セクション2へ自動計上）。24H365D時の DoD（`npm run build`, `unittest`, `verify_rtm.py`）は現状のまま不変とし、AIの自律作業上限は **PR作成（またはPRドラフト生成）まで**、最終的な `main` マージは必ず人間の判断とする。
 >
 > **生成AI運用時の7区分コミットタイミング・メッセージ規格 (`.githooks/commit-msg`)**:
 > - **タイミング**: Stage A→B ゲート到達時（`[A-Plan]`）および Stage B 各フェーズ完了時（`[B1-Req]`, `[B2-Arch]`, `[B3-Detail]`, `[B4-Impl]`, `[B5-Test]`, `[B6-RTM]`）に、1フェーズにつき1コミットを実行する。Stage A レビュー指摘の反映時は `git commit --amend` を行わず追加の `[A-Plan]docs: ...` コミットを作成する。
@@ -134,7 +134,7 @@ flowchart LR
 | ゲートID | 統制項目 | 合否基準（デフォルト確定値） | 担当スキル / 検証手段 |
 | :--- | :--- | :--- | :--- |
 | **Q-01 / Q-11** | 生成と検証の分離 | 設計書・コードの作成と品質監査・RTM検証を分離（自己申告のみの完了禁止） | `ipa-qa-engineer` / `ipa-traceability-validator` |
-| **Q-02** | 設計・コードMust指摘残存 | 重大欠陥（Must指摘）・ビルドエラー残存 **0件** | `docker compose run --rm app npm run build` |
+| **Q-02** | 設計・コード`MUST`指摘残存 | 重大欠陥（`MUST`指摘）・ビルドエラー残存 **0件**（格下げ禁止・`SHOULD`放置 **0件**） | `docker compose run --rm app npm run build` / `tpl_94_independent_review.md` |
 | **Q-03** | トレーサビリティ断絶 | `PBI-*` ↔ `REQ-*` ↔ `MOD-*` ↔ `TEST-*` の孤立・未定義参照 **0件** | `verify_rtm.py` による自動検査 |
 | **Q-06** | エラー空間の閉鎖 | 準正常系（定義済みエラーコード）と異常系受け皿（「上記以外（未定義エラー）」）の明記 | `ipa-system-architect` / `ipa-qa-engineer` |
 | **Q-09** | セキュリティ・PII保護 | Critical/High脆弱性 **0件**、実名・ローカル絶対パス混入 **0件** | `.githooks/pre-commit` / 静的監査 |
@@ -146,11 +146,11 @@ flowchart LR
 | 工程 / 領域 | スキル名 (`.agents/skills/`) | 役割・責務 | 参照・更新対象テンプレート (`docs/templates/`) | 既存成果物配置先 (`docs/`) |
 | :--- | :--- | :--- | :--- | :--- |
 | **工程統制ルール** | `@[ipa-process-gate](.agents/rules/ipa-process-gate.md)` | PBI駆動V字/W字工程順序の強制、実装前設計差分ゲート判定、越境管理、QCD基準審査 | 全テンプレート共通 | `docs/README.md` |
-| **0. PBI統制司令塔** | `ipa-pbi-orchestrator` | PBI起票・解析（`## 0. 解説` 4項目含む）、種別テーラリング、Step 1〜5（要件→設計差分→実装→テスト→RTM）の直列実行 | `tpl_98_pbi_template.md`, `tpl_95_issue_completion_comment.md` | `docs/backlog/{todo,in_progress,done}/` |
+| **0. PBI統制司令塔** | `ipa-pbi-orchestrator` | PBI起票・解析（`## 0. 解説` 4項目含む）、4区分独立レビュー統制、Step 1〜5（要件→設計差分→実装→テスト→RTM）の直列実行 | `tpl_98_pbi_template.md`, `tpl_95_issue_completion_comment.md`, `tpl_94_independent_review.md` | `docs/backlog/{todo,in_progress,done}/` |
 | **1. 要件定義(差分)** | `ipa-requirements-analyst` | PBIに基づく業務/機能要件（`REQ-FNC-*`）・AC差分追記、IPA非機能要求グレード6大項目定義 | `tpl_01_requirements_specification.md` | `docs/01_requirements/` |
 | **2. 方式設計(差分)** | `ipa-system-architect` | システム構成（Mermaid）、基盤環境、外部I/F差分更新、エラーコード空間閉鎖、方式審査 | `tpl_01_system_architecture_design.md` | `docs/02_basic_design/` |
 | **3. 詳細設計(差分)** | `ipa-detail-designer` | ER図・データモデル、モジュール分割（`MOD-*`）、内部I/F・処理論理の差分更新、規約準拠実装 | `tpl_01_software_structure_design.md` | `docs/03_detail_design/` |
-| **4. 品質保証・テスト** | `ipa-qa-engineer` | PBI受入基準（AC）に基づく単体/結合/総合テスト仕様（`TEST-*`）差分策定、数値サマリー記録 | `tpl_01_test_specification.md` | `docs/04_test/` |
+| **4. 品質保証・テスト** | `ipa-qa-engineer` | PBI受入基準（AC）に基づく単体/結合/総合テスト仕様（`TEST-*`）差分策定、Stage B 7観点レビュー（4区分判定）、数値サマリー記録 | `tpl_01_test_specification.md`, `tpl_94_independent_review.md` | `docs/04_test/` |
 | **5. 追跡性検証** | `ipa-traceability-validator` | `PBI` ↔ `REQ` ↔ `MOD` ↔ `TEST` の双方向RTM更新・`verify_rtm.py` による機械的整合性検証 | `tpl_01_traceability_matrix.md` | `docs/05_traceability/` |
 | **プレゼン生成** | `marp-slides` | 設計図書・要件定義・レビュー報告書のMBB標準Marpスライド自動生成・PDF/PPTX出力 | `templates/スライド*_テンプレ.md` | `slides/` |
 

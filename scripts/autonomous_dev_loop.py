@@ -835,6 +835,306 @@ def validate_document_file(
     }
 
 
+# 独立レビュー確認根拠で単独使用（一言通過）を禁止する定型句の集合です
+TRIVIAL_REVIEW_EVIDENCE_PHRASES: Set[str] = {
+    # 問題なしの定型句です
+    "問題なし",
+    # 問題ありませんの定型句です
+    "問題ありません",
+    # 異常なしの定型句です
+    "異常なし",
+    # 異常ありませんの定型句です
+    "異常ありません",
+    # なしの定型句です
+    "なし",
+    # 特になしの定型句です
+    "特になし",
+    # OKの定型句です
+    "ok",
+    # LGTMの定型句です
+    "lgtm",
+    # PASSの定型句です
+    "pass",
+    # 確認済みの定型句です
+    "確認済み",
+    # 確認済の定型句です
+    "確認済",
+    # 妥当の定型句です
+    "妥当",
+    # 良好の定型句です
+    "良好",
+    # 該当なしの記号表記です
+    "n/a",
+    # naの表記です
+    "na",
+    # noneの表記です
+    "none",
+}
+
+
+# @spec FN-AUT-148 INT-AUT-148 parseIndependentReviewOutput
+# 独立AIレビュアーの出力から構造化JSONを抽出し、6観点根拠表・4区分指摘を検証して判定結果を返す関数です
+def parse_independent_review_output(raw_text: str) -> Dict[str, Any]:
+    # 構文・根拠違反メッセージのリストを初期化します
+    violations: List[str] = []
+    # 生テキストを前後空白除去して取得します
+    cleaned = (raw_text or "").strip()
+    # 出力が空の場合はフェイルクローズで即座にREJECTを返却します
+    if not cleaned:
+        # 出力空違反を記録します
+        violations.append("[ERR-VAL-008] 独立AIレビュアーの出力が空のためフェイルクローズでREJECTとします。")
+        # REJECT結果辞書を返却します
+        return {
+            "decision": "REJECT",
+            "checklist": [],
+            "must_items": [],
+            "human_check_items": [],
+            "should_items": [],
+            "nits_items": [],
+            "violations": violations,
+        }
+
+    # 抽出対象のJSON文字列候補リストを初期化します
+    json_candidates: List[str] = []
+    # フェンスドJSONブロック（```json ... ```）をすべて抽出します
+    fenced_blocks = re.findall(r"```(?:json)?\s*\r?\n([\s\S]*?)\r?\n```", cleaned, flags=re.IGNORECASE)
+    # フェンスドブロックが見つかった場合は末尾を優先候補として追加します
+    for blk in reversed(fenced_blocks):
+        # 空白除去して候補リストへ追加します
+        json_candidates.append(blk.strip())
+    # 全文そのものも候補へ追加します
+    json_candidates.append(cleaned)
+    # 先頭 '{' から末尾 '}' までの部分文字列もフォールバック候補へ追加します
+    first_brace = cleaned.find("{")
+    # 末尾の閉じ波括弧位置を検索します
+    last_brace = cleaned.rfind("}")
+    # 有効な波括弧範囲が存在する場合は候補へ追加します
+    if first_brace != -1 and last_brace > first_brace:
+        # 切り出したJSON候補文字列を追加します
+        json_candidates.append(cleaned[first_brace : last_brace + 1])
+
+    # パース済み辞書を保持する変数を初期化します
+    parsed_obj: Optional[Dict[str, Any]] = None
+    # 候補を順番にJSONパースします
+    for cand in json_candidates:
+        # JSONパースを試行します
+        try:
+            # パース結果を取得します
+            loaded = json.loads(cand)
+            # 辞書型が得られた場合のみ採用してループを抜けます
+            if isinstance(loaded, dict):
+                # 解析済み辞書を設定します
+                parsed_obj = loaded
+                # ループを終了します
+                break
+        except Exception:
+            # 次の候補を試行します
+            continue
+
+    # 有効なJSON辞書が得られなかった場合はフェイルクローズでREJECTを返却します
+    if parsed_obj is None:
+        # JSON解析失敗違反を記録します
+        violations.append("[ERR-VAL-008] 独立AIレビュアーの出力から有効なJSONオブジェクトを解析できませんでした。")
+        # REJECT結果辞書を返却します
+        return {
+            "decision": "REJECT",
+            "checklist": [],
+            "must_items": [],
+            "human_check_items": [],
+            "should_items": [],
+            "nits_items": [],
+            "violations": violations,
+        }
+
+    # 必須トップレベルキー（checklist, must_items, human_check_items, should_items, nits_items）の存在と型を検査します
+    raw_decision = str(parsed_obj.get("decision", "")).strip().upper()
+    # 判定値が許可値（PASS / REJECT / ESCALATE）以外の場合は違反を記録します
+    if raw_decision not in ("PASS", "REJECT", "ESCALATE"):
+        # 判定値不正違反を記録します
+        violations.append(f"[ERR-VAL-008] decision が不正値です: '{raw_decision or '未定義'}'")
+
+    # 4区分配列キーがすべてlist型で定義されているか検査します
+    for list_key in ("checklist", "must_items", "human_check_items", "should_items", "nits_items"):
+        # キー欠落または非list型の場合は違反を記録します
+        if list_key not in parsed_obj or not isinstance(parsed_obj.get(list_key), list):
+            # リストキー欠落違反を記録します
+            violations.append(f"[ERR-VAL-008] 必須フィールド '{list_key}' が欠落しているか配列ではありません。")
+
+    # 各配列を安全に取り出します
+    checklist_raw = parsed_obj.get("checklist") if isinstance(parsed_obj.get("checklist"), list) else []
+    # MUST指摘配列を取り出して型検査・正規化します（文字列要素もタイトル辞書へ変換し欠落を防ぎます）
+    must_items: List[Dict[str, Any]] = []
+    # MUST生配列を走査します
+    for m_idx, m_raw in enumerate(parsed_obj.get("must_items") if isinstance(parsed_obj.get("must_items"), list) else [], start=1):
+        # 辞書形式かつ非空の場合
+        if isinstance(m_raw, dict) and any(str(v).strip() for v in m_raw.values()):
+            # 辞書をそのまま格納します
+            must_items.append(dict(m_raw))
+        # 非空文字列の場合
+        elif isinstance(m_raw, str) and m_raw.strip():
+            # タイトルと理由を持つ辞書へ正規化します
+            must_items.append({"title": m_raw.strip(), "reason": m_raw.strip()})
+        else:
+            # 空要素または不正型の場合は違反を記録します
+            violations.append(f"[ERR-VAL-008] must_items[{m_idx}] が空または不正形式です。")
+    # HUMAN-CHECK項目配列を取り出して辞書型を検査します
+    human_check_items: List[Dict[str, Any]] = []
+    # HUMAN-CHECK生配列を走査します
+    for h_raw_idx, h_raw in enumerate(parsed_obj.get("human_check_items") if isinstance(parsed_obj.get("human_check_items"), list) else [], start=1):
+        # 辞書型の場合は格納します
+        if isinstance(h_raw, dict):
+            # 辞書コピーを追加します
+            human_check_items.append(dict(h_raw))
+        else:
+            # 非辞書要素の場合は違反を記録します
+            violations.append(f"[ERR-VAL-008] human_check_items[{h_raw_idx}] が辞書形式ではありません。")
+    # SHOULD項目配列を取り出して辞書型を検査します
+    should_items: List[Dict[str, Any]] = []
+    # SHOULD生配列を走査します
+    for s_raw_idx, s_raw in enumerate(parsed_obj.get("should_items") if isinstance(parsed_obj.get("should_items"), list) else [], start=1):
+        # 辞書型の場合は格納します
+        if isinstance(s_raw, dict):
+            # 辞書コピーを追加します
+            should_items.append(dict(s_raw))
+        else:
+            # 非辞書要素の場合は後続アクション欠落として違反を記録します
+            violations.append(f"[ERR-VAL-008] should_items[{s_raw_idx}] が辞書形式ではありません（後続アクション必須）。")
+    # NITS項目配列を取り出して正規化します
+    nits_items: List[Dict[str, Any]] = []
+    # NITS生配列を走査します
+    for n_raw in parsed_obj.get("nits_items") if isinstance(parsed_obj.get("nits_items"), list) else []:
+        # 辞書型の場合はそのまま追加します
+        if isinstance(n_raw, dict):
+            # 辞書コピーを追加します
+            nits_items.append(dict(n_raw))
+        # 非空文字列の場合はタイトル辞書へ変換します
+        elif isinstance(n_raw, str) and n_raw.strip():
+            # 正規化辞書を追加します
+            nits_items.append({"title": n_raw.strip()})
+
+    # 必須6観点（perspective_id: 1..6）の網羅性と確認根拠の一言通過禁止を検査します
+    seen_perspectives: Set[int] = set()
+    # 正規化済みチェックリスト配列を初期化します
+    normalized_checklist: List[Dict[str, Any]] = []
+    # チェックリスト要素を順番に検証します
+    for idx, entry in enumerate(checklist_raw, start=1):
+        # 要素が辞書型でない場合は違反を記録します
+        if not isinstance(entry, dict):
+            # 要素型不正違反を記録します
+            violations.append(f"[ERR-VAL-008] checklist[{idx}] が辞書形式ではありません。")
+            # 次の要素へ進みます
+            continue
+        # 観点IDを整数へ変換します
+        try:
+            # perspective_id を整数化します
+            pid = int(entry.get("perspective_id", 0))
+        except Exception:
+            # 変換失敗時は0を設定します
+            pid = 0
+        # 観点IDが1〜6の範囲外の場合は違反を記録します
+        if pid not in (1, 2, 3, 4, 5, 6):
+            # 観点ID範囲外違反を記録します
+            violations.append(f"[ERR-VAL-008] checklist[{idx}] の perspective_id が1〜6の範囲外です: {entry.get('perspective_id')}")
+        else:
+            # 確認済み観点ID集合へ追加します
+            seen_perspectives.add(pid)
+        # 判定値を正規化します
+        judgment = str(entry.get("judgment", "")).strip().upper()
+        # 許可された判定値以外の場合は違反を記録します
+        if judgment not in ("PASS", "MUST", "HUMAN-CHECK", "SHOULD"):
+            # 観点判定不正違反を記録します
+            violations.append(f"[ERR-VAL-008] 観点 {pid or idx} の judgment が不正です: '{judgment or '未定義'}'")
+        # 確認根拠文字列を取得します
+        evidence = str(entry.get("evidence", "")).strip()
+        # 確認根拠が空の場合
+        if not evidence:
+            # 根拠空欄違反を記録します
+            violations.append(f"[ERR-VAL-008] 観点 {pid or idx} の確認根拠（evidence）が空です（一言通過禁止）。")
+        else:
+            # 句読点や空白・括弧・記号を取り除いて定型句のみの通過を判定します
+            stripped_ev = re.sub(r"[\s。、.,!！?？()（）\[\]`'\-]+", "", evidence.lower())
+            # 定型句のみに該当するか、またはファイル・箇所参照なく極端に短い場合
+            has_ref_marker = bool(re.search(r"(?:[/.:#]|L\d+|PBI-|AC-|REQ-|MOD-|FN-|EXT-|ERR-)", evidence))
+            # 定型句一致または参照情報欠落の短文かを判定します
+            if stripped_ev in TRIVIAL_REVIEW_EVIDENCE_PHRASES or (len(stripped_ev) < 6 and not has_ref_marker):
+                # 一言通過禁止違反を記録します
+                violations.append(
+                    f"[ERR-VAL-008] 観点 {pid or idx} の確認根拠が定型句のみ（'{evidence}'）であり、参照ファイル・箇所根拠が欠落しています。"
+                )
+        # 正規化済みエントリを格納します
+        normalized_checklist.append(
+            {
+                "perspective_id": pid,
+                "perspective_name": str(entry.get("perspective_name", "")).strip(),
+                "evidence": evidence,
+                "judgment": judgment,
+            }
+        )
+
+    # 観点1〜6で不足している観点IDを算出します
+    missing_pids = sorted({1, 2, 3, 4, 5, 6} - seen_perspectives)
+    # 欠落観点がある場合は違反を記録します
+    if missing_pids:
+        # 観点不足違反を記録します
+        violations.append(f"[ERR-VAL-008] Stage A→B 必須6観点のうち未記入の観点があります: {missing_pids}")
+
+    # HUMAN-CHECK 項目の必須4点セット（topic, options, recommendation, impact_if_undecided）を検査します
+    for h_idx, h_item in enumerate(human_check_items, start=1):
+        # 論点（topic）の非空を確認します
+        h_topic = str(h_item.get("topic", "")).strip()
+        # 選択肢（options）が非空リストまたは非空文字列であることを確認します
+        raw_opts = h_item.get("options")
+        # 選択肢文字列リストへ正規化します
+        norm_opts = [str(o).strip() for o in raw_opts if str(o).strip()] if isinstance(raw_opts, list) else ([str(raw_opts).strip()] if raw_opts and str(raw_opts).strip() else [])
+        # AI推奨案と理由（recommendation）の非空を確認します
+        h_rec = str(h_item.get("recommendation", "")).strip()
+        # 未決定時の影響（impact_if_undecided）の非空を確認します
+        h_imp = str(h_item.get("impact_if_undecided", "")).strip()
+        # 4点セットのいずれかが欠落している場合は違反を記録します
+        if not (h_topic and norm_opts and h_rec and h_imp):
+            # 4点セット欠落違反を記録します
+            violations.append(
+                f"[ERR-VAL-008] human_check_items[{h_idx}] に必須4点セット（topic / options / recommendation / impact_if_undecided）のいずれかが欠落しています。"
+            )
+
+    # SHOULD 項目の後続アクション（今回対応 / バックログ切り出し）非空を検査します
+    for s_idx, s_item in enumerate(should_items, start=1):
+        # actionフィールドを取得します
+        s_action = str(s_item.get("action", "")).strip()
+        # actionが空の場合は放置禁止違反を記録します
+        if not s_action:
+            # SHOULDアクション欠落違反を記録します
+            violations.append(f"[ERR-VAL-008] should_items[{s_idx}] に後続アクション（今回対応 / バックログ切り出し）が指定されていません。")
+
+    # ESCALATE判定なのにHUMAN-CHECK項目が空の場合は不整合違反を記録します
+    if raw_decision == "ESCALATE" and not human_check_items:
+        # ESCALATE根拠欠落違反を記録します
+        violations.append("[ERR-VAL-008] decision='ESCALATE' ですが human_check_items が空です。")
+
+    # 総合ゲート判定を決定します（違反ありまたはMUST1件以上またはREJECT指定はすべてREJECT）
+    if violations or must_items or raw_decision == "REJECT":
+        # 最終判定をREJECTとします
+        final_decision = "REJECT"
+    # HUMAN-CHECKが1件以上存在する場合はESCALATEとします
+    elif human_check_items or raw_decision == "ESCALATE":
+        # 最終判定をESCALATEとします
+        final_decision = "ESCALATE"
+    else:
+        # 全観点根拠付きでPASSとします
+        final_decision = "PASS"
+
+    # 構造化された独立レビュー解析結果を返却します
+    return {
+        "decision": final_decision,
+        "checklist": normalized_checklist,
+        "must_items": must_items,
+        "human_check_items": human_check_items,
+        "should_items": should_items,
+        "nits_items": nits_items,
+        "violations": violations,
+    }
+
+
 # @spec FN-AUT-014 INT-AUT-008 verifyGithubIdentityGate
 # 事前アカウント検証ゲート（Pre-Execution Identity Gate）を検証する関数です
 def verify_github_identity_gate(

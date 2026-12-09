@@ -36,6 +36,7 @@ description: >-
 - **対象PBIファイル**: `docs/backlog/in_progress/PBI-xxx*.md`（または `todo/`）
 - **テスト仕様書テンプレート**: `@[docs/templates/tpl_01_test_specification.md](../../../docs/templates/tpl_01_test_specification.md)`
 - **テスト成績書テンプレート**: `@[docs/templates/tpl_02_test_report.md](../../../docs/templates/tpl_02_test_report.md)`
+- **独立レビュー報告書テンプレート**: `@[docs/templates/tpl_94_independent_review.md](../../../docs/templates/tpl_94_independent_review.md)`
 - **要件追跡マトリクス (RTM) テンプレート**: `@[docs/templates/tpl_01_traceability_matrix.md](../../../docs/templates/tpl_01_traceability_matrix.md)`
 
 ### 検証根拠となる上流設計書（オラクル）
@@ -97,9 +98,10 @@ flowchart TD
      - ビルド検証: `docker compose run --rm app npm run build`
      - PDF出力検証: `docker compose run --rm app npm run build:pdf`
      - PPTX出力検証: `docker compose run --rm app npm run build:pptx`
-2. **コーディング規約・設計整合性の第三者監査**:
+2. **コーディング規約・設計整合性の第三者監査および Stage B 7観点レビュー（`tpl_94_independent_review.md`）**:
    - 変更されたソースコードが `@[docs/00_project_charter/02_coding_standards.md](../../../docs/00_project_charter/02_coding_standards.md)`（特に**全行直上平易コメント規則**、ES Modules、`any`型禁止）を100%満たしているか検査する。
    - テストエビデンスやログを保存する際、ホストOSの絶対パスが含まれていれば `<repo>` または相対パスへ置換する。
+   - `docs/templates/tpl_94_independent_review.md` の Stage B 最終レビュー7観点について「確認根拠（参照ファイル・箇所）＋判定」を表形式記入し（根拠なしの一言通過禁止）、指摘を **`MUST`**（格下げ禁止・1件で無条件 `REJECT`）・**`HUMAN-CHECK`**（4点セット必須）・**`SHOULD`**（「今回対応」または「新規PBI/Issue切り出し」の二択必須で放置禁止）・**`NITS`**（対応・起票不要の完全任意）の4区分で分類する。
 
 ### Phase 4: 数値サマリー表の記録とRTM検証連携
 1. テスト仕様書兼成績書の冒頭にある **「数値サマリー表（計画件数 / 実施件数 / 合格 / 不合格 / スキップ / 消化率 / 実行時間 / 不具合密度 Q-06）」** を実測値で埋める（数値なしの合否報告は無効）。
@@ -112,7 +114,7 @@ flowchart TD
 - [ ] 全テストケース（`TEST-UT-*`, `TEST-IT-*`, `TEST-ST-*`）が上流の `REQ-*` および `MOD-*` に紐付いているか。
 - [ ] 正常系・境界値・準正常系（エラーコード一覧全行）・異常系（未定義エラー受け皿）が網羅されているか。
 - [ ] 期待結果（合否判定基準）がすべて観測可能な事実・数値で記述されているか。
-- [ ] 成績書冒頭の「数値サマリー表」に実測値が記録され、Must指摘・Critical不具合残存が **0件** か。
+- [ ] 成績書冒頭の「数値サマリー表」に実測値が記録され、`MUST` 指摘・Critical不具合残存が **0件**、`SHOULD` 放置が **0件** であり、Stage B 7観点チェックリストの確認根拠表が記入されているか。
 - [ ] `verify_rtm.py` によるトレーサビリティ検査が正常終了（Exit Code `0`）しているか。
 
 > **設計図書の記述規約**: 設計図書の記述は `docs/00_project_charter/03_documentation_standard.md`（`DOC-GOV-003`）と `docs/00_project_charter/04_id_numbering_rules.md`（`DOC-GOV-004`）に従い、図書別の章構造は `docs/templates/tpl_*.md` を正本とする。規約適合は `verify_doc_syntax.py`（`verify_rtm.py` から呼び出し）で機械検査する。

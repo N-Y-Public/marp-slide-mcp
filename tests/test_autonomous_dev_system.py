@@ -1331,6 +1331,8 @@ elif stage == "stage_b":
                 "stage_a": f'"{py_exe}" scripts/mock_cli_agent.py stage_a {{issue_number}} {{pbi_id}}',
                 "stage_b": f'"{py_exe}" scripts/mock_cli_agent.py stage_b {{issue_number}} {{pbi_id}}',
             }
+            # 旧構成テストのため独立AIレビュー併用は無効化して配線検証のみを行います
+            cfg.setdefault("multi_agent_gate", {})["enable_ai_stage_a_review"] = False
             # Stage B で生成された stage_b_executed.txt の存在を検証する DoD コマンドを設定します
             cfg["daemon"]["dod_commands"] = [
                 f'"{py_exe}" -c "import pathlib, sys; sys.exit(0 if pathlib.Path(\'stage_b_executed.txt\').is_file() else 1)"'
@@ -1769,6 +1771,8 @@ related_test_ids: []
                 "stage_a": f'"{py_exe}" scripts/noop_stage_b_agent.py stage_a {{issue_number}} {{pbi_id}}',
                 "stage_b": f'"{py_exe}" scripts/noop_stage_b_agent.py stage_b {{issue_number}} {{pbi_id}}',
             }
+            # 旧構成テストのため独立AIレビュー併用は無効化して空完了遮断を検証します
+            cfg.setdefault("multi_agent_gate", {})["enable_ai_stage_a_review"] = False
             cfg["daemon"]["dod_commands"] = [f'"{py_exe}" -c "import sys; sys.exit(0)"']
             (tmp_root / "scripts" / "autonomous_config.json").write_text(
                 json.dumps(cfg, ensure_ascii=False, indent=2),
