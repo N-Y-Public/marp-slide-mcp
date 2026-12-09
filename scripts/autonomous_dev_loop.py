@@ -97,6 +97,70 @@ REQUIRED_PBI_HEADINGS: List[str] = [
     # 第5章見出しです
     "## 5. 実行ログ・トレーサビリティ記録 (AI記入欄)",
 ]
+# 5種対象ドキュメント別の必須「解説」章見出しを定義します
+EXPLANATION_DOC_HEADINGS: Dict[str, str] = {
+    # PBIの解説章見出しです
+    "pbi": "## 0. 解説",
+    # PR本文の解説章見出しです
+    "pr": "## 0. 解説",
+    # Issue完了コメントの解説章見出しです
+    "issue-comment": "## 1. 解説",
+    # 日報の解説章見出しです
+    "daily-report": "## 0. 解説",
+    # 週報の解説章見出しです
+    "weekly-report": "## 0. 解説",
+}
+# 解説章配下に必須となる4つの統一項目見出しです
+REQUIRED_EXPLANATION_SUBHEADINGS: List[str] = [
+    # 背景項目の見出しです
+    "### 背景",
+    # 作業内容項目の見出しです
+    "### 作業内容",
+    # 未対応時の影響・実害項目の見出しです
+    "### 未対応時の影響・実害",
+    # 実施による効果項目の見出しです
+    "### 実施による効果",
+]
+# 解説章内で禁止する低水準実装用語のタプルです
+TECHNICAL_JARGON_TERMS: Tuple[str, ...] = (
+    # 関数引数の言及を検出する語です
+    "関数の引数",
+    # メソッド引数の言及を検出する語です
+    "メソッドの引数",
+    # 引数の言及を検出する語です
+    "引数",
+    # 戻り値の言及を検出する語です
+    "戻り値",
+    # コールバックの言及を検出する語です
+    "コールバック",
+    # ミューテーションの言及を検出する語です
+    "ミューテーション",
+    # スタックトレースの言及を検出する語です
+    "スタックトレース",
+    # 例外クラスの言及を検出する語です
+    "例外クラス",
+    # 正規表現の言及を検出する語です
+    "正規表現",
+    # JSON-RPCプロトコル名の言及を検出する語です
+    "JSON-RPC",
+    # 標準出力名の言及を検出する語です
+    "stdout",
+    # 標準エラー出力名の言及を検出する語です
+    "stderr",
+    # AST用語の言及を検出する語です
+    "AST",
+    # 検証ライブラリ名の言及を検出する語です
+    "Zod",
+)
+# 解説章内で禁止する関数呼出記法（name(...)）を検出する正規表現です
+FUNC_CALL_PATTERN = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\(")
+# 解説章内で禁止するソースコードパスおよびソースファイル拡張子表記を検出する正規表現です
+SOURCE_PATH_PATTERN = re.compile(
+    # リポジトリ内ソースパスまたは拡張子付きファイル名を照合します
+    r"(?:\b(?:src|scripts|gui|tests|pptx_converter|themes)/[A-Za-z0-9_./-]+|\b[A-Za-z0-9_-]+\.(?:py|ts|tsx|js|jsx|css|json|yml|yaml|sh|ps1)\b)"
+)
+# 未置換プレースホルダおよび未記入マーカーを検出する正規表現です
+UNFILLED_PLACEHOLDER_PATTERN = re.compile(r"(?:\{\{[A-Z0-9_]+\}\}|【TBD】|【未記入】)")
 
 
 # @spec FN-AUT-013 INT-AUT-007 slugifyTitle
@@ -370,6 +434,9 @@ def evaluate_stage_a_to_b_gate(
             # 見出し欠落違反を記録します
             violations.append(f"[PBI-HDG-ERR] 必須見出し '{req_heading}' が存在しません。")
 
+    # 3.5 平易「解説」章および統一4項目の検証（管理職向け平易表現チェックを含む）
+    violations.extend(validate_plain_explanation_section(content, doc_type="pbi", is_template=False))
+
     # 4. 受け入れ基準（AC）の Given-When-Then 形式および禁止曖昧語検査
     ac_lines = [
         # AC定義行を抽出します
@@ -537,6 +604,237 @@ def apply_maintainer_feedback(
     return state
 
 
+# @spec FN-AUT-145 INT-AUT-145 validatePlainExplanationSection
+# 5種対象ドキュメントの平易「解説」章・4項目・非空・未置換プレースホルダ・低水準実装詳細を検証する関数です
+def validate_plain_explanation_section(
+    content: str,
+    doc_type: str,
+    is_template: bool = False,
+) -> List[str]:
+    # 検出された違反メッセージ一覧を初期化します
+    violations: List[str] = []
+    # 文書種別の妥当性を確認します
+    if doc_type not in EXPLANATION_DOC_HEADINGS:
+        # 未対応種別エラーを追加して返却します
+        violations.append(f"[ERR-VAL-006] 未対応の文書種別です: {doc_type}")
+        # 違反一覧を返却します
+        return violations
+
+    # 対象文書種別に期待される解説章見出しを取得します
+    expected_heading = EXPLANATION_DOC_HEADINGS[doc_type]
+    # 本文を行単位へ分割します
+    lines = content.splitlines()
+    # 解説章見出しの開始行インデックスを初期化します
+    sec_start_idx: Optional[int] = None
+    # 行配列を走査して解説章見出しを探索します
+    for idx, raw_line in enumerate(lines):
+        # 期待見出しと一致するか判定します
+        if raw_line.strip() == expected_heading:
+            # 開始行インデックスを記録します
+            sec_start_idx = idx
+            # 最初の見出し位置で探索を終了します
+            break
+
+    # 解説章見出しが見つからない場合は即座に違反を記録して返却します
+    if sec_start_idx is None:
+        # 解説章欠落エラーを追加します
+        violations.append(f"[EXP-SEC-MISSING] 必須の解説章見出し '{expected_heading}' が存在しません。")
+        # 違反一覧を返却します
+        return violations
+
+    # 次の同レベル見出し（## ...）までの終了位置を探索します
+    sec_end_idx = len(lines)
+    # 開始行の次行から走査します
+    for idx in range(sec_start_idx + 1, len(lines)):
+        # レベル2以上の別章見出しを検出した場合
+        if re.match(r"^##\s+", lines[idx].strip()):
+            # 解説章領域の終端として記録します
+            sec_end_idx = idx
+            # 終端探索を終了します
+            break
+
+    # 解説章領域の行配列を切り出します
+    section_lines = lines[sec_start_idx + 1 : sec_end_idx]
+    # 解説章全体のQ-09（ホスト絶対パス・ハングル文字）を検査します
+    for offset, raw_line in enumerate(section_lines, start=sec_start_idx + 2):
+        # ホスト固有絶対パスが含まれるか判定します
+        if HOST_PATH_PATTERN.search(raw_line):
+            # 絶対パス混入違反を追加します
+            violations.append(f"[Q-09-PATH] 解説章の {offset} 行目にホスト固有絶対パスが含まれています。")
+        # ハングル文字が含まれるか判定します
+        if HANGUL_PATTERN.search(raw_line):
+            # ハングル混入違反を追加します
+            violations.append(f"[Q-09-CHAR] 解説章の {offset} 行目に韓国語（ハングル文字）が混入しています。")
+
+    # 各サブ見出し配下の行一覧を保持する辞書を初期化します
+    sub_blocks: Dict[str, List[str]] = {}
+    # 現在追跡中のサブ見出し名を初期化します
+    current_sub: Optional[str] = None
+    # 解説章内の行を走査して4項目を切り出します
+    for raw_line in section_lines:
+        # 前後空白を除去した行文字列を取得します
+        stripped_line = raw_line.strip()
+        # レベル3見出し行であるか判定します
+        if stripped_line.startswith("### "):
+            # 追跡対象サブ見出しを更新します
+            current_sub = stripped_line
+            # 当該サブ見出しの行リストを初期化します
+            sub_blocks.setdefault(current_sub, [])
+            # 次の行へ進みます
+            continue
+        # サブ見出し配下の行であれば収集します
+        if current_sub is not None:
+            # 行をリストへ追加します
+            sub_blocks[current_sub].append(raw_line)
+
+    # 必須4項目がすべて存在するか検査します
+    for req_sub in REQUIRED_EXPLANATION_SUBHEADINGS:
+        # サブ見出しが欠落している場合
+        if req_sub not in sub_blocks:
+            # 必須項目欠落違反を追加します
+            violations.append(f"[EXP-ITEM-MISSING] 解説章に必須項目 '{req_sub}' が存在しません。")
+
+    # ひな型検査モードの場合は構造・Q-09確認のみで終了します
+    if is_template:
+        # 違反一覧を返却します
+        return violations
+
+    # 実文書の場合は各必須項目の非空・プレースホルダ・平易度・禁止語を検査します
+    for req_sub in REQUIRED_EXPLANATION_SUBHEADINGS:
+        # 項目自体が欠落している場合はスキップします
+        if req_sub not in sub_blocks:
+            # 次の項目へ進みます
+            continue
+        # 項目配下の行配列を取得します
+        item_lines = sub_blocks[req_sub]
+        # フェンスドコードブロックの混入を検出します
+        if any(ln.lstrip().startswith(("```", "~~~")) for ln in item_lines):
+            # コードブロック混入を低水準実装詳細エラーとして記録します
+            violations.append(f"[EXP-TOO-TECHNICAL] 解説項目 '{req_sub}' にコードブロックが含まれています。")
+        # 項目行を結合して複数行HTMLコメントを除去します
+        no_html_block = re.sub(r"<!--[\s\S]*?-->", "", "\n".join(item_lines))
+        # 閉じタグ欠落コメント行およびガイド引用行を除外した有効行を抽出します
+        effective_lines = [
+            # 有効本文行のみを残します
+            ln
+            for ln in no_html_block.splitlines()
+            if not ln.strip().startswith("<!--") and not ln.lstrip().startswith(">")
+        ]
+        # 有効本文を結合した文字列を作成します
+        effective_text = "\n".join(effective_lines)
+        # 未置換プレースホルダまたは未記入マーカーが残存しているか検査します
+        if UNFILLED_PLACEHOLDER_PATTERN.search(effective_text):
+            # 未置換プレースホルダ違反を追加します
+            violations.append(f"[EXP-PLACEHOLDER] 解説項目 '{req_sub}' に未記入または未置換プレースホルダが残存しています。")
+        # プレースホルダおよび箇条書き記号を除いた実質テキストを算出します
+        cleaned_body = UNFILLED_PLACEHOLDER_PATTERN.sub("", effective_text)
+        # 箇条書き記号と空白を除去した文字列長を確認します
+        meaningful_chars = re.sub(r"(?:^|\n)\s*(?:[-*]|\d+\.)\s*", "", cleaned_body).strip()
+        # 実質テキストが空であるか検査します
+        if not meaningful_chars:
+            # 空欄違反を追加します
+            violations.append(f"[EXP-ITEM-EMPTY] 解説項目 '{req_sub}' の記述内容が空です。")
+            # 空欄時は以降の内容検査をスキップします
+            continue
+        # 関数呼出記法（name(...)）が含まれているか検査します
+        m_call = FUNC_CALL_PATTERN.search(effective_text)
+        # 関数呼出記法を検出した場合
+        if m_call:
+            # 低水準実装詳細エラーを追加します
+            violations.append(f"[EXP-TOO-TECHNICAL] 解説項目 '{req_sub}' に関数呼出記法 '{m_call.group(0)})' が含まれています。")
+        # ソースコードパスまたはソースファイル拡張子が含まれているか検査します
+        m_path = SOURCE_PATH_PATTERN.search(effective_text)
+        # ソースコードパスを検出した場合
+        if m_path:
+            # 低水準実装詳細エラーを追加します
+            violations.append(f"[EXP-TOO-TECHNICAL] 解説項目 '{req_sub}' にソースファイル記述 '{m_path.group(0)}' が含まれています。")
+        # 低水準実装用語が含まれているか走査します
+        for term in TECHNICAL_JARGON_TERMS:
+            # 用語が本文中に含まれるか判定します
+            if term in effective_text:
+                # 低水準実装用語エラーを追加します
+                violations.append(f"[EXP-TOO-TECHNICAL] 解説項目 '{req_sub}' に難解な実装用語 '{term}' が含まれています。")
+        # インラインコードを除いた平文で禁止曖昧語を検査します
+        plain_item_text = re.sub(r"`[^`]*`", "", effective_text)
+        # 禁止曖昧語を走査します
+        for word in sorted(FORBIDDEN_WORDS):
+            # 禁止語が検出された場合
+            if word in plain_item_text:
+                # 禁止曖昧語エラーを追加します
+                violations.append(f"[EXP-FORBIDDEN-WORD] 解説項目 '{req_sub}' に禁止曖昧語 '{word}' が含まれています。")
+
+    # 検出した違反一覧を返却します
+    return violations
+
+
+# @spec FN-AUT-146 INT-AUT-146 validateDocumentFile
+# 指定された5種ドキュメントファイルを読み込み、解説章およびQ-09基準を検証して結果辞書を返す関数です
+def validate_document_file(
+    file_path: Path,
+    doc_type: str,
+    is_template: bool = False,
+) -> Dict[str, Any]:
+    # 違反リストを初期化します
+    violations: List[str] = []
+    # 文書種別の妥当性を検証します
+    if doc_type not in EXPLANATION_DOC_HEADINGS:
+        # 未対応文書種別エラーを記録します
+        violations.append(f"[ERR-VAL-006] 未対応の文書種別です: {doc_type}")
+        # 失敗結果辞書を返却します
+        return {
+            # 文書種別です
+            "doc_type": doc_type,
+            # 対象ファイル名です
+            "file": file_path.name,
+            # 判定結果です
+            "decision": "FAIL",
+            # 違反一覧です
+            "violations": violations,
+        }
+    # 対象ファイルが存在するか確認します
+    if not file_path.is_file():
+        # ファイル不在エラーを記録します
+        violations.append(f"[ERR-NOT-002] 検査対象ファイルが存在しません: {file_path.name}")
+        # 失敗結果辞書を返却します
+        return {
+            # 文書種別です
+            "doc_type": doc_type,
+            # 対象ファイル名です
+            "file": file_path.name,
+            # 判定結果です
+            "decision": "FAIL",
+            # 違反一覧です
+            "violations": violations,
+        }
+    # ファイル全文をUTF-8で読み込みます
+    content = file_path.read_text(encoding="utf-8")
+    # 解説章および4項目の検証を実行します
+    violations.extend(validate_plain_explanation_section(content, doc_type=doc_type, is_template=is_template))
+    # 文書全体のQ-09（ホスト絶対パス・ハングル文字）検査を実行します
+    for idx, raw_line in enumerate(content.splitlines(), start=1):
+        # ホスト固有絶対パスが含まれる場合
+        if HOST_PATH_PATTERN.search(raw_line):
+            # 絶対パス違反を追加します
+            violations.append(f"[Q-09-PATH] {idx}行目にホスト固有絶対パスが含まれています。")
+        # ハングル文字が含まれる場合
+        if HANGUL_PATTERN.search(raw_line):
+            # ハングル混入違反を追加します
+            violations.append(f"[Q-09-CHAR] {idx}行目に韓国語（ハングル文字）が混入しています。")
+    # 重複メッセージを出現順で除去します
+    deduped = list(dict.fromkeys(violations))
+    # 構造化された検証結果を返却します
+    return {
+        # 文書種別です
+        "doc_type": doc_type,
+        # 対象ファイル名です
+        "file": file_path.name,
+        # 違反0件ならPASS、1件以上ならFAILとします
+        "decision": "PASS" if not deduped else "FAIL",
+        # 違反一覧です
+        "violations": deduped,
+    }
+
+
 # @spec FN-AUT-014 INT-AUT-008 verifyGithubIdentityGate
 # 事前アカウント検証ゲート（Pre-Execution Identity Gate）を検証する関数です
 def verify_github_identity_gate(
@@ -667,6 +965,20 @@ def main(argv: Optional[List[str]] = None) -> int:
     # GitHub API自動取得を無効化するフラグ引数を追加します
     p_gui.add_argument("--no-github-fetch", action="store_true", help="GitHub REST APIからのIssue・PR自動取得を無効化します")
 
+    # 6. validate-doc サブコマンド（5種ドキュメント平易解説章検査）を定義します
+    p_vdoc = subparsers.add_parser("validate-doc", help="5種ドキュメント（PBI/PR/Issue完了コメント/日報/週報）の平易解説章を検証します")
+    # 検証対象の文書種別引数を追加します
+    p_vdoc.add_argument(
+        "--doc-type",
+        choices=sorted(EXPLANATION_DOC_HEADINGS.keys()),
+        required=True,
+        help="対象ドキュメント種別 (pbi | pr | issue-comment | daily-report | weekly-report)",
+    )
+    # 検証対象ファイルパス引数を追加します
+    p_vdoc.add_argument("--file", type=Path, required=True, help="検証対象のMarkdownファイルパス")
+    # ひな型検査モードフラグ引数を追加します
+    p_vdoc.add_argument("--template", action="store_true", help="ひな型（テンプレート）として構造のみ検査します")
+
     # 引数を解析します
     args = parser.parse_args(argv)
 
@@ -775,6 +1087,15 @@ def main(argv: Optional[List[str]] = None) -> int:
             state_json_path=args.state_json,
             fetch_github=not args.no_github_fetch,
         )
+
+    # validate-doc コマンドの処理です
+    if args.command == "validate-doc":
+        # 5種ドキュメント解説章検査関数を実行します
+        vdoc_res = validate_document_file(args.file, args.doc_type, is_template=args.template)
+        # 検証結果をJSON形式で標準出力へ表示します
+        print(json.dumps(vdoc_res, ensure_ascii=False, indent=2))
+        # PASSなら0、FAILなら1を返します
+        return 0 if vdoc_res["decision"] == "PASS" else 1
 
     # 未知コマンド時は終了コード1を返します
     return 1

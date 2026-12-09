@@ -143,7 +143,8 @@ PBIファイルは、機械可読性とAIの解釈精度を最大化するため
   - `status`: `"todo"`（未着手）→ `"designing"`（設計中）→ `"implementing"`（実装中）→ `"testing"`（テスト中）→ `"done"`（完了）
   - `priority`: `"high"` | `"medium"` | `"low"`
   - `related_req_ids`, `related_mod_ids`, `related_test_ids`: 関連する `REQ-*`, `MOD-*`, `TEST-*` の配列（AIが各工程で自動記録・更新）
-- **必須Markdownセクション（`## 1.` 〜 `## 5.`）**:
+- **必須Markdownセクション（`## 0. 解説` および `## 1.` 〜 `## 5.`）**:
+  0. `## 0. 解説`（管理職向け平易記述: `### 背景`, `### 作業内容`, `### 未対応時の影響・実害`, `### 実施による効果`）
   1. `## 1. ユーザーストーリー / 背景 (Why & Who)`（As a / I want to / So that）
   2. `## 2. スコープと仕様概要 (What)`（In Scope / Out of Scope）
   3. `## 3. 受け入れ基準 (Acceptance Criteria)`（`- [ ] **AC-1:** Given ..., When ..., Then ...` 形式）
@@ -164,7 +165,7 @@ Issue #xxx に対応せよ
 ```text
 通常スライドに発表者ノート（speakerNotes）を付与・取得できるようにしたい。PBIを作成して確認を求めよ。
 ```
-- **AIの動作（Stage A / `[A-Plan]`）**: `docs/templates/tpl_98_pbi_template.md` に従い、`docs/backlog/todo/PBI-xxx_*.md`（Why / What / Given-When-Then形式のAC）を作成し、起票セッションとは分離された独立セッション（`invoke_subagent` 等）＋ Docker 内 `autonomous_dev_loop.py review-gate` による補助レビューを実施した上で、その結果を添えて人間に内容確認を求め、**人間の明示的許可が出るまで必ず停止**します（独立セッションが `PASS` でも自動進行しません。承認受領後に `[A-Plan]docs: ...` コミットを作成します）。
+- **AIの動作（Stage A / `[A-Plan]`）**: `docs/templates/tpl_98_pbi_template.md` に従い、`docs/backlog/todo/PBI-xxx_*.md`（冒頭 `## 0. 解説` 4項目の平易記述 + Why / What / Given-When-Then形式のAC）を作成し、起票セッションとは分離された独立セッション（`invoke_subagent` 等）＋ Docker 内 `autonomous_dev_loop.py review-gate` による補助レビューを実施した上で、その結果を添えて人間に内容確認を求め、**人間の明示的許可が出るまで必ず停止**します（独立セッションが `PASS` でも自動進行しません。承認受領後に `[A-Plan]docs: ...` コミットを作成します）。なお、PR本文（`.github/pull_request_template.md`）・Issue完了コメント（`docs/templates/tpl_95_issue_completion_comment.md`）・日報（`tpl_96_daily_report.md`）・週報（`tpl_97_weekly_report.md`）の解説章も `autonomous_dev_loop.py validate-doc` で単体検査できます。
 
 #### ステップ3: PBI確認後、Antigravity に設計〜実装〜テストの一気通貫実行を指示する
 ```text

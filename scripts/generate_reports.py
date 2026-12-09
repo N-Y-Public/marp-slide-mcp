@@ -251,8 +251,45 @@ def generate_daily_and_weekly_reports(
             else "1. 未着手バックログなし（新規Issue起票待ち）"
         )
 
+        # 日報「解説」章向けの管理職向け平易日本語サマリーを構築します
+        exp_bg = str(
+            ctx.get(
+                "explanation_background",
+                f"自動開発の稼働状況と品質結果を定時に共有し、確認が必要な課題を早期に把握できるようにするために本報告を作成する。",
+            )
+        )
+        # 日報「作業内容」項目向けの平易日本語を構築します
+        exp_work = str(
+            ctx.get(
+                "explanation_work_content",
+                f"{target_date} {slot_label}時点の完了済み課題 {len(done_pbis)}件、進行中課題 {len(in_prog_pbis)}件、未着手課題 {len(todo_pbis)}件の進捗と品質点検結果を整理した。",
+            )
+        )
+        # 日報「未対応時の影響・実害」項目向けの平易日本語を構築します
+        exp_impact = str(
+            ctx.get(
+                "explanation_impact_without_action",
+                "定時報告が共有されない場合、確認待ちの課題や品質点検の異常に気づくのが遅れ、開発計画の判断に支障が生じる。",
+            )
+        )
+        # 日報「実施による効果」項目向けの平易日本語を構築します
+        exp_effect = str(
+            ctx.get(
+                "explanation_expected_effect",
+                "技術部門の管理職や保守担当者が専門的な詳細を追わずに当日の開発状況と判断依頼の有無を短時間で把握できる。",
+            )
+        )
+
         # 日報プレースホルダ置換辞書を構築します
         daily_replacements: Dict[str, str] = {
+            # 解説章：背景です
+            "EXPLANATION_BACKGROUND": exp_bg,
+            # 解説章：作業内容です
+            "EXPLANATION_WORK_CONTENT": exp_work,
+            # 解説章：未対応時の影響・実害です
+            "EXPLANATION_IMPACT_WITHOUT_ACTION": exp_impact,
+            # 解説章：実施による効果です
+            "EXPLANATION_EXPECTED_EFFECT": exp_effect,
             # レポートIDです
             "REPORT_ID": daily_id,
             # 日付です
@@ -363,8 +400,45 @@ def generate_daily_and_weekly_reports(
         # 現在のオープン宿題件数を算出します
         curr_open_count = len(in_prog_pbis) + len(todo_pbis)
 
+        # 週報「解説」章向けの管理職向け平易日本語サマリーを構築します
+        w_exp_bg = str(
+            ctx.get(
+                "explanation_background",
+                f"{period_str} の一週間における課題解消状況、品質水準、および来週の取り組み計画を上席管理職へ簡潔に共有する必要がある。",
+            )
+        )
+        # 週報「作業内容」項目向けの平易日本語を構築します
+        w_exp_work = str(
+            ctx.get(
+                "explanation_work_content",
+                f"累計完了 {curr_done_count}件（先週比 {diff_done_str}）と残課題 {curr_open_count}件の進捗、実施した解決策と効果、および来週までの予定事項をまとめた。",
+            )
+        )
+        # 週報「未対応時の影響・実害」項目向けの平易日本語を構築します
+        w_exp_impact = str(
+            ctx.get(
+                "explanation_impact_without_action",
+                "週単位の到達点や残課題の期限が整理されないままでは、プロジェクト全体の健全性判断や優先順位の見直しが難しくなる。",
+            )
+        )
+        # 週報「実施による効果」項目向けの平易日本語を構築します
+        w_exp_effect = str(
+            ctx.get(
+                "explanation_expected_effect",
+                "上席管理職が細かな開発手順を確認せずに一週間の成果・品質水準・次週の宿題を一目で把握し、承認や方針判断を迅速に行える。",
+            )
+        )
+
         # 週報プレースホルダ置換辞書を構築します
         weekly_replacements: Dict[str, str] = {
+            # 解説章：背景です
+            "EXPLANATION_BACKGROUND": w_exp_bg,
+            # 解説章：作業内容です
+            "EXPLANATION_WORK_CONTENT": w_exp_work,
+            # 解説章：未対応時の影響・実害です
+            "EXPLANATION_IMPACT_WITHOUT_ACTION": w_exp_impact,
+            # 解説章：実施による効果です
+            "EXPLANATION_EXPECTED_EFFECT": w_exp_effect,
             # 週報IDです
             "REPORT_ID": f"WR-{year_week}",
             # 年週表記です

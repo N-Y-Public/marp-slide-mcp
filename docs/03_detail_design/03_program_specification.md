@@ -2,7 +2,7 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.25.0
+version: 1.26.0
 status: Approved
 date: 2026-12-09
 author: N-Y-Public
@@ -57,6 +57,7 @@ tags:
 | 1.23.0 | 2026-12-08 | PBI-046 | 生データリアルタイム監視・真実性検証コレクター（`PRG-AUT-009`, `FN-AUT-123`〜`FN-AUT-133`）、`PRG-AUT-004`（`FN-AUT-134`）、および `PRG-AUT-006`（`FN-AUT-135`〜`FN-AUT-140`）のプログラム仕様を追加（Approved） |
 | 1.24.0 | 2026-12-09 | PBI-048 | `PRG-AUT-005` へ `FN-AUT-141`（`isPidAlive`）、`PRG-AUT-003` へ `FN-AUT-142`（`recoverStaleActiveSessions`）を追加し、`FN-AUT-007`・`FN-AUT-039`・`FN-AUT-089` の連携仕様を更新（Approved） |
 | 1.25.0 | 2026-12-09 | PBI-049 | `PRG-AUT-004` へ `FN-AUT-143`（`fetchClosedIssuesFromGithub`）・`FN-AUT-144`（`fetchClosedPullsFromGithub`）を追加し、`FN-AUT-008`・`FN-AUT-010`・`FN-AUT-042`・`FN-AUT-054`・`PRG-AUT-006`（`FN-AUT-072`）の完了レーンGitHub基準統一および完了表記優先仕様を更新（Approved） |
+| 1.26.0 | 2026-12-09 | PBI-050 | `PRG-DOC-001` へ `FN-DOC-020`、`PRG-AUT-001` へ `FN-AUT-145`・`FN-AUT-146`、`PRG-AUT-003` へ `FN-AUT-147` を追加し、`FN-DOC-012`/`018`・`FN-AUT-002`/`004`/`015`/`023`/`037`/`038` の5種文書平易「解説」章対応を更新（Approved） |
 
 # 2 プログラム
 
@@ -2028,7 +2029,7 @@ tags:
 
 #### 2.6.13.3 処理論理
 1. 入力パラメータ（`repo_root`, `rtm_text`, `defined_sets`）を受け取り、PBI管理ディレクトリおよびPBIファイルの構文・トレーサビリティを検証する関数です。
-2. YAML Frontmatterの必須キー（`pbi_id`, `type`, `status`, `priority`）および `related_issue_numbers`（整数配列書式 `[...]`、欠落・書式違反時は `[PBI-ISSUE-ERR]`）を検査し、全PBIおよび `docs/templates/tpl_98_pbi_template.md`（存在時）の `> 関連 GitHub Issue:` 引用ブロックの有無・非空内容・非空 `related_issue_numbers` との包含整合性（違反時は `[PBI-ISSUE-QUOTE-ERR]`）を検証する。
+2. YAML Frontmatterの必須キー（`pbi_id`, `type`, `status`, `priority`）および `related_issue_numbers`（整数配列書式 `[...]`、欠落・書式違反時は `[PBI-ISSUE-ERR]`）を検査し、全PBIおよび `docs/templates/tpl_98_pbi_template.md`（存在時）の `> 関連 GitHub Issue:` 引用ブロックの有無・非空内容・非空 `related_issue_numbers` との包含整合性（違反時は `[PBI-ISSUE-QUOTE-ERR]`）を検証する。さらに `todo/`・`in_progress/` の全PBIおよび `PBI-050` 以降の `done/` 全PBI（`PBI-002`〜`PBI-049` は経過措置として免除）に対し、`validatePlainExplanationSection`（`FN-AUT-145`）を呼び出して `## 0. 解説` と4項目・平易度を検証する。
 3. 処理結果を内部インターフェース [[02_internal_interface_specification#2.72 INT-DOC-012 verifyPbiBacklog|INT-DOC-012]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.6.13.4 異常系
@@ -2190,13 +2191,39 @@ tags:
 | `FN-DOC-018-OUT01` | 実行結果 | 返却値（`int` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.6.19.3 処理論理
-1. 入力パラメータ（`argv`）を受け取り、メインエントリポイント関数を定義します。
+1. 入力パラメータ（`argv`）を受け取り、`all` モード時は `verifyProjectDocsRtm`・`verifyPbiBacklog`・`verifyCodeTraceTags`・`verifyDocSyntaxFiles`・`verifyAntigravityConfigs` に加えて `verifyExplanationDocuments`（`FN-DOC-020`）を実行し、全5種ひな型・日週報・存在時ドラフトの平易「解説」章を集計・報告する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.78 INT-DOC-018 verifyRtmMain|INT-DOC-018]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.6.19.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | CLI引数不備またはトレーサビリティ違反検出時 | `ERR-VAL-001` | 例外送出または異常ステータス返却により呼び出し元へ通知する |
+
+### 2.6.20 FN-DOC-020 verifyExplanationDocuments
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.6 PRG-DOC-001 設計図書構文検査器|PRG-DOC-001]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.6.20.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-DOC-020-IN01` | repo_rootパラメータ | 入力パラメータ `repo_root` | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.6.20.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-DOC-020-OUT01` | 実行結果 | 違反メッセージリストと検査済み件数（`Tuple[List[str], int]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.6.20.3 処理論理
+1. `scripts/autonomous_dev_loop.py` から `validatePlainExplanationSection`（`FN-AUT-145`）を読み込み、5種ひな型（`docs/templates/tpl_98_pbi_template.md`, `.github/pull_request_template.md`, `docs/templates/tpl_95_issue_completion_comment.md`, `docs/templates/tpl_96_daily_report.md`, `docs/templates/tpl_97_weekly_report.md`）の存在確認と `is_template=True` 検査を行う。
+2. `docs/reports/daily/*.md`（`daily-report`）、`docs/reports/weekly/*.md`（`weekly-report`）、および存在時は `docs/reports/pr_drafts/PR_issue_*.md`（`pr`）・`ISSUE_COMMENT_*.md`（`issue-comment`）を `is_template=False` で検査し、[[02_internal_interface_specification#2.221 INT-DOC-020 verifyExplanationDocuments|INT-DOC-020]] に沿って返却する。
+
+#### 2.6.20.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| ひな型不在・解説章違反・低水準実装詳細混入時 | `ERR-VAL-005` | エラーリストへ `[EXP-*]` を追加して呼び出し元へ通知する |
 ## 2.7 PRG-AUT-001 自律開発オーケストレーター
 | 項目 | 内容 |
 | :--- | :--- |
@@ -2254,7 +2281,7 @@ tags:
 
 #### 2.7.2.3 処理論理
 1. 起票エージェントID（`drafter_agent_id`）と審査エージェントID（`reviewer_agent_id`）を比較し、同一または空である場合は自己承認違反として直ちに `REJECT`（`ERR-VAL-005`）を返す。
-2. PBIファイルのYAML Frontmatter必須キー（`related_issue_numbers` 含む、整数配列書式違反時は `[PBI-FM-ISSUE]` を記録）、`> 関連 GitHub Issue:` 引用ブロックの有無・非空内容・非空 `related_issue_numbers` との包含整合性（欠落・空内容・不整合時は `[PBI-ISSUE-QUOTE]` を記録）、および5章構造（`### 2.1 やること (In Scope)`, `### 2.2 やらないこと (Out of Scope)` 含む）を検査する。
+2. PBIファイルのYAML Frontmatter必須キー（`related_issue_numbers` 含む、整数配列書式違反時は `[PBI-FM-ISSUE]` を記録）、`> 関連 GitHub Issue:` 引用ブロックの有無・非空内容・非空 `related_issue_numbers` との包含整合性（欠落・空内容・不整合時は `[PBI-ISSUE-QUOTE]` を記録）、および5章構造（`### 2.1 やること (In Scope)`, `### 2.2 やらないこと (Out of Scope)` 含む）を検査し、さらに `validatePlainExplanationSection`（`FN-AUT-145`）を呼び出して `## 0. 解説` と4項目・非空・平易度を検証する。
 3. 受け入れ基準（AC）がすべて `Given` / `When` / `Then` を含み、かつ禁止曖昧語を含まないことを検査する。
 4. 個人実名、ホスト絶対パス、およびハングル文字コード（`U+AC00`〜`U+D7A3`）の混入がないことを検査する。
 5. 未解決の仮定マーカー（`【仮定: ASM-`）が残存しメンテナー未承認の場合は `ESCALATE`、構文・AC違反がある場合は `REJECT`、全基準適合時は `PASS` を返す。
@@ -2366,7 +2393,7 @@ tags:
 | `FN-AUT-015-OUT01` | 実行結果 | 返却値（`int` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.7.6.3 処理論理
-1. 入力パラメータ（`argv`）を受け取り、CLIエントリポイント関数です。`run-daemon` サブコマンドにおいて `--state-json` が省略された場合は `load_autonomous_config(repo_root)` から `daemon.state_file_path` を取得し、`resolve_configured_repo_path`（`FN-AUT-111`）で安全解決した状態ファイルパスを渡す。
+1. 入力パラメータ（`argv`）を受け取り、`select-issue`・`review-gate`・`apply-feedback`・`validate-doc`・`run-daemon`・`serve-gui` のサブコマンドをディスパッチする。`validate-doc` では `--doc-type`・`--file`・`--template` を受け取り `validateDocumentFile`（`FN-AUT-146`）を実行してJSON結果を出力する。`run-daemon` サブコマンドにおいて `--state-json` が省略された場合は `load_autonomous_config(repo_root)` から `daemon.state_file_path` を取得し、`resolve_configured_repo_path`（`FN-AUT-111`）で安全解決した状態ファイルパスを渡す。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.83 INT-AUT-009 autonomousDevLoopMain|INT-AUT-009]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.7.6.4 異常系
@@ -2374,6 +2401,65 @@ tags:
 | :--- | :--- | :--- |
 | サブコマンド実行失敗時 | `ERR-SYS-999` | 例外送出または異常ステータス返却により呼び出し元へ通知する |
 | 設定パスがリポジトリルート外へ脱出している場合 | `ERR-VAL-006` | ValueErrorを送出してリポジトリ外書き込みを遮断する |
+
+### 2.7.7 FN-AUT-145 validatePlainExplanationSection
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.7 PRG-AUT-001 自律開発オーケストレーター|PRG-AUT-001]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.7.7.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-145-IN01` | contentパラメータ | 検査対象のMarkdown全文 | 必須 | [[05_file_format_specification#2.1 DAT-FIL-001 MarpMarkdownFile|DAT-FIL-001]] |
+| `FN-AUT-145-IN02` | doc_typeパラメータ | 文書種別（`pbi` / `pr` / `issue-comment` / `daily-report` / `weekly-report`） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-AUT-145-IN03` | is_templateパラメータ | テンプレート検査フラグ（既定 `False`） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.7.7.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-145-OUT01` | 違反メッセージリスト | エラーコード付き違反一覧（`List[str]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.7.7.3 処理論理
+1. `doc_type` に応じて期待見出し（`pbi`/`pr`/`daily-report`/`weekly-report` は `## 0. 解説`、`issue-comment` は `## 1. 解説`）を検索し、未存在時は `[EXP-SEC-MISSING]` を返却する。
+2. 期待見出しから次の `## ` レベル見出し（または末尾）までの解説領域を切り出し、必須4項目（`### 背景`, `### 作業内容`, `### 未対応時の影響・実害`, `### 実施による効果`）の有無を検査し、欠落項目ごとに `[EXP-ITEM-MISSING]` を記録する。テンプレート時も解説領域内のホスト絶対パス（`[Q-09-PATH]`）とハングル文字（`[Q-09-CHAR]`）を検査する。
+3. 実文書（`is_template=False`）の場合は、各項目配下からHTMLコメントとガイド引用行（`>`開始行）を除いた有効本文を抽出し、未置換プレースホルダ（`{{...}}` / `【TBD】` / `【未記入】` → `[EXP-PLACEHOLDER]`）、実質文字数0件の空欄（`[EXP-ITEM-EMPTY]`）、低水準実装詳細（フェンスドコードブロック、関数呼出記法 `name()`、ソースファイルパス、`引数`・`関数の引数`・`メソッドの引数`・`戻り値`・`コールバック`・`ミューテーション`・`スタックトレース`・`例外クラス`・`正規表現`・`JSON-RPC`・`stdout`・`stderr`・`AST`・`Zod` の低水準実装語 → `[EXP-TOO-TECHNICAL]`、ただし `Issue #48`/`PBI-050`/`REQ-*` 等の管理IDは許容）、および禁止曖昧語（`[EXP-FORBIDDEN-WORD]`）を検証して [[02_internal_interface_specification#2.222 INT-AUT-145 validatePlainExplanationSection|INT-AUT-145]] に沿って返却する。
+
+#### 2.7.7.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 未対応 `doc_type` 指定時 | `ERR-VAL-006` | `[ERR-VAL-006]` を違反リストへ返却する |
+| 解説章・4項目・平易度基準違反時 | `ERR-VAL-005` | `[EXP-*]` エラーコード付き違反一覧を返却する |
+
+### 2.7.8 FN-AUT-146 validateDocumentFile
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.7 PRG-AUT-001 自律開発オーケストレーター|PRG-AUT-001]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.7.8.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-146-IN01` | file_pathパラメータ | 検査対象ファイルパス | 必須 | [[05_file_format_specification#2.1 DAT-FIL-001 MarpMarkdownFile|DAT-FIL-001]] |
+| `FN-AUT-146-IN02` | doc_typeパラメータ | 文書種別 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-AUT-146-IN03` | is_templateパラメータ | テンプレート検査フラグ（既定 `False`） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.7.8.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-146-OUT01` | 検証結果辞書 | `decision`・`doc_type`・`violations`・`file` を含む辞書（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2.8 DAT-TYP-008 StageGateReviewResult|DAT-TYP-008]] |
+
+#### 2.7.8.3 処理論理
+1. `doc_type` の妥当性と `file_path` の実在を確認し、存在時はUTF-8で本文を読み込む。
+2. `validatePlainExplanationSection`（`FN-AUT-145`）および全文Q-09（ホスト絶対パス・ハングル文字）検査を実行し、違反0件なら `decision="PASS"`、1件以上なら `decision="FAIL"` として [[02_internal_interface_specification#2.223 INT-AUT-146 validateDocumentFile|INT-AUT-146]] に沿って返却する。
+
+#### 2.7.8.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 対象ファイル不在時 | `ERR-NOT-002` | `[ERR-NOT-002]` 違反付きの `FAIL` 辞書を返却する |
+| 未対応 `doc_type` 指定時 | `ERR-VAL-006` | `[ERR-VAL-006]` 違反付きの `FAIL` 辞書を返却する |
 ## 2.8 PRG-AUT-002 日報・週報テンプレート生成ツール
 | 項目 | 内容 |
 | :--- | :--- |
@@ -2402,8 +2488,8 @@ tags:
 
 #### 2.8.1.3 処理論理
 1. 設定ファイル（`scripts/autonomous_config.json`）から日報スケジュール（`07:30`, `11:50`, `18:00` JST）および週報スケジュール（`WED` `16:00` JST）を読み込む。
-2. 日報生成時は `daily_report.template_path`（既定 `docs/templates/tpl_96_daily_report.md`）および `daily_report.output_dir`（既定 `docs/reports/daily`）を `resolveConfiguredRepoPath`（`FN-AUT-111`）で安全解決して読み込み、バックログ状態・Stage A→B独立審査結果・品質ゲート実測値・エスカレーション事項を埋め込んで `<output_dir>/YYYY-MM-DD_{morning|midday|evening}.md` に出力し、`generated_files` へは `repo_root.resolve()` 基準の相対POSIXパスを格納する。
-3. 指定日時が水曜日 `16:00`（または明示的な週報生成指定時）の場合は、日報に加えて `weekly_report.template_path`（既定 `docs/templates/tpl_97_weekly_report.md`）および `weekly_report.output_dir`（既定 `docs/reports/weekly`）を `FN-AUT-111` で安全解決して読み込み、プロジェクトとりまとめ（上司層）向けに構造化して `<output_dir>/YYYY-Wnn_weekly_report.md` に出力し、`generated_files` へは `repo_root.resolve()` 基準の相対POSIXパスを格納する。
+2. 日報生成時は `daily_report.template_path`（既定 `docs/templates/tpl_96_daily_report.md`）および `daily_report.output_dir`（既定 `docs/reports/daily`）を `resolveConfiguredRepoPath`（`FN-AUT-111`）で安全解決して読み込み、`## 0. 解説` 4項目（`EXPLANATION_BACKGROUND`, `EXPLANATION_WORK_CONTENT`, `EXPLANATION_IMPACT_WITHOUT_ACTION`, `EXPLANATION_EXPECTED_EFFECT`）の平易文、バックログ状態、Stage A→B独立審査結果、品質ゲート実測値、およびエスカレーション事項を埋め込んで `<output_dir>/YYYY-MM-DD_{morning|midday|evening}.md` に出力し、`generated_files` へは `repo_root.resolve()` 基準の相対POSIXパスを格納する。
+3. 指定日時が水曜日 `16:00`（または明示的な週報生成指定時）の場合は、日報に加えて `weekly_report.template_path`（既定 `docs/templates/tpl_97_weekly_report.md`）および `weekly_report.output_dir`（既定 `docs/reports/weekly`）を `FN-AUT-111` で安全解決して読み込み、`## 0. 解説` 4項目の平易文を含めてプロジェクトとりまとめ（上司層）向けに構造化して `<output_dir>/YYYY-Wnn_weekly_report.md` に出力し、`generated_files` へは `repo_root.resolve()` 基準の相対POSIXパスを格納する。
 
 #### 2.8.1.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -2719,7 +2805,7 @@ tags:
 | `FN-AUT-023-OUT01` | 実行結果 | 返却値（`Dict[str, Dict[str, Any]]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.7.3 処理論理
-1. 入力パラメータ（なし）を受け取り、全組み込み非カスタム4プロバイダ（`antigravity`, `claude-code`, `github-copilot`, `local-llm`）および `custom` プロバイダの定義辞書（`default_model`, `default_thinking_level`, `model_flag_template`, `thinking_level_flag_template`, `models[]` カタログおよび `{model_args}`/`{thinking_args}`/`{local_model_name}` 対応 `worker_commands` 含む）を構築する。各組み込み非カスタムプロバイダの `stage_a` には `docs/backlog/todo/{pbi_id}_*.md` 起票・`related_issue_numbers: [{issue_number}]` 付与・`'> 関連 GitHub Issue:'` 引用ブロック付与・`[A-Plan]docs: ...` コミット指示を定義し、`stage_b` には `[B1-Req]〜[B6-RTM]` 指示を定義して `scripts/autonomous_config.json` と完全一致させる。
+1. 入力パラメータ（なし）を受け取り、全組み込み非カスタム4プロバイダ（`antigravity`, `claude-code`, `github-copilot`, `local-llm`）および `custom` プロバイダの定義辞書（`default_model`, `default_thinking_level`, `model_flag_template`, `thinking_level_flag_template`, `models[]` カタログおよび `{model_args}`/`{thinking_args}`/`{local_model_name}` 対応 `worker_commands` 含む）を構築する。各組み込み非カスタムプロバイダの `stage_a` には `docs/backlog/todo/{pbi_id}_*.md` 起票・`related_issue_numbers: [{issue_number}]` 付与・`'> 関連 GitHub Issue:'` 引用ブロック付与・`'## 0. 解説'`（4項目）の平易記述・`[A-Plan]docs: ...` コミット指示を定義し、`stage_b` には `[B1-Req]〜[B6-RTM]` 指示を定義して `scripts/autonomous_config.json` と完全一致させる。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.91 INT-AUT-019 getDefaultAgentProviders|INT-AUT-019]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.9.7.4 異常系
@@ -3104,7 +3190,7 @@ tags:
 | `FN-AUT-037-OUT01` | 実行結果 | 返却値（`Path` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.21.3 処理論理
-1. 入力パラメータ（`repo_root`, `issue_info`, `pbi_id`）を受け取り、シミュレーション・テスト明示指定時（allow_builtin_fallback=True）のみ使用するStage A起票補助関数です。
+1. 入力パラメータ（`repo_root`, `issue_info`, `pbi_id`）を受け取り、シミュレーション・テスト明示指定時（`allow_builtin_fallback=True`）のみ使用する `## 0. 解説`（4項目・管理職向け平易文）付きStage A起票補助関数です。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.106 INT-AUT-033 defaultStageADrafter|INT-AUT-033]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.9.21.4 異常系
@@ -3133,7 +3219,7 @@ tags:
 | `FN-AUT-038-OUT01` | 実行結果 | 返却値（`str` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.22.3 処理論理
-1. 入力パラメータ（`repo_root`, `issue_info`, `pbi_id`, `pbi_rel_path`）を受け取り、`load_autonomous_config(repo_root)` から `daemon.pr_drafts_dir`（既定 `"docs/reports/pr_drafts"`）を取得し、`resolve_configured_repo_path`（`FN-AUT-111`）で安全解決したディレクトリへ `PR_issue_{issue_num}_{pbi_id}.md` を出力し、`repo_root.resolve()` 基準の POSIX 相対パスを返却する。
+1. 入力パラメータ（`repo_root`, `issue_info`, `pbi_id`, `pbi_rel_path`）を受け取り、`load_autonomous_config(repo_root)` から `daemon.pr_drafts_dir`（既定 `"docs/reports/pr_drafts"`）を取得し、`resolve_configured_repo_path`（`FN-AUT-111`）で安全解決したディレクトリへ `## 0. 解説`（4項目・管理職向け平易文）を冒頭に含む `PR_issue_{issue_num}_{pbi_id}.md` を出力し、`repo_root.resolve()` 基準の POSIX 相対パスを返却する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.108 INT-AUT-034 generatePrDraftFile|INT-AUT-034]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.9.22.4 異常系
@@ -3484,6 +3570,36 @@ tags:
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | 状態ファイル原子的保存失敗時 | `ERR-SYS-001` | 例外送出により呼び出し元へ通知する |
+
+### 2.9.35 FN-AUT-147 generateIssueCompletionCommentFile
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.35.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-147-IN01` | repo_rootパラメータ | リポジトリルートディレクトリ `repo_root` | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-AUT-147-IN02` | issue_infoパラメータ | 対象Issue情報辞書 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-AUT-147-IN03` | pbi_idパラメータ | 対象PBI識別子 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-AUT-147-IN04` | pbi_rel_pathパラメータ | 関連PBI相対パス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.9.35.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-147-OUT01` | 実行結果 | 生成された完了コメントのPOSIX相対パス（`str` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.9.35.3 処理論理
+1. `resolve_configured_repo_path`（`FN-AUT-111`）で `docs/templates/tpl_95_issue_completion_comment.md` と `daemon.pr_drafts_dir`（既定 `docs/reports/pr_drafts`）を安全解決する。
+2. 対象PBIファイルに `## 0. 解説` の4項目が存在する場合はその平易文を抽出し、存在しない場合は管理職向け平易日本語デフォルトを構築してテンプレートへ埋め込み、`ISSUE_COMMENT_issue_{issue_num}_{pbi_id}.md` をUTF-8で出力して [[02_internal_interface_specification#2.224 INT-AUT-147 generateIssueCompletionCommentFile|INT-AUT-147]] に沿って返却する。
+
+#### 2.9.35.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 完了コメントドラフト書込失敗時 | `ERR-SYS-001` | 例外送出により呼び出し元へ通知する |
+| 設定パスがリポジトリルート外へ脱出している場合 | `ERR-VAL-006` | `ValueError` を送出してリポジトリ外書き込みを遮断する |
 ## 2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー
 | 項目 | 内容 |
 | :--- | :--- |

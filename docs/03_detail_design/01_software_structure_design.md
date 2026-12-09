@@ -2,7 +2,7 @@
 id: DOC-DD-001
 title: ソフトウェア構造設計書
 doc_type: detail_design
-version: 1.14.0
+version: 1.15.0
 status: Approved
 date: 2026-12-09
 author: N-Y-Public
@@ -45,6 +45,7 @@ tags:
 | 1.12.0 | 2026-12-08 | PBI-047 | `docker-compose.yml`の`network_mode: bridge`統一および`dev.ps1`/`dev.sh`の`prune-networks`追加に伴う`MOD-INF-001`の拡張（Approved） |
 | 1.13.0 | 2026-12-09 | PBI-048 | 共通PID生存確認（`FN-AUT-141`）の `MOD-AUT-002` 配置および起動時・サイクル開始時の孤立セッション自動回収（`FN-AUT-142`）の `MOD-AUT-001` 責務追記（Approved） |
 | 1.14.0 | 2026-12-09 | PBI-049 | 監視GUIカンバン「完了・PR」レーンのGitHub Closed Issue・Closed/Merged PR取得（`FN-AUT-143`, `FN-AUT-144`）およびオフライン安全フォールバックに伴う `MOD-AUT-002` の責務追記（Approved） |
+| 1.15.0 | 2026-12-09 | PBI-050 | 5種ドキュメント平易「解説」章のひな型追加（`tpl_95_issue_completion_comment.md`）・検査関数追加（`FN-DOC-020`, `FN-AUT-145`, `FN-AUT-146`）・Issue完了コメント生成追加（`FN-AUT-147`）に伴う `MOD-SKL-001`・`MOD-DOC-001`・`MOD-AUT-001` の責務追記（Approved） |
 
 # 2 モジュール構成
 
@@ -131,8 +132,8 @@ flowchart LR
 | 上位ID | `FNC-007` `FNC-009` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 主要ファイル | `.agents/skills/github-workflows/SKILL.md`, `.agents/skills/ipa-pbi-orchestrator/SKILL.md`, `.agents/skills/marp-slides/SKILL.md`, `.agents/skills/marp-slides/references/slide_patterns.md`, `.agents/skills/marp-slides/examples/sample_deck_payload.json`, `prompts/mcp_slide_generator.md`, `.agents/rules/ipa-process-gate.md`, `AGENTS.md`, `GEMINI.md`, `.github/`, `.githooks/commit-msg`, `.githooks/pre-commit`, `CONTRIBUTING.md`, `IPA_FRAMEWORK_SETUP.md`, `docs/00_project_charter/02_coding_standards.md` |
-| 責務 | Issue Forms/PRテンプレート、コントリビューション規約、ブランチ運用スキル、手動Stage A独立補助レビュー・人間承認ゲート、工程統制ルール、7区分コミットタイミング・メッセージ規約および `commit-msg` フック検証、ならびに聴衆疑問駆動型（全体結論起点SCQA展開・ページ間Q&A連鎖）ナラティブ章立てスライド構築スキルとプロンプト資産 |
+| 主要ファイル | `.agents/skills/github-workflows/SKILL.md`, `.agents/skills/ipa-pbi-orchestrator/SKILL.md`, `.agents/skills/marp-slides/SKILL.md`, `.agents/skills/marp-slides/references/slide_patterns.md`, `.agents/skills/marp-slides/examples/sample_deck_payload.json`, `prompts/mcp_slide_generator.md`, `.agents/rules/ipa-process-gate.md`, `AGENTS.md`, `GEMINI.md`, `.github/`, `.githooks/commit-msg`, `.githooks/pre-commit`, `CONTRIBUTING.md`, `IPA_FRAMEWORK_SETUP.md`, `docs/00_project_charter/02_coding_standards.md`, `docs/templates/tpl_95_issue_completion_comment.md`, `docs/templates/tpl_98_pbi_template.md` |
+| 責務 | Issue Forms/PRテンプレート、Issue完了コメントテンプレート、コントリビューション規約、ブランチ運用スキル、手動Stage A独立補助レビュー・人間承認ゲート、工程統制ルール、7区分コミットタイミング・メッセージ規約および `commit-msg` フック検証、5種ドキュメントの管理職向け平易「解説」章記述規約、ならびに聴衆疑問駆動型（全体結論起点SCQA展開・ページ間Q&A連鎖）ナラティブ章立てスライド構築スキルとプロンプト資産 |
 
 ### 2.6.1 依存関係
 ```mermaid
@@ -147,7 +148,7 @@ flowchart LR
 | 状態 | Approved |
 | 後継ID | なし |
 | 主要ファイル | `docs/00_project_charter/03_documentation_standard.md`, `verify_doc_syntax.py`, `verify_rtm.py` |
-| 責務 | 図書体系・記述構文・ID附番規則の正本、構文検査器、RTM・プラグイン・MCP設定整合監査 |
+| 責務 | 図書体系・記述構文・ID附番規則の正本、構文検査器、RTM・プラグイン・MCP設定整合監査、および5種ドキュメント・ひな型・レポート平易「解説」章検査（`FN-DOC-020`） |
 
 ### 2.7.1 依存関係
 ```mermaid
@@ -161,8 +162,8 @@ flowchart LR
 | 上位ID | `FNC-011` `FNC-013` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 主要ファイル | `scripts/autonomous_daemon.py`, `scripts/autonomous_dev_loop.py`, `scripts/generate_reports.py`, `scripts/autonomous_config.json`, `docs/templates/tpl_96_daily_report.md`, `docs/templates/tpl_97_weekly_report.md` |
-| 責務 | 常駐監視デーモンループ、時計監視による日報（1日3回）・週報（毎週水曜16:00）自動生成、非同期フィードバック定期スキャン、Issue優先度選定、工程別ステートレスAIワーカー呼び出し（7区分コミット規約連動のワーカープロンプト統制を含む）、Stage A→B別エージェント審査ゲート、DoD自動検証、PRドラフト生成、ならびに起動時・サイクル開始時の終了済みPID孤立セッションおよび `in_progress_issues` 自動回収（`FN-AUT-142`） |
+| 主要ファイル | `scripts/autonomous_daemon.py`, `scripts/autonomous_dev_loop.py`, `scripts/generate_reports.py`, `scripts/autonomous_config.json`, `docs/templates/tpl_95_issue_completion_comment.md`, `docs/templates/tpl_96_daily_report.md`, `docs/templates/tpl_97_weekly_report.md` |
+| 責務 | 常駐監視デーモンループ、時計監視による日報（1日3回）・週報（毎週水曜16:00）自動生成（`## 0. 解説` 4項目含む）、非同期フィードバック定期スキャン、Issue優先度選定、工程別ステートレスAIワーカー呼び出し（7区分コミット規約および平易解説章連動のワーカープロンプト統制を含む）、Stage A→B別エージェント審査ゲート、5種ドキュメント平易「解説」章単体検証（`FN-AUT-145`, `FN-AUT-146`）、DoD自動検証、PRドラフト・Issue完了コメントドラフト生成（`FN-AUT-147`）、ならびに起動時・サイクル開始時の終了済みPID孤立セッションおよび `in_progress_issues` 自動回収（`FN-AUT-142`） |
 
 ### 2.8.1 依存関係
 ```mermaid

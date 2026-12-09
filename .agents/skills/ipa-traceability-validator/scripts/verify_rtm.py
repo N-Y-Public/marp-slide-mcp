@@ -461,6 +461,30 @@ def verify_pbi_backlog(repo_root: Path, rtm_text: str, defined_sets: Dict[str, S
             if not re.search(r"-\s*\[[ xX]\]\s*\*\*AC-\d+:\*\*\s*Given\s+.+When\s+.+Then\s+", content):
                 # AC形式不正エラーを追加します
                 errors.append(f"[PBI-AC-ERR] {pbi_file.relative_to(repo_root)} に Given-When-Then 形式の受け入れ基準 (AC) がありません。")
+            # PBI番号の整数値を抽出します
+            pbi_num_val = int(pbi_id.split("-")[1])
+            # todo/・in_progress/の全PBIおよびPBI-050以降のdone/PBIに対して平易解説章を検証します（done/PBI-002〜049は経過措置免除）
+            if sub_name in ("todo", "in_progress") or (sub_name == "done" and pbi_num_val >= 50):
+                # autonomous_dev_loop.py のパスを解決します（一時テストディレクトリ時は実リポジトリへフォールバック）
+                loop_script = repo_root / "scripts" / "autonomous_dev_loop.py"
+                # 指定ルート配下に存在しない場合は正本リポジトリ側のスクリプトを参照します
+                if not loop_script.is_file():
+                    # リポジトリルート基準のフォールバックパスを設定します
+                    loop_script = Path(__file__).resolve().parents[4] / "scripts" / "autonomous_dev_loop.py"
+                # 検証モジュールを動的ロードして解説章検査を実行します
+                if loop_script.is_file():
+                    # モジュール仕様を作成します
+                    loop_spec = importlib.util.spec_from_file_location("autonomous_dev_loop_pbi_exp", loop_script)
+                    # モジュールオブジェクトを生成します
+                    loop_mod = importlib.util.module_from_spec(loop_spec)
+                    # モジュールを実行して読み込みます
+                    loop_spec.loader.exec_module(loop_mod)
+                    # 解説章および4項目の違反を検査します
+                    exp_errs = loop_mod.validate_plain_explanation_section(content, doc_type="pbi", is_template=False)
+                    # 検出された解説章違反をエラーリストへ追加します
+                    for exp_err in exp_errs:
+                        # 相対パス付きでエラーを記録します
+                        errors.append(f"{exp_err} ({pbi_file.relative_to(repo_root).as_posix()})")
             # Frontmatter内の related_req_ids 行からREQ IDを抽出します
             req_line = re.search(r"^related_req_ids:\s*\[([^\]]*)\]", fm_body, re.MULTILINE)
             # Frontmatter内の related_mod_ids 行からMOD IDを抽出します
@@ -938,6 +962,94 @@ def verify_antigravity_configs(repo_root: Path) -> Tuple[List[str], int]:
     return errors, checked_count
 
 
+# @spec FN-DOC-020 INT-DOC-020 verifyExplanationDocuments
+# 全5種ドキュメントひな型およびレポート・ドラフト群の平易「解説」章を検証する関数です
+def verify_explanation_documents(repo_root: Path) -> Tuple[List[str], int]:
+    # 検出されたエラーのリストを初期化します
+    errors: List[str] = []
+    # 検査済みファイル件数カウンタを初期化します
+    checked_count = 0
+    # 共通解説章検査ロジックを含むスクリプトパスを組み立てます
+    loop_script = repo_root / "scripts" / "autonomous_dev_loop.py"
+    # スクリプトが存在しない場合はエラーを返却します
+    if not loop_script.is_file():
+        # スクリプト不在エラーを記録します
+        return ["[EXP-VALIDATOR-MISSING] scripts/autonomous_dev_loop.py が存在しません。"], 0
+    # 検査モジュール仕様を作成します
+    loop_spec = importlib.util.spec_from_file_location("autonomous_dev_loop_exp", loop_script)
+    # 検査モジュールオブジェクトを生成します
+    loop_mod = importlib.util.module_from_spec(loop_spec)
+    # 検査モジュールを実行して読み込みます
+    loop_spec.loader.exec_module(loop_mod)
+
+    # 1. 全5種ひな型ファイルの存在および構造を検査します
+    template_targets = [
+        # PBI標準テンプレートです
+        (repo_root / "docs" / "templates" / "tpl_98_pbi_template.md", "pbi"),
+        # PR標準テンプレートです
+        (repo_root / ".github" / "pull_request_template.md", "pr"),
+        # Issue完了コメント標準テンプレートです
+        (repo_root / "docs" / "templates" / "tpl_95_issue_completion_comment.md", "issue-comment"),
+        # 日報標準テンプレートです
+        (repo_root / "docs" / "templates" / "tpl_96_daily_report.md", "daily-report"),
+        # 週報標準テンプレートです
+        (repo_root / "docs" / "templates" / "tpl_97_weekly_report.md", "weekly-report"),
+    ]
+    # 各ひな型を順番に検査します
+    for tpl_path, doc_type in template_targets:
+        # ひな型ファイルが存在しない場合はエラーとします
+        if not tpl_path.is_file():
+            # ひな型不在エラーを記録します
+            errors.append(f"[EXP-TPL-MISSING] 必須テンプレートが存在しません: {tpl_path.relative_to(repo_root).as_posix()}")
+            # 次のひな型へ進みます
+            continue
+        # 検査件数を加算します
+        checked_count += 1
+        # ひな型検査モードで検証を実行します
+        res = loop_mod.validate_document_file(tpl_path, doc_type=doc_type, is_template=True)
+        # 違反が見つかった場合はファイル名付きでエラーへ追加します
+        for err in res.get("violations", []):
+            # 違反メッセージを記録します
+            errors.append(f"{err} ({tpl_path.relative_to(repo_root).as_posix()})")
+
+    # 2. 実ドキュメント（日報・週報・存在時はPRおよびIssue完了コメントドラフト）を検査します
+    real_targets: List[Tuple[Path, str]] = []
+    # 日報ディレクトリパスを構築します
+    daily_dir = repo_root / "docs" / "reports" / "daily"
+    # 日報ディレクトリが存在する場合は全Markdownを収集します
+    if daily_dir.is_dir():
+        # 日報ファイル一覧を追加します
+        real_targets.extend((p, "daily-report") for p in sorted(daily_dir.glob("*.md")))
+    # 週報ディレクトリパスを構築します
+    weekly_dir = repo_root / "docs" / "reports" / "weekly"
+    # 週報ディレクトリが存在する場合は全Markdownを収集します
+    if weekly_dir.is_dir():
+        # 週報ファイル一覧を追加します
+        real_targets.extend((p, "weekly-report") for p in sorted(weekly_dir.glob("*.md")))
+    # PRおよびIssue完了コメントドラフトディレクトリパスを構築します
+    drafts_dir = repo_root / "docs" / "reports" / "pr_drafts"
+    # ドラフトディレクトリが存在する場合は生成済みPRおよび完了コメントを収集します
+    if drafts_dir.is_dir():
+        # PRドラフト一覧を追加します
+        real_targets.extend((p, "pr") for p in sorted(drafts_dir.glob("PR_issue_*.md")))
+        # Issue完了コメントドラフト一覧を追加します
+        real_targets.extend((p, "issue-comment") for p in sorted(drafts_dir.glob("ISSUE_COMMENT_*.md")))
+
+    # 各実ドキュメントを順番に検査します
+    for doc_path, doc_type in real_targets:
+        # 検査件数を加算します
+        checked_count += 1
+        # 実文書検査モードで検証を実行します
+        res = loop_mod.validate_document_file(doc_path, doc_type=doc_type, is_template=False)
+        # 違反が見つかった場合は相対パス付きでエラーへ追加します
+        for err in res.get("violations", []):
+            # 違反メッセージを記録します
+            errors.append(f"{err} ({doc_path.relative_to(repo_root).as_posix()})")
+
+    # 検出エラー一覧と検査件数を返却します
+    return errors, checked_count
+
+
 # @spec FN-DOC-017 INT-DOC-017 verifyCustomFiles
 # カスタム指定されたファイル群に対するRTM検査を実行する関数です
 def verify_custom_files(req_file: Path, design_file: Path, test_file: Path, rtm_file: Path) -> Tuple[List[str], Dict[str, int]]:
@@ -1075,6 +1187,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         all_errors.extend(a_errors)
         # 検査済み構成ファイル数を統計へ記録します
         summary_stats["agy_config_files"] = checked_files
+        # 5種ひな型およびレポート・ドラフトの平易「解説」章検査を実行します
+        e_errors, exp_checked = verify_explanation_documents(repo_root)
+        # エラーリストへ追加します
+        all_errors.extend(e_errors)
+        # 検査済み解説章対象ファイル数を統計へ記録します
+        summary_stats["explanation_checked_files"] = exp_checked
 
     # 合否ステータス文字列を決定します
     status_str = "PASS" if not all_errors else "FAIL"
@@ -1141,6 +1259,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         if "agy_config_files" in summary_stats:
             # 検査済みスキル・ルール・MCPファイル数を表示します
             print(f" [Antigravity  ] Verified Config/Skill/Rule Files: {summary_stats['agy_config_files']}")
+        # 平易解説章検証件数がある場合は表示します
+        if "explanation_checked_files" in summary_stats:
+            # 検査済み解説章対象ファイル数を表示します
+            print(f" [Explanations ] Verified Templates & Reports: {summary_stats['explanation_checked_files']}")
         # 区切り線を出力します
         print("-" * 72)
         # エラーが0件の場合の成功メッセージを表示します

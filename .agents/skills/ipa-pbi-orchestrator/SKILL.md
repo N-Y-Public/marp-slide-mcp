@@ -82,7 +82,7 @@ flowchart LR
 0. **タスク開始時プロトコル（ブランチ自動検査・是正）**:
    セッション開始時、必ず現在のブランチ名（`git branch --show-current`）を確認する。Antigravity 2.0 等の自動採番による規約外ブランチ名（`resolve_issue_xxx` 等）の場合、直ちに `git branch -m <compliant_branch_name>`（例: `fix/antigravity-2.0/issue-8/worktree-branch-naming-compliance`）を実行して是正してからPBI起票を行う。
 1. **PBI起票のみの実施（設計書・コード編集の禁止）**:
-   直ちに設計書やコードを編集せず、`docs/templates/tpl_98_pbi_template.md` のフォーマットに従い `docs/backlog/todo/PBI-xxx_<slug>.md` を作成し、曖昧さ4分類（【未定義】【多義】【暗黙】【矛盾】）を検出・整理する。
+   直ちに設計書やコードを編集せず、`docs/templates/tpl_98_pbi_template.md` のフォーマットに従い `docs/backlog/todo/PBI-xxx_<slug>.md` を作成し、冒頭 `## 0. 解説` に技術部門の管理職が承認判断できる平易な4項目（`### 背景`, `### 作業内容`, `### 未対応時の影響・実害`, `### 実施による効果`）を実装詳細なしで記述した上で、曖昧さ4分類（【未定義】【多義】【暗黙】【矛盾】）を検出・整理する。
 2. **独立セッションによる補助レビュー（手動開発モード時）**:
    手動開発モードでは人間への提示前に、起票セッションとはコンテキストを分離した独立セッション（Antigravity 2.0 では `invoke_subagent` による独立レビュアーサブエージェント）を起動し、さらに Docker 内で `autonomous_dev_loop.py review-gate --pbi docs/backlog/todo/PBI-xxx_*.md --drafter ROLE-PM --reviewer ROLE-ARCH` を実行する。指摘があれば Stage A 内で是正する。
 3. **【強制停止ゲート】人間へのレビュー依頼（手動開発モード時）**:
@@ -90,8 +90,8 @@ flowchart LR
 4. **24H365D自律運用時のマルチエージェントStage A→Stage B移行ゲート審査（例外ルート）**:
    `scripts/autonomous_daemon.py`（または `autonomous_dev_loop.py run-daemon`）による24H365D自律開発運用時のみ、作業工程は手動時と同一のまま、Stage AからStage Bへの移行ゲートの判断を**起票エージェント（`pbi-drafter-agent` / `ROLE-PM`）とは異なる独立した厳格なレビュアーエージェント（`stage-gate-reviewer-agent` / `ROLE-ARCH`）**が実施し、`PASS` 時のみ人間の明示的指示なしで `[A-Plan]` コミット後に Stage B へ移行する（自己承認は `ERR-VAL-005` で拒否、未承認 `ASM-NNN` 時は `ESCALATE` として日報へ計上）。なお、24H365D時の DoD（`npm run build`, `unittest`, `verify_rtm.py`）は現状のまま不変とし、AIの自律作業上限は PR（または PR ドラフト）まで、最終的な `main` マージは必ず人間の判断とする。
 5. **定型テンプレートによる日報（1日3回）・週報（毎週水曜16:00）の発行**:
-   - **日報**: 毎日 `07:30`（朝刊）、`11:50`（昼刊）、`18:00`（夕刊）の3回、必ず正本テンプレート `docs/templates/tpl_96_daily_report.md` を用いてメンテナー向けに生成する（`scripts/generate_reports.py`）。
-   - **週報**: 毎週水曜日 `16:00` に日報と併せて、必ず正本テンプレート `docs/templates/tpl_97_weekly_report.md` を用いてプロジェクトとりまとめ（メンテナーの上司層）向けに生成する。週報は細かな実装詳細ではなく「何が課題または先週からの宿題で、どのような解決を行って、結果がどうで、新たな宿題事項はいつまでの何なのか」が一目でわかる構成とする。
+   - **日報**: 毎日 `07:30`（朝刊）、`11:50`（昼刊）、`18:00`（夕刊）の3回、必ず正本テンプレート `docs/templates/tpl_96_daily_report.md`（`## 0. 解説` 4項目含む）を用いてメンテナー向けに生成する（`scripts/generate_reports.py`）。
+   - **週報**: 毎週水曜日 `16:00` に日報と併せて、必ず正本テンプレート `docs/templates/tpl_97_weekly_report.md`（`## 0. 解説` 4項目含む）を用いてプロジェクトとりまとめ（メンテナーの上司層）向けに生成する。週報は細かな実装詳細ではなく「何が課題または先週からの宿題で、どのような解決を行って、結果がどうで、新たな宿題事項はいつまでの何なのか」が一目でわかる構成とする。
 
 ### Stage B: 承認後の一気通貫オーケストレーション実行フェーズ
 - **手動開発モード**: ユーザーから「問題ない。設計・実装・テストまで完了させよ」等の**明示的な承認指示を受領した場合のみ**、Stage A の成果物を `[A-Plan]` コミット（`[A-Plan]docs: ...`）として確定した上で、次節（第4章）の **Phase 1〜Phase 6** を順序通りに実行し、各フェーズ完了ごとに1コミットを作成する。
@@ -153,7 +153,7 @@ flowchart LR
 
 ## 5. 完了判定チェックリスト（Definition of Done）
 
-- [ ] 対象PBIファイルが `docs/templates/tpl_98_pbi_template.md` のYAML Frontmatterおよび全5セクション構文に準拠しているか。
+- [ ] 対象PBIファイルが `docs/templates/tpl_98_pbi_template.md` のYAML Frontmatter、`## 0. 解説`（4項目・平易記述）、および全5セクション構文に準拠しているか。
 - [ ] PBIの `related_req_ids`, `related_mod_ids`, `related_test_ids` に実在するIDが漏れなく記録されているか。
 - [ ] マスター設計書（要件定義・方式設計・詳細設計・テスト仕様・RTM）の差分更新が完了しているか。
 - [ ] 変更したソースコードが「全行直上平易コメント規則」を100%遵守し、Docker内ビルド（`npm run build`）が成功しているか。

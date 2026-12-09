@@ -104,7 +104,7 @@ flowchart LR
 > [!IMPORTANT]
 > **Stage A → Stage B 移行ゲート分岐（手動開発 vs 24H365D自律デーモン）**:
 > - **手動開発モード（対話セッションでの「Issue #xxx に対応せよ」等の依頼時）**:
->   1. Stage A（ブランチ是正 ＋ `docs/backlog/todo/PBI-xxx_*.md` 起票）を完了したら、**起票セッションとは分離された別コンテキストの独立セッション（`invoke_subagent` 等）および Docker 内 `autonomous_dev_loop.py review-gate` による補助レビュー**を実施する。
+>   1. Stage A（ブランチ是正 ＋ `docs/backlog/todo/PBI-xxx_*.md` への `## 0. 解説` 4項目・平易記述を含む起票）を完了したら、**起票セッションとは分離された別コンテキストの独立セッション（`invoke_subagent` 等）および Docker 内 `autonomous_dev_loop.py review-gate` による補助レビュー**を実施する。
 >   2. 独立レビュー結果を**人間レビューの補助情報**として添えた上で人間に PBI レビューを依頼し、**必ずツール実行を停止する**。独立レビューが `PASS` であっても、**人間から明示的な承認指示（「問題ない」「Stage Bへ進め」等）を受領するまで Stage B（フェーズ 1〜6）へ絶対に進まないこと**。
 > - **24H365D自律デーモンモード（`scripts/autonomous_daemon.py` / `run-daemon` 実行時）**:
 >   - 作業工程は手動時と完全に同一としつつ、この場合のみ Stage A→Stage B 移行を独立審査エージェント（`ROLE-ARCH` による `evaluate_stage_a_to_b_gate`）が人間の明示的指示なしで判定・進行する。24H365D時の DoD（`npm run build`, `unittest`, `verify_rtm.py`）は現状のまま不変とし、AIの自律作業上限は **PR作成（またはPRドラフト生成）まで**、最終的な `main` マージは必ず人間の判断とする。
@@ -146,7 +146,7 @@ flowchart LR
 | 工程 / 領域 | スキル名 (`.agents/skills/`) | 役割・責務 | 参照・更新対象テンプレート (`docs/templates/`) | 既存成果物配置先 (`docs/`) |
 | :--- | :--- | :--- | :--- | :--- |
 | **工程統制ルール** | `@[ipa-process-gate](.agents/rules/ipa-process-gate.md)` | PBI駆動V字/W字工程順序の強制、実装前設計差分ゲート判定、越境管理、QCD基準審査 | 全テンプレート共通 | `docs/README.md` |
-| **0. PBI統制司令塔** | `ipa-pbi-orchestrator` | PBI起票・解析、種別テーラリング、Step 1〜5（要件→設計差分→実装→テスト→RTM）の直列実行 | `tpl_98_pbi_template.md` | `docs/backlog/{todo,in_progress,done}/` |
+| **0. PBI統制司令塔** | `ipa-pbi-orchestrator` | PBI起票・解析（`## 0. 解説` 4項目含む）、種別テーラリング、Step 1〜5（要件→設計差分→実装→テスト→RTM）の直列実行 | `tpl_98_pbi_template.md`, `tpl_95_issue_completion_comment.md` | `docs/backlog/{todo,in_progress,done}/` |
 | **1. 要件定義(差分)** | `ipa-requirements-analyst` | PBIに基づく業務/機能要件（`REQ-FNC-*`）・AC差分追記、IPA非機能要求グレード6大項目定義 | `tpl_01_requirements_specification.md` | `docs/01_requirements/` |
 | **2. 方式設計(差分)** | `ipa-system-architect` | システム構成（Mermaid）、基盤環境、外部I/F差分更新、エラーコード空間閉鎖、方式審査 | `tpl_01_system_architecture_design.md` | `docs/02_basic_design/` |
 | **3. 詳細設計(差分)** | `ipa-detail-designer` | ER図・データモデル、モジュール分割（`MOD-*`）、内部I/F・処理論理の差分更新、規約準拠実装 | `tpl_01_software_structure_design.md` | `docs/03_detail_design/` |

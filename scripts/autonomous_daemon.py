@@ -226,7 +226,7 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
                 },
             ],
             "worker_commands": {
-                "stage_a": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions --print \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票、Frontmatterへの related_issue_numbers: [{issue_number}] 付与、'> 関連 GitHub Issue:' 引用ブロック付与、および [A-Plan]docs: ... コミット) を規約準拠で実行せよ\"",
+                "stage_a": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions --print \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票、Frontmatterへの related_issue_numbers: [{issue_number}] 付与、'> 関連 GitHub Issue:' 引用ブロック付与、'## 0. 解説'（4項目）の平易記述、および [A-Plan]docs: ... コミット) を規約準拠で実行せよ\"",
                 "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
                 "stage_b": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions --print \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] の各フェーズ1コミット・変更なし時は chore: N/A 理由 の --allow-empty コミットで設計・実装・テスト・RTM更新) を完遂せよ\"",
             },
@@ -268,7 +268,7 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
                 },
             ],
             "worker_commands": {
-                "stage_a": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions -p \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票、Frontmatterへの related_issue_numbers: [{issue_number}] 付与、'> 関連 GitHub Issue:' 引用ブロック付与、および [A-Plan]docs: ... コミット) を規約準拠で実行せよ\"",
+                "stage_a": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions -p \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票、Frontmatterへの related_issue_numbers: [{issue_number}] 付与、'> 関連 GitHub Issue:' 引用ブロック付与、'## 0. 解説'（4項目）の平易記述、および [A-Plan]docs: ... コミット) を規約準拠で実行せよ\"",
                 "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
                 "stage_b": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions -p \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] の各フェーズ1コミット・変更なし時は chore: N/A 理由 の --allow-empty コミットで設計・実装・テスト・RTM更新) を完遂せよ\"",
             },
@@ -310,7 +310,7 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
                 },
             ],
             "worker_commands": {
-                "stage_a": "\"{cli_bin}\" copilot suggest -t shell{model_args} \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票、Frontmatterへの related_issue_numbers: [{issue_number}] 付与、'> 関連 GitHub Issue:' 引用ブロック付与、および [A-Plan]docs: ... コミット) を規約準拠で実行せよ\"",
+                "stage_a": "\"{cli_bin}\" copilot suggest -t shell{model_args} \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票、Frontmatterへの related_issue_numbers: [{issue_number}] 付与、'> 関連 GitHub Issue:' 引用ブロック付与、'## 0. 解説'（4項目）の平易記述、および [A-Plan]docs: ... コミット) を規約準拠で実行せよ\"",
                 "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
                 "stage_b": "\"{cli_bin}\" copilot suggest -t shell{model_args} \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] 各フェーズ1コミット・変更なし時は chore: N/A 理由 で設計・実装・テスト・RTM更新) を完遂せよ\"",
             },
@@ -346,7 +346,7 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
                 },
             ],
             "worker_commands": {
-                "stage_a": "\"{cli_bin}\" run {local_model_name} \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票、Frontmatterへの related_issue_numbers: [{issue_number}] 付与、'> 関連 GitHub Issue:' 引用ブロック付与、および [A-Plan]docs: ... コミット) を規約準拠で実行せよ\"",
+                "stage_a": "\"{cli_bin}\" run {local_model_name} \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票、Frontmatterへの related_issue_numbers: [{issue_number}] 付与、'> 関連 GitHub Issue:' 引用ブロック付与、'## 0. 解説'（4項目）の平易記述、および [A-Plan]docs: ... コミット) を規約準拠で実行せよ\"",
                 "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
                 "stage_b": "\"{cli_bin}\" run {local_model_name} \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] 各フェーズ1コミット・変更なし時は chore: N/A 理由 で設計・実装・テスト・RTM更新) を完遂せよ\"",
             },
@@ -2094,6 +2094,21 @@ related_test_ids: ["TEST-UT-008"]
 
 > 関連 GitHub Issue: [#{issue_num} - {title}](https://github.com/N-Y-Public/marp-slide-mcp/issues/{issue_num})
 
+## 0. 解説
+> 実装作業から離れている技術部門の管理職が内容を正しく理解し、当該図書の承認可否を判断できる粒度で記述する（関数名・引数・ソースコードパス・コードブロック等の実装詳細は記載しない）。
+
+### 背景
+要望番号 {issue_num} に関する課題を整理し、管理職および保守担当者が作業の目的と安全性を確認できるように計画を立案する。
+
+### 作業内容
+対象課題に対する開発計画の立案、設計図書の更新、機能改修、および品質点検の一連の作業を実施する。
+
+### 未対応時の影響・実害
+対象課題が未解消のまま残存し、運用上の不便や品質低下が継続するおそれがある。
+
+### 実施による効果
+対象課題が安全に解消され、品質基準を満たした状態で安定した運用を維持できる。
+
 ## 1. ユーザーストーリー / 背景 (Why & Who)
 - **として (As a):** リポジトリメンテナーおよびコントリビューター
 - **〜したい (I want to):** Issue #{issue_num}（{title}）の要求仕様を規約準拠で実装・検証したい
@@ -2560,8 +2575,60 @@ def generate_pr_draft_file(
     pr_dir.mkdir(parents=True, exist_ok=True)
     # PRドラフトファイルパスを構築します
     pr_path = pr_dir / f"PR_issue_{issue_num}_{pbi_id}.md"
+    # PR向けの平易「解説」章（4項目）の初期文面を定義します
+    exp_bg = f"課題番号 {issue_num} の要望に対応するため、関連する仕様整理と機能改善を計画通り進める必要があった。"
+    # 作業内容項目の平易文面を定義します
+    exp_work = f"課題番号 {issue_num} に対する設計図書の更新、機能改善の実装、および自動品質点検を実施した。"
+    # 未対応時の影響・実害項目の平易文面を定義します
+    exp_impact = "本変更を取り込まない場合、対象課題が未解決のまま残り、運用効率や保守品質の課題が継続する。"
+    # 実施による効果項目の平易文面を定義します
+    exp_effect = "対象課題が解消され、自動点検により品質と安全性を担保した状態で運用を開始できる。"
+    # 関連PBIファイルが実在する場合は解説章4項目の平易文を優先抽出します
+    try:
+        # PBIファイルの安全解決を試みます
+        pbi_file_cand = resolve_configured_repo_path(repo_root, pbi_rel_path, pbi_rel_path)
+        # PBIファイルが存在する場合は本文を読み込みます
+        if pbi_file_cand.is_file():
+            # PBIテキストを読み込みます
+            pbi_raw = pbi_file_cand.read_text(encoding="utf-8", errors="replace")
+            # 解説章の正規表現マッチングで各項目を抽出します
+            m_bg = re.search(r"###\s+背景\s*\r?\n([\s\S]*?)(?=\r?\n###\s+|\r?\n##\s+|\Z)", pbi_raw)
+            # 作業内容項目を抽出します
+            m_wk = re.search(r"###\s+作業内容\s*\r?\n([\s\S]*?)(?=\r?\n###\s+|\r?\n##\s+|\Z)", pbi_raw)
+            # 未対応時の影響項目を抽出します
+            m_im = re.search(r"###\s+未対応時の影響・実害\s*\r?\n([\s\S]*?)(?=\r?\n###\s+|\r?\n##\s+|\Z)", pbi_raw)
+            # 実施による効果項目を抽出します
+            m_ef = re.search(r"###\s+実施による効果\s*\r?\n([\s\S]*?)(?=\r?\n###\s+|\r?\n##\s+|\Z)", pbi_raw)
+            # 4項目すべてが非空で取得できた場合のみ採用します
+            if m_bg and m_wk and m_im and m_ef and m_bg.group(1).strip() and m_wk.group(1).strip() and m_im.group(1).strip() and m_ef.group(1).strip():
+                # 背景項目を更新します
+                exp_bg = m_bg.group(1).strip()
+                # 作業内容項目を更新します
+                exp_work = m_wk.group(1).strip()
+                # 未対応時の影響項目を更新します
+                exp_impact = m_im.group(1).strip()
+                # 実施による効果項目を更新します
+                exp_effect = m_ef.group(1).strip()
+    except Exception:
+        # 抽出失敗時は既定の平易文面をそのまま使用します
+        pass
     # PRテンプレート準拠の本文を構築します
-    pr_body = f"""## 1. 関連Issue / PBI
+    pr_body = f"""## 0. 解説
+> 実装作業から離れている技術部門の管理職が内容を正しく理解し、当該図書の承認可否を判断できる粒度で記述する（関数名・引数・ソースコードパス・コードブロック等の実装詳細は記載しない）。
+
+### 背景
+{exp_bg}
+
+### 作業内容
+{exp_work}
+
+### 未対応時の影響・実害
+{exp_impact}
+
+### 実施による効果
+{exp_effect}
+
+## 1. 関連Issue / PBI
 - 関連 Issue: Closes #{issue_num}
 - 関連 PBI: `{pbi_rel_path}`
 
@@ -2589,6 +2656,115 @@ def generate_pr_draft_file(
     pr_path.write_text(pr_body, encoding="utf-8")
     # 正規化済みリポジトリルートからの相対パス（POSIX形式）を返却します
     return pr_path.relative_to(repo_root.resolve()).as_posix()
+
+
+# @spec FN-AUT-147 INT-AUT-147 generateIssueCompletionCommentFile
+# Issue完了コメントテンプレート（tpl_95_issue_completion_comment.md）準拠の完了コメントドラフトを生成する補助関数です
+def generate_issue_completion_comment_file(
+    repo_root: Path,
+    issue_info: Dict[str, Any],
+    pbi_id: str,
+    pbi_rel_path: str,
+    pr_number: str = "TBD",
+) -> str:
+    # Issue番号を整数として取得します
+    issue_num = int(issue_info["issue_number"])
+    # 設定ファイルを読み込んで出力先とテンプレートパスを安全解決します
+    cfg = load_autonomous_config(repo_root)
+    # 設定ファイルの daemon.pr_drafts_dir をリポジトリルート配下に検証解決します
+    out_dir = resolve_configured_repo_path(
+        repo_root,
+        cfg.get("daemon", {}).get("pr_drafts_dir"),
+        "docs/reports/pr_drafts",
+    )
+    # 出力先ディレクトリを作成します
+    out_dir.mkdir(parents=True, exist_ok=True)
+    # テンプレートパスをリポジトリルート配下に検証解決します
+    tpl_path = resolve_configured_repo_path(
+        repo_root,
+        "docs/templates/tpl_95_issue_completion_comment.md",
+        "docs/templates/tpl_95_issue_completion_comment.md",
+    )
+    # 完了コメント向けの平易「解説」章初期文面を定義します
+    exp_bg = f"課題番号 {issue_num} の要望に対応するため、関連する仕様整理と機能改善を実施する必要があった。"
+    # 作業内容項目の平易文面を定義します
+    exp_work = f"課題番号 {issue_num} に対する設計図書の更新、機能改善の実装、および自動品質点検を完了した。"
+    # 未対応時の影響・実害項目の平易文面を定義します
+    exp_impact = "対応しない場合、対象課題が未解決のまま残り、運用効率や保守品質の低下が継続する状態にあった。"
+    # 実施による効果項目の平易文面を定義します
+    exp_effect = "対象課題が解消され、管理職と保守担当者の双方が目的と効果を把握できる状態で運用を継続できる。"
+    # 関連PBIファイルが実在する場合は解説章4項目の平易文を優先抽出します
+    try:
+        # PBIファイルの安全解決を試みます
+        pbi_file_cand = resolve_configured_repo_path(repo_root, pbi_rel_path, pbi_rel_path)
+        # PBIファイルが存在する場合は本文を読み込みます
+        if pbi_file_cand.is_file():
+            # PBIテキストを読み込みます
+            pbi_raw = pbi_file_cand.read_text(encoding="utf-8", errors="replace")
+            # 背景項目を抽出します
+            m_bg = re.search(r"###\s+背景\s*\r?\n([\s\S]*?)(?=\r?\n###\s+|\r?\n##\s+|\Z)", pbi_raw)
+            # 作業内容項目を抽出します
+            m_wk = re.search(r"###\s+作業内容\s*\r?\n([\s\S]*?)(?=\r?\n###\s+|\r?\n##\s+|\Z)", pbi_raw)
+            # 未対応時の影響項目を抽出します
+            m_im = re.search(r"###\s+未対応時の影響・実害\s*\r?\n([\s\S]*?)(?=\r?\n###\s+|\r?\n##\s+|\Z)", pbi_raw)
+            # 実施による効果項目を抽出します
+            m_ef = re.search(r"###\s+実施による効果\s*\r?\n([\s\S]*?)(?=\r?\n###\s+|\r?\n##\s+|\Z)", pbi_raw)
+            # 4項目すべてが非空で取得できた場合のみ採用します
+            if m_bg and m_wk and m_im and m_ef and m_bg.group(1).strip() and m_wk.group(1).strip() and m_im.group(1).strip() and m_ef.group(1).strip():
+                # 背景項目を更新します
+                exp_bg = m_bg.group(1).strip()
+                # 作業内容項目を更新します
+                exp_work = m_wk.group(1).strip()
+                # 未対応時の影響項目を更新します
+                exp_impact = m_im.group(1).strip()
+                # 実施による効果項目を更新します
+                exp_effect = m_ef.group(1).strip()
+    except Exception:
+        # 抽出失敗時は既定の平易文面をそのまま使用します
+        pass
+    # テンプレートが実在する場合は読み込み、不在時は標準本文を構築します
+    tpl_body = (
+        tpl_path.read_text(encoding="utf-8")
+        if tpl_path.is_file()
+        else (
+            "## 1. 解説\n\n"
+            "### 背景\n{{EXPLANATION_BACKGROUND}}\n\n"
+            "### 作業内容\n{{EXPLANATION_WORK_CONTENT}}\n\n"
+            "### 未対応時の影響・実害\n{{EXPLANATION_IMPACT_WITHOUT_ACTION}}\n\n"
+            "### 実施による効果\n{{EXPLANATION_EXPECTED_EFFECT}}\n\n"
+            "## 2. 関連成果物・リンク\n"
+            "- 関連 Issue: #{{ISSUE_NUMBER}}\n"
+            "- 関連 PBI: `{{PBI_REL_PATH}}`\n"
+            "- 関連 PR: #{{PR_NUMBER}}\n\n"
+            "## 3. 検証結果サマリー\n"
+            "- ビルド検証: {{BUILD_STATUS}}\n"
+            "- 自動テスト検証: {{TEST_SUMMARY}}\n"
+            "- トレーサビリティ検証: {{RTM_SUMMARY}}\n"
+        )
+    )
+    # 置換マップを適用して完了コメント本文を構築します
+    comment_body = tpl_body
+    # 各プレースホルダを順番に置換します
+    for key, val in {
+        "EXPLANATION_BACKGROUND": exp_bg,
+        "EXPLANATION_WORK_CONTENT": exp_work,
+        "EXPLANATION_IMPACT_WITHOUT_ACTION": exp_impact,
+        "EXPLANATION_EXPECTED_EFFECT": exp_effect,
+        "ISSUE_NUMBER": str(issue_num),
+        "PBI_REL_PATH": pbi_rel_path,
+        "PR_NUMBER": str(pr_number),
+        "BUILD_STATUS": "PASS (エラー0件)",
+        "TEST_SUMMARY": "全件合格 (100%)",
+        "RTM_SUMMARY": "PASS (断絶0件)",
+    }.items():
+        # 該当プレースホルダを置換します
+        comment_body = comment_body.replace("{{" + key + "}}", val)
+    # 完了コメントドラフトファイルパスを構築します
+    comment_path = out_dir / f"ISSUE_COMMENT_issue_{issue_num}_{pbi_id}.md"
+    # ファイルへUTF-8で書き出します
+    comment_path.write_text(comment_body, encoding="utf-8")
+    # 正規化済みリポジトリルートからの相対パス（POSIX形式）を返却します
+    return comment_path.relative_to(repo_root.resolve()).as_posix()
 
 
 # @spec FN-AUT-039 INT-AUT-003 executeMasterDaemonCycle

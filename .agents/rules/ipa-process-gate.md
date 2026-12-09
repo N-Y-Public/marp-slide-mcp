@@ -15,7 +15,7 @@
 
 | 順序 | 工程名称 | 担当スキル | 必須成果物（差分更新対象テンプレート / 正本配置先） | 次工程移行ゲート条件（Exit Criteria） |
 | :---: | :--- | :--- | :--- | :--- |
-| **0** | **PBI起票・解析**<br>(Stage A / `[A-Plan]`) | `ipa-pbi-orchestrator` | ・`docs/templates/tpl_98_pbi_template.md`<br>（実体: `docs/backlog/todo/PBI-xxx*.md`） | ・タスク開始時プロトコル（Gitブランチ名が規約準拠か検証、違反時は `git branch -m` で是正済み）<br>・Why/WhatおよびGiven-When-Then形式のACが定義済み、PBI種別が確定済み<br>・**手動依頼時**: 起票者と分離した独立セッション（サブエージェント＋`review-gate`）による補助レビューを実施した上で人間へレビュー依頼し、**人間の明示的承認を受領するまでStage B着手禁止（ここで必ず停止）**<br>・**24H365Dデーモン時**: 独立審査エージェント（`ROLE-ARCH`）が `evaluate_stage_a_to_b_gate` で `PASS` 判定済み<br>・承認後に `[A-Plan]` コミットを1件作成済み |
+| **0** | **PBI起票・解析**<br>(Stage A / `[A-Plan]`) | `ipa-pbi-orchestrator` | ・`docs/templates/tpl_98_pbi_template.md`<br>（実体: `docs/backlog/todo/PBI-xxx*.md`） | ・タスク開始時プロトコル（Gitブランチ名が規約準拠か検証、違反時は `git branch -m` で是正済み）<br>・`## 0. 解説`（管理職向け平易4項目）とWhy/What・GWT形式ACが定義済み、PBI種別が確定済み<br>・**手動依頼時**: 起票者と分離した独立セッション（サブエージェント＋`review-gate`）による補助レビューを実施した上で人間へレビュー依頼し、**人間の明示的承認を受領するまでStage B着手禁止（ここで必ず停止）**<br>・**24H365Dデーモン時**: 独立審査エージェント（`ROLE-ARCH`）が `evaluate_stage_a_to_b_gate` で `PASS` 判定済み<br>・承認後に `[A-Plan]` コミットを1件作成済み |
 | **1** | **要件定義（差分）**<br>(Stage B-1 / `[B1-Req]`) | `ipa-requirements-analyst` | ・`docs/legacy/templates/01`〜`03_*.md`<br>（実体: `docs/01_requirements/`） | ・対象PBIに対応する `REQ-F-xxx`（または `REQ-FNC-xxx`）が採番・差分追記済み<br>・PBIの `related_req_ids` に記録済み、完了時に `[B1-Req]` コミットを1件作成済み |
 | **2** | **方式設計（差分）**<br>(Stage B-2 / `[B2-Arch]`) | `ipa-system-architect` | ・`docs/legacy/templates/04_system_architecture.md`<br>（実体: `docs/02_basic_design/`） | ・影響する構成図・外部I/F仕様・エラーコード一覧（最終行「上記以外（未定義エラー）」受け皿含む）の差分更新済み（※変更不要時は `chore: N/A {理由}` 空コミット）、完了時に `[B2-Arch]` コミットを1件作成済み |
 | **3** | **詳細設計（差分）**<br>(Stage B-3 / `[B3-Detail]`) | `ipa-detail-designer` | ・`docs/legacy/templates/05_software_design.md`<br>（実体: `docs/03_detail_design/`） | ・影響するデータモデル・モジュール（`MOD-xxx`）・関数仕様・単体テスト観点の差分更新が完了し、PBIの `related_mod_ids` に記録済み、完了時に `[B3-Detail]` コミットを1件作成済み |
@@ -82,7 +82,8 @@
 4. **生成と検証の分離（Q-01 / Q-11）および24H365Dマルチエージェント相互牽制**:
    - 実装・設計を行った同一ステップの自己申告だけで「完了」としてはならない。必ず `ipa-qa-engineer` の観点および `ipa-traceability-validator` の検証スクリプト（`verify_rtm.py`）による客観的検査を通過させること。
    - **Stage A→Stage B 独立レビュアー審査の強制**: 24H365D自律開発運用において、Stage A（PBI起票・解析）からStage B（設計・実装・テスト）への移行ゲート判断は、**必ずStage Aを実行したエージェント（`ROLE-PM`）とは異なる独立したレビュアーエージェント（`stage-gate-reviewer-agent` / `ROLE-ARCH`）**が実施すること（同一エージェントによる自己承認は物理的に拒否する）。
-   - **テンプレート駆動の日報（1日3回）・週報（毎週水曜16:00）統制**:
+   - **テンプレート駆動の日報（1日3回）・週報（毎週水曜16:00）・平易解説章統制**:
+     - PBI・PR本文・日報・週報（`## 0. 解説`）およびIssue完了コメント（`## 1. 解説`、`tpl_95_issue_completion_comment.md`）には、管理職向け平易4項目（`背景`・`作業内容`・`未対応時の影響・実害`・`実施による効果`）を記載し、`verify_rtm.py` / `review-gate` / `validate-doc` で検証する。
      - 日報は毎日 `07:30`・`11:50`・`18:00`（JST）の3回、正本テンプレート（`docs/templates/tpl_96_daily_report.md`）からメンテナー向けに生成する。
      - 週報は毎週水曜日 `16:00`（JST）に日報と併せて、正本テンプレート（`docs/templates/tpl_97_weekly_report.md`）からプロジェクトとりまとめ（上司層）向けに「課題または先週からの宿題・解決策・結果・新たな宿題事項と完了期限」が一目でわかる形で生成する。
 

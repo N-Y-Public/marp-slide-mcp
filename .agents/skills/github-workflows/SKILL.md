@@ -65,9 +65,11 @@ git config user.email
 git config user.email "<id>+<username>@users.noreply.github.com"
 ```
 
-### 2.4 Pull Request ドラフト自動生成
-作業完了後、`.github/pull_request_template.md` の全セクションを満たすPR文面を自動生成する。
+### 2.4 Pull Request ドラフトおよび Issue 完了コメント生成
+作業完了後、`.github/pull_request_template.md` の全セクション（冒頭 `## 0. 解説` 含む）を満たす PR 文面、および `docs/templates/tpl_95_issue_completion_comment.md`（冒頭 `## 1. 解説` 含む）に準拠した Issue 完了コメントを生成する。
 
+- **管理職向け平易「解説」章の必須記載**: PR 本文（`## 0. 解説`）および Issue 完了コメント（`## 1. 解説`）には、実装作業から離れた技術部門の管理職が承認判断できる平易な日本語で「`### 背景`」「`### 作業内容`」「`### 未対応時の影響・実害`」「`### 実施による効果`」の4項目を記述する（関数名・引数・ソースコードパス・コードブロック等の実装詳細は記載しない）。
+- **投稿前の自動検証**: PR 本文または Issue 完了コメントを GitHub へ投稿する直前に、`docker compose run --rm app python3 scripts/autonomous_dev_loop.py validate-doc --doc-type {pr|issue-comment} --file <path>` を実行して `PASS`（終了コード `0`）を確認する。
 - 関連Issue番号（`Closes #xxx` または `Refs #xxx`）および対応PBIファイルへの相対リンク。
 - 変更概要（変更理由と実装内容の箇条書き）。
 - 実施した検証エビデンス（Docker内ビルド `npm run build`、RTM検査 `verify_rtm.py` の実行結果）。

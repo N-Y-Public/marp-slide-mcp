@@ -172,12 +172,12 @@ class TestAutonomousDevOrchestratorUnit(unittest.TestCase):
 
     # AC-1: Stage A→B移行ゲートにおける同一エージェント自己承認の拒否と別エージェント審査の検証メソッドです
     def test_stage_a_to_b_multi_agent_gate_enforcement(self) -> None:
-        # 実在するPBI-019ファイルのパスを取得します
-        pbi_path = REPO_ROOT / "docs" / "backlog" / "in_progress" / "PBI-019_24h_autonomous_development_system.md"
-        # もし完了移動後の場合はdone配下のパスを参照します
-        if not pbi_path.is_file():
-            # doneディレクトリのパスを設定します
-            pbi_path = REPO_ROOT / "docs" / "backlog" / "done" / "PBI-019_24h_autonomous_development_system.md"
+        # 新形式（## 0. 解説付き）準拠のPBI-050ファイルのパスを取得します
+        pbi_candidates = list((REPO_ROOT / "docs" / "backlog").glob("**/PBI-050_*.md"))
+        # PBI-050が1件存在することを検証します
+        self.assertEqual(len(pbi_candidates), 1, f"Expected single PBI-050 file, found: {pbi_candidates}")
+        # 対象PBIパスを取得します
+        pbi_path = pbi_candidates[0]
 
         # 1. 同一エージェントIDによる自己承認を試みた場合（必ずREJECTになること）
         self_review = evaluate_stage_a_to_b_gate(
@@ -1043,6 +1043,20 @@ related_test_ids: ["TEST-UT-009"]
 
 > 関連 GitHub Issue: [#23 - Narrative storyline skill](https://github.com/N-Y-Public/marp-slide-mcp/issues/23)
 
+## 0. 解説
+
+### 背景
+提案資料の構成づくりを標準化し、誰でも論理的なストーリーを組み立てられるようにする必要があるため対応します。
+
+### 作業内容
+構成設計向けのガイドと運用手順を整備し、関連設計書とテストへ反映します。
+
+### 未対応時の影響・実害
+担当者ごとに資料構成の品質がばらつき、手戻りや確認負荷が増える恐れがあります。
+
+### 実施による効果
+提案構成の品質が均一化され、資料作成とレビューの効率が向上します。
+
 ## 1. ユーザーストーリー / 背景 (Why & Who)
 - **として (As a):** メンテナー
 - **〜したい (I want to):** Issue #23 を完了させたい
@@ -1260,6 +1274,19 @@ related_test_ids: ["TEST-UT-009"]
 
 > 関連 GitHub Issue: [#{issue_num} - Wired CLI Task](https://github.com/N-Y-Public/marp-slide-mcp/issues/{issue_num})
 
+## 0. 解説
+### 背景
+実サブプロセス呼び出しの動作確認を行う必要がある。
+
+### 作業内容
+対象課題の計画書作成から完了確認までの連携動作を確認する。
+
+### 未対応時の影響・実害
+実行時の不整合に気づくのが遅れるおそれがある。
+
+### 実施による効果
+一連の自動処理が正しく連動することを確認できる。
+
 ## 1. ユーザーストーリー / 背景 (Why & Who)
 - **として (As a):** メンテナー
 - **〜したい (I want to):** Issue #{issue_num} を解決したい
@@ -1388,6 +1415,19 @@ related_test_ids: []
 # [PBI-040] Valid PBI
 
 > 関連 GitHub Issue: [#40 - Valid](https://github.com/N-Y-Public/marp-slide-mcp/issues/40)
+
+## 0. 解説
+### 背景
+関連番号の整合確認を行う必要がある。
+
+### 作業内容
+計画書の記載内容と関連情報の整合性を点検する。
+
+### 未対応時の影響・実害
+異なる課題番号が誤って紐づくおそれがある。
+
+### 実施による効果
+課題と計画書の対応関係を正確に保てる。
 
 ## 1. ユーザーストーリー / 背景 (Why & Who)
 - **として (As a):** メンテナー
@@ -1685,6 +1725,19 @@ related_test_ids: []
 # [{pbi_id}] Issue {issue_num} task
 
 > 関連 GitHub Issue: [#{issue_num}](https://github.com/N-Y-Public/marp-slide-mcp/issues/{issue_num})
+
+## 0. 解説
+### 背景
+対象課題の修正方針を整理する必要がある。
+
+### 作業内容
+修正計画を作成して品質点検までを実施する。
+
+### 未対応時の影響・実害
+未実施の修正が誤って完了扱いになるおそれがある。
+
+### 実施による効果
+修正漏れを防ぎ品質を担保できる。
 
 ## 1. ユーザーストーリー / 背景 (Why & Who)
 - **として (As a):** メンテナー
@@ -2508,7 +2561,7 @@ class TestModelAndThinkingCatalogAndCliPropagationUnit(unittest.TestCase):
                 if stage_name == "stage_a" and not target_pbi.is_file():
                     # 有効PBI本文を書き込みます
                     target_pbi.write_text(
-                        "---\npbi_id: \"PBI-037\"\ntitle: \"test\"\ntype: \"feature\"\nstatus: \"todo\"\npriority: \"high\"\nrelated_issue_numbers: [37]\n---\n\n# [PBI-037] test\n\n> 関連 GitHub Issue: [#37](https://github.com/N-Y-Public/marp-slide-mcp/issues/37)\n\n## 1. ユーザーストーリー / 背景 (Why & Who)\n- UI\n\n## 2. スコープと仕様概要 (What)\n### 2.1 やること (In Scope)\n- a\n### 2.2 やらないこと (Out of Scope)\n- b\n## 3. 受け入れ基準 (Acceptance Criteria)\n- [ ] **AC-1:** Given x, When y, Then z\n\n## 4. 影響範囲・技術的メモ (Impact & Notes)\n- m\n\n## 5. 実行ログ・トレーサビリティ記録 (AI記入欄)\n- log\n",
+                        "---\npbi_id: \"PBI-037\"\ntitle: \"test\"\ntype: \"feature\"\nstatus: \"todo\"\npriority: \"high\"\nrelated_issue_numbers: [37]\n---\n\n# [PBI-037] test\n\n> 関連 GitHub Issue: [#37](https://github.com/N-Y-Public/marp-slide-mcp/issues/37)\n\n## 0. 解説\n### 背景\n確認用の計画を作成する。\n\n### 作業内容\n対象設定の反映動作を確認する。\n\n### 未対応時の影響・実害\n設定の不整合が残るおそれがある。\n\n### 実施による効果\n安定した設定反映を確認できる。\n\n## 1. ユーザーストーリー / 背景 (Why & Who)\n- UI\n\n## 2. スコープと仕様概要 (What)\n### 2.1 やること (In Scope)\n- a\n### 2.2 やらないこと (Out of Scope)\n- b\n## 3. 受け入れ基準 (Acceptance Criteria)\n- [ ] **AC-1:** Given x, When y, Then z\n\n## 4. 影響範囲・技術的メモ (Impact & Notes)\n- m\n\n## 5. 実行ログ・トレーサビリティ記録 (AI記入欄)\n- log\n",
                         encoding="utf-8",
                     )
                 # 正常終了辞書を返却します
@@ -2764,6 +2817,7 @@ class TestSafePathResolutionAndRelativeRepoRootUnit(unittest.TestCase):
                         "---\npbi_id: \"PBI-046\"\ntitle: \"probe\"\ntype: \"bugfix\"\nstatus: \"todo\"\n"
                         "priority: \"high\"\nrelated_issue_numbers: [46]\nrelated_req_ids: []\nrelated_mod_ids: []\nrelated_test_ids: []\n---\n\n"
                         "# [PBI-046] probe\n\n> 関連 GitHub Issue: [#46 - probe](https://github.com/N-Y-Public/marp-slide-mcp/issues/46)\n\n"
+                        "## 0. 解説\n### 背景\n確認用の計画を作成する。\n\n### 作業内容\n相対経路の基準合わせを確認する。\n\n### 未対応時の影響・実害\n比較結果がずれるおそれがある。\n\n### 実施による効果\n一貫した経路判定を確認できる。\n\n"
                         "## 1. ユーザーストーリー / 背景 (Why & Who)\n- ok\n\n## 2. スコープと仕様概要 (What)\n### 2.1 やること (In Scope)\n- ok\n\n"
                         "### 2.2 やらないこと (Out of Scope)\n- ok\n\n## 3. 受け入れ基準 (Acceptance Criteria)\n"
                         "- [ ] **AC-1:** Given A, When B, Then C\n\n## 4. 影響範囲・技術的メモ (Impact & Notes)\n- ok\n\n"

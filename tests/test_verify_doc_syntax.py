@@ -127,9 +127,11 @@ class VerifyDocSyntaxTest(unittest.TestCase):
     def test_templates_complete(self):
         # 雛形ファイルの一覧を取得します
         templates = sorted((REPO_ROOT / "docs" / "templates").glob("tpl_*.md"))
-        # 雛形が設計図書19件+PBIテンプレート1件+日報・週報テンプレート2件の計22件であることを検証します
-        self.assertEqual(len(templates), 22)
-        # PBIテンプレートおよび日報・週報テンプレートが存在することを検証します
+        # 雛形が設計図書19件+PBIテンプレート1件+日報・週報テンプレート2件+Issue完了コメントテンプレート1件の計23件であることを検証します
+        self.assertEqual(len(templates), 23)
+        # Issue完了コメントテンプレートが存在することを検証します
+        self.assertTrue((REPO_ROOT / "docs" / "templates" / "tpl_95_issue_completion_comment.md").is_file())
+        # PBIテンプレートが存在することを検証します
         self.assertTrue((REPO_ROOT / "docs" / "templates" / "tpl_98_pbi_template.md").is_file())
         # 日報テンプレートが存在することを検証します
         self.assertTrue((REPO_ROOT / "docs" / "templates" / "tpl_96_daily_report.md").is_file())

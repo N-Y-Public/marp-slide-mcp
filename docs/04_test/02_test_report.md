@@ -2,7 +2,7 @@
 id: DOC-TST-002
 title: テスト成績書
 doc_type: test
-version: 1.24.0
+version: 1.25.0
 status: Approved
 date: 2026-12-09
 author: N-Y-Public
@@ -53,14 +53,15 @@ tags:
 | 1.22.0 | 2026-12-08 | PBI-047 | TEST-UT-024、TEST-IT-020、およびTEST-ST-032の実行結果（TRS-UT-024-R01, TRS-IT-020-R01, TRS-ST-032-R01）追加 |
 | 1.23.0 | 2026-12-09 | PBI-048 | TEST-UT-025、TEST-IT-021、およびTEST-ST-033の実行結果（TRS-UT-025-R01, TRS-IT-021-R01, TRS-ST-033-R01）追加 |
 | 1.24.0 | 2026-12-09 | PBI-049 | TEST-UT-026、TEST-IT-022、およびTEST-ST-034の実行結果（TRS-UT-026-R01, TRS-IT-022-R01, TRS-ST-034-R01）追加 |
+| 1.25.0 | 2026-12-09 | PBI-050 | TEST-UT-027、TEST-IT-023、およびTEST-ST-035の実行結果（TRS-UT-027-R01, TRS-IT-023-R01, TRS-ST-035-R01）追加 |
 
 # 2 数値サマリー
 
 ## 2.1 サマリー表
 | 指標 | 計画値 | 実測値 | 判定 |
 | :--- | :--- | :--- | :--- |
-| 総テストケース数 | 82 | 82 | 合格（PASS） |
-| 合格件数 | 82 | 82 | 合格（PASS） |
+| 総テストケース数 | 85 | 85 | 合格（PASS） |
+| 合格件数 | 85 | 85 | 合格（PASS） |
 | 不合格件数 | 0 | 0 | 合格（PASS） |
 | トレーサビリティ断絶件数 | 0 | 0 | 合格（PASS） |
 
@@ -95,6 +96,7 @@ tags:
 | `TRS-UT-024-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-024]] | 2026-12-08 | PASS | 全3サービス（`app`, `github-mcp`, `autonomous-gui`）`network_mode: bridge`定義・トップレベル`networks:`非存在・`127.0.0.1:8787:8787`維持・`dev.sh` LF専用（CR=0）および`bash -n`正常終了（1 passed） | なし |
 | `TRS-UT-025-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-025]] | 2026-12-09 | PASS | 共通`is_pid_alive`・`_REGISTRY.is_pid_alive`の自PID/死亡PID/不正PID/POSIX・Windowsモック判定、および混在セッション回収・`STALE_SESSION_RECOVERED`上限200件・0件時冪等・同一Issue併存保持正常終了（2 passed） | なし |
 | `TRS-UT-026-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-026]] | 2026-12-09 | PASS | `fetch_closed_issues_from_github`・`fetch_closed_pulls_from_github`のPR除外・降順上限・`ERR-VAL-006`/`raise_on_error`判定、`done_lane_max_items`正規化、オンライン統一（残骸#26非混入・0件非フォールバック・Open優先/Closed優先）・部分失敗隔離・オフライン縮退・キャッシュ非汚染正常終了（2 passed） | なし |
+| `TRS-UT-027-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-027]] | 2026-12-09 | PASS | `validate_plain_explanation_section`全5文書種別（PBI・PR・Issue完了コメント・日報・週報）の章・4項目・空欄・プレースホルダ・`[EXP-TOO-TECHNICAL]`・Q-09検知、および`verify_pbi_backlog`履歴`PBI-002`〜`PBI-049`経過措置・`PBI-050`厳格検査正常終了（1 passed） | なし |
 | `TRS-IT-001-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-001]] | 2026-11-04 | PASS | MCPツール連携正常終了 | なし |
 | `TRS-IT-002-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-002]] | 2026-11-04 | PASS | エラーコード全網羅・プロセス正常維持 | なし |
 | `TRS-IT-003-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-003]] | 2026-11-04 | PASS | Issueテンプレート構文検証正常終了 | なし |
@@ -117,6 +119,7 @@ tags:
 | `TRS-IT-020-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-020]] | 2026-12-08 | PASS | `dev.sh prune-networks`モック検証（`--dry-run` 1件抽出・通常実行ラベル限定prune・失敗rc=42伝搬・未対応オプションrc=1・`help`表示）および実機`dev.ps1 prune-networks`（`-DryRun` 9件抽出rc=0・不正オプションrc=1・`help`表示）正常終了（1 passed） | なし |
 | `TRS-IT-021-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-021]] | 2026-12-09 | PASS | 死亡PID残留`daemon_state.json`からの`run_master_orchestrator_daemon`起動時回収→Issue #52完了、および`execute_master_daemon_cycle`開始時回収・ログ出力・原子的保存・生存PID時`CONCURRENCY_LIMIT_REACHED`維持正常終了（2 passed） | なし |
 | `TRS-IT-022-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-022]] | 2026-12-09 | PASS | 2リポジトリ構成での選択リポジトリ別完了カード抽出、TTLキャッシュヒット、`closed_issues`/`closed_pulls`テレメトリ記録、およびループバックHTTP `/api/v1/overview`・SSE `/api/v1/events?once=1`非露出応答正常終了（1 passed） | なし |
+| `TRS-IT-023-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-023]] | 2026-12-09 | PASS | `autonomous_dev_loop.py validate-doc`全5種別CLI検証（適合終了コード0・違反非ゼロ終了）、`evaluate_stage_a_to_b_gate`厳格審査、および`generate_daily_and_weekly_reports`・`_default_stage_a_drafter`・`generate_pr_draft_file`・`generate_issue_completion_comment_file`出力適合・`apply_maintainer_feedback`誤抽出0件正常終了（1 passed） | なし |
 | `TRS-ST-001-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-001]] | 2026-11-04 | PASS | TypeScriptビルドおよびPDF出力正常終了 | なし |
 | `TRS-ST-002-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-002]] | 2026-11-04 | PASS | PPTX変換正常終了（60秒以内） | なし |
 | `TRS-ST-003-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-003]] | 2026-11-04 | PASS | コメント規約・PII・RTM断絶0件 | なし |
@@ -151,6 +154,7 @@ tags:
 | `TRS-ST-032-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-032]] | 2026-12-08 | PASS | MCP 3設定`docker compose run --rm -T`と`dod_commands`不変、複数プロジェクト連続実行前後ネットワーク増減0件（`before=14 after=14 delta=0, leaked_count=0`）、および変更全4ファイルのQ-09衛生違反0件検証正常終了（1 passed） | なし |
 | `TRS-ST-033-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-033]] | 2026-12-09 | PASS | 3種別プロセスインポート順序循環エラー0件、`build_dashboard_snapshot`・`GET /api/v1/environments`の`STALE_SESSION_RECOVERED`連携（ホストパス非露出）、および変更全4ファイルのQ-09衛生違反0件検証正常終了（1 passed） | なし |
 | `TRS-ST-034-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-034]] | 2026-12-09 | PASS | Node.js実評価による`gui/app.js` `buildMinimalCardHtml`の「完了」・`PR #45 (merged)`・「PR準備済」表示検証および変更全4ファイルのQ-09衛生違反0件検証正常終了（1 passed） | なし |
+| `TRS-ST-035-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-035]] | 2026-12-09 | PASS | 5種ひな型・5種サンプル文書・ガバナンス文書7件の「解説」章・4項目整合、`AGENTS.md`/`GEMINI.md`完全一致、`.agents/rules/ipa-process-gate.md` 24,000バイト以内、`autonomous_config.json`/`get_default_agent_providers()`完全同期、および全変更ファイルQ-09（ホスト絶対パス・ハングル）違反0件検証正常終了（1 passed） | なし |
 
 # 4 不具合記録
 

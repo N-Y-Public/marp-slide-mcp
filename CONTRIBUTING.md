@@ -122,7 +122,7 @@ Google Antigravity 2.0 で「Worktree」を選択して新しいセッション�
 本プロジェクトは、**PBI駆動アジャイル（マクロ）** と **IPA共通フレーム2013（SLCP-JCF2013）品質ゲート（ミクロ）** を採用しています。
 
 1. **PBI起点の開発**:
-   - 機能追加や仕様変更は、`docs/backlog/todo/PBI-xxx_*.md`（雛形: `docs/templates/tpl_98_pbi_template.md`）の作成から開始します。
+   - 機能追加や仕様変更は、`docs/backlog/todo/PBI-xxx_*.md`（雛形: `docs/templates/tpl_98_pbi_template.md`）の作成から開始します。冒頭の `## 0. 解説` には、実装作業から離れた技術部門の管理職が承認判断できる平易な言葉で4項目（背景・作業内容・未対応時の影響・実害・実施による効果）を記述してください。
 2. **設計書の差分更新（Living Documentation）**:
    - ゼロから巨大な別個の設計書を作るのではなく、既存のマスター設計書（`docs/01_requirements/`, `docs/02_basic_design/`, `docs/03_detail_design/` 等）に対して差分を追記・更新します。
 3. **全行直上平易コメント規則**:
@@ -140,7 +140,8 @@ Google Antigravity 2.0 で「Worktree」を選択して新しいセッション�
    - `docker compose run --rm app python3 .agents/skills/ipa-traceability-validator/scripts/verify_rtm.py`
 3. 変更をコミットし、ご自身のForkまたはリポジトリへPushします。
 4. GitHub上で Pull Request を作成します。
-   - PRテンプレート（`.github/pull_request_template.md`）の各項目（関連Issue、変更概要、検証内容、チェックリスト）を記入してください。
+   - PRテンプレート（`.github/pull_request_template.md`）の各項目（冒頭 `## 0. 解説` の4項目、関連Issue、変更概要、検証内容、チェックリスト）を記入してください。
+   - Issue完了コメント作成時は `docs/templates/tpl_95_issue_completion_comment.md`（`## 1. 解説` 4項目）を使用し、投稿前に `docker compose run --rm app python3 scripts/autonomous_dev_loop.py validate-doc --doc-type {pr|issue-comment} --file <path>` で検証できます。
 5. メンテナーおよび自動CIによるレビューを受け、必要に応じて修正を行ってください。
 
 ご不明な点があれば、お気軽に Issue を起票してお問い合わせください。

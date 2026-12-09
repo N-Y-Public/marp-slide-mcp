@@ -2,9 +2,9 @@
 id: DOC-BD-003
 title: 外部I/F仕様書
 doc_type: basic_design
-version: 1.9.0
+version: 1.10.0
 status: Approved
-date: 2026-12-08
+date: 2026-12-09
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -41,6 +41,7 @@ tags:
 | 1.7.0 | 2026-12-07 | PBI-043 | EXT-CLI-005（`--model-name`・`--thinking-level`）、EXT-AUT-004（`agent_providers_catalog`配信・`model_name`/`thinking_level`検証保存）、およびEXT-AUT-005（`?provider=`プリフライト照会・`provider_catalog`応答・起動モデル/思考レベル指定）拡張（Approved） |
 | 1.8.0 | 2026-12-07 | PBI-044 | ERR-VAL-001発生条件へMCPツールのfileId・filenamePrefix・markdownPathパストラバーサル・境界外パス・シンボリックリンク脱出・非許可拡張子・排他引数拒否を追記（Approved） |
 | 1.9.0 | 2026-12-08 | PBI-046 | 生データリアルタイム監視API（`EXT-AUT-006`: `GET /api/v1/raw-telemetry`）の追加および `ERR-VAL-006` 対象I/F拡充（Approved） |
+| 1.10.0 | 2026-12-09 | PBI-050 | EXT-CLI-003 への5種ドキュメント解説章検証サブコマンド（`validate-doc`）追加、EXT-CLI-004 の解説章生成明記、および ERR-VAL-005 発生条件拡充（Approved） |
 
 # 2 外部インターフェース
 
@@ -247,19 +248,20 @@ tags:
 | 上位ID | `FNC-011` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | Issue優先度選定、Stage A→B独立エージェントゲート審査、およびメンテナーフィードバック反映を実行する |
+| 目的 | Issue優先度選定、Stage A→B独立エージェントゲート審査、5種ドキュメント（PBI・PR本文・Issue完了コメント・日報・週報）の平易解説章単体検証（`validate-doc`）、およびメンテナーフィードバック反映を実行する |
 | 前提条件 | Dockerコンテナ内のPython 3実行環境および自律開発設定ファイルが存在すること |
 
 ### 2.11.1 入力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `EXT-CLI-003-IN01` | 実行サブコマンド | 実行する制御コマンド（`select-issue`, `review-gate`, `apply-feedback`） | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile|DAT-FIL-005]] |
+| `EXT-CLI-003-IN01` | 実行サブコマンド | 実行する制御コマンド（`select-issue`, `review-gate`, `apply-feedback`, `validate-doc`, `run-daemon`, `serve-gui`） | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile|DAT-FIL-005]] |
 | `EXT-CLI-003-IN02` | 審査エージェント識別子 | Stage A起票エージェントおよびStage A→B審査エージェントの識別子 | 任意 | [[06_data_structure_specification#2.8 DAT-TYP-008 StageGateReviewResult|DAT-TYP-008]] |
+| `EXT-CLI-003-IN03` | 文書検証対象指定 | `validate-doc` 実行時の対象種別（`--doc-type`: `pbi` / `pr` / `issue-comment` / `daily-report` / `weekly-report`）、対象ファイルパス（`--file`）、およびテンプレート検査フラグ（`--template`） | 任意 | [[05_file_format_specification#2.1 DAT-FIL-001 MarpMarkdownFile|DAT-FIL-001]] |
 
 ### 2.11.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `EXT-CLI-003-OUT01` | オーケストレーション結果 | 選定されたIssue情報、Stage A→Bゲート判定結果、またはフィードバック反映結果JSON | 必須 | [[06_data_structure_specification#2.8 DAT-TYP-008 StageGateReviewResult|DAT-TYP-008]] |
+| `EXT-CLI-003-OUT01` | オーケストレーション結果 | 選定されたIssue情報、Stage A→Bゲート判定結果、5種文書解説章検証結果JSON、またはフィードバック反映結果JSON | 必須 | [[06_data_structure_specification#2.8 DAT-TYP-008 StageGateReviewResult|DAT-TYP-008]] |
 
 ## 2.12 EXT-CLI-004 generate_reports
 | 項目 | 内容 |
@@ -267,7 +269,7 @@ tags:
 | 上位ID | `FNC-011` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | 指定日時または時間枠に基づき、テンプレートからメンテナー向け日報（1日3回）およびプロジェクトとりまとめ向け週報（毎週水曜16:00）を生成する |
+| 目的 | 指定日時または時間枠に基づき、テンプレートから `## 0. 解説` 4項目を含むメンテナー向け日報（1日3回）およびプロジェクトとりまとめ向け週報（毎週水曜16:00）を生成する |
 | 前提条件 | 日報テンプレート（`tpl_96_daily_report.md`）および週報テンプレート（`tpl_97_weekly_report.md`）が存在すること |
 
 ### 2.12.1 入力項目
@@ -464,7 +466,7 @@ tags:
 | `ERR-NOT-002` | リソース不在エラー | 指定されたファイルIDまたはスライドが存在しない | 対象ファイルが見つかりません | 全MCPツール |
 | `ERR-RNG-003` | 範囲外エラー | ページ番号がスライド総数を超過または2未満 | ページ番号が範囲外です | `insert_slide`, `update_slide`, `delete_slide` |
 | `ERR-ENV-004` | 環境実行エラー | Chromiumバイナリの探索失敗 | ブラウザ実行環境が見つかりません | `export_to_pdf`, `EXT-CLI-002` |
-| `ERR-VAL-005` | 自己承認・ゲート審査違反エラー | Stage A起票エージェントとStage A→B審査エージェントが同一、またはPBI審査基準不適合 | 独立レビュアーによるゲート審査要件を満たしていません | `EXT-CLI-003` |
+| `ERR-VAL-005` | 自己承認・ゲート審査違反エラー | Stage A起票エージェントとStage A→B審査エージェントが同一、PBI審査基準不適合、または5種ドキュメントの解説章・4項目欠落・空欄・未置換プレースホルダ・低水準実装詳細混入（`[EXP-*]`） | 独立レビュアーによるゲート審査または文書解説章検査の要件を満たしていません | `EXT-CLI-003` |
 | `ERR-VAL-006` | GUIアクセス・入力検証違反エラー | 認証トークン不一致、不許可Origin/CSRF検出、不正クエリ値、またはレポートID・設定パスへのトラバーサル試行 | アクセスが拒否されました（認証または入力値が不正です） | `EXT-AUT-001`〜`EXT-AUT-006` |
 | `ERR-ENV-005` | 実行環境境界逸脱・脱獄検知エラー | Worktree外パス参照、Docker隔離不整合、危険コマンド検知、またはアカウント検証ゲート違反 | 実行環境の境界逸脱を検知したためワーカーを停止・隔離しました | `EXT-CLI-005`, `EXT-AUT-003` |
 | `ERR-VAL-007` | デーモン二重起動・状態競合エラー | デーモン稼働中または停止処理中に `POST /api/v1/daemon/start` で重複起動が要求された場合、またはデーモン稼働中に確認フラグなしで `POST /api/v1/server/shutdown`・`POST /api/v1/server/restart` が要求された場合 | デーモンが既に稼働中のため操作が競合しました（確認フラグが必要です） | `EXT-AUT-005` |

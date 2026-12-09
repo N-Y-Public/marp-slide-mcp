@@ -10,6 +10,21 @@ generated_by: "report-generator-agent"
 
 # 自律開発日報 ({{DATE}} [{{SLOT_LABEL}} / {{SCHEDULE_TIME_JST}} JST])
 
+## 0. 解説
+> 実装作業から離れている技術部門の管理職が内容を正しく理解し、当該図書の承認可否を判断できる粒度で記述する（関数名・引数・ソースコードパス・コードブロック等の実装詳細は記載しない）。
+
+### 背景
+{{EXPLANATION_BACKGROUND}}
+
+### 作業内容
+{{EXPLANATION_WORK_CONTENT}}
+
+### 未対応時の影響・実害
+{{EXPLANATION_IMPACT_WITHOUT_ACTION}}
+
+### 実施による効果
+{{EXPLANATION_EXPECTED_EFFECT}}
+
 ## 1. ハイライト・サマリー (Executive Summary)
 - **稼働ステータス:** {{SYSTEM_STATUS}}
 - **直近完了PBI数:** {{COMPLETED_COUNT}}件（完了PBI: {{COMPLETED_PBI_LIST}}）

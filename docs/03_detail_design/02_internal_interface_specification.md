@@ -2,7 +2,7 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.18.0
+version: 1.19.0
 status: Approved
 date: 2026-12-09
 author: N-Y-Public
@@ -48,6 +48,7 @@ tags:
 | 1.16.0 | 2026-12-08 | PBI-046 | 生データリアルタイム監視・7軸真実性検証コレクター（`INT-AUT-123`〜`INT-AUT-133`）、GitHub APIテレメトリスナップショット（`INT-AUT-134`）、および `SCR-013` SPA制御関数（`INT-AUT-135`〜`INT-AUT-140`）の内部I/Fを追加（Approved） |
 | 1.17.0 | 2026-12-09 | PBI-048 | 共通PID生存確認（`INT-AUT-141`）および孤立セッション自動回収（`INT-AUT-142`）の内部I/F仕様を追加（Approved） |
 | 1.18.0 | 2026-12-09 | PBI-049 | GitHub Closed Issue取得（`INT-AUT-143`）およびClosed/Merged PR取得（`INT-AUT-144`）の追加、ならびに `INT-AUT-004`/`040`/`052`/`055`/`072` への完了レーン基準統一・完了表記仕様の反映（Approved） |
+| 1.19.0 | 2026-12-09 | PBI-050 | 5種ドキュメント平易「解説」章検査（`INT-DOC-020`, `INT-AUT-145`, `INT-AUT-146`）およびIssue完了コメントドラフト生成（`INT-AUT-147`）の追加、ならびに `INT-DOC-012`/`018`・`INT-AUT-001`/`002`/`009`/`033`/`034` の追従更新（Approved） |
 
 # 2 内部インターフェース
 
@@ -208,7 +209,7 @@ tags:
 | 上位ID | `MOD-AUT-001` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | Stage A起票エージェントとは異なる独立審査エージェントがPBIドラフトのStage B移行可否を判定する |
+| 目的 | Stage A起票エージェントとは異なる独立審査エージェントがPBIドラフトのStage B移行可否（`## 0. 解説` 4項目・平易度含む）を判定する |
 | 提供元 | `MOD-AUT-001` (`scripts/autonomous_dev_loop.py`) |
 | 利用元 | `MOD-AUT-001` |
 
@@ -234,7 +235,7 @@ tags:
 | 上位ID | `MOD-AUT-001` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | テンプレートから日報（07:30/11:50/18:00）および週報（毎週水曜16:00）を生成する |
+| 目的 | テンプレートから `## 0. 解説` 4項目を含む日報（07:30/11:50/18:00）および週報（毎週水曜16:00）を生成する |
 | 提供元 | `MOD-AUT-001` (`scripts/generate_reports.py`) |
 | 利用元 | `MOD-AUT-001` |
 
@@ -1885,7 +1886,7 @@ tags:
 | 上位ID | `MOD-DOC-001` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | PBI管理ディレクトリおよびPBIファイルの構文・トレーサビリティを検証する関数です |
+| 目的 | PBI管理ディレクトリおよびPBIファイルの構文・トレーサビリティ・平易「解説」章（`todo/`・`in_progress/`・`PBI-050` 以降の `done/`）を検証する関数です |
 | 提供元 | `MOD-DOC-001` (`.agents/skills/ipa-traceability-validator/scripts/verify_rtm.py`) |
 | 利用元 | `MOD-DOC-001` |
 
@@ -2041,7 +2042,7 @@ tags:
 | 上位ID | `MOD-DOC-001` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | メインエントリポイント関数を定義します |
+| 目的 | メインエントリポイント関数を定義します（`all` モード時は `verify_explanation_documents` による5種ひな型・レポート平易「解説」章検証を含む） |
 | 提供元 | `MOD-DOC-001` (`.agents/skills/ipa-traceability-validator/scripts/verify_rtm.py`) |
 | 利用元 | `MOD-DOC-001` |
 
@@ -2173,7 +2174,7 @@ tags:
 | 上位ID | `MOD-AUT-001` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | CLIエントリポイント関数です（`run-daemon` サブコマンドでは `--state-json` 省略時に `daemon.state_file_path` 設定を安全解決する） |
+| 目的 | CLIエントリポイント関数です（`run-daemon` サブコマンドでは `--state-json` 省略時に `daemon.state_file_path` 設定を安全解決し、`validate-doc` サブコマンドで5種ドキュメントの平易解説章を検証する） |
 | 提供元 | `MOD-AUT-001` (`scripts/autonomous_dev_loop.py`) |
 | 利用元 | `MOD-AUT-001` |
 
@@ -2771,7 +2772,7 @@ tags:
 | 上位ID | `MOD-AUT-001` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | シミュレーション・テスト明示指定時（allow_builtin_fallback=True）のみ使用するStage A起票補助関数です |
+| 目的 | シミュレーション・テスト明示指定時（allow_builtin_fallback=True）のみ使用する `## 0. 解説` 4項目付きStage A起票補助関数です |
 | 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
 | 利用元 | `MOD-AUT-001` |
 
@@ -2833,7 +2834,7 @@ tags:
 | 上位ID | `MOD-AUT-001` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | `scripts/autonomous_config.json` の `daemon.pr_drafts_dir`（既定 `docs/reports/pr_drafts`）を安全解決し、PRテンプレート（`.github/pull_request_template.md`）準拠のPRドラフトMarkdownを生成する補助関数です |
+| 目的 | `scripts/autonomous_config.json` の `daemon.pr_drafts_dir`（既定 `docs/reports/pr_drafts`）を安全解決し、`## 0. 解説` 4項目を含むPRテンプレート（`.github/pull_request_template.md`）準拠のPRドラフトMarkdownを生成する補助関数です |
 | 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
 | 利用元 | `MOD-AUT-001` |
 
@@ -5769,3 +5770,112 @@ tags:
 | :--- | :--- |
 | `REPO_ID_RE` 不適合リポジトリID指定時（`raise_on_error=True` 時送出、`False` 時 `[]` 返却） | `ERR-VAL-006` |
 | 通信失敗・タイムアウト・非配列JSON応答時（`raise_on_error=True` 時例外送出、`False` 時 `[]` 返却） | `ERR-SYS-999` |
+
+## 2.221 INT-DOC-020 verifyExplanationDocuments
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 全5種ドキュメントひな型および `docs/reports/{daily,weekly,pr_drafts}/` 配下の実ドキュメントに対して平易「解説」章と統一4項目を検証する |
+| 提供元 | `MOD-DOC-001` (`.agents/skills/ipa-traceability-validator/scripts/verify_rtm.py`) |
+| 利用元 | `MOD-DOC-001` |
+
+### 2.221.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-020-IN01` | repo_rootパラメータ | リポジトリルートディレクトリ `repo_root` | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.221.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-020-OUT01` | 検査結果タプル | 検出エラー一覧と検査済みファイル件数（`Tuple[List[str], int]`） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.221.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| ひな型不在・解説章構造不適合・低水準実装詳細混入時 | `ERR-VAL-005` |
+
+## 2.222 INT-AUT-145 validatePlainExplanationSection
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 5種ドキュメント（`pbi` / `pr` / `issue-comment` / `daily-report` / `weekly-report`）本文における平易「解説」章・統一4項目・非空・未置換プレースホルダ・低水準実装詳細（`[EXP-TOO-TECHNICAL]`）・禁止曖昧語・Q-09違反を検証する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_dev_loop.py`) |
+| 利用元 | `MOD-AUT-001`, `MOD-DOC-001` |
+
+### 2.222.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-145-IN01` | contentパラメータ | 検査対象Markdown本文文字列 | 必須 | [[05_file_format_specification#2.1 DAT-FIL-001 MarpMarkdownFile|DAT-FIL-001]] |
+| `INT-AUT-145-IN02` | doc_typeパラメータ | 文書種別（`pbi` / `pr` / `issue-comment` / `daily-report` / `weekly-report`） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-145-IN03` | is_templateパラメータ | ひな型検査モードか否か（既定 `False`） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.222.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-145-OUT01` | 違反メッセージ配列 | 固有エラーコード付き違反メッセージ配列（`List[str]`） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.222.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 未対応 `doc_type` 指定時 | `ERR-VAL-006` |
+
+## 2.223 INT-AUT-146 validateDocumentFile
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 指定ファイルパスを読み込み、5種ドキュメントの平易「解説」章検査と全文Q-09検査を実行して構造化判定結果を返す |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_dev_loop.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.223.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-146-IN01` | file_pathパラメータ | 検証対象Markdownファイルパス | 必須 | [[05_file_format_specification#2.1 DAT-FIL-001 MarpMarkdownFile|DAT-FIL-001]] |
+| `INT-AUT-146-IN02` | doc_typeパラメータ | 文書種別（`pbi` / `pr` / `issue-comment` / `daily-report` / `weekly-report`） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-146-IN03` | is_templateパラメータ | ひな型検査モードか否か（既定 `False`） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.223.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-146-OUT01` | 文書検査結果辞書 | `decision`（`PASS` / `FAIL`）・`doc_type`・`violations`・`file` を含む辞書（`Dict[str, Any]`） | 必須 | [[06_data_structure_specification#2.8 DAT-TYP-008 StageGateReviewResult|DAT-TYP-008]] |
+
+### 2.223.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 対象ファイル不在時 | `ERR-NOT-002` |
+| 未対応 `doc_type` 指定時 | `ERR-VAL-006` |
+
+## 2.224 INT-AUT-147 generateIssueCompletionCommentFile
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | Issue完了コメントテンプレート（`docs/templates/tpl_95_issue_completion_comment.md`）に準拠した `## 1. 解説` 4項目付きIssue完了コメントドラフトMarkdownを生成する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.224.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-147-IN01` | repo_rootパラメータ | リポジトリルートディレクトリ `repo_root` | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-147-IN02` | issue_infoパラメータ | 対象Issue情報辞書 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-147-IN03` | pbi_idパラメータ | 対象PBI識別子 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-147-IN04` | pbi_rel_pathパラメータ | 関連PBI相対パス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.224.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-147-OUT01` | 相対出力パス | リポジトリルート基準の生成Markdown相対POSIXパス（`str`） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.224.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 完了コメントドラフト書込失敗時 | `ERR-SYS-001` |
+| 設定 `daemon.pr_drafts_dir` がリポジトリ外脱出を含む場合 | `ERR-VAL-006` |

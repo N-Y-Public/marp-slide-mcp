@@ -2,9 +2,9 @@
 id: DOC-BD-002
 title: 機能仕様書
 doc_type: basic_design
-version: 1.15.0
+version: 1.16.0
 status: Approved
-date: 2026-12-08
+date: 2026-12-09
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -45,6 +45,7 @@ tags:
 | 1.13.0 | 2026-12-03 | PBI-029 | FNC-009への7区分コミットタイミング・メッセージ規格およびcommit-msgフック・24H365D整合の振る舞い反映 |
 | 1.14.0 | 2026-12-08 | PBI-046 | 24H365D運用監視GUI生データリアルタイム監視・真実性検証機能（FNC-016）の追加（Approved） |
 | 1.15.0 | 2026-12-08 | PBI-047 | FNC-008へ全サービス組み込みbridgeネットワーク統一およびdevスクリプトprune-networks整理補助の振る舞いを反映（Approved） |
+| 1.16.0 | 2026-12-09 | PBI-050 | FNC-009・FNC-010・FNC-011・FNC-013へ5種文書の管理職向け平易「解説」章、ひな型、自動生成、および3系統検査器の振る舞いを反映（Approved） |
 
 # 2 機能仕様
 
@@ -147,7 +148,7 @@ Antigravity向けプラグイン（`.agents/plugins/marp-slide-mcp-tools/`）お
 ### 2.9.1 振る舞い
 セッション開始時に現在のGitブランチ名を検査し、規約違反を検知した場合は `git branch -m` により自動是正する。手動開発モード（対話セッションでの作業依頼時）では、Stage A（`docs/backlog/todo/PBI-xxx_*.md` 起票）完了後に起票セッションとコンテキストを分離した独立セッション（`invoke_subagent` による独立レビュアーサブエージェント）およびDocker内 `autonomous_dev_loop.py review-gate` による補助レビューを実施し、その結果を添えて人間へレビューを依頼した上で必ずツール実行を停止する。独立セッションが `PASS` を返した場合でも人間から明示的な承認指示を受領するまでStage B（Step 1〜5）へ移行しない。24H365D自律デーモンモードでは手動時と同一の作業工程を辿りつつStage A→B移行のみ独立審査エージェント（`ROLE-ARCH`）が人間の明示的指示なしで判定・進行し、既存のDoD検証（`npm run build`, `unittest`, `verify_rtm.py`）を経てPR（またはPRドラフト）までを自律実施し、最終的な `main` マージは人間が判断する。
 
-生成AI運用時の作業用ブランチへのコミットは、7区分タイミング（`[A-Plan]`、`[B1-Req]`、`[B2-Arch]`、`[B3-Detail]`、`[B4-Impl]`、`[B5-Test]`、`[B6-RTM]`）ごとに1コミットを実行する。コミットメッセージ1行目は `[{タイミング記号}]{性質記号}: {コミット概要日本語}`（性質記号は `feat`, `fix`, `docs`, `refactor`, `test`, `chore` の6種別、`]` 直後に空白を置かない）とし、変更が存在しないタイミングでは `[{タイミング記号}]chore: N/A {変更がない理由の説明}` の形式で `git commit --allow-empty` による空コミットを作成する。Stage A指摘修正時は履歴改変（`--amend`）を行わず追加の `[A-Plan]docs: ...` コミットを作成し、Stage A停止中はWorktreeをデタッチせず `[B6-RTM]` コミット後に `git checkout --detach` を実行する。`.githooks/commit-msg` が1行目件名を機械検証し、`Merge ` / `Revert ` 開始行と `SKIP_COMMIT_MSG_CHECK=1`（外部コントリビューター向け回避手段）を例外通過させ、24H365D自律デーモンワーカープロンプトへも同一規約を適用する。
+生成AI運用時の作業用ブランチへのコミットは、7区分タイミング（`[A-Plan]`、`[B1-Req]`、`[B2-Arch]`、`[B3-Detail]`、`[B4-Impl]`、`[B5-Test]`、`[B6-RTM]`）ごとに1コミットを実行する。コミットメッセージ1行目は `[{タイミング記号}]{性質記号}: {コミット概要日本語}`（性質記号は `feat`, `fix`, `docs`, `refactor`, `test`, `chore` の6種別、`]` 直後に空白を置かない）とし、変更が存在しないタイミングでは `[{タイミング記号}]chore: N/A {変更がない理由の説明}` の形式で `git commit --allow-empty` による空コミットを作成する。Stage A指摘修正時は履歴改変（`--amend`）を行わず追加の `[A-Plan]docs: ...` コミットを作成し、Stage A停止中はWorktreeをデタッチせず `[B6-RTM]` コミット後に `git checkout --detach` を実行する。`.githooks/commit-msg` が1行目件名を機械検証し、`Merge ` / `Revert ` 開始行と `SKIP_COMMIT_MSG_CHECK=1`（外部コントリビューター向け回避手段）を例外通過させ、24H365D自律デーモンワーカープロンプトへも同一規約を適用する。また、5種ドキュメント（PBI・PR本文・Issue完了コメント・日報・週報）には実装作業から離れた技術部門の管理職が承認判断できる平易な「解説」章（PBI・PR・日報・週報は `## 0. 解説`、Issue完了コメントは `## 1. 解説`、配下は `### 背景`・`### 作業内容`・`### 未対応時の影響・実害`・`### 実施による効果`）を必須化し、`tpl_95_issue_completion_comment.md` を含む5種ひな型整備と `autonomous_dev_loop.py validate-doc` による投稿前検査手順を提供する。
 
 ## 2.10 FNC-010 設計図書記述規約・構文検査機能
 | 項目 | 内容 |
@@ -158,7 +159,7 @@ Antigravity向けプラグイン（`.agents/plugins/marp-slide-mcp-tools/`）お
 | 概要 | 図書体系、共通記述構文、ID附番規則、構文検査器 |
 
 ### 2.10.1 振る舞い
-`verify_doc_syntax.py` が `doc_standard` を持つ図書を自動走査し、規約違反を検出する。
+`verify_doc_syntax.py` が `doc_standard` を持つ図書を自動走査し、規約違反を検出する。併せて `verify_rtm.py` が全5種ひな型、`todo/`・`in_progress/` の全PBI、`PBI-050` 以降の `done/` 全PBI（`PBI-002`〜`PBI-049` は経過措置免除）、および `docs/reports/{daily,weekly}/` 配下の全レポート（存在時は `pr_drafts/` 内ドラフト含む）に対して平易「解説」章・4項目・非空・平易度（`[EXP-TOO-TECHNICAL]`）を検査する。
 
 ## 2.11 FNC-011 24H365D自律開発統制・日報週報生成機能
 | 項目 | 内容 |
@@ -169,7 +170,7 @@ Antigravity向けプラグイン（`.agents/plugins/marp-slide-mcp-tools/`）お
 | 概要 | Issue優先度選定、Stage A→B別エージェント審査、1日3回の日報生成、毎週水曜16:00の週報生成、および非同期フィードバック反映 |
 
 ### 2.11.1 振る舞い
-未対応Issueを優先度と依存関係に基づき選定し、Stage A起票エージェントが作成したPBIを独立した審査エージェント（`stage-gate-reviewer-agent`）が審査して合格（`PASS`）時のみStage Bへ移行させる。毎日3回（`07:30`, `11:50`, `18:00`）にメンテナー向け日報を `tpl_96_daily_report.md` から生成し、毎週水曜 `16:00` にはプロジェクトとりまとめ向け週報を `tpl_97_weekly_report.md` から併せて生成する。インターフェース詳細は [[03_external_interface_specification#2.11 EXT-CLI-003 autonomous_dev_loop|EXT-CLI-003]] および [[03_external_interface_specification#2.12 EXT-CLI-004 generate_reports|EXT-CLI-004]] を参照する。
+未対応Issueを優先度と依存関係に基づき選定し、Stage A起票エージェントが作成したPBIを独立した審査エージェント（`stage-gate-reviewer-agent`）が審査して合格（`PASS`）時のみStage Bへ移行させる。この際、`evaluate_stage_a_to_b_gate` および `validate-doc` サブコマンドはPBIを含む5種ドキュメントの「解説」章・4項目・非空・平易度（`[EXP-TOO-TECHNICAL]`）を機械検査する。毎日3回（`07:30`, `11:50`, `18:00`）にメンテナー向け日報を `tpl_96_daily_report.md` から生成し、毎週水曜 `16:00` にはプロジェクトとりまとめ向け週報を `tpl_97_weekly_report.md` から併せて生成し、いずれも `## 0. 解説` 4項目を平易文で埋め込む。インターフェース詳細は [[03_external_interface_specification#2.11 EXT-CLI-003 autonomous_dev_loop|EXT-CLI-003]] および [[03_external_interface_specification#2.12 EXT-CLI-004 generate_reports|EXT-CLI-004]] を参照する。
 
 ## 2.12 FNC-012 中見出し（セクションディバイダー）スライド生成および章別目次機能
 | 項目 | 内容 |
@@ -191,7 +192,7 @@ Antigravity向けプラグイン（`.agents/plugins/marp-slide-mcp-tools/`）お
 | 概要 | 常駐デーモンループによる定時レポート自動生成、メンテナー指示定期スキャン、工程別ステートレスAIワーカー起動、独立ゲート審査強制、DoD自動検証、PR生成、および次Issueへの連続自律遷移 |
 
 ### 2.13.1 振る舞い
-常駐Pythonデーモン（`scripts/autonomous_daemon.py` および `scripts/autonomous_dev_loop.py run-daemon`）がメインループを継続実行する。各サイクルにおいてJST現在時刻を監視し、日報スケジュール（`07:30`, `11:50`, `18:00`）および週報スケジュール（水曜 `16:00`）の到来時に未発行であればAIを介さず直接レポートを生成して発行済みスロットを記録する。次に `docs/reports/daily/` 配下の日報ファイルからメンテナー指示タグをスキャンして状態管理データへ反映する。`--issues-json` が未指定（デフォルト）の場合は GitHub REST API から対象リポジトリ（`N-Y-Public/marp-slide-mcp`）の Open Issue 一覧を自動取得し、1度に並行して取り組むIssue数の上限（デフォルト `max_concurrent_issues = 1`）に従って未着手Issueから最優先タスクを1件選定する。選定されたIssueに対して、`scripts/autonomous_config.json` の `agent_providers`（`antigravity`, `claude-code`, `github-copilot`, `local-llm`, `custom`）または `worker_commands` からCLIエージェント実行パスおよびコマンドテンプレートを解決し、Stage A（PBI起票）、Stage A→B独立ゲート審査（`ROLE-PM` とは異なる `ROLE-ARCH` による審査）、Stage B（設計・実装・テスト）をそれぞれ独立したステートレスAIワーカープロセスとして起動・破棄する。本番モードにおいてCLIバイナリが未導入（終了コード `127`）またはワーカーが非ゼロ終了した場合、空の成功（`returncode: 0`）へ暗黙フォールバックせず導入案内メッセージとともに対象Issueを `escalated_issues` に隔離する。Stage B完了後に設定済みの `dod_commands`（ビルド・自動テスト・`verify_rtm.py`）および事前アカウント検証ゲートを実行し、合格時は `.github/pull_request_template.md` 準拠のPRドラフトを生成して当該Issueを完了記録し、停止せず次の未対応Issueへ自動遷移する。インターフェース詳細は [[03_external_interface_specification#2.13 EXT-CLI-005 autonomous_daemon|EXT-CLI-005]] を参照する。
+常駐Pythonデーモン（`scripts/autonomous_daemon.py` および `scripts/autonomous_dev_loop.py run-daemon`）がメインループを継続実行する。各サイクルにおいてJST現在時刻を監視し、日報スケジュール（`07:30`, `11:50`, `18:00`）および週報スケジュール（水曜 `16:00`）の到来時に未発行であればAIを介さず直接レポートを生成して発行済みスロットを記録する。次に `docs/reports/daily/` 配下の日報ファイルからメンテナー指示タグをスキャンして状態管理データへ反映する。`--issues-json` が未指定（デフォルト）の場合は GitHub REST API から対象リポジトリ（`N-Y-Public/marp-slide-mcp`）の Open Issue 一覧を自動取得し、1度に並行して取り組むIssue数の上限（デフォルト `max_concurrent_issues = 1`）に従って未着手Issueから最優先タスクを1件選定する。選定されたIssueに対して、`scripts/autonomous_config.json` の `agent_providers`（`antigravity`, `claude-code`, `github-copilot`, `local-llm`, `custom`）または `worker_commands` からCLIエージェント実行パスおよびコマンドテンプレートを解決し、Stage A（PBI起票）、Stage A→B独立ゲート審査（`ROLE-PM` とは異なる `ROLE-ARCH` による審査）、Stage B（設計・実装・テスト）をそれぞれ独立したステートレスAIワーカープロセスとして起動・破棄する。本番モードにおいてCLIバイナリが未導入（終了コード `127`）またはワーカーが非ゼロ終了した場合、空の成功（`returncode: 0`）へ暗黙フォールバックせず導入案内メッセージとともに対象Issueを `escalated_issues` に隔離する。Stage B完了後に設定済みの `dod_commands`（ビルド・自動テスト・`verify_rtm.py`）および事前アカウント検証ゲートを実行し、合格時は `.github/pull_request_template.md` 準拠のPRドラフトおよび `tpl_95_issue_completion_comment.md` 準拠のIssue完了コメントドラフト（いずれも `## 0. 解説` / `## 1. 解説` 4項目付き）を生成して当該Issueを完了記録し、停止せず次の未対応Issueへ自動遷移する。また `agent_providers` の全組み込みプロバイダ `stage_a` 指示へ `## 0. 解説` 記載要件を反映する。インターフェース詳細は [[03_external_interface_specification#2.13 EXT-CLI-005 autonomous_daemon|EXT-CLI-005]] を参照する。
 
 ## 2.14 FNC-014 24H365D自律開発運用GUI監視・レポート返答・環境隔離監視機能
 | 項目 | 内容 |
