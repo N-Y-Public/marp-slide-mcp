@@ -18,7 +18,8 @@
         "marp-team.marp-vscode",
         "bierner.markdown-mermaid",
         "dbaeumer.vscode-eslint",
-        "esbenp.prettier-vscode"
+        "esbenp.prettier-vscode",
+        "mhutchie.git-graph"
       ],
       "settings": {
         "files.eol": "\n",
