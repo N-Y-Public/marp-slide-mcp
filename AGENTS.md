@@ -92,11 +92,11 @@ All new feature development (`feature`), enhancements (`enhancement`), and bug f
 
 ```mermaid
 flowchart LR
-    P0["0. Stage A: PBI起票・解析<br>[A-Plan]"] --> P1["1. 要件定義差分<br>[B1-Req]"]
-    P1 --> P2["2. 方式設計差分<br>[B2-Arch]"]
-    P2 --> P3["3. 詳細設計差分<br>[B3-Detail]"]
+    P0["0. Stage A: PBI起票・解析<br>[A-Plan]"] --> P1["1. 要件+総合テスト仕様<br>[B1-Req]"]
+    P1 --> P2["2. 方式設計+結合テスト仕様<br>[B2-Arch]"]
+    P2 --> P3["3. 詳細設計+単体テスト仕様<br>[B3-Detail]"]
     P3 -->|PBI設計差分ゲート| P4["4. 実装・ビルド<br>[B4-Impl]"]
-    P4 --> P5["5. テスト作成・実行<br>[B5-Test]"]
+    P4 --> P5["5. テスト実装・実行<br>[B5-Test]"]
     P5 --> P6["6. RTM更新・完了<br>[B6-RTM]"]
     P6 -.->|PBI↔REQ↔MOD↔TEST検証| P0
 ```
@@ -147,10 +147,10 @@ flowchart LR
 | :--- | :--- | :--- | :--- | :--- |
 | **工程統制ルール** | `@[ipa-process-gate](.agents/rules/ipa-process-gate.md)` | PBI駆動V字/W字工程順序の強制、実装前設計差分ゲート判定、越境管理、QCD基準審査 | 全テンプレート共通 | `docs/README.md` |
 | **0. PBI統制司令塔** | `ipa-pbi-orchestrator` | PBI起票・解析（`## 0. 解説` 4項目含む）、4区分独立レビュー統制、Step 1〜5（要件→設計差分→実装→テスト→RTM）の直列実行 | `tpl_98_pbi_template.md`, `tpl_95_issue_completion_comment.md`, `tpl_94_independent_review.md` | `docs/backlog/{todo,in_progress,done}/` |
-| **1. 要件定義(差分)** | `ipa-requirements-analyst` | PBIに基づく業務/機能要件（`REQ-FNC-*`）・AC差分追記、IPA非機能要求グレード6大項目定義 | `tpl_01_requirements_specification.md` | `docs/01_requirements/` |
-| **2. 方式設計(差分)** | `ipa-system-architect` | システム構成（Mermaid）、基盤環境、外部I/F差分更新、エラーコード空間閉鎖、方式審査 | `tpl_01_system_architecture_design.md` | `docs/02_basic_design/` |
-| **3. 詳細設計(差分)** | `ipa-detail-designer` | ER図・データモデル、モジュール分割（`MOD-*`）、内部I/F・処理論理の差分更新、規約準拠実装 | `tpl_01_software_structure_design.md` | `docs/03_detail_design/` |
-| **4. 品質保証・テスト** | `ipa-qa-engineer` | PBI受入基準（AC）に基づく単体/結合/総合テスト仕様（`TEST-*`）差分策定、`[B6-RTM]` 後・`done/` 移動前の独立セッション Stage B 7観点レビュー（既定 `ROLE-QA`、4区分判定）、数値サマリー記録 | `tpl_01_test_specification.md`, `tpl_94_independent_review.md` | `docs/04_test/` |
+| **1. 要件定義(差分)** | `ipa-requirements-analyst` | PBIに基づく業務/機能要件（`REQ-FNC-*`）・AC差分追記、IPA非機能要求グレード6大項目定義、**総合テスト仕様（`TEST-ST-*`）同時編集** | `tpl_01_requirements_specification.md` | `docs/01_requirements/` |
+| **2. 方式設計(差分)** | `ipa-system-architect` | システム構成（Mermaid）、基盤環境、外部I/F差分更新、エラーコード空間閉鎖、方式審査、**結合テスト仕様（`TEST-IT-*`）同時編集** | `tpl_01_system_architecture_design.md` | `docs/02_basic_design/` |
+| **3. 詳細設計(差分)** | `ipa-detail-designer` | ER図・データモデル、モジュール分割（`MOD-*`）、内部I/F・処理論理の差分更新、**単体テスト仕様（`TEST-UT-*`）同時編集**、規約準拠実装 | `tpl_01_software_structure_design.md` | `docs/03_detail_design/` |
+| **4. 品質保証・テスト** | `ipa-qa-engineer` | `[B1-Req]`〜`[B3-Detail]` で設計図書と同時編集する単体/結合/総合テスト仕様（`TEST-*`）策定、`[B5-Test]` でのテスト実装・実行・成績書記録、`[B6-RTM]` 後・`done/` 移動前の独立セッション Stage B 7観点レビュー（既定 `ROLE-QA`、4区分判定） | `tpl_01_test_specification.md`, `tpl_94_independent_review.md` | `docs/04_test/` |
 | **5. 追跡性検証** | `ipa-traceability-validator` | `PBI` ↔ `REQ` ↔ `MOD` ↔ `TEST` の双方向RTM更新・`verify_rtm.py` による機械的整合性検証 | `tpl_01_traceability_matrix.md` | `docs/05_traceability/` |
 | **プレゼン生成** | `marp-slides` | 設計図書・要件定義・レビュー報告書のMBB標準Marpスライド自動生成・PDF/PPTX出力 | `templates/スライド*_テンプレ.md` | `slides/` |
 
@@ -180,7 +180,7 @@ Antigravity 2.0 はタスクごとに独立した Git Worktree を作成して�
 
 ### 5.2 タスク完了プロトコル (Task Completion Protocol) & Worktree 連携統制
 1. **Git コミットの一元化（7区分規約遵守）**:
-   - Stage A→B ゲート到達時（`[A-Plan]`）および Stage B 各フェーズ完了時（`[B1-Req]`〜`[B6-RTM]`）に、`[{タイミング記号}]{性質記号}: {コミット概要日本語}` 形式（変更なし時は `chore: N/A {理由}` の `--allow-empty` 空コミット）で各1コミットを作成する。
+   - Stage A→B ゲート到達時（`[A-Plan]`）および Stage B 各フェーズ完了時（`[B1-Req]`〜`[B6-RTM]`）に、`[{タイミング記号}]{性質記号}: {コミット概要日本語}` 形式（設計図書・対応テスト仕様書の双方に変更なし時のみ `chore: N/A {理由}` の `--allow-empty` 空コミット）で各1コミットを作成する。
    - コミットはエージェント側のホスト環境（Worktree）から行い、コンテナ内と二重にコミットを作らない。
 
 2. **Stage B 最終独立レビューと Worktree ブランチ排他ロックの解放 (最重要)**:

@@ -16,11 +16,11 @@
 | 順序 | 工程名称 | 担当スキル | 必須成果物（差分更新対象テンプレート / 正本配置先） | 次工程移行ゲート条件（Exit Criteria） |
 | :---: | :--- | :--- | :--- | :--- |
 | **0** | **PBI起票・解析**<br>(Stage A / `[A-Plan]`) | `ipa-pbi-orchestrator` | ・`docs/templates/tpl_98_pbi_template.md`<br>（実体: `docs/backlog/todo/PBI-xxx*.md`） | ・ブランチ規約検査・是正済み、平易 `## 0. 解説`（4項目）・Why/What・GWT形式AC定義済み<br>・**手動時**: 独立セッション（`tpl_94` 6観点＋4区分レビュー）＋`review-gate` 実施後、**人間の明示的承認までStage B着手禁止（必ず停止）**<br>・**24H365D時**: `ROLE-ARCH` が `review-gate`＋`review_ai` で `PASS` 判定済み<br>・承認後に `[A-Plan]` コミットを1件作成済み |
-| **1** | **要件定義（差分）**<br>(Stage B-1 / `[B1-Req]`) | `ipa-requirements-analyst` | ・`docs/legacy/templates/01`〜`03_*.md`<br>（実体: `docs/01_requirements/`） | ・対象PBIに対応する `REQ-F-xxx`（または `REQ-FNC-xxx`）が採番・差分追記済み<br>・PBIの `related_req_ids` に記録済み、完了時に `[B1-Req]` コミットを1件作成済み |
-| **2** | **方式設計（差分）**<br>(Stage B-2 / `[B2-Arch]`) | `ipa-system-architect` | ・`docs/legacy/templates/04_system_architecture.md`<br>（実体: `docs/02_basic_design/`） | ・影響する構成図・外部I/F仕様・エラーコード一覧（最終行「上記以外（未定義エラー）」受け皿含む）の差分更新済み（※変更不要時は `chore: N/A {理由}` 空コミット）、完了時に `[B2-Arch]` コミットを1件作成済み |
-| **3** | **詳細設計（差分）**<br>(Stage B-3 / `[B3-Detail]`) | `ipa-detail-designer` | ・`docs/legacy/templates/05_software_design.md`<br>（実体: `docs/03_detail_design/`） | ・影響するデータモデル・モジュール（`MOD-xxx`）・関数仕様・単体テスト観点の差分更新が完了し、PBIの `related_mod_ids` に記録済み、完了時に `[B3-Detail]` コミットを1件作成済み |
+| **1** | **要件定義（差分）**<br>(Stage B-1 / `[B1-Req]`) | `ipa-requirements-analyst`<br>・`ipa-qa-engineer` | ・`docs/01_requirements/`<br>・`docs/04_test/01_test_specification.md`（総合） | ・対象PBIの `REQ-*` 差分追記＋**総合テスト仕様（`TEST-ST-*`）同時編集**完了<br>・PBIの `related_req_ids`/`related_test_ids` 記録後、`[B1-Req]` コミットを1件作成済み |
+| **2** | **方式設計（差分）**<br>(Stage B-2 / `[B2-Arch]`) | `ipa-system-architect`<br>・`ipa-qa-engineer` | ・`docs/02_basic_design/`<br>・`docs/04_test/01_test_specification.md`（結合） | ・構成図・外部I/F・エラーコード一覧（末尾未定義受け皿含む）差分更新＋**結合テスト仕様（`TEST-IT-*`）同時編集**完了（※設計・結合テスト仕様とも変更不要時のみ `chore: N/A {理由}` 空コミット）、`[B2-Arch]` コミット作成済み |
+| **3** | **詳細設計（差分）**<br>(Stage B-3 / `[B3-Detail]`) | `ipa-detail-designer`<br>・`ipa-qa-engineer` | ・`docs/03_detail_design/`<br>・`docs/04_test/01_test_specification.md`（単体） | ・データモデル・`MOD-xxx`・関数仕様・単体テスト観点差分更新＋**単体テスト仕様（`TEST-UT-*`）同時編集**完了、`related_mod_ids`/`related_test_ids` 記録後、`[B3-Detail]` コミット作成済み |
 | **4** | **実装・単体検証**<br>(Stage B-4 / `[B4-Impl]`) | `ipa-detail-designer`<br>（実装フェーズ） | ・`src/`, `pptx_converter/`, `themes/`, `marp.config.js` | ・詳細設計書の差分仕様と100%一致<br>・`docs/00_project_charter/02_coding_standards.md`（**全行直上平易コメント規則**）100%遵守<br>・Dockerコンテナ内ビルド（`npm run build`）エラー0件、完了時に `[B4-Impl]` コミットを1件作成済み |
-| **5** | **テスト作成・実行**<br>(Stage B-5 / `[B5-Test]`) | `ipa-qa-engineer` | ・`docs/04_test/01_test_specification.md`<br>・`docs/04_test/02_test_report.md` | ・PBIの全ACを検証する `TEST-*` が差分追記・実行済み、全件合格、完了時に `[B5-Test]` コミットを1件作成済み |
+| **5** | **テスト実装・実行**<br>(Stage B-5 / `[B5-Test]`) | `ipa-qa-engineer` | ・`tests/`（実装）<br>・`docs/04_test/02_test_report.md` | ・`[B1-Req]`〜`[B3-Detail]` で策定済みの `TEST-*` に対応するテストコード実装・Docker内実行・全件合格、成績書更新後に `[B5-Test]` コミット作成済み |
 | **6** | **RTM更新・最終審査**<br>(Stage B-6 / `[B6-RTM]`) | `ipa-traceability-validator`<br>・`ipa-qa-engineer` | ・`docs/05_traceability/01_traceability_matrix.md`<br>・`docs/backlog/done/PBI-xxx*.md` | ・`verify_rtm.py` 断絶 **0件**後に `[B6-RTM]` コミットを作成（時点では `in_progress/` 維持）<br>・独立セッション最終審査（`tpl_94` 7観点・4区分、既定 `ROLE-QA`）`PASS` 後にのみ `done/` 移動＆`git checkout --detach` |
 
 ### 1.1 タスク開始時・Worktreeブランチ自動是正ルール (Task Initiation Protocol)
@@ -39,7 +39,7 @@
 ### 1.3 生成AI運用時のコミットタイミングおよびコミットメッセージ規格
 - **タイミング**: Stage A→B ゲート到達時（`[A-Plan]`）および Stage B 各フェーズ完了時（`[B1-Req]`, `[B2-Arch]`, `[B3-Detail]`, `[B4-Impl]`, `[B5-Test]`, `[B6-RTM]`）に、1フェーズにつき1コミットを実行する。Stage A 指摘修正時は `git commit --amend` を行わず追加の `[A-Plan]docs: ...` コミットを作成する。
 - **書式**: 1行目件名を `[{タイミング記号}]{性質記号}: {コミット概要日本語}` とする。性質記号は `feat`, `fix`, `docs`, `refactor`, `test`, `chore` の6種別とし、`]` 直後の空白とスコープ `(...)` は付与しない。
-- **変更なし時**: 性質記号を `chore`、概要を `N/A {変更がない理由の説明}` とし、`git commit --allow-empty` で空コミットを作成する。
+- **変更なし時**: 設計図書・対応テスト仕様書（`[B1-Req]`=総合、`[B2-Arch]`=結合、`[B3-Detail]`=単体）の**双方**に変更不要な場合のみ、性質記号を `chore`、概要を `N/A {変更がない理由の説明}` とし、`git commit --allow-empty` で空コミットを作成する（回帰テスト仕様追記等いずれかに変更があれば通常コミット）。
 - **機械検証と2層分離**: `.githooks/commit-msg` が上記書式を検査する（`Merge ` / `Revert ` は自動通過、外部コントリビューター手動作業時は `SKIP_COMMIT_MSG_CHECK=1` で回避可能、生成AI運用時は回避禁止）。
 
 ### 1.4 PBI種別（`type`）に応じたテーラリング（軽量化ゲート）

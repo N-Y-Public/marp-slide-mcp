@@ -85,9 +85,10 @@ flowchart TD
    - **6. システム環境・エコロジー (Environment)**: Docker Dev Container（Node.js 22 / Chromium / Noto CJK）におけるOS非依存の再現性。
 3. 各項目に「要求値・根拠（合意済み / 推奨値仮置き）・検証方法」の3点セットを明記する。
 
-### Phase 4: W字シフトレフト監査とトレーサビリティ接続
+### Phase 4: W字シフトレフト監査と総合テスト仕様同時編集・トレーサビリティ接続
 1. 定義した全要件ID（`REQ-*`）がテスト可能（Testable）であるか自己監査する。
-2. `@[docs/05_traceability/01_traceability_matrix.md](../../../docs/05_traceability/01_traceability_matrix.md)`（正本: `DOC-RTM-001`）に新規要件IDを登録し、次工程（`ipa-system-architect`）への引き継ぎ準備を完了する。
+2. **V字モデル同時編集（`[B1-Req]`）**: 要件定義の差分と同一フェーズ内で、`docs/04_test/01_test_specification.md` の総合テスト仕様（`TEST-ST-*`）を同時に差分追記・更新する。
+3. `@[docs/05_traceability/01_traceability_matrix.md](../../../docs/05_traceability/01_traceability_matrix.md)`（正本: `DOC-RTM-001`）への新規要件ID登録準備を行い、次工程（`ipa-system-architect`）へ引き継ぐ。
 
 ---
 

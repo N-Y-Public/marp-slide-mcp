@@ -68,11 +68,11 @@ flowchart LR
 
     subgraph StageB ["Stage B: PBIオーケストレーション実行フェーズ [B1-Req]〜[B6-RTM]"]
         U2 -->|『問題ない。設計・実装・テストまで完了させよ』| S0["Input解析 & in_progress移動"]
-        S0 --> S1["Phase 1: 要件反映<br>[B1-Req] コミット"]
-        S1 --> S2["Phase 2: 方式設計差分<br>[B2-Arch] コミット"]
-        S2 --> S3["Phase 3: 詳細設計差分<br>[B3-Detail] コミット"]
+        S0 --> S1["Phase 1: 要件+総合テスト仕様<br>[B1-Req] コミット"]
+        S1 --> S2["Phase 2: 方式設計+結合テスト仕様<br>[B2-Arch] コミット"]
+        S2 --> S3["Phase 3: 詳細設計+単体テスト仕様<br>[B3-Detail] コミット"]
         S3 --> S4["Phase 4: 実装 & Build<br>[B4-Impl] コミット"]
-        S4 --> S5["Phase 5: テスト作成・実行<br>[B5-Test] コミット"]
+        S4 --> S5["Phase 5: テスト実装・実行・成績書<br>[B5-Test] コミット"]
         S5 --> S6["Phase 6: RTM更新<br>[B6-RTM] コミット"]
         S6 --> R1["Stage B 最終独立レビュー<br>(別セッション ROLE-QA 7観点・4区分)"]
         R1 -->|PASS| D1["done/ 移動 & 確定コミット<br>git checkout --detach"]
@@ -110,23 +110,26 @@ flowchart LR
 1. 指定された `PBI-xxx.md` を読み込み、YAML Frontmatterの `type`（`feature` / `enhancement` / `bugfix`）、優先度、およびセクション3の「受け入れ基準（AC）」を解析する。
 2. Frontmatterの `status` を `"designing"` に更新し、ファイルを `docs/backlog/todo/` から `docs/backlog/in_progress/` へ移動する。
 
-### Phase 1 (`[B1-Req]`): 要件反映 (`ipa-requirements-analyst` 基準)
+### Phase 1 (`[B1-Req]`): 要件反映＋総合テスト仕様同時編集 (`ipa-requirements-analyst` / `ipa-qa-engineer` 基準)
 1. `type: "feature"` または `"enhancement"` の場合：
-   - PBIのユーザーストーリーと受け入れ基準（AC）をマスターの要件定義書（`docs/01_requirements/01_requirements_specification.md`）へ差分追記または更新する。
-   - 新規または更新対象の要件ID（`REQ-FNC-*` / `REQ-NFR-*`）を確定する。
+   - PBIのユーザーストーリーと受け入れ基準（AC）をマスターの要件定義書（`docs/01_requirements/01_requirements_specification.md`）へ差分追記または更新し、新規または更新対象の要件ID（`REQ-FNC-*` / `REQ-NFR-*`）を確定する。
 2. `type: "bugfix"` の場合：
-   - 修正対象が本来満たすべき既存の要件ID（`REQ-*`）を特定する。
-3. 確定した `REQ-*` IDをPBIファイルのFrontmatter（`related_req_ids`）および「5. 実行ログ・トレーサビリティ記録」に記録し、完了時に `[B1-Req]` コミットを作成する。
+   - 修正対象が本来満たすべき既存の要件ID（`REQ-*`）を特定する（必要時はACを差分追記）。
+3. **V字モデル同時編集（総合テスト仕様）**:
+   - 上記要件定義の差分と同一フェーズ内で、`docs/04_test/01_test_specification.md` の総合テスト仕様（`TEST-ST-*`）を同時に差分追記・更新する（設計・総合テスト仕様とも変更不要時のみ `chore: N/A {理由}` 空コミット）。
+4. 確定した `REQ-*` IDと `TEST-ST-*` IDをPBIファイルのFrontmatter（`related_req_ids`, `related_test_ids`）および「5. 実行ログ・トレーサビリティ記録」に記録し、完了時に `[B1-Req]` コミットを作成する。
 
-### Phase 2 (`[B2-Arch]`): 方式設計差分反映 (`ipa-system-architect` 基準)
+### Phase 2 (`[B2-Arch]`): 方式設計差分反映＋結合テスト仕様同時編集 (`ipa-system-architect` / `ipa-qa-engineer` 基準)
 1. `type: "feature"` または `"enhancement"`（外部I/Fまたは方式変更あり）の場合：
-   - 方式設計書（`docs/02_basic_design/`）に機能の振る舞い・外部I/F（`EXT-*`）・エラーコード一覧（末尾の未定義エラー受け皿含む）の差分を追記し、`[B2-Arch]` コミットを作成する。
+   - 方式設計書（`docs/02_basic_design/`）に機能の振る舞い・外部I/F（`EXT-*`）・エラーコード一覧（末尾の未定義エラー受け皿含む）の差分を追記するとともに、`docs/04_test/01_test_specification.md` の結合テスト仕様（`TEST-IT-*`）を同時に差分追記・更新し、`[B2-Arch]` コミットを作成する。
 2. `type: "bugfix"` または方式設計への変更不要時：
-   - 方式設計への変更がないことを確認し、`[B2-Arch]chore: N/A {変更がない理由の説明}` として `git commit --allow-empty` を実行する。
+   - 結合テスト仕様（`TEST-IT-*`）への回帰テスト追記等がある場合は通常コミットで `01_test_specification.md` を更新し、方式設計・結合テスト仕様の**双方**に変更がない場合のみ `[B2-Arch]chore: N/A {変更がない理由の説明}` として `git commit --allow-empty` を実行する。
 
-### Phase 3 (`[B3-Detail]`): 詳細設計差分反映 (`ipa-detail-designer` 基準)
+### Phase 3 (`[B3-Detail]`): 詳細設計差分反映＋単体テスト仕様同時編集 (`ipa-detail-designer` / `ipa-qa-engineer` 基準)
 1. 詳細設計書（`docs/03_detail_design/`）にデータモデル・モジュール定義（`MOD-*`）・内部関数（`FN-*`）・単体テスト観点の差分を追記する（`bugfix` 時は原因特定と詳細設計書の乖離確認・エッジケース補正を実施）。
-2. 対象モジュールID（`MOD-*`）をPBIファイルのFrontmatter（`related_mod_ids`）および「5. 実行ログ・トレーサビリティ記録」に記録し、完了時に `[B3-Detail]` コミットを作成する。
+2. **V字モデル同時編集（単体テスト仕様）**:
+   - 上記詳細設計の差分と同一フェーズ内で、`docs/04_test/01_test_specification.md` の単体テスト仕様（`TEST-UT-*`）および改版履歴を同時に差分追記・更新する（設計・単体テスト仕様とも変更不要時のみ `chore: N/A {理由}` 空コミット）。
+3. 対象モジュールID（`MOD-*`）と `TEST-UT-*` IDをPBIファイルのFrontmatter（`related_mod_ids`, `related_test_ids`）および「5. 実行ログ・トレーサビリティ記録」に記録し、完了時に `[B3-Detail]` コミットを作成する。
 
 ### Phase 4 (`[B4-Impl]`): 実装・ビルド検証 (`ipa-detail-designer` 実装統制基準)
 1. **PBI駆動ゲート確認**: 対象 `PBI-xxx.md` が存在し、かつ Phase 3 までの詳細設計書の差分更新が完了していることを確認する。
@@ -137,11 +140,11 @@ flowchart LR
    docker compose run --rm app npm run build
    ```
 
-### Phase 5 (`[B5-Test]`): テスト作成・実行 (`ipa-qa-engineer` 基準)
+### Phase 5 (`[B5-Test]`): テスト実装・実行 (`ipa-qa-engineer` 基準)
 1. PBIファイルのFrontmatterの `status` を `"testing"` に変更する。
-2. PBIの「受け入れ基準（AC-1, AC-2, ...）」を100%網羅するテスト仕様（`TEST-UT-*`, `TEST-IT-*`, `TEST-ST-*`）をマスターのテスト仕様書（`docs/04_test/01_test_specification.md`）へ差分追記し、テストコードの作成およびDockerコンテナ内での検証を実行する。
+2. `[B1-Req]`〜`[B3-Detail]` で `docs/04_test/01_test_specification.md` へ同時編集済みのテスト仕様（`TEST-ST-*`, `TEST-IT-*`, `TEST-UT-*`）に対応するテストコードの作成・更新およびDockerコンテナ内での検証を実行する（実装結果に伴う必要時のテスト仕様微調整を含む）。
 3. テスト成績書（`docs/04_test/02_test_report.md`）の数値サマリー表（計画/実測/合格件数/消化率100%）を最新の実測値に更新する。
-4. 追加・更新した `TEST-*` IDをPBIファイルのFrontmatter（`related_test_ids`）および「5. 実行ログ・トレーサビリティ記録」に記録し、PBI内の全 `[ ] AC-*` チェックボックスを `[x]` に更新した上で `[B5-Test]` コミットを作成する。
+4. 検証済み `TEST-*` IDがPBIファイルのFrontmatter（`related_test_ids`）および「5. 実行ログ・トレーサビリティ記録」に漏れなく記録されていることを確認し、PBI内の全 `[ ] AC-*` チェックボックスを `[x]` に更新した上で `[B5-Test]` コミットを作成する。
 
 ### Phase 6 (`[B6-RTM]`): RTM更新と Stage B 最終独立レビュー (`ipa-traceability-validator` / `ipa-qa-engineer` 連携)
 1. 要件追跡マトリクス（`docs/05_traceability/01_traceability_matrix.md`）の該当行に `PBI_ID`（`PBI-xxx`）、`REQ-*`, `MOD-*`, `TEST-*` の対応を追記・更新する。

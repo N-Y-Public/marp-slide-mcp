@@ -61,6 +61,7 @@ tags:
 | 1.27.0 | 2026-12-10 | PBI-051 | `PRG-AUT-001` へ `FN-AUT-148`（`parseIndependentReviewOutput`）を追加し、`PRG-SKL-001`・`PRG-AUT-002`（`FN-AUT-004`）・`PRG-AUT-003`（`FN-AUT-005`〜`007`, `FN-AUT-022`〜`024`）の独立レビュー4区分判定・`review_ai` 併用・`human_check_items` 日報計上仕様を更新（Approved） |
 | 1.28.0 | 2026-12-13 | PBI-052 | `PRG-AUT-001` へ `FN-AUT-149`〜`FN-AUT-151`、`PRG-AUT-003` へ `FN-AUT-152` を追加し、`FN-AUT-006`/`007`/`023`/`024`/`105`/`148` へ Stage B 最終独立レビュー・`done/` 移動後置・審査ロール分離を反映（Approved） |
 | 1.29.0 | 2026-12-13 | PBI-052 | `PRG-AUT-004`（`FN-AUT-008`/`047`）および `PRG-AUT-006`（`FN-AUT-069`/`072`）へ Stage B 最終独立レビュー状態表示・保留 `HUMAN-CHECK` 集約を追加し、`FN-AUT-006` の `AUTONOMOUS_REVIEW_FEEDBACK` 環境変数引き渡しを明確化（Approved） |
+| 1.30.0 | 2026-12-13 | PBI-053 | `PRG-SKL-001`（`2.5.1.6`）へ Stage B のV字モデル設計図書・テスト仕様書同時編集および `chore: N/A` 境界仕様を追記し、`PRG-AUT-003`（`FN-AUT-028`）の4プロバイダ `stage_b` テンプレート同期仕様を更新（Approved） |
 
 # 2 プログラム
 
@@ -1639,7 +1640,7 @@ tags:
 | 上位ID | [[01_software_structure_design#2.6 MOD-SKL-001 GitHub運用支援スキル体系|MOD-SKL-001]] |
 | 状態 | Approved |
 | 後継ID | なし |
-| 実装ファイル | `.agents/skills/github-workflows/SKILL.md`, `.agents/skills/marp-slides/SKILL.md`, `.agents/skills/marp-slides/references/slide_patterns.md`, `.agents/skills/marp-slides/examples/sample_deck_payload.json`, `prompts/mcp_slide_generator.md`, `.githooks/commit-msg`, `.githooks/pre-commit`, `.agents/skills/ipa-pbi-orchestrator/SKILL.md`, `.agents/skills/ipa-qa-engineer/SKILL.md`, `.agents/rules/ipa-process-gate.md`, `AGENTS.md`, `GEMINI.md`, `IPA_FRAMEWORK_SETUP.md`, `docs/templates/tpl_94_independent_review.md` |
+| 実装ファイル | `.agents/skills/github-workflows/SKILL.md`, `.agents/skills/marp-slides/SKILL.md`, `.agents/skills/marp-slides/references/slide_patterns.md`, `.agents/skills/marp-slides/examples/sample_deck_payload.json`, `prompts/mcp_slide_generator.md`, `.githooks/commit-msg`, `.githooks/pre-commit`, `.agents/skills/ipa-pbi-orchestrator/SKILL.md`, `.agents/skills/ipa-requirements-analyst/SKILL.md`, `.agents/skills/ipa-system-architect/SKILL.md`, `.agents/skills/ipa-detail-designer/SKILL.md`, `.agents/skills/ipa-qa-engineer/SKILL.md`, `.agents/skills/ipa-traceability-validator/SKILL.md`, `.agents/rules/ipa-process-gate.md`, `AGENTS.md`, `GEMINI.md`, `IPA_FRAMEWORK_SETUP.md`, `docs/templates/tpl_94_independent_review.md` |
 | 所属モジュール | `MOD-SKL-001` |
 
 ### 2.5.1 スキル処理手順仕様
@@ -1675,6 +1676,7 @@ tags:
 3. 変更が存在しないタイミングでは性質記号を `chore` に固定し、概要を `N/A {変更がない理由の説明}`（`^N/A[[:space:]]+[^[:space:]]`）として `git commit --allow-empty` で空コミットを作成する。
 4. `.githooks/commit-msg` は、`SKIP_COMMIT_MSG_CHECK=1`（外部コントリビューター向け回避手段）または `Merge ` / `Revert ` で始まる1行目を終了コード `0` で通過させ、上記正規表現および `N/A` 検証を満たさないメッセージを非ゼロ終了コード（`1`）で拒否する。
 5. Stage Aレビュー指摘反映時は履歴改変（`git commit --amend`）を行わず追加の `[A-Plan]docs: ...` コミットを作成し、Stage A停止中はWorktreeをデタッチせず `[B6-RTM]` コミット後に `git checkout --detach` を実行する。24H365D自律デーモンワーカーのプロンプトテンプレートにも同一の7区分コミット規約を組み込む。
+6. V字モデル同時編集規約として、`[B1-Req]` では要件定義書と総合テスト仕様（`TEST-ST-*`）、`[B2-Arch]` では方式設計書と結合テスト仕様（`TEST-IT-*`）、`[B3-Detail]` では詳細設計書と単体テスト仕様（`TEST-UT-*`）を同時編集し、`[B5-Test]` ではテストコード実装・実行・テスト成績書更新（必要時のテスト仕様微調整含む）を実施する。設計図書・対応テスト仕様書の双方に変更が不要な場合のみ `chore: N/A {理由}` の空コミットを許可し、回帰テスト仕様追記等いずれかに変更がある場合は通常コミットとする。
 
 ## 2.6 PRG-DOC-001 設計図書構文検査器
 | 項目 | 内容 |
@@ -3059,7 +3061,7 @@ tags:
 #### 2.9.12.3 処理論理
 1. 入力パラメータ（`repo_root`, `agent_provider`）を受け取り、`load_autonomous_config` と `get_default_agent_providers` をマージして対象プロバイダ固有定義（`provider_cmds`）およびトップレベル `daemon.worker_commands`（`top_cmds`）を抽出する。
 2. `active_provider != cfg_default_provider` かつ `provider_cmds` が非空の場合は `top_cmds` をベースに `provider_cmds` を上書きしてプロバイダ固有定義を優先する。
-3. `active_provider == cfg_default_provider` または `provider_cmds` が空（`custom` プロバイダ）の場合は `provider_cmds` をベースに `top_cmds`（ユーザーカスタム上書き）を上書きして返却する。既定時は `top_cmds` が `{}` のためプロバイダ別定義がそのまま展開され、部分指定時は未指定キー（`review_gate`）が `provider_cmds` から補完される。
+3. `active_provider == cfg_default_provider` または `provider_cmds` が空（`custom` プロバイダ）の場合は `provider_cmds` をベースに `top_cmds`（ユーザーカスタム上書き）を上書きして返却する。既定時は `top_cmds` が `{}` のためプロバイダ別定義がそのまま展開され、部分指定時は未指定キー（`review_gate`）が `provider_cmds` から補完される。なお、全4組み込みプロバイダの `stage_b` テンプレートは `[B1-Req]`=総合・`[B2-Arch]`=結合・`[B3-Detail]`=単体のV字モデル同時編集指示を含む形でJSON/Python間を完全同期する。
 4. 処理結果を内部インターフェース [[02_internal_interface_specification#2.96 INT-AUT-024 resolveWorkerCommandTemplates|INT-AUT-024]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.9.12.4 異常系

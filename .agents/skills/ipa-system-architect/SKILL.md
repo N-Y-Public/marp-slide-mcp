@@ -113,6 +113,6 @@ flowchart TD
 - [ ] システム構成図（Mermaid）が記載され、非機能要件（性能・可用性・Docker移植性）を満たす根拠が明記されているか。
 - [ ] 外部I/Fの全項目に型・必須区分・制約が定義され、「TBD」が残っていないか。
 - [ ] エラーコード一覧に準正常系が網羅され、最終行に受け皿「上記以外（未定義エラー）」が定義されているか。
-- [ ] W字シフトレフトとして、結合テスト仕様（外部I/F検証観点）への入力情報が揃っているか。
+- [ ] **V字モデル同時編集（`[B2-Arch]`）**: 方式・基本設計の差分と同一フェーズ内で、`docs/04_test/01_test_specification.md` の結合テスト仕様（`TEST-IT-*`）が同時編集されているか（設計・結合テスト仕様とも変更不要な場合のみ `chore: N/A` 対象）。
 
 > **設計図書の記述規約**: 設計図書の記述は `docs/00_project_charter/03_documentation_standard.md`（`DOC-GOV-003`）と `docs/00_project_charter/04_id_numbering_rules.md`（`DOC-GOV-004`）に従い、図書別の章構造は `docs/templates/tpl_*.md` を正本とする。規約適合は `verify_doc_syntax.py`（`verify_rtm.py` から呼び出し）で機械検査する。
