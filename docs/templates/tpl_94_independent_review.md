@@ -49,7 +49,7 @@ reviewed_at_jst: "{{REVIEWED_AT_JST}}"
 | **6** | **ACの機械的テスト可能性** | 全ACが Given-When-Then 形式であり、観測可能な数値・ファイル・状態・終了コードでテスト実装できるか | {{SA_EVIDENCE_6}} | {{SA_JUDGMENT_6}} |
 
 ### 2.2 Stage B 最終レビュー（7観点）
-> `review_phase == "stage_b_final"`（手動開発モードの Phase 5/6 完了時および `ipa-qa-engineer` 品質監査時）の場合は以下7観点すべての記入を必須とする。
+> `review_phase == "stage_b_final"`（`[B6-RTM]` コミット完了後・PBI の `done/` 移動および `detach` 直前、ならびに 24H365D デーモンの `stage_b_review` 工程時）の場合は以下7観点すべての記入を必須とする。実装セッションとは分離した独立セッション（既定 `ROLE-QA`、Stage A→B の `ROLE-ARCH` とは別ロール設定）が審査し、`PASS` 後にのみ `done/` へ移動する。
 
 | # | 観点 | 確認ポイント | 確認根拠（参照ファイル・箇所） | 判定 (`PASS`/`MUST`/`HUMAN-CHECK`/`SHOULD`) |
 | :-: | :--- | :--- | :--- | :---: |
@@ -89,8 +89,10 @@ reviewed_at_jst: "{{REVIEWED_AT_JST}}"
 
 ---
 
-## 4. 24H365D自動審査用 構造化JSON出力形式（Stage A→B `review_ai` 契約）
-> 24H365D自律デーモンの `review_ai` ワーカーは、以下の構造化JSON（```json ... ``` ブロック）を標準出力へ含めること。
+## 4. 24H365D自動審査用 構造化JSON出力形式（`review_ai` / `stage_b_review` 共通契約）
+> 24H365D自律デーモンの `review_ai`（Stage A→B: `perspective_id` `1..6`）および `stage_b_review`（Stage B 最終: `perspective_id` `1..7`）ワーカーは、以下の構造化JSON（```json ... ``` ブロック）を標準出力へ含めること。
+
+### 4.1 Stage A→B（6観点：`review_ai`）契約例
 
 ```json
 {
@@ -135,5 +137,27 @@ reviewed_at_jst: "{{REVIEWED_AT_JST}}"
       "title": "軽微な表現調整案"
     }
   ]
+}
+```
+
+### 4.2 Stage B 最終レビュー（7観点：`stage_b_review`）契約例
+> `review_phase == "stage_b_final"` の場合は `checklist` に `perspective_id` `1`〜`7` の全7観点を含めること。
+
+```json
+{
+  "decision": "PASS | REJECT | ESCALATE",
+  "checklist": [
+    {"perspective_id": 1, "perspective_name": "PBI・要件・AC完全充足性", "evidence": "docs/backlog/in_progress/PBI-xxx.md 全ACと tests/test_*.py の検証結果を確認", "judgment": "PASS"},
+    {"perspective_id": 2, "perspective_name": "設計書差分・記述規約整合性", "evidence": "docs/01_requirements〜docs/05_traceability の差分と DOC-GOV-003/004 準拠を確認", "judgment": "PASS"},
+    {"perspective_id": 3, "perspective_name": "実装・コーディング規約準拠", "evidence": "git diff 対象ファイルの全行直上平易コメントと @spec タグを確認", "judgment": "PASS"},
+    {"perspective_id": 4, "perspective_name": "境界値・エラー空間閉鎖・回帰影響", "evidence": "ERR-VAL-008 受け皿と既存テスト全件合格を確認", "judgment": "PASS"},
+    {"perspective_id": 5, "perspective_name": "セキュリティ・PII・絶対パス非混入", "evidence": "git diff 全体にホスト絶対パス・PII・秘密情報0件を確認", "judgment": "PASS"},
+    {"perspective_id": 6, "perspective_name": "DoD実測エビデンス完全性", "evidence": "npm run build / unittest / verify_rtm.py 終了コード0を確認", "judgment": "PASS"},
+    {"perspective_id": 7, "perspective_name": "SHOULD/NITS仕分け・未決事項ゼロ確認", "evidence": "SHOULD 0件（または切り出し明記）・未解決HUMAN-CHECK/ASM-NNN 0件を確認", "judgment": "PASS"}
+  ],
+  "must_items": [],
+  "human_check_items": [],
+  "should_items": [],
+  "nits_items": []
 }
 ```

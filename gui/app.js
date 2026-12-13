@@ -170,6 +170,8 @@ function renderDashboardOverview(snapshot) {
   const kpi = snapshot.kpi_summary || {};
   // 要対応レポートインボックス配列を取得します
   const pendingInbox = snapshot.pending_reports_inbox || [];
+  // 承認待ちHUMAN-CHECK配列を取得します
+  const pendingHumanChecks = snapshot.pending_human_checks || [];
   // 環境サマリーを取得します
   const sbx = snapshot.sandbox_summary || {};
   // 環境内訳を取得します
@@ -186,7 +188,7 @@ function renderDashboardOverview(snapshot) {
   // 最新レポートバッジ要素を取得します
   const latestBadgeEl = document.getElementById("gauge-latest-report-badge");
   // 未対応件数を取得します
-  const pendingCount = Number(kpi.pending_decisions_count || pendingInbox.length || 0);
+  const pendingCount = Number(kpi.pending_decisions_count || (pendingInbox.length + pendingHumanChecks.length) || 0);
   // 件数テキストを更新します
   reportCountEl.textContent = `${pendingCount} 件`;
   // 確認待ちが存在する場合
@@ -197,10 +199,25 @@ function renderDashboardOverview(snapshot) {
     reportLed.className = "led-dot is-pending";
     // 先頭未対応レポートのIDと枠を表示します
     const headRep = pendingInbox[0];
-    // 1行要約を設定します
-    reportSummaryEl.textContent = `${headRep.slot_label || headRep.report_id} に確認・判断依頼事項（${headRep.escalation_count || 1}件）があります。`;
-    // バッジテキストを更新します
-    latestBadgeEl.textContent = headRep.report_id;
+    // 先頭HUMAN-CHECK項目を取得します
+    const headHc = pendingHumanChecks[0];
+    // 未対応レポートが存在する場合はその要約を表示します
+    if (headRep) {
+      // 1行要約を設定します
+      reportSummaryEl.textContent = `${headRep.slot_label || headRep.report_id} に確認・判断依頼事項（${headRep.escalation_count || 1}件）があります。`;
+      // バッジテキストを更新します
+      latestBadgeEl.textContent = headRep.report_id;
+    } else if (headHc) {
+      // HUMAN-CHECK による要判断要約を設定します
+      reportSummaryEl.textContent = `${headHc.id} (Issue #${headHc.issue_number}) の確認・判断待ちがあります: ${headHc.topic || ""}`;
+      // バッジテキストに管理IDを設定します
+      latestBadgeEl.textContent = headHc.id || "HUMAN-CHECK";
+    } else {
+      // 汎用要確認メッセージを設定します
+      reportSummaryEl.textContent = `確認・判断待ち事項が ${pendingCount} 件あります。`;
+      // バッジテキストを更新します
+      latestBadgeEl.textContent = "要判断";
+    }
   } else {
     // カード強調クラスを外します
     reportCard.classList.remove("has-action");
@@ -390,6 +407,15 @@ function buildMinimalCardHtml(card) {
   } else if (card.current_stage === "dod_pr") {
     // PR準備済みステージではPRバッジ、無ければ経過時間またはPR準備済を表示します
     elapsedText = prBadgeText || (card.elapsed_seconds > 0 ? formatDuration(card.elapsed_seconds) : "PR準備済");
+  } else if (card.stage_b_review_status === "STAGE_B_REVIEW_ESCALATED" && !(card.elapsed_seconds > 0)) {
+    // Stage B最終レビューでHUMAN-CHECK要判断が発生した場合は要判断を表示します
+    elapsedText = "要判断";
+  } else if (card.stage_b_review_status === "STAGE_B_REVIEW_REJECTED_SKIPPED" && !(card.elapsed_seconds > 0)) {
+    // Stage B最終レビューで差し戻し上限超過した場合は隔離を表示します
+    elapsedText = "隔離";
+  } else if (card.current_stage === "stage_b_review" && !(card.elapsed_seconds > 0)) {
+    // Stage B最終独立レビュー中は最終審査中を表示します
+    elapsedText = "最終審査中";
   } else if (card.elapsed_seconds > 0) {
     // 進行中・審査中ステージでは経過時間を表示します
     elapsedText = formatDuration(card.elapsed_seconds);
@@ -403,8 +429,10 @@ function buildMinimalCardHtml(card) {
   const modelDisplay = card.model_name
     ? (thinkingBadge ? `${card.model_name} (${thinkingBadge})` : String(card.model_name))
     : (thinkingBadge ? `CLI既定 (${thinkingBadge})` : "");
-  // モデル名・ロール文字列を組み立てます
-  const modelText = [modelDisplay, card.agent_role].filter(Boolean).join(" · ") || card.current_stage || "open_queue";
+  // モデル名・ロール文字列を組み立てます（Stage B最終審査や状態ラベルがある場合は識別性を補います）
+  const stageBadge = card.display_status && (card.current_stage === "stage_b_review" || card.stage_b_review_status) ? card.display_status : "";
+  // 表示用の詳細メタテキストを組み立てます
+  const modelText = [modelDisplay, card.agent_role, stageBadge].filter(Boolean).join(" · ") || card.current_stage || "open_queue";
   // 進捗率を0〜100に丸めます
   const pct = Math.max(0, Math.min(100, Number(card.progress_percent || 0)));
   // 3行カードを返却します

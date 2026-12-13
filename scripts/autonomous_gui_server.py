@@ -844,6 +844,10 @@ def _map_stage_to_kanban(current_stage: str, stage_status: str) -> Tuple[str, in
     if current_stage in ("completed", "dod_pr"):
         # 第4列「完了・PR」と高進捗率を返却します
         return ("done_pr", 100 if current_stage == "completed" else 88)
+    # Stage B 最終独立レビュー中の場合
+    if current_stage == "stage_b_review":
+        # 第3列「実装・検証」と進捗率87%（DoD後・PR前）を返却します
+        return ("implement_verify", 87)
     # DoD検証中の場合
     if current_stage == "dod":
         # 第3列「実装・検証」と進捗率85%を返却します
@@ -1728,6 +1732,29 @@ def build_dashboard_snapshot(
             hist_list = history_by_issue.get(issue_no, [])
             # 最新履歴エントリを取得します
             latest_hist = hist_list[-1] if hist_list else {}
+            # Stage B 最終独立レビューの最新履歴・結果を抽出します
+            sb_rev_list = [
+                r
+                for r in repo_state.get("stage_b_review_results", [])
+                if isinstance(r, dict) and int(r.get("issue_number", 0)) == issue_no
+            ]
+            # stage_b_review_results に無い場合はワーカー履歴から stage_b_review の最新エントリを参照します
+            sb_hist_list = [h for h in hist_list if h.get("stage") == "stage_b_review"]
+            # 最新Stage B最終レビュー記録を決定します
+            latest_sb_rev = sb_rev_list[-1] if sb_rev_list else (sb_hist_list[-1] if sb_hist_list else {})
+            # 最新結果ステータス名を取得します
+            latest_sb_outcome = str(latest_sb_rev.get("outcome_status", "") or "")
+            # 当該Issueに対する未決HUMAN-CHECK項目が存在するか判定します
+            has_pending_hc = any(
+                isinstance(hc, dict)
+                and int(hc.get("issue_number", 0)) == issue_no
+                and str(hc.get("status", "")).lower() == "pending"
+                for hc in repo_state.get("human_check_items", [])
+            )
+            # Stage B最終レビュー状態および日本語表示ラベルを初期化します
+            stage_b_review_status = ""
+            # カード表示用ステータスラベルを初期化します
+            display_status = ""
             # 稼働中セッションエントリを取得します
             active_sess = active_by_issue.get(issue_no)
 
@@ -1737,36 +1764,65 @@ def build_dashboard_snapshot(
                 curr_stage = "completed"
                 # ステータスをpassedに設定します
                 stage_status = "passed"
+                # 表示ラベルを完了に設定します
+                display_status = "完了"
             elif issue_no in escalated_set:
                 # 保留・隔離状態です
                 curr_stage = "escalated"
                 # ステータスをescalatedに設定します
                 stage_status = "escalated"
+                # Stage B最終レビュー起因の保留か隔離かを識別します
+                if latest_sb_outcome == "STAGE_B_REVIEW_REJECTED_SKIPPED":
+                    # 差し戻し上限超過の隔離状態を設定します
+                    stage_b_review_status = "STAGE_B_REVIEW_REJECTED_SKIPPED"
+                    # 表示ラベルを隔離に設定します
+                    display_status = "隔離"
+                elif latest_sb_outcome == "STAGE_B_REVIEW_ESCALATED":
+                    # Stage B最終レビューでのHUMAN-CHECK発生状態を設定します
+                    stage_b_review_status = "STAGE_B_REVIEW_ESCALATED"
+                    # 表示ラベルを要判断に設定します
+                    display_status = "要判断"
+                elif has_pending_hc:
+                    # Stage A等でのHUMAN-CHECK要判断時はstage_b_review_statusを空のまま表示ラベルのみ設定します
+                    display_status = "要判断"
+                else:
+                    # その他の保留・隔離表示ラベルを設定します
+                    display_status = "保留・隔離"
             elif is_offline_completed:
                 # オフラインフォールバック時のPRまたは完了状態です
                 curr_stage = "dod_pr" if (linked_pr or issue_no in pr_draft_issues) else "completed"
                 # ステータスをpassedに設定します
                 stage_status = "passed"
+                # 表示ラベルを設定します
+                display_status = "PR準備済" if curr_stage == "dod_pr" else "完了"
             elif active_sess is not None:
                 # アクティブセッションから工程とステータスを取得します
                 curr_stage = str(active_sess.get("current_stage", "stage_b"))
                 # ステータスを取得します
                 stage_status = "escalated" if active_sess.get("quarantined") else str(active_sess.get("stage_status", "running"))
+                # Stage B最終審査中は識別可能な表示ラベルを設定します
+                display_status = "最終審査中" if curr_stage == "stage_b_review" else ("隔離" if active_sess.get("quarantined") else "実行中")
             elif issue_no in in_progress_set:
                 # 進行中かつ最新履歴があればその工程、なければstage_aとします
                 curr_stage = str(latest_hist.get("stage", "stage_a"))
                 # ステータスをreviewingまたはrunningに設定します
-                stage_status = "reviewing" if curr_stage == "review_gate" else "running"
+                stage_status = "reviewing" if curr_stage in ("review_gate", "review_ai", "stage_b_review") else "running"
+                # 独立工程に応じた表示ラベルを設定します
+                display_status = "最終審査中" if curr_stage == "stage_b_review" else ("審査中" if stage_status == "reviewing" else "実行中")
             elif linked_pr or issue_no in pr_draft_issues:
                 # 関連Open PRまたはドラフトが存在する場合はPR段階とします
                 curr_stage = "dod_pr"
                 # ステータスをpassedに設定します
                 stage_status = "passed"
+                # 表示ラベルを設定します
+                display_status = "PR準備済"
             else:
                 # Openキュー待機中とします
                 curr_stage = "open_queue"
                 # ステータスをwaitingに設定します
                 stage_status = "waiting"
+                # 表示ラベルを設定します
+                display_status = "待機中"
 
             # カンバン列と進捗率を算出します
             kanban_col, progress_pct = _map_stage_to_kanban(curr_stage, stage_status)
@@ -1812,6 +1868,20 @@ def build_dashboard_snapshot(
             # 実行環境区分を取得します
             env_type = str(src_meta.get("env_type", repo_entry.get("env_policy", "local-vm")))
 
+            # Stage B最終レビューサマリーが記録されている場合は要約辞書を構築します
+            stage_b_review_summary = (
+                {
+                    "decision": str(latest_sb_rev.get("decision") or latest_sb_rev.get("review_decision") or ""),
+                    "must_count": int(latest_sb_rev.get("must_count", 0) or 0),
+                    "human_check_count": int(latest_sb_rev.get("human_check_count", 0) or 0),
+                    "should_count": int(latest_sb_rev.get("should_count", 0) or 0),
+                    "nits_count": int(latest_sb_rev.get("nits_count", 0) or 0),
+                    "summary": str(latest_sb_rev.get("summary") or latest_sb_rev.get("review_summary") or ""),
+                    "outcome_status": latest_sb_outcome,
+                }
+                if latest_sb_rev
+                else None
+            )
             # Issueカード辞書をリポジトリ内一時リストへ追加します
             repo_cards.append(
                 {
@@ -1823,6 +1893,9 @@ def build_dashboard_snapshot(
                     "pr_state": pr_state,
                     "current_stage": curr_stage,
                     "stage_status": stage_status,
+                    "stage_b_review_status": stage_b_review_status,
+                    "display_status": display_status,
+                    "stage_b_review_summary": stage_b_review_summary,
                     "kanban_column": kanban_col,
                     "progress_percent": progress_pct,
                     "agent_role": agent_role,
@@ -1915,12 +1988,26 @@ def build_dashboard_snapshot(
     # 最新の未返答レポートがない場合でも最新1件をクイックリンク用に取得しておきます
     latest_report_summary = all_reports[0] if all_reports else None
 
+    # daemon_state.json 内の承認待ち HUMAN-CHECK 項目一覧を収集します
+    pending_human_checks = [
+        {
+            "id": str(hc.get("id", "")),
+            "issue_number": int(hc.get("issue_number", 0) or 0),
+            "pbi_id": str(hc.get("pbi_id", "")),
+            "topic": str(hc.get("topic", "")),
+            "recommendation": str(hc.get("recommendation", "")),
+            "status": "pending",
+        }
+        for hc in primary_state.get("human_check_items", [])
+        if isinstance(hc, dict) and str(hc.get("status", "")).lower() == "pending"
+    ]
+
     # 総合信号レベル（3段階: ESCAPE_ALERT / ACTION_REQUIRED / ALL_CLEAR）を判定します
     if escape_count > 0:
         # 脱獄検知時は最優先の赤警告とします
         global_signal_level = "ESCAPE_ALERT"
-    elif pending_reports:
-        # 要確認レポート存在時はアンバー表示とします
+    elif pending_reports or pending_human_checks:
+        # 要確認レポートまたは保留HUMAN-CHECK存在時はアンバー表示とします
         global_signal_level = "ACTION_REQUIRED"
     else:
         # 問題なし時は緑静穏表示とします
@@ -1961,12 +2048,13 @@ def build_dashboard_snapshot(
             "active_workers_count": active_workers_total,
             "max_concurrent_total": max(1, max_concurrent_total),
             "open_prs_count": open_prs_total,
-            "pending_decisions_count": len(pending_reports),
+            "pending_decisions_count": len(pending_reports) + len(pending_human_checks),
             "escape_detected_count": escape_count,
         },
         "repositories": repo_summaries,
         "issue_cards": issue_cards,
         "pending_reports_inbox": pending_reports,
+        "pending_human_checks": pending_human_checks,
         "latest_report": latest_report_summary,
         "sandbox_summary": {
             "ok_count": ok_count,

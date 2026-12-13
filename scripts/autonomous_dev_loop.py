@@ -873,8 +873,10 @@ TRIVIAL_REVIEW_EVIDENCE_PHRASES: Set[str] = {
 
 
 # @spec FN-AUT-148 INT-AUT-148 parseIndependentReviewOutput
-# 独立AIレビュアーの出力から構造化JSONを抽出し、6観点根拠表・4区分指摘を検証して判定結果を返す関数です
-def parse_independent_review_output(raw_text: str) -> Dict[str, Any]:
+# 独立AIレビュアーの出力から構造化JSONを抽出し、審査工程別の観点根拠表・4区分指摘を検証して判定結果を返す関数です
+def parse_independent_review_output(raw_text: str, review_phase: str = "stage_a_to_b") -> Dict[str, Any]:
+    # 審査工程ごとの必須観点ID集合を決定します（Stage A→B は1..6、Stage B 最終は1..7）
+    required_pids: Set[int] = set(range(1, 8)) if review_phase == "stage_b_final" else set(range(1, 7))
     # 構文・根拠違反メッセージのリストを初期化します
     violations: List[str] = []
     # 生テキストを前後空白除去して取得します
@@ -1031,10 +1033,12 @@ def parse_independent_review_output(raw_text: str) -> Dict[str, Any]:
         except Exception:
             # 変換失敗時は0を設定します
             pid = 0
-        # 観点IDが1〜6の範囲外の場合は違反を記録します
-        if pid not in (1, 2, 3, 4, 5, 6):
+        # 観点IDが審査工程の必須観点範囲外の場合は違反を記録します
+        if pid not in required_pids:
             # 観点ID範囲外違反を記録します
-            violations.append(f"[ERR-VAL-008] checklist[{idx}] の perspective_id が1〜6の範囲外です: {entry.get('perspective_id')}")
+            violations.append(
+                f"[ERR-VAL-008] checklist[{idx}] の perspective_id が1〜{max(required_pids)}の範囲外です: {entry.get('perspective_id')}"
+            )
         else:
             # 確認済み観点ID集合へ追加します
             seen_perspectives.add(pid)
@@ -1071,12 +1075,16 @@ def parse_independent_review_output(raw_text: str) -> Dict[str, Any]:
             }
         )
 
-    # 観点1〜6で不足している観点IDを算出します
-    missing_pids = sorted({1, 2, 3, 4, 5, 6} - seen_perspectives)
+    # 必須観点のうち不足している観点IDを算出します
+    missing_pids = sorted(required_pids - seen_perspectives)
     # 欠落観点がある場合は違反を記録します
     if missing_pids:
+        # 審査工程ラベルを決定します
+        phase_label = "Stage B 最終" if review_phase == "stage_b_final" else "Stage A→B"
         # 観点不足違反を記録します
-        violations.append(f"[ERR-VAL-008] Stage A→B 必須6観点のうち未記入の観点があります: {missing_pids}")
+        violations.append(
+            f"[ERR-VAL-008] {phase_label} 必須{len(required_pids)}観点のうち未記入の観点があります: {missing_pids}"
+        )
 
     # HUMAN-CHECK 項目の必須4点セット（topic, options, recommendation, impact_if_undecided）を検査します
     for h_idx, h_item in enumerate(human_check_items, start=1):
@@ -1133,6 +1141,179 @@ def parse_independent_review_output(raw_text: str) -> Dict[str, Any]:
         "nits_items": nits_items,
         "violations": violations,
     }
+
+
+# @spec FN-AUT-149 INT-AUT-149 registerHumanCheckItems
+# 独立レビュー結果（Stage A→B／Stage B 最終の共通）の HUMAN-CHECK 4点セットを状態辞書へ重複なく登録する関数です
+def register_human_check_items(
+    curr_state: Dict[str, Any],
+    parsed_review: Dict[str, Any],
+    issue_number: int,
+    pbi_id: str,
+) -> List[str]:
+    # 状態辞書に human_check_items リストが存在しない場合は初期化します
+    if not isinstance(curr_state.get("human_check_items"), list):
+        # 空リストを初期設定します
+        curr_state["human_check_items"] = []
+    # 既存のHUMAN-CHECK管理ID集合を抽出します
+    existing_hc_ids = {
+        str(x.get("id", ""))
+        for x in curr_state["human_check_items"]
+        if isinstance(x, dict)
+    }
+    # 今回登録した項目の要約リストを初期化します
+    esc_msgs: List[str] = []
+    # 解析済みHUMAN-CHECK項目を1件ずつ走査して登録します
+    for hc_seq, hc_raw in enumerate(parsed_review.get("human_check_items", []), start=1):
+        # 辞書形式でない不正要素は安全のためスキップします
+        if not isinstance(hc_raw, dict):
+            # 次の項目へ進みます
+            continue
+        # 生の管理ID文字列を取得します
+        raw_hc_id = str(hc_raw.get("id", "")).strip()
+        # HC-接頭辞を持つ場合はそのまま採用し、無い場合は標準採番を適用します
+        hc_id = raw_hc_id if raw_hc_id.startswith("HC-") else f"HC-{issue_number}-{hc_seq:02d}"
+        # 論点文字列を整形します
+        topic_text = str(hc_raw.get("topic", "")).strip()
+        # 既存IDと重複しない場合のみ状態辞書へ新規登録します
+        if hc_id not in existing_hc_ids:
+            # 選択肢フィールドをリスト形式へ正規化します
+            raw_opts = hc_raw.get("options")
+            # リストの場合は文字列配列化、非リストの場合は単一要素配列とします
+            norm_opts = (
+                [str(o) for o in raw_opts]
+                if isinstance(raw_opts, list)
+                else [str(raw_opts or "").strip()]
+            )
+            # 構造化HUMAN-CHECKレコードを状態辞書へ追記します
+            curr_state["human_check_items"].append(
+                {
+                    "id": hc_id,
+                    "issue_number": issue_number,
+                    "pbi_id": pbi_id,
+                    "topic": topic_text,
+                    "options": norm_opts,
+                    "recommendation": str(hc_raw.get("recommendation", "")).strip(),
+                    "impact_if_undecided": str(hc_raw.get("impact_if_undecided", "")).strip(),
+                    "status": "pending",
+                }
+            )
+            # 重複防止集合へ登録済みIDを追加します
+            existing_hc_ids.add(hc_id)
+        # 呼び出し元向け要約文字列を追加します
+        esc_msgs.append(f"{hc_id}: {topic_text}")
+    # 登録済み要約文字列リストを返却します
+    return esc_msgs
+
+
+# @spec FN-AUT-150 INT-AUT-150 evaluateIndependentReviewResult
+# 独立レビューワーカー実行結果を審査工程別の共通ロジックで PASS/REJECT/ESCALATE ゲート判定辞書へ変換する関数です
+def evaluate_independent_review_result(
+    review_res: Dict[str, Any],
+    review_phase: str,
+    curr_state: Dict[str, Any],
+    issue_number: int,
+    pbi_id: str,
+    drafter_role: str,
+    reviewer_role: str,
+) -> Dict[str, Any]:
+    # 審査工程に応じたラベル名を取得します
+    stage_label = "stage_b_review" if review_phase == "stage_b_final" else "review_ai"
+    # ワーカーの終了コードを取得します
+    rc = int(review_res.get("returncode", 0) or 0)
+    # 非ゼロ終了コード時は ERR-VAL-008 の REJECT として扱います
+    if rc != 0:
+        # 異常終了詳細文字列を抽出します
+        detail = str(review_res.get("stderr") or review_res.get("stdout") or "").strip()
+        # 非ゼロ終了違反メッセージを構築します
+        ai_err_msg = f"[ERR-VAL-008] 独立AIレビュー（{stage_label}）が非ゼロ終了しました (returncode={rc}): {detail}".strip()
+        # REJECT判定辞書を返却します
+        return {
+            "pbi_id": pbi_id,
+            "drafter_agent_id": drafter_role,
+            "reviewer_agent_id": reviewer_role,
+            "decision": "REJECT",
+            "violations": [ai_err_msg],
+            "escalations": [],
+        }
+
+    # 標準出力から構造化レビューJSONを審査工程に合わせて厳格解析します
+    parsed_ai = parse_independent_review_output(
+        str(review_res.get("stdout", "") or ""),
+        review_phase=review_phase,
+    )
+    # 解析失敗または MUST 指摘存在により REJECT の場合
+    if parsed_ai["decision"] == "REJECT":
+        # 構文違反と MUST 指摘メッセージを結合します
+        ai_violations = list(parsed_ai.get("violations", [])) + [
+            f"[MUST] {m.get('id', 'MUST')}: {m.get('title', '')} ({m.get('reason', '')})"
+            for m in parsed_ai.get("must_items", [])
+        ]
+        # REJECT判定辞書を返却します
+        return {
+            "pbi_id": pbi_id,
+            "drafter_agent_id": drafter_role,
+            "reviewer_agent_id": reviewer_role,
+            "decision": "REJECT",
+            "violations": ai_violations or [f"[ERR-VAL-008] 独立AIレビュー（{stage_label}）がREJECTを返却しました。"],
+            "escalations": [],
+            "independent_review": parsed_ai,
+        }
+
+    # HUMAN-CHECK 項目が存在し ESCALATE の場合
+    if parsed_ai["decision"] == "ESCALATE":
+        # 共通登録関数で human_check_items へ重複なく追記します
+        esc_msgs = register_human_check_items(
+            curr_state=curr_state,
+            parsed_review=parsed_ai,
+            issue_number=issue_number,
+            pbi_id=pbi_id,
+        )
+        # ESCALATE判定辞書を返却します
+        return {
+            "pbi_id": pbi_id,
+            "drafter_agent_id": drafter_role,
+            "reviewer_agent_id": reviewer_role,
+            "decision": "ESCALATE",
+            "violations": [],
+            "escalations": esc_msgs,
+            "independent_review": parsed_ai,
+        }
+
+    # 全必須観点に具体根拠がある PASS 判定辞書を返却します
+    return {
+        "pbi_id": pbi_id,
+        "drafter_agent_id": drafter_role,
+        "reviewer_agent_id": reviewer_role,
+        "decision": "PASS",
+        "violations": [],
+        "escalations": [],
+        "independent_review": parsed_ai,
+    }
+
+
+# @spec FN-AUT-151 INT-AUT-151 buildIndependentReviewPrompt
+# 独立レビュー用ワーカーコマンドに埋め込む Q-09 準拠（外部由来 issue_title 非含有）プロンプト文を審査工程別に生成する関数です
+def build_independent_review_prompt(review_phase: str) -> str:
+    # Stage A→B 6観点レビュープロンプトを返却します（既存 review_ai 互換）
+    if review_phase == "stage_a_to_b":
+        # Q-09安全プレースホルダのみで構成した Stage A→B 審査指示文を返却します
+        return (
+            "独立審査ロール {reviewer_role} として {pbi_path} (Issue #{issue_number} / {pbi_id}) を "
+            "docs/templates/tpl_94_independent_review.md の Stage A->B 6観点チェックリストと4区分基準"
+            "（MUST/HUMAN-CHECK/SHOULD/NITS）で精査し、第4章契約のJSONブロックのみを標準出力へ出力せよ"
+        )
+    # Stage B 最終7観点レビュープロンプトを返却します
+    if review_phase == "stage_b_final":
+        # Q-09安全プレースホルダのみで構成した Stage B 最終審査指示文を返却します
+        return (
+            "独立審査ロール {reviewer_role} として {pbi_path} (Issue #{issue_number} / {pbi_id}) を "
+            "docs/templates/tpl_94_independent_review.md の Stage B 最終レビュー7観点チェックリストと4区分基準"
+            "（MUST/HUMAN-CHECK/SHOULD/NITS）で精査し、review_phase=stage_b_final 用の第4章契約JSONブロック"
+            "（perspective_id 1..7）のみを標準出力へ出力せよ"
+        )
+    # 未知の審査工程が指定された場合は ERR-VAL-006 エラーを送出します
+    raise ValueError(f"[ERR-VAL-006] 未定義の review_phase が指定されました: {review_phase}")
 
 
 # @spec FN-AUT-014 INT-AUT-008 verifyGithubIdentityGate

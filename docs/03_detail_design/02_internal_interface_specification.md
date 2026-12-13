@@ -2,9 +2,9 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.20.0
+version: 1.22.0
 status: Approved
-date: 2026-12-10
+date: 2026-12-13
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -50,6 +50,8 @@ tags:
 | 1.18.0 | 2026-12-09 | PBI-049 | GitHub Closed Issue取得（`INT-AUT-143`）およびClosed/Merged PR取得（`INT-AUT-144`）の追加、ならびに `INT-AUT-004`/`040`/`052`/`055`/`072` への完了レーン基準統一・完了表記仕様の反映（Approved） |
 | 1.19.0 | 2026-12-09 | PBI-050 | 5種ドキュメント平易「解説」章検査（`INT-DOC-020`, `INT-AUT-145`, `INT-AUT-146`）およびIssue完了コメントドラフト生成（`INT-AUT-147`）の追加、ならびに `INT-DOC-012`/`018`・`INT-AUT-001`/`002`/`009`/`033`/`034` の追従更新（Approved） |
 | 1.20.0 | 2026-12-10 | PBI-051 | 独立AIレビュー構造化出力解析（`INT-AUT-148`）の追加、および `INT-AUT-002`/`003`/`019`/`020`/`037` の `human_check_items`・`review_ai`・`enable_ai_stage_a_review` 対応更新（Approved） |
+| 1.21.0 | 2026-12-13 | PBI-052 | `INT-AUT-148` への `review_phase` 引数追加、共通レビュー評価（`INT-AUT-149`〜`INT-AUT-151`）・PBI `done/` 移動（`INT-AUT-152`）の追加、ならびに `INT-AUT-003`/`105` への Stage B 最終独立レビュー対応更新（Approved） |
+| 1.22.0 | 2026-12-13 | PBI-052 | `INT-AUT-004`・`INT-AUT-045`・`INT-AUT-069`・`INT-AUT-072` へ Stage B 最終独立レビュー工程（`stage_b_review` / `STAGE_B_REVIEW_*`）および保留 `HUMAN-CHECK` 集約（`pending_human_checks`）の表示・写像仕様を追加（Approved） |
 
 # 2 内部インターフェース
 
@@ -289,7 +291,7 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | 登録された全リポジトリのGitHub Open/Closed Issue・Open/Merged PR情報（TTLキャッシュ付き）、状態JSON（`daemon_state.json`）、アクティブワーカー工程・モデル・経過時間を統合し、オフライン時安全フォールバック付きでGUIダッシュボード用スナップショットを構築する |
+| 目的 | 登録された全リポジトリのGitHub Open/Closed Issue・Open/Merged PR情報（TTLキャッシュ付き）、状態JSON（`daemon_state.json`）、Stage B最終独立レビュー状態（`stage_b_review` / `STAGE_B_REVIEW_*` / `pending_human_checks`）、アクティブワーカー工程・モデル・経過時間を統合し、オフライン時安全フォールバック付きでGUIダッシュボード用スナップショットを構築する |
 | 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
 | 利用元 | `MOD-AUT-002` (`gui/app.js`) |
 
@@ -3087,7 +3089,7 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | ステージ名から4列カンバン（waiting / design_review / implement_verify / done_pr）と進捗率へ写像する補助関数です |
+| 目的 | ステージ名から4列カンバン（waiting / design_review / implement_verify / done_pr）と進捗率へ写像する補助関数です（`stage_b_review` は `implement_verify`, `87` へ写像） |
 | 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
 | 利用元 | `MOD-AUT-002` |
 
@@ -3737,7 +3739,7 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | SCR-008 コックピット全体の表示をスナップショットで最新化する関数です |
+| 目的 | SCR-008 コックピット全体の表示をスナップショット（未返答レポートおよび `pending_human_checks` フォールバック要約を含む）で最新化する関数です |
 | 提供元 | `MOD-AUT-002` (`gui/app.js`) |
 | 利用元 | `MOD-AUT-002` |
 
@@ -3812,7 +3814,7 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | SCR-008-C06 最大3行ミニマルカードのHTML文字列を、完了カードのPR/「完了」表記優先制御付きでエスケープ安全に構築する関数です |
+| 目的 | SCR-008-C06 最大3行ミニマルカードのHTML文字列を、完了カードのPR/「完了」表記優先制御および `stage_b_review` / `STAGE_B_REVIEW_*` 表示（最終審査中・要判断・隔離）付きでエスケープ安全に構築する関数です |
 | 提供元 | `MOD-AUT-002` (`gui/app.js`) |
 | 利用元 | `MOD-AUT-002` |
 
@@ -5897,6 +5899,7 @@ tags:
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `INT-AUT-148-IN01` | raw_textパラメータ | 独立AIレビュアーが出力した生テキスト | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-148-IN02` | review_phaseパラメータ | 審査工程（`stage_a_to_b` 既定＝観点1..6、`stage_b_final`＝観点1..7） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 ### 2.225.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
@@ -5906,4 +5909,110 @@ tags:
 ### 2.225.3 例外
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
-| JSON解析不能・6観点未充足・確認根拠の定型句のみ・4点セット欠落時 | `ERR-VAL-008` |
+| JSON解析不能・必須観点（6または7）未充足・確認根拠の定型句のみ・4点セット欠落時 | `ERR-VAL-008` |
+
+## 2.226 INT-AUT-149 registerHumanCheckItems
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 独立レビュー結果（Stage A→B／Stage B 最終の共通）の `HUMAN-CHECK` 4点セットを `HC-{issue_number}-{seq:02d}` 形式で `human_check_items`（`status: pending`）へ重複なく登録し、要約文配列を返す |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_dev_loop.py`) |
+| 利用元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+
+### 2.226.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-149-IN01` | curr_stateパラメータ | 更新対象のデーモン状態辞書 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-149-IN02` | parsed_reviewパラメータ | 解析済み独立レビュー結果 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-149-IN03` | issue_number / pbi_idパラメータ | 紐づけ対象のIssue番号とPBI識別子 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.226.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-149-OUT01` | エスカレーション要約配列 | `{管理ID}: {論点}` 形式の文字列配列 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.226.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 要素が辞書でない HUMAN-CHECK を受けた場合は当該要素をスキップする | なし（例外を送出しない） |
+
+## 2.227 INT-AUT-150 evaluateIndependentReviewResult
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 独立レビューワーカーの実行結果（終了コード・標準出力）を、審査工程（`stage_a_to_b` / `stage_b_final`）に応じて共通ロジックで `PASS` / `REJECT` / `ESCALATE` のゲート判定辞書へ変換する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_dev_loop.py`) |
+| 利用元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+
+### 2.227.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-150-IN01` | review_resパラメータ | ワーカー実行結果辞書（`returncode`, `stdout`, `stderr`） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-150-IN02` | review_phaseパラメータ | 審査工程識別子 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-150-IN03` | curr_state / issue_number / pbi_idパラメータ | HUMAN-CHECK 登録先状態辞書と対象Issue・PBI | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-150-IN04` | drafter_role / reviewer_roleパラメータ | 起票・実装ロールと審査ロール（判定辞書へ記録） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.227.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-150-OUT01` | ゲート判定辞書 | `decision`, `violations`, `escalations`, `independent_review` を含む辞書 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.227.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 非ゼロ終了・JSON解析不能・必須観点欠落・定型句のみ根拠・4点セット欠落時 | `ERR-VAL-008` |
+
+## 2.228 INT-AUT-151 buildIndependentReviewPrompt
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 独立レビュー用ワーカーコマンドに埋め込む Q-09 準拠（外部由来 `{issue_title}` を含まない）プロンプト本文を審査工程別に生成する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_dev_loop.py`) |
+| 利用元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+
+### 2.228.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-151-IN01` | review_phaseパラメータ | 審査工程識別子（`stage_a_to_b` / `stage_b_final`） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.228.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-151-OUT01` | プロンプト文字列 | `{reviewer_role}`・`{pbi_path}`・`{issue_number}`・`{pbi_id}` のみをプレースホルダとして含む指示文 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.228.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 未知の `review_phase` が指定された場合 | `ERR-VAL-006` |
+
+## 2.229 INT-AUT-152 finalizePbiToDone
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 独立レビュー `PASS`（または無効化時）の後に、`docs/backlog/in_progress/` の対象Issue専用PBIを `docs/backlog/done/` へ移動して `status: "done"` へ更新する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+
+### 2.229.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-152-IN01` | repo_rootパラメータ | リポジトリルートパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-152-IN02` | pbi_id / issue_numberパラメータ | 対象PBI識別子とIssue番号 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.229.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-152-OUT01` | 移動後PBIパス | 移動した `done/` 配下のパス（対象が `in_progress/` に無い場合は `None`） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.229.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 移動先に同名ファイルが既に存在する場合 | `ERR-VAL-005` |

@@ -200,7 +200,11 @@ class TestIndependentReviewCriteriaUnit(unittest.TestCase):
 
 
 # 一時テストリポジトリに最小限のPBI雛形・設定・テンプレートを作成する補助関数です
-def _prepare_minimal_review_repo(tmp_root: Path, enable_ai_review: bool = True) -> None:
+def _prepare_minimal_review_repo(
+    tmp_root: Path,
+    enable_ai_review: bool = True,
+    enable_stage_b_review: bool = False,
+) -> None:
     # 必要なディレクトリ群を作成します
     (tmp_root / "scripts").mkdir(parents=True, exist_ok=True)
     (tmp_root / "docs" / "templates").mkdir(parents=True, exist_ok=True)
@@ -213,6 +217,7 @@ def _prepare_minimal_review_repo(tmp_root: Path, enable_ai_review: bool = True) 
     # 正本設定を複製し review_ai テスト用に調整します
     cfg = json.loads((REPO_ROOT / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"))
     cfg["multi_agent_gate"]["enable_ai_stage_a_review"] = enable_ai_review
+    cfg["multi_agent_gate"]["enable_ai_stage_b_review"] = enable_stage_b_review
     cfg["multi_agent_gate"]["max_stage_a_retry"] = 2
     cfg["daemon"]["dod_commands"] = []
     (tmp_root / "scripts" / "autonomous_config.json").write_text(
@@ -553,7 +558,7 @@ class TestIndependentReviewEndToEndAndHygieneSystem(unittest.TestCase):
         # 1. シミュレーションモードでデーモンを実行し、review_ai ステップを含む全サイクルが完走することを検証します
         with tempfile.TemporaryDirectory() as tmp_dir:
             tmp_root = Path(tmp_dir)
-            _prepare_minimal_review_repo(tmp_root, enable_ai_review=True)
+            _prepare_minimal_review_repo(tmp_root, enable_ai_review=True, enable_stage_b_review=True)
             summary = autonomous_daemon.run_master_orchestrator_daemon(
                 repo_root=tmp_root,
                 issues=[

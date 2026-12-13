@@ -181,7 +181,7 @@ docs/backlog/todo/PBI-001_sample.md について、ipa-pbi-orchestrator スキ�
   3. **Phase 3 (詳細設計差分 / `[B3-Detail]`)**: `ipa-detail-designer` によりマスター詳細設計書を差分更新し、`MOD-*` をPBIに記録して `[B3-Detail]` コミットを作成。
   4. **Phase 4 (実装・ビルド検証 / `[B4-Impl]`)**: ステータスを `implementing` に更新し、「全行直上平易コメント規則」を遵守してコードを実装、Docker内で `npm run build` を検証して `[B4-Impl]` コミットを作成。
   5. **Phase 5 (テスト作成・実行 / `[B5-Test]`)**: ステータスを `testing` に更新し、`ipa-qa-engineer` により全ACを検証する `TEST-*` を作成・実行、テスト成績書を更新して `[B5-Test]` コミットを作成。
-  6. **Phase 6 (RTM更新と完了 / `[B6-RTM]`)**: `01_traceability_matrix.md` の `PBI` カラムを更新し、Docker内で `verify_rtm.py` を実行して追跡性断絶 `0件` を確認後、ステータスを `done` に変更して `docs/backlog/done/` へ移動、`[B6-RTM]` コミット後に `git checkout --detach` を実行。
+  6. **Phase 6 (RTM更新と Stage B 最終独立レビュー / `[B6-RTM]`)**: `01_traceability_matrix.md` の `PBI` カラムを更新し、Docker内で `verify_rtm.py` を実行して追跡性断絶 `0件` を確認後、`[B6-RTM]` コミットを作成（時点では PBI を `in_progress/` の `status: testing` に維持）。その後 `done/` 移動および `detach` 直前に独立セッション（既定 `ROLE-QA`、Stage A→B の `ROLE-ARCH` とは別ロール設定）で `tpl_94_independent_review.md` Stage B 最終7観点・4区分レビュー（`MUST` 1件以上で完了拒否し追加コミットで是正・最大2回再審査、`HUMAN-CHECK` 完了報告明示、`SHOULD` 今回修正または切り出し明記）を実施し、`PASS` 後に初めて `status: "done"`・`docs/backlog/done/` 移動・確定コミット後に `git checkout --detach` を実行。
 
 #### ステップ4: 人間が変更差分（またはプルリクエスト）をレビューする
 - 変更されたマスター設計書の差分、ソースコード、テスト結果、7区分コミット履歴、および `docs/backlog/done/PBI-xxx.md` のトレーサビリティ記録を確認します。
@@ -199,7 +199,8 @@ docs/backlog/todo/PBI-001_sample.md について、ipa-pbi-orchestrator スキ�
 | **3. 詳細設計（差分 / `[B3-Detail]`）** | `ipa-detail-designer` | `docs/03_detail_design/*.md` | ・影響調査、`MOD-*`/`PRG-*`/`FN-*` 差分更新、PBI `related_mod_ids` 記録、`[B3-Detail]` コミット作成（**実装前設計書差分ゲートの通過条件**） |
 | **4. 実装・ビルド検証 (`[B4-Impl]`)** | `ipa-detail-designer`（`ROLE-DEV`） | `src/`, `scripts/`, `.agents/`, `docs/` 等 | ・全行直上平易コメント規則・`@spec` タグ遵守<br>・Docker 内 `npm run build` 終了コード `0`（コンパイルエラー 0件）、`[B4-Impl]` コミット作成 |
 | **5. テスト作成・実行 (`[B5-Test]`)** | `ipa-qa-engineer` | `docs/04_test/*.md`, `tests/` | ・全 AC を検証する `TEST-*` 実行・全件合格・テスト成績書数値サマリー更新、`[B5-Test]` コミット作成 |
-| **6. RTM・DoD・完了 (`[B6-RTM]`)** | `ipa-traceability-validator`<br>（24H365D時はデーモン本体が `dod_commands` を独立実行） | `docs/05_traceability/01_traceability_matrix.md`, `docs/backlog/done/PBI-xxx_*.md` | ・24H365D DoD（不変）: `npm run build`, `unittest`, `verify_rtm.py` がすべて終了コード `0`<br>・PBI 全 AC `[x]`、`status: "done"`、`done/` 移動、`[B6-RTM]` コミット＋`git checkout --detach` |
+| **6. RTM・DoD (`[B6-RTM]`)** | `ipa-traceability-validator`<br>（24H365D時はデーモン本体が `dod_commands` を独立実行） | `docs/05_traceability/01_traceability_matrix.md`, `docs/backlog/in_progress/PBI-xxx_*.md` | ・24H365D DoD（不変）: `npm run build`, `unittest`, `verify_rtm.py` がすべて終了コード `0`<br>・PBI 全 AC `[x]`、`status: "testing"`（`in_progress/` 維持）、`[B6-RTM]` コミット作成 |
+| **6.5 Stage B 最終独立レビューゲート** | 手動: 独立セッション（既定 `ROLE-QA`）<br>24H365D: `stage_b_review` ワーカー（`stage_b_reviewer_role`、既定 `ROLE-QA`） | レビュー結果（`tpl_94` 7観点・4区分）・`docs/backlog/done/PBI-xxx_*.md` | ・Stage A→B（`ROLE-ARCH`）とは別ロール設定の独立セッションで7観点・根拠表必須・4区分審査を実施し、`PASS` 後に初めて `done/` 移動（`status: "done"`）＆`detach`（`MUST` は `max_stage_b_review_retry`=2回まで差し戻し・超過時は引き渡しまたは `STAGE_B_REVIEW_REJECTED_SKIPPED` 隔離、`HUMAN-CHECK` は完了報告明示または `STAGE_B_REVIEW_ESCALATED` 日報計上、`SHOULD` は今回修正または切り出し明記） |
 | **7. PR作成・`main`マージ** | 手動: Worktreeデタッチ → 人間PR/マージ<br>24H365D: `verify_github_identity_gate` → PRドラフト生成（**PRまでがAI上限**） | `docs/reports/pr_drafts/PR_*.md` / GitHub PR | ・事前アカウント検証ゲート（`N-Y-Public` / `330902043`）通過<br>・**最終的な `main` ブランチへのマージ判断は人間が実施** |
 
 ---

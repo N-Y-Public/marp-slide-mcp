@@ -2,9 +2,9 @@
 id: DOC-DD-001
 title: ソフトウェア構造設計書
 doc_type: detail_design
-version: 1.16.0
+version: 1.18.0
 status: Approved
-date: 2026-12-10
+date: 2026-12-13
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -47,6 +47,8 @@ tags:
 | 1.14.0 | 2026-12-09 | PBI-049 | 監視GUIカンバン「完了・PR」レーンのGitHub Closed Issue・Closed/Merged PR取得（`FN-AUT-143`, `FN-AUT-144`）およびオフライン安全フォールバックに伴う `MOD-AUT-002` の責務追記（Approved） |
 | 1.15.0 | 2026-12-09 | PBI-050 | 5種ドキュメント平易「解説」章のひな型追加（`tpl_95_issue_completion_comment.md`）・検査関数追加（`FN-DOC-020`, `FN-AUT-145`, `FN-AUT-146`）・Issue完了コメント生成追加（`FN-AUT-147`）に伴う `MOD-SKL-001`・`MOD-DOC-001`・`MOD-AUT-001` の責務追記（Approved） |
 | 1.16.0 | 2026-12-10 | PBI-051 | 独立レビュー4区分判定基準（MUST/HUMAN-CHECK/SHOULD/NITS）・多観点チェックリストひな型（`tpl_94_independent_review.md`）・構造化レビュー解析（`FN-AUT-148`）・24H365Dデーモン `review_ai` 併用と日報 `human_check_items` 計上に伴う `MOD-SKL-001`・`MOD-AUT-001` の責務追記（Approved） |
+| 1.17.0 | 2026-12-13 | PBI-052 | Stage B 最終独立レビュー（`stage_b_review`）の共通化関数（`FN-AUT-149`〜`FN-AUT-151`）・PBI `done/` 移動の後置（`FN-AUT-152`）・審査ロール分離に伴う `MOD-SKL-001`・`MOD-AUT-001` の責務追記（Approved） |
+| 1.18.0 | 2026-12-13 | PBI-052 | Stage B 最終独立レビュー工程（`stage_b_review` / `STAGE_B_REVIEW_*`）および保留 `HUMAN-CHECK` 集約（`pending_human_checks`）の監視表示対応に伴う `MOD-AUT-002` の責務追記（Approved） |
 
 # 2 モジュール構成
 
@@ -134,7 +136,7 @@ flowchart LR
 | 状態 | Approved |
 | 後継ID | なし |
 | 主要ファイル | `.agents/skills/github-workflows/SKILL.md`, `.agents/skills/ipa-pbi-orchestrator/SKILL.md`, `.agents/skills/ipa-qa-engineer/SKILL.md`, `.agents/skills/marp-slides/SKILL.md`, `.agents/skills/marp-slides/references/slide_patterns.md`, `.agents/skills/marp-slides/examples/sample_deck_payload.json`, `prompts/mcp_slide_generator.md`, `.agents/rules/ipa-process-gate.md`, `AGENTS.md`, `GEMINI.md`, `.github/`, `.githooks/commit-msg`, `.githooks/pre-commit`, `CONTRIBUTING.md`, `IPA_FRAMEWORK_SETUP.md`, `docs/00_project_charter/02_coding_standards.md`, `docs/templates/tpl_94_independent_review.md`, `docs/templates/tpl_95_issue_completion_comment.md`, `docs/templates/tpl_98_pbi_template.md` |
-| 責務 | Issue Forms/PRテンプレート、Issue完了コメントテンプレート、独立レビュー多観点チェックリストテンプレート（`tpl_94_independent_review.md`）、コントリビューション規約、ブランチ運用スキル、手動Stage A独立補助レビュー・人間承認ゲート、4区分レビュー指摘基準（`MUST`/`HUMAN-CHECK`/`SHOULD`/`NITS`）、工程統制ルール、7区分コミットタイミング・メッセージ規約および `commit-msg` フック検証、5種ドキュメントの管理職向け平易「解説」章記述規約、ならびに聴衆疑問駆動型（全体結論起点SCQA展開・ページ間Q&A連鎖）ナラティブ章立てスライド構築スキルとプロンプト資産 |
+| 責務 | Issue Forms/PRテンプレート、Issue完了コメントテンプレート、独立レビュー多観点チェックリストテンプレート（`tpl_94_independent_review.md`）、コントリビューション規約、ブランチ運用スキル、手動Stage A独立補助レビュー・人間承認ゲート、Stage B 最終独立セッション品質レビュー（`[B6-RTM]` 後・`done/` 移動前）、4区分レビュー指摘基準（`MUST`/`HUMAN-CHECK`/`SHOULD`/`NITS`）、工程統制ルール、7区分コミットタイミング・メッセージ規約および `commit-msg` フック検証、5種ドキュメントの管理職向け平易「解説」章記述規約、ならびに聴衆疑問駆動型（全体結論起点SCQA展開・ページ間Q&A連鎖）ナラティブ章立てスライド構築スキルとプロンプト資産 |
 
 ### 2.6.1 依存関係
 ```mermaid
@@ -164,7 +166,7 @@ flowchart LR
 | 状態 | Approved |
 | 後継ID | なし |
 | 主要ファイル | `scripts/autonomous_daemon.py`, `scripts/autonomous_dev_loop.py`, `scripts/generate_reports.py`, `scripts/autonomous_config.json`, `docs/templates/tpl_95_issue_completion_comment.md`, `docs/templates/tpl_96_daily_report.md`, `docs/templates/tpl_97_weekly_report.md` |
-| 責務 | 常駐監視デーモンループ、時計監視による日報（1日3回）・週報（毎週水曜16:00）自動生成（`## 0. 解説` 4項目および保留中 `human_check_items` の日報セクション2計上含む）、非同期フィードバック定期スキャン、Issue優先度選定、工程別ステートレスAIワーカー呼び出し（7区分コミット規約・平易解説章連動・Q-09安全 `review_ai` プロンプト統制を含む）、Stage A→B別エージェント静的審査・独立AI多観点レビュー併用ゲートおよび構造化レビュー結果解析（`FN-AUT-148`）、5種ドキュメント平易「解説」章単体検証（`FN-AUT-145`, `FN-AUT-146`）、DoD自動検証、PRドラフト・Issue完了コメントドラフト生成（`FN-AUT-147`）、ならびに起動時・サイクル開始時の終了済みPID孤立セッションおよび `in_progress_issues` 自動回収（`FN-AUT-142`） |
+| 責務 | 常駐監視デーモンループ、時計監視による日報（1日3回）・週報（毎週水曜16:00）自動生成（`## 0. 解説` 4項目および保留中 `human_check_items` の日報セクション2計上含む）、非同期フィードバック定期スキャン、Issue優先度選定、工程別ステートレスAIワーカー呼び出し（7区分コミット規約・平易解説章連動・Q-09安全 `review_ai` プロンプト統制を含む）、Stage A→B別エージェント静的審査・独立AI多観点レビュー併用ゲートおよび構造化レビュー結果解析（`FN-AUT-148`）、Stage A/B 共通のレビュー結果評価・HUMAN-CHECK登録・プロンプト生成（`FN-AUT-149`〜`FN-AUT-151`）、DoD後の Stage B 最終独立レビュー（`stage_b_review`・専用審査ロール `stage_b_reviewer_role`）と PBI `done/` 移動の後置（`FN-AUT-152`）、5種ドキュメント平易「解説」章単体検証（`FN-AUT-145`, `FN-AUT-146`）、DoD自動検証、PRドラフト・Issue完了コメントドラフト生成（`FN-AUT-147`）、ならびに起動時・サイクル開始時の終了済みPID孤立セッションおよび `in_progress_issues` 自動回収（`FN-AUT-142`） |
 
 ### 2.8.1 依存関係
 ```mermaid
@@ -181,7 +183,7 @@ flowchart LR
 | 状態 | Approved |
 | 後継ID | なし |
 | 主要ファイル | `scripts/autonomous_gui_server.py`, `scripts/daemon_process_manager.py`, `scripts/gui_desktop_launcher.py`, `scripts/sandbox_monitor.py`, `scripts/raw_telemetry_collector.py`, `scripts/install_desktop_shortcut.ps1`, `scripts/install_desktop_shortcut.sh`, `scripts/launch_gui_desktop.ps1`, `scripts/launch_gui_desktop.vbs`, `scripts/launch_gui_desktop.sh`, `gui/index.html`, `gui/app.js`, `gui/styles.css`, `gui/manifest.json`, `gui/icons/` |
-| 責務 | マルチリポジトリテレメトリ集約、GitHub Closed Issue・Closed/Merged PRのTTLキャッシュ取得（`FN-AUT-143`, `FN-AUT-144`）による「完了・PR」レーン整合化とオフライン安全フォールバック、HTTP/SSE APIおよびWeb SPA配信、日報・週報GUI返答と状態即時同期、実行環境3区分・4層脱獄境界検査と自動隔離統制、デスクトップアプリ風ワンクリック起動・ショートカット導入、GUIからのデーモン起動・安全終了・プリフライト診断制御、共通リポジトリ内設定パス安全解決（`FN-AUT-111`）・Windows/POSIX両対応の共通PID生存確認（`FN-AUT-141`）、ならびに実実行コマンド台帳・生コンソール出力・Docker/AI/Git/GitHub API/ホストPC生データ収集と7軸真実性検証（`PRG-AUT-009` / `SCR-013`）の提供 |
+| 責務 | マルチリポジトリテレメトリ集約、GitHub Closed Issue・Closed/Merged PRのTTLキャッシュ取得（`FN-AUT-143`, `FN-AUT-144`）による「完了・PR」レーン整合化とオフライン安全フォールバック、Stage B最終独立レビュー工程（`stage_b_review` / `STAGE_B_REVIEW_*`）および保留 `HUMAN-CHECK`（`pending_human_checks`）の識別・表示制御、HTTP/SSE APIおよびWeb SPA配信、日報・週報GUI返答と状態即時同期、実行環境3区分・4層脱獄境界検査と自動隔離統制、デスクトップアプリ風ワンクリック起動・ショートカット導入、GUIからのデーモン起動・安全終了・プリフライト診断制御、共通リポジトリ内設定パス安全解決（`FN-AUT-111`）・Windows/POSIX両対応の共通PID生存確認（`FN-AUT-141`）、ならびに実実行コマンド台帳・生コンソール出力・Docker/AI/Git/GitHub API/ホストPC生データ収集と7軸真実性検証（`PRG-AUT-009` / `SCR-013`）の提供 |
 
 ### 2.9.1 依存関係
 ```mermaid

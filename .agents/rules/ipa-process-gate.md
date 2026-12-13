@@ -21,7 +21,7 @@
 | **3** | **詳細設計（差分）**<br>(Stage B-3 / `[B3-Detail]`) | `ipa-detail-designer` | ・`docs/legacy/templates/05_software_design.md`<br>（実体: `docs/03_detail_design/`） | ・影響するデータモデル・モジュール（`MOD-xxx`）・関数仕様・単体テスト観点の差分更新が完了し、PBIの `related_mod_ids` に記録済み、完了時に `[B3-Detail]` コミットを1件作成済み |
 | **4** | **実装・単体検証**<br>(Stage B-4 / `[B4-Impl]`) | `ipa-detail-designer`<br>（実装フェーズ） | ・`src/`, `pptx_converter/`, `themes/`, `marp.config.js` | ・詳細設計書の差分仕様と100%一致<br>・`docs/00_project_charter/02_coding_standards.md`（**全行直上平易コメント規則**）100%遵守<br>・Dockerコンテナ内ビルド（`npm run build`）エラー0件、完了時に `[B4-Impl]` コミットを1件作成済み |
 | **5** | **テスト作成・実行**<br>(Stage B-5 / `[B5-Test]`) | `ipa-qa-engineer` | ・`docs/04_test/01_test_specification.md`<br>・`docs/04_test/02_test_report.md` | ・PBIの全ACを検証する `TEST-*` が差分追記・実行済み、全件合格、完了時に `[B5-Test]` コミットを1件作成済み |
-| **6** | **RTM更新・完了**<br>(Stage B-6 / `[B6-RTM]`) | `ipa-traceability-validator` | ・`docs/05_traceability/01_traceability_matrix.md`<br>・`docs/backlog/done/PBI-xxx*.md` | ・`verify_rtm.py` による `PBI` ↔ `REQ` ↔ `MOD` ↔ `TEST` の双方向断絶 **0件**<br>・PBIステータスが `done` に更新され `done/` へ移動済み、`[B6-RTM]` コミット後に `git checkout --detach` 済み |
+| **6** | **RTM更新・最終審査**<br>(Stage B-6 / `[B6-RTM]`) | `ipa-traceability-validator`<br>・`ipa-qa-engineer` | ・`docs/05_traceability/01_traceability_matrix.md`<br>・`docs/backlog/done/PBI-xxx*.md` | ・`verify_rtm.py` 断絶 **0件**後に `[B6-RTM]` コミットを作成（時点では `in_progress/` 維持）<br>・独立セッション最終審査（`tpl_94` 7観点・4区分、既定 `ROLE-QA`）`PASS` 後にのみ `done/` 移動＆`git checkout --detach` |
 
 ### 1.1 タスク開始時・Worktreeブランチ自動是正ルール (Task Initiation Protocol)
 - Antigravity 2.0 等でWorktreeを作成してセッションを開始した際、自動採番された一時ブランチ名（`resolve_issue_eight` 等のフラットなsnake_case）がリポジトリ規約に違反している場合、エージェントはStep 0（PBI起票）の着手前に必ず `git branch --show-current` を検査すること。
@@ -34,7 +34,7 @@
 | **作業工程** | Stage A（工程 0）→ 移行ゲート → Stage B（工程 1〜6） | **手動時と完全に同一**（Stage A → 移行ゲート → Stage B 工程 1〜6） |
 | **Stage A 独立セッション審査** | 起票セッションと別コンテキストの独立セッション（`tpl_94` 6観点＋4区分レビュー）＋Docker 内 `review-gate` を**人間レビューの補助**として実施 | `ROLE-ARCH` が `evaluate_stage_a_to_b_gate`＋`review_ai`（6観点多観点レビュー）で審査（自己承認 `ERR-VAL-005`・根拠欠落 `ERR-VAL-008` 拒否） |
 | **Stage B 移行許可** | **人間の明示的許可が必須**（`PASS` 時も必ず停止し、`HUMAN-CHECK` 4点セットと併せて人間確認を待つ） | 人間の明示的指示なしで `PASS` 時のみ自動移行（`HUMAN-CHECK`・未承認 `ASM-NNN` 時は `ESCALATE` 保留し日報へ自動計上） |
-| **DoD・自律上限** | ビルド・テスト・`verify_rtm.py` 合格後にコミット＆Worktreeデタッチ（PR/マージは人間） | DoD（`npm run build`, `unittest`, `verify_rtm.py`）は現状不変。自律上限は **PR/PRドラフト作成まで**、`main` マージは人間判断 |
+| **DoD・自律上限** | ビルド・テスト・`verify_rtm.py` および Stage B 最終独立審査合格後に `done/` 移動＆デタッチ（PR/マージは人間） | DoD（`npm run build`, `unittest`, `verify_rtm.py`）は現状不変＋DoD後に `stage_b_review`（`ROLE-QA`）必須実行。自律上限は **PR/PRドラフト作成まで**、`main` マージは人間判断 |
 
 ### 1.3 生成AI運用時のコミットタイミングおよびコミットメッセージ規格
 - **タイミング**: Stage A→B ゲート到達時（`[A-Plan]`）および Stage B 各フェーズ完了時（`[B1-Req]`, `[B2-Arch]`, `[B3-Detail]`, `[B4-Impl]`, `[B5-Test]`, `[B6-RTM]`）に、1フェーズにつき1コミットを実行する。Stage A 指摘修正時は `git commit --amend` を行わず追加の `[A-Plan]docs: ...` コミットを作成する。
@@ -82,6 +82,7 @@
 4. **生成と検証の分離（Q-01 / Q-11）および24H365Dマルチエージェント相互牽制**:
    - 実装・設計を行った同一ステップの自己申告だけで「完了」としてはならない。必ず `ipa-qa-engineer` の観点および `ipa-traceability-validator` の検証スクリプト（`verify_rtm.py`）による客観的検査を通過させること。
    - **Stage A→Stage B 独立レビュアー審査の強制**: 24H365D自律開発運用において、Stage A（PBI起票・解析）からStage B（設計・実装・テスト）への移行ゲート判断は、**必ずStage Aを実行したエージェント（`ROLE-PM`）とは異なる独立したレビュアーエージェント（`stage-gate-reviewer-agent` / `ROLE-ARCH`）**が実施すること（同一エージェントによる自己承認は物理的に拒否する）。
+   - **Stage B 最終独立セッション品質レビューゲート（手動・24H365D共通要点）**: `[B6-RTM]` コミット完了後・PBI の `done/` 移動および `detach` 直前に、実装セッションと別コンテキストの独立セッション（手動は `invoke_subagent`、24H365Dは DoD 後の `stage_b_review` ワーカー）を Stage B 最終審査ロール（`stage_b_reviewer_role`、既定 `ROLE-QA`。Stage A→B の `ROLE-ARCH` とは別ロール設定）として必須起動し、`tpl_94_independent_review.md` の7観点・4区分で審査する。`MUST` ≥1件で完了拒否し差し戻す（`max_stage_b_review_retry`=2回上限。手動は追加コミット、24H365Dは超過時 `STAGE_B_REVIEW_REJECTED_SKIPPED` 隔離）。`HUMAN-CHECK` は手動時は完了報告明示、24H365D時は `STAGE_B_REVIEW_ESCALATED` として日報計上し、`SHOULD` は今回修正または切り出しを明記、`PASS` 後に初めて `done/` へ移動する（手順詳細は `ipa-pbi-orchestrator` / `ipa-qa-engineer` SKILL を正本とする）。
    - **テンプレート駆動の日報（1日3回）・週報（毎週水曜16:00）・平易解説章統制**:
      - PBI・PR本文・日報・週報（`## 0. 解説`）およびIssue完了コメント（`## 1. 解説`、`tpl_95_issue_completion_comment.md`）には、管理職向け平易4項目（`背景`・`作業内容`・`未対応時の影響・実害`・`実施による効果`）を記載し、`verify_rtm.py` / `review-gate` / `validate-doc` で検証する。
      - 日報は毎日 `07:30`・`11:50`・`18:00`（JST）の3回、正本テンプレート（`docs/templates/tpl_96_daily_report.md`）からメンテナー向けに生成する。

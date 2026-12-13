@@ -2,9 +2,9 @@
 id: DOC-DD-005
 title: ファイル形式仕様書
 doc_type: detail_design
-version: 1.10.0
+version: 1.11.0
 status: Approved
-date: 2026-12-10
+date: 2026-12-13
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -38,6 +38,7 @@ tags:
 | 1.8.0 | 2026-12-07 | PBI-043 | DAT-FIL-005-F04/F06へプロバイダ別モデル・思考レベルカタログと既定値、DAT-FIL-007-F02/F03およびDAT-FIL-009-F05へ`model_name`/`thinking_level`記録仕様を追記（Approved） |
 | 1.9.0 | 2026-12-08 | PBI-046 | 実実行コマンド台帳（`DAT-FIL-010`）および生コンソール出力ログ（`DAT-FIL-011`）のファイル形式仕様を追加（Approved） |
 | 1.10.0 | 2026-12-10 | PBI-051 | `DAT-FIL-005-F03` へ `enable_ai_stage_a_review`、`DAT-FIL-005-F04` へ `worker_commands.review_ai`、`DAT-FIL-007` へ `human_check_items` フィールド仕様を追記（Approved） |
+| 1.11.0 | 2026-12-13 | PBI-052 | `DAT-FIL-005-F03` へ `enable_ai_stage_b_review`・`max_stage_b_review_retry`・`stage_b_reviewer_role`、`DAT-FIL-005-F04` へ `worker_commands.stage_b_review`、`DAT-FIL-007-F03` へ Stage B 最終レビュー結果サマリー項目を追記（Approved） |
 
 # 2 ファイル形式
 
@@ -162,8 +163,8 @@ size: 4:3
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `DAT-FIL-005-F01` | 日報設定 | `daily_report` | `object` | — | スケジュール配列（`07:30`, `11:50`, `18:00`）とテンプレートパス | なし | 必須 |
 | `DAT-FIL-005-F02` | 週報設定 | `weekly_report` | `object` | — | 曜日（`WED`）、時刻（`16:00`）、テンプレートパス | なし | 必須 |
-| `DAT-FIL-005-F03` | マルチエージェント審査設定 | `multi_agent_gate` | `object` | — | 別エージェント審査強制フラグ、Stage A独立AIレビュー有効フラグ（`enable_ai_stage_a_review`, 既定 `true`）、および最大リトライ回数 | なし | 必須 |
-| `DAT-FIL-005-F04` | 常駐デーモン設定 | `daemon` | `object` | — | ポーリング間隔秒数、状態ファイルパス（`state_file_path`、リポジトリ内相対パスのみ許可）、PRドラフト出力先（`pr_drafts_dir`、リポジトリ内相対パスのみ許可）、CLIエージェントプロバイダ定義（`active_agent_provider`, `active_model_name`, `active_thinking_level`, `agent_providers`［各プロバイダの `default_model`, `default_thinking_level`, `model_flag_template`, `thinking_level_flag_template`, `models[]` カタログ、および `{issue_title}` 非埋込 `review_ai` 含む `worker_commands`］）、ユーザーカスタム上書き専用ワーカーコマンド辞書（`worker_commands`, 既定 `{}`）、DoD検証コマンド配列 | なし | 任意 |
+| `DAT-FIL-005-F03` | マルチエージェント審査設定 | `multi_agent_gate` | `object` | — | 別エージェント審査強制フラグ、Stage A独立AIレビュー有効フラグ（`enable_ai_stage_a_review`, 既定 `true`）、Stage B 最終独立AIレビュー有効フラグ（`enable_ai_stage_b_review`, 既定 `true`）、Stage B 最終再実装リトライ上限（`max_stage_b_review_retry`, 既定 `2`）、Stage B 最終審査ロール（`stage_b_reviewer_role`, 既定 `ROLE-QA`。Stage A→B の `reviewer_role` とは別設定）、および最大リトライ回数 | なし | 必須 |
+| `DAT-FIL-005-F04` | 常駐デーモン設定 | `daemon` | `object` | — | ポーリング間隔秒数、状態ファイルパス（`state_file_path`、リポジトリ内相対パスのみ許可）、PRドラフト出力先（`pr_drafts_dir`、リポジトリ内相対パスのみ許可）、CLIエージェントプロバイダ定義（`active_agent_provider`, `active_model_name`, `active_thinking_level`, `agent_providers`［各プロバイダの `default_model`, `default_thinking_level`, `model_flag_template`, `thinking_level_flag_template`, `models[]` カタログ、および `{issue_title}` 非埋込 `review_ai` / `stage_b_review` 含む `worker_commands`］）、ユーザーカスタム上書き専用ワーカーコマンド辞書（`worker_commands`, 既定 `{}`）、DoD検証コマンド配列 | なし | 任意 |
 | `DAT-FIL-005-F05` | GUIサーバー設定 | `gui_server` | `object` | — | `bind_host`（既定 `127.0.0.1`）、`port`（既定 `8787`）、`allowed_origins`、`sse_heartbeat_sec` | なし | 任意 |
 | `DAT-FIL-005-F06` | マルチリポジトリ設定配列 | `repositories` | `object[]` | 0〜50 | `repo_id`、`github_repo`、`enabled`、`max_concurrent_issues`、`active_agent_provider`、`model_name`、`thinking_level`（既定 `'default'`）、`env_policy` の定義配列 | なし | 任意 |
 | `DAT-FIL-005-F07` | 実行環境隔離監視設定 | `sandbox_monitor` | `object` | — | `auto_quarantine_on_escape`（既定 `true`）、`allow_host_local_mode`、`audit_log_max_lines` | なし | 任意 |
@@ -237,7 +238,7 @@ generated_by: "report-generator-agent"
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `DAT-FIL-007-F01` | マルチリポジトリ状態辞書 | `repositories_state` | `object` | — | リポジトリIDをキーとする完了・保留・進行中Issueおよび並行上限辞書 | `{}` | 任意 |
 | `DAT-FIL-007-F02` | 稼働中ワーカーセッション辞書 | `active_sessions` | `object` | — | セッションIDをキーとする工程・ロール・プロバイダ・モデル・`thinking_level`・JST開始時刻・経過秒数・環境区分 | `{}` | 任意 |
-| `DAT-FIL-007-F03` | 拡張ワーカー実行履歴配列 | `worker_history` | `object[]` | 0〜5000 | 工程、ロール、プロバイダ、モデル名、`thinking_level`、開始・終了時刻、所要秒数、環境区分、終了コード履歴 | `[]` | 必須 |
+| `DAT-FIL-007-F03` | 拡張ワーカー実行履歴配列 | `worker_history` | `object[]` | 0〜5000 | 工程（`stage_b_review` を含む）、ロール、プロバイダ、モデル名、`thinking_level`、開始・終了時刻、所要秒数、環境区分、終了コード履歴、および `stage_b_review` 要素の審査結果サマリー（`review_decision`, `must_count`, `human_check_count`, `should_count`, `nits_count`, `review_summary`） | `[]` | 必須 |
 | `DAT-FIL-007-F04` | レポート返答履歴辞書 | `report_replies` | `object` | — | レポートIDをキーとする返答ステータス・最終返答時刻・コメント要約配列 | `{}` | 任意 |
 | `DAT-FIL-007-F05` | 実行環境隔離監査イベント配列 | `sandbox_events` | `object[]` | 0〜1000 | セッションID、検知種別、健全性ステータス、マスク済み相対証跡ログ、隔離有無 | `[]` | 任意 |
 | `DAT-FIL-007-F06` | 人間判断待ち項目配列 | `human_check_items` | `object[]` | 0〜500 | `id`（`HC-{issue}-{seq}`）, `issue_number`, `pbi_id`, `topic`, `options`, `recommendation`, `impact_if_undecided`, `status`（`pending`/`approved`/`rejected`） | `[]` | 任意 |

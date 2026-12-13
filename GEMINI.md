@@ -107,7 +107,7 @@ flowchart LR
 >   1. Stage A（ブランチ是正 ＋ `docs/backlog/todo/PBI-xxx_*.md` への `## 0. 解説` 4項目・平易記述を含む起票）を完了したら、**起票セッションとは分離された別コンテキストの独立セッション（`docs/templates/tpl_94_independent_review.md` の6観点チェックリスト・根拠表必須・`MUST`/`HUMAN-CHECK`/`SHOULD`/`NITS` 4区分判定）および Docker 内 `autonomous_dev_loop.py review-gate` による補助レビュー**を実施する（`MUST` は格下げ禁止で1件でも無条件 `REJECT`、`HUMAN-CHECK` は4点セット必須、`SHOULD` は今回対応または新規PBI/Issue切り出し必須、`NITS` は任意）。
 >   2. 独立レビュー結果（`HUMAN-CHECK` 4点セットを含む）を**人間レビューの補助情報**として添えた上で人間に PBI レビューを依頼し、**必ずツール実行を停止する**。独立レビューが `PASS` であっても、**人間から明示的な承認指示（「問題ない」「Stage Bへ進め」等）を受領するまで Stage B（フェーズ 1〜6）へ絶対に進まないこと**。
 > - **24H365D自律デーモンモード（`scripts/autonomous_daemon.py` / `run-daemon` 実行時）**:
->   - 作業工程は手動時と完全に同一としつつ、この場合のみ Stage A→Stage B 移行を独立審査エージェント（`ROLE-ARCH` による `evaluate_stage_a_to_b_gate` ＋ `review_ai` 独立AI多観点レビュー併用）が人間の明示的指示なしで判定・進行する（`HUMAN-CHECK` 時は `ESCALATE` 遷移し日報セクション2へ自動計上）。24H365D時の DoD（`npm run build`, `unittest`, `verify_rtm.py`）は現状のまま不変とし、AIの自律作業上限は **PR作成（またはPRドラフト生成）まで**、最終的な `main` マージは必ず人間の判断とする。
+>   - 作業工程は手動時と完全に同一としつつ、この場合のみ Stage A→Stage B 移行を独立審査エージェント（`ROLE-ARCH` による `evaluate_stage_a_to_b_gate` ＋ `review_ai` 独立AI多観点レビュー併用）が人間の明示的指示なしで判定・進行する（`HUMAN-CHECK` 時は `ESCALATE` 遷移し日報セクション2へ自動計上）。さらに Stage B（DoD 検証後）も独立審査エージェント（`stage_b_reviewer_role`、既定 `ROLE-QA`。`ROLE-ARCH` とは別ロール設定）による `stage_b_review`（7観点・4区分）を必須実行し、`PASS` 後にのみ `done/` 移動および PR ドラフト生成へ進む（`MUST` 時は `max_stage_b_review_retry`=2回まで差し戻し・超過時 `STAGE_B_REVIEW_REJECTED_SKIPPED` 隔離、`HUMAN-CHECK` 時は `STAGE_B_REVIEW_ESCALATED` として日報計上、`SHOULD` は今回修正または切り出し明記）。24H365D時の DoD（`npm run build`, `unittest`, `verify_rtm.py`）は現状のまま不変とし、AIの自律作業上限は **PR作成（またはPRドラフト生成）まで**、最終的な `main` マージは必ず人間の判断とする。
 >
 > **生成AI運用時の7区分コミットタイミング・メッセージ規格 (`.githooks/commit-msg`)**:
 > - **タイミング**: Stage A→B ゲート到達時（`[A-Plan]`）および Stage B 各フェーズ完了時（`[B1-Req]`, `[B2-Arch]`, `[B3-Detail]`, `[B4-Impl]`, `[B5-Test]`, `[B6-RTM]`）に、1フェーズにつき1コミットを実行する。Stage A レビュー指摘の反映時は `git commit --amend` を行わず追加の `[A-Plan]docs: ...` コミットを作成する。
@@ -150,7 +150,7 @@ flowchart LR
 | **1. 要件定義(差分)** | `ipa-requirements-analyst` | PBIに基づく業務/機能要件（`REQ-FNC-*`）・AC差分追記、IPA非機能要求グレード6大項目定義 | `tpl_01_requirements_specification.md` | `docs/01_requirements/` |
 | **2. 方式設計(差分)** | `ipa-system-architect` | システム構成（Mermaid）、基盤環境、外部I/F差分更新、エラーコード空間閉鎖、方式審査 | `tpl_01_system_architecture_design.md` | `docs/02_basic_design/` |
 | **3. 詳細設計(差分)** | `ipa-detail-designer` | ER図・データモデル、モジュール分割（`MOD-*`）、内部I/F・処理論理の差分更新、規約準拠実装 | `tpl_01_software_structure_design.md` | `docs/03_detail_design/` |
-| **4. 品質保証・テスト** | `ipa-qa-engineer` | PBI受入基準（AC）に基づく単体/結合/総合テスト仕様（`TEST-*`）差分策定、Stage B 7観点レビュー（4区分判定）、数値サマリー記録 | `tpl_01_test_specification.md`, `tpl_94_independent_review.md` | `docs/04_test/` |
+| **4. 品質保証・テスト** | `ipa-qa-engineer` | PBI受入基準（AC）に基づく単体/結合/総合テスト仕様（`TEST-*`）差分策定、`[B6-RTM]` 後・`done/` 移動前の独立セッション Stage B 7観点レビュー（既定 `ROLE-QA`、4区分判定）、数値サマリー記録 | `tpl_01_test_specification.md`, `tpl_94_independent_review.md` | `docs/04_test/` |
 | **5. 追跡性検証** | `ipa-traceability-validator` | `PBI` ↔ `REQ` ↔ `MOD` ↔ `TEST` の双方向RTM更新・`verify_rtm.py` による機械的整合性検証 | `tpl_01_traceability_matrix.md` | `docs/05_traceability/` |
 | **プレゼン生成** | `marp-slides` | 設計図書・要件定義・レビュー報告書のMBB標準Marpスライド自動生成・PDF/PPTX出力 | `templates/スライド*_テンプレ.md` | `slides/` |
 
@@ -183,8 +183,8 @@ Antigravity 2.0 はタスクごとに独立した Git Worktree を作成して�
    - Stage A→B ゲート到達時（`[A-Plan]`）および Stage B 各フェーズ完了時（`[B1-Req]`〜`[B6-RTM]`）に、`[{タイミング記号}]{性質記号}: {コミット概要日本語}` 形式（変更なし時は `chore: N/A {理由}` の `--allow-empty` 空コミット）で各1コミットを作成する。
    - コミットはエージェント側のホスト環境（Worktree）から行い、コンテナ内と二重にコミットを作らない。
 
-2. **Worktree ブランチ排他ロックの即座解放 (最重要)**:
-   - Git の仕様により「1つのブランチは同時に2つ以上の Worktree でチェックアウトできない」ため、Stage A 停止中は Worktree をデタッチせず維持し、Stage B 最終フェーズ（`[B6-RTM]`）のコミット完了後、**必ず自身の Worktree の HEAD をデタッチ（`git checkout --detach`）すること**。
+2. **Stage B 最終独立レビューと Worktree ブランチ排他ロックの解放 (最重要)**:
+   - Git の仕様により「1つのブランチは同時に2つ以上の Worktree でチェックアウトできない」ため、Stage A 停止中は Worktree をデタッチせず維持する。Stage B では `[B6-RTM]` コミット完了後・`done/` 移動および `detach` 直前に、実装セッションと分離した独立セッション（`invoke_subagent` / 既定 `ROLE-QA`、Stage A→B の `ROLE-ARCH` とは別ロール設定）で `tpl_94_independent_review.md` の Stage B 7観点・4区分レビューを必須実施し、`MUST` ≥1件なら完了拒否し追加コミットで是正・再審査（最大 `max_stage_b_review_retry`=2回）、`HUMAN-CHECK` は完了報告明示、`SHOULD` は今回修正または切り出し明記、`PASS` 後に初めて PBI を `docs/backlog/done/` へ移動し確定コミット後に **必ず自身の Worktree の HEAD をデタッチ（`git checkout --detach`）すること**。
    - これにより、ユーザーが Antigravity IDE（メインリポジトリ / DevContainer）側で即座に作業ブランチ（`git checkout <branch>`）をチェックアウトして成果物を確認・検証できるようになる。
    - デタッチ後もコミットやブランチ実体は完全に保持され、一切のデータ損失は発生しない。
 

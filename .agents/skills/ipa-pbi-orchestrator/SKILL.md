@@ -73,7 +73,10 @@ flowchart LR
         S2 --> S3["Phase 3: 詳細設計差分<br>[B3-Detail] コミット"]
         S3 --> S4["Phase 4: 実装 & Build<br>[B4-Impl] コミット"]
         S4 --> S5["Phase 5: テスト作成・実行<br>[B5-Test] コミット"]
-        S5 --> S6["Phase 6: RTM・done移動<br>[B6-RTM] コミット & detach"]
+        S5 --> S6["Phase 6: RTM更新<br>[B6-RTM] コミット"]
+        S6 --> R1["Stage B 最終独立レビュー<br>(別セッション ROLE-QA 7観点・4区分)"]
+        R1 -->|PASS| D1["done/ 移動 & 確定コミット<br>git checkout --detach"]
+        R1 -->|MUST ≥1| S4
     end
 ```
 
@@ -95,7 +98,7 @@ flowchart LR
 
 ### Stage B: 承認後の一気通貫オーケストレーション実行フェーズ
 - **手動開発モード**: ユーザーから「問題ない。設計・実装・テストまで完了させよ」等の**明示的な承認指示を受領した場合のみ**、Stage A の成果物を `[A-Plan]` コミット（`[A-Plan]docs: ...`）として確定した上で、次節（第4章）の **Phase 1〜Phase 6** を順序通りに実行し、各フェーズ完了ごとに1コミットを作成する。
-- **24H365D自律デーモンモード**: 独立審査エージェント（`ROLE-ARCH`）が `PASS` と判定した場合のみ、`[A-Plan]` コミット後に `stage_b` ワーカーを起動して第4章を実行する。
+- **24H365D自律デーモンモード**: 独立審査エージェント（`ROLE-ARCH`）が `PASS` と判定した場合のみ、`[A-Plan]` コミット後に `stage_b` ワーカーを起動して第4章を実行し、DoD（Step 7）合格後に Stage B 最終審査ロール（`stage_b_reviewer_role`、既定 `ROLE-QA`）の独立セッション `stage_b_review` で7観点・4区分審査を実施し、`PASS` 後にのみ `done/` 移動および PR ドラフト生成へ進む（`REJECT` は `max_stage_b_review_retry` = 2回まで `review_feedback` 引継で再実装・上限超過時は `STAGE_B_REVIEW_REJECTED_SKIPPED` 隔離、`HUMAN-CHECK` は `STAGE_B_REVIEW_ESCALATED` として `human_check_items` 登録・日報セクション2計上）。
 
 ---
 
@@ -140,14 +143,19 @@ flowchart LR
 3. テスト成績書（`docs/04_test/02_test_report.md`）の数値サマリー表（計画/実測/合格件数/消化率100%）を最新の実測値に更新する。
 4. 追加・更新した `TEST-*` IDをPBIファイルのFrontmatter（`related_test_ids`）および「5. 実行ログ・トレーサビリティ記録」に記録し、PBI内の全 `[ ] AC-*` チェックボックスを `[x]` に更新した上で `[B5-Test]` コミットを作成する。
 
-### Phase 6 (`[B6-RTM]`): RTM更新と完了 (`ipa-traceability-validator` 基準)
+### Phase 6 (`[B6-RTM]`): RTM更新と Stage B 最終独立レビュー (`ipa-traceability-validator` / `ipa-qa-engineer` 連携)
 1. 要件追跡マトリクス（`docs/05_traceability/01_traceability_matrix.md`）の該当行に `PBI_ID`（`PBI-xxx`）、`REQ-*`, `MOD-*`, `TEST-*` の対応を追記・更新する。
-2. PBIファイルのFrontmatterの `status` を `"done"` に変更し、ファイルを `docs/backlog/in_progress/` から `docs/backlog/done/` へ移動する。
-3. Dockerコンテナ内で自動検証スクリプト `verify_rtm.py` を実行し、`PBI-xxx` ↔ `REQ-xxx` ↔ `MOD-xxx` ↔ `TEST-xxx` の双方向追跡性が完全に取れていること（断絶 **0件**、Exit Code `0`）を確認する：
+2. この時点の PBI はまだ `docs/backlog/in_progress/`（`status: "testing"`、全AC `[x]`）のまま維持し、`done/` への移動は次手順の最終独立レビュー `PASS` 後まで後置する。
+3. Dockerコンテナ内で自動検証スクリプト `verify_rtm.py` を実行し、`PBI-xxx` ↔ `REQ-xxx` ↔ `MOD-xxx` ↔ `TEST-xxx` の双方向追跡性が完全に取れていること（断絶 **0件**、Exit Code `0`）を確認した上で、`[B6-RTM]` コミットを作成する：
    ```bash
    docker compose run --rm app python3 .agents/skills/ipa-traceability-validator/scripts/verify_rtm.py
    ```
-4. `[B6-RTM]` コミット作成前に `docs/templates/tpl_94_independent_review.md` の Stage B 最終レビュー7観点（確認根拠表必須・`SHOULD` の「今回対応」または「バックログ切り出し」完了、`MUST` 0件）を `ipa-qa-engineer` と連携して確認し、`[B6-RTM]` コミット後に `git checkout --detach` で Worktree をデタッチし、`.agents/rules/ipa-process-gate.md` 第6章の「工程ゲート判定フォーマット」に従って完了レポートをユーザーへ出力する。
+4. **Stage B 最終独立レビューゲート（`[B6-RTM]` 完了後・`done/` 移動および `detach` 直前）**:
+   実装セッションからコンテキストを分離した独立セッション（手動時は `invoke_subagent`、24H365D時は新規ステートレスCLIワーカー `stage_b_review`）を Stage B 最終審査ロール（既定 `ROLE-QA`。Stage A→B の `ROLE-ARCH` とは別ロール設定）として必須起動し、`docs/templates/tpl_94_independent_review.md` の Stage B 最終レビュー7観点・4区分基準（確認根拠表必須・一言通過禁止）で審査する（審査手順・共通解析契約は Stage A→B と共通化し、観点数・ロールのみを分離）：
+   - **`MUST` ≥1件時**: 完了を拒否（`REJECT`）し、`git commit --amend` を使わず追加の是正コミット（`[B4-Impl]`/`[B5-Test]`/`[B6-RTM]`）と DoD・`verify_rtm.py` 再実行の上で独立セッションによる再審査へ差し戻す（再審査上限 `max_stage_b_review_retry` = 2回。超過時は未解決 `MUST` を完了報告へ明示し人間へ引き渡す／24H365D時は `STAGE_B_REVIEW_REJECTED_SKIPPED` 隔離）。
+   - **`HUMAN-CHECK` 存在時**: 手動開発では完了報告へ4点セット（①論点 ②選択肢 ③AI推奨案と理由 ④未決定時の影響）を明示して人間の判断を仰ぎ（`done/` 移動は保留または指示に従う）、24H365Dでは `STAGE_B_REVIEW_ESCALATED` として `human_check_items` 登録・日報セクション2へ自動計上する。
+   - **`SHOULD` 存在時**: 「今回修正」または「新規PBI（`docs/backlog/todo/`）/ Issue へのバックログ切り出し」を必ず明記し放置を禁止する。
+   - **`PASS` 時**: 初めて PBI の `status` を `"done"` に変更して `docs/backlog/done/` へ移動し、完了確定コミット（`[B6-RTM]docs: ...`）および `verify_rtm.py` Exit Code `0` 確認の後に `git checkout --detach` で Worktree をデタッチし、`.agents/rules/ipa-process-gate.md` 第6章の「工程ゲート判定フォーマット」に従って完了レポートをユーザーへ出力する。
 
 ---
 
@@ -157,7 +165,7 @@ flowchart LR
 - [ ] PBIの `related_req_ids`, `related_mod_ids`, `related_test_ids` に実在するIDが漏れなく記録されているか。
 - [ ] マスター設計書（要件定義・方式設計・詳細設計・テスト仕様・RTM）の差分更新が完了しているか。
 - [ ] 変更したソースコードが「全行直上平易コメント規則」を100%遵守し、Docker内ビルド（`npm run build`）が成功しているか。
-- [ ] Stage A→B（6観点）および Stage B 最終レビュー（7観点）が `docs/templates/tpl_94_independent_review.md` の4区分基準（`MUST`/`HUMAN-CHECK`/`SHOULD`/`NITS`）および確認根拠表に従って完了しているか（`MUST` 0件、`SHOULD` 放置 0件）。
-- [ ] `verify_rtm.py` が `PBI_ID` を含むトレーサビリティ検査で `PASS (Exit Code 0)` となり、PBIファイルが `docs/backlog/done/` へ移動されているか。
+- [ ] `[B6-RTM]` 後の Stage A→B（6観点）および Stage B 最終独立セッションレビュー（7観点・既定 `ROLE-QA`）が `docs/templates/tpl_94_independent_review.md` の4区分基準および確認根拠表に従って完了し、`MUST` 0件・`SHOULD` 放置 0件、`HUMAN-CHECK` の完了報告明示／日報計上、`PASS` 後の `docs/backlog/done/` 移動が完了しているか。
+- [ ] `verify_rtm.py` が `PBI_ID` を含むトレーサビリティ検査で `PASS (Exit Code 0)` となっているか。
 
 > **設計図書の記述規約**: 設計図書の記述は `docs/00_project_charter/03_documentation_standard.md`（`DOC-GOV-003`）と `docs/00_project_charter/04_id_numbering_rules.md`（`DOC-GOV-004`）に従い、図書別の章構造は `docs/templates/tpl_*.md` を正本とする。規約適合は `verify_doc_syntax.py`（`verify_rtm.py` から呼び出し）で機械検査する。

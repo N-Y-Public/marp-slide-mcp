@@ -2,9 +2,9 @@
 id: DOC-DD-006
 title: データ構造仕様書
 doc_type: detail_design
-version: 1.13.0
+version: 1.15.0
 status: Approved
-date: 2026-12-10
+date: 2026-12-13
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -42,6 +42,8 @@ tags:
 | 1.11.0 | 2026-12-08 | PBI-046 | 生データ統合スナップショット構造体（`DAT-TYP-020`）および7軸真実性クロスチェック項目構造体（`DAT-TYP-021`）を追加（Approved） |
 | 1.12.0 | 2026-12-09 | PBI-049 | 監視GUIサーバー設定構造体へ完了レーン最大表示件数 `DAT-TYP-016-F08`（`done_lane_max_items`）を追加（Approved） |
 | 1.13.0 | 2026-12-10 | PBI-051 | `DAT-TYP-011` へ `DAT-TYP-011-F08`（`human_check_items`）を追加し、独立AIレビュー解析結果構造体 `DAT-TYP-022 IndependentReviewResult` を追加（Approved） |
+| 1.14.0 | 2026-12-13 | PBI-052 | `DAT-TYP-022-F02` を審査工程別の観点数（6または7）へ拡張し、保留状態名 `STAGE_B_REVIEW_ESCALATED` / `STAGE_B_REVIEW_REJECTED_SKIPPED` を `DAT-TYP-011` へ追記（Approved） |
+| 1.15.0 | 2026-12-13 | PBI-052 | GUIスナップショット `DAT-TYP-012`（`F03`, `F09`）へ保留 `HUMAN-CHECK` 集約を追加し、工程カード `DAT-TYP-013`（`F07`, `F14`〜`F16`）へ `stage_b_review` および最終レビュー状態・サマリーを追加（Approved） |
 
 # 2 データ構造
 
@@ -224,7 +226,7 @@ tags:
 | フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `DAT-TYP-011-F01` | 完了済みIssue配列 | `completed_issues` | `number[]` | 0〜1000 | 正の整数の配列 | `[]` | 必須 |
-| `DAT-TYP-011-F02` | 保留Issue配列 | `escalated_issues` | `number[]` | 0〜1000 | 正の整数の配列 | `[]` | 必須 |
+| `DAT-TYP-011-F02` | 保留Issue配列 | `escalated_issues` | `number[]` | 0〜1000 | 正の整数の配列（保留理由の状態名として `STAGE_B_REVIEW_ESCALATED` / `STAGE_B_REVIEW_REJECTED_SKIPPED` を Stage B 最終審査で使用する） | `[]` | 必須 |
 | `DAT-TYP-011-F03` | 発行済みレポート識別子配列 | `emitted_reports` | `string[]` | 0〜5000 | `YYYY-MM-DD_{slot}` または `YYYY-Wnn_weekly` | `[]` | 必須 |
 | `DAT-TYP-011-F04` | 優先Issue順序配列 | `priority_order` | `number[]` | 0〜100 | 正の整数の配列 | `[]` | 任意 |
 | `DAT-TYP-011-F05` | 生成PRドラフト配列 | `generated_prs` | `string[]` | 0〜1000 | 相対ファイルパスの配列 | `[]` | 任意 |
@@ -245,12 +247,13 @@ tags:
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `DAT-TYP-012-F01` | 選択中リポジトリ識別子 | `selected_repo_id` | `string` | 1〜100 | `'ALL'` または `'owner/repo'` | `'ALL'` | 必須 |
 | `DAT-TYP-012-F02` | デーモン稼働状態 | `daemon_status` | `object` | — | 稼働中フラグ、現在サイクル番号、ポーリング間隔秒数、JST最終更新時刻 | なし | 必須 |
-| `DAT-TYP-012-F03` | 集計KPIサマリー | `kpi_summary` | `object` | — | 残存Open Issue数、稼働中ワーカー数、Open PR数、確認待ち件数、境界異常件数 | なし | 必須 |
+| `DAT-TYP-012-F03` | 集計KPIサマリー | `kpi_summary` | `object` | — | 残存Open Issue数、稼働中ワーカー数、Open PR数、確認待ち件数（未返答レポート＋保留`HUMAN-CHECK`）、境界異常件数 | なし | 必須 |
 | `DAT-TYP-012-F04` | 登録リポジトリ要約配列 | `repositories` | `object[]` | 1〜50 | リポジトリID、有効フラグ、並行上限、現在進行数、環境健全性 | なし | 必須 |
 | `DAT-TYP-012-F05` | Issue工程カード配列 | `issue_cards` | `IssuePipelineCard[]` | 0〜500 | `DAT-TYP-013` 形式のIssueカード配列 | `[]` | 必須 |
 | `DAT-TYP-012-F06` | 環境健全性サマリー | `sandbox_summary` | `object` | — | 正常件数、注意件数、`ESCAPE_DETECTED` 検知件数、および後方互換 `quarantined_count`（隔離済み件数） | なし | 必須 |
 | `DAT-TYP-012-F07` | 総合信号レベル | `global_signal_level` | `string` | 9〜15 | `'ALL_CLEAR' \| 'ACTION_REQUIRED' \| 'ESCAPE_ALERT'`（トップ信号帯3段階ステータス） | `'ALL_CLEAR'` | 必須 |
 | `DAT-TYP-012-F08` | 要対応レポートインボックス配列 | `pending_reports_inbox` | `object[]` | 0〜20 | 未返答の日報・週報および要判断エスカレーション要約配列（`report_id`, `slot_label`, `escalation_count`, `reply_status`） | `[]` | 必須 |
+| `DAT-TYP-012-F09` | 保留HUMAN-CHECK一覧 | `pending_human_checks` | `object[]` | 0〜50 | `status=="pending"` の `HUMAN-CHECK` 要約配列（`id`, `issue_number`, `pbi_id`, `topic`, `reviewer_role`, `created_at_jst`） | `[]` | 任意 |
 
 ## 2.13 DAT-TYP-013 IssuePipelineCard
 | 項目 | 内容 |
@@ -269,13 +272,16 @@ tags:
 | `DAT-TYP-013-F04` | ラベル配列 | `labels` | `string[]` | 0〜20 | GitHubラベル文字列配列 | `[]` | 必須 |
 | `DAT-TYP-013-F05` | 関連PR番号 | `pr_number` | `number` | 1〜8 | 1以上の整数または `null` | `null` | 任意 |
 | `DAT-TYP-013-F06` | 関連PR状態 | `pr_state` | `string` | 0〜20 | `'draft' \| 'open' \| 'merged' \| 'closed' \| 'none'` | `'none'` | 必須 |
-| `DAT-TYP-013-F07` | 現在工程 | `current_stage` | `string` | 4〜20 | `'open_queue' \| 'stage_a' \| 'review_gate' \| 'stage_b' \| 'dod_pr' \| 'escalated' \| 'completed'` | `'open_queue'` | 必須 |
+| `DAT-TYP-013-F07` | 現在工程 | `current_stage` | `string` | 3〜20 | `'open_queue' \| 'stage_a' \| 'review_gate' \| 'stage_b' \| 'dod' \| 'stage_b_review' \| 'dod_pr' \| 'escalated' \| 'completed'` | `'open_queue'` | 必須 |
 | `DAT-TYP-013-F08` | 工程ステータス | `stage_status` | `string` | 2〜20 | `'waiting' \| 'running' \| 'reviewing' \| 'passed' \| 'escalated' \| 'failed'` | `'waiting'` | 必須 |
 | `DAT-TYP-013-F09` | 担当エージェントロール | `agent_role` | `string` | 0〜30 | `'ROLE-PM' \| 'ROLE-ARCH' \| 'ROLE-DEV' \| 'ROLE-QA' \| ''` | `''` | 任意 |
 | `DAT-TYP-013-F10` | 使用プロバイダ | `agent_provider` | `string` | 0〜40 | `'antigravity' \| 'claude-code' \| 'github-copilot' \| 'local-llm' \| 'custom' \| ''` | `''` | 任意 |
 | `DAT-TYP-013-F11` | 使用モデル名 | `model_name` | `string` | 0〜80 | モデル識別文字列または表示名（例: `'Gemini 4 Neon'`） | `''` | 任意 |
 | `DAT-TYP-013-F12` | JST開始時刻・経過秒数 | `started_at_jst_and_elapsed` | `object` | — | `started_at_jst`（ISO8601 JST文字列）および `elapsed_seconds`（0以上の整数） | なし | 任意 |
 | `DAT-TYP-013-F13` | 使用思考レベル | `thinking_level` | `string` | 0〜16 | `'default' \| 'low' \| 'medium' \| 'high' \| 'xhigh' \| 'max'` | `'default'` | 任意 |
+| `DAT-TYP-013-F14` | Stage B最終レビュー状態 | `stage_b_review_status` | `string` | 0〜40 | `'' \| 'STAGE_B_REVIEW_ESCALATED' \| 'STAGE_B_REVIEW_REJECTED_SKIPPED'` | `''` | 任意 |
+| `DAT-TYP-013-F15` | カード表示用ステータス文字列 | `display_status` | `string` | 0〜30 | `'最終審査中' \| '審査中' \| '実行中' \| '要判断' \| '隔離' \| '保留・隔離' \| 'PR準備済' \| '完了' \| ''` | `''` | 任意 |
+| `DAT-TYP-013-F16` | Stage B最終レビュー要約 | `stage_b_review_summary` | `object \| null` | — | `decision`, `must_count`, `human_check_count`, `should_count`, `nits_count`, `summary`, `outcome_status` を含む要約辞書または `null` | `null` | 任意 |
 
 ## 2.14 DAT-TYP-014 ReportSummaryAndReply
 | 項目 | 内容 |
@@ -454,7 +460,7 @@ tags:
 | フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `DAT-TYP-022-F01` | 総合ゲート判定 | `decision` | `string` | 4〜8 | `'PASS' \| 'REJECT' \| 'ESCALATE'` | なし | 必須 |
-| `DAT-TYP-022-F02` | 多観点チェックリスト配列 | `checklist` | `object[]` | 6 | 観点 `1..6` の `{ perspective_id, perspective_name, evidence, judgment }` 配列 | `[]` | 必須 |
+| `DAT-TYP-022-F02` | 多観点チェックリスト配列 | `checklist` | `object[]` | 6〜7 | `stage_a_to_b` は観点 `1..6`、`stage_b_final` は観点 `1..7` の `{ perspective_id, perspective_name, evidence, judgment }` 配列 | `[]` | 必須 |
 | `DAT-TYP-022-F03` | ブロッカー指摘配列 | `must_items` | `object[]` | 0〜50 | `MUST` 指摘オブジェクト配列 | `[]` | 必須 |
 | `DAT-TYP-022-F04` | 人間確認事項配列 | `human_check_items` | `object[]` | 0〜50 | 4点セット（`topic`, `options`, `recommendation`, `impact_if_undecided`）保持配列 | `[]` | 必須 |
 | `DAT-TYP-022-F05` | 推奨改善指摘配列 | `should_items` | `object[]` | 0〜50 | `SHOULD` 指摘（`action` 必須）配列 | `[]` | 必須 |

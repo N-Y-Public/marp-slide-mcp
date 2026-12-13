@@ -2,9 +2,9 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.27.0
+version: 1.29.0
 status: Approved
-date: 2026-12-10
+date: 2026-12-13
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -59,6 +59,8 @@ tags:
 | 1.25.0 | 2026-12-09 | PBI-049 | `PRG-AUT-004` へ `FN-AUT-143`（`fetchClosedIssuesFromGithub`）・`FN-AUT-144`（`fetchClosedPullsFromGithub`）を追加し、`FN-AUT-008`・`FN-AUT-010`・`FN-AUT-042`・`FN-AUT-054`・`PRG-AUT-006`（`FN-AUT-072`）の完了レーンGitHub基準統一および完了表記優先仕様を更新（Approved） |
 | 1.26.0 | 2026-12-09 | PBI-050 | `PRG-DOC-001` へ `FN-DOC-020`、`PRG-AUT-001` へ `FN-AUT-145`・`FN-AUT-146`、`PRG-AUT-003` へ `FN-AUT-147` を追加し、`FN-DOC-012`/`018`・`FN-AUT-002`/`004`/`015`/`023`/`037`/`038` の5種文書平易「解説」章対応を更新（Approved） |
 | 1.27.0 | 2026-12-10 | PBI-051 | `PRG-AUT-001` へ `FN-AUT-148`（`parseIndependentReviewOutput`）を追加し、`PRG-SKL-001`・`PRG-AUT-002`（`FN-AUT-004`）・`PRG-AUT-003`（`FN-AUT-005`〜`007`, `FN-AUT-022`〜`024`）の独立レビュー4区分判定・`review_ai` 併用・`human_check_items` 日報計上仕様を更新（Approved） |
+| 1.28.0 | 2026-12-13 | PBI-052 | `PRG-AUT-001` へ `FN-AUT-149`〜`FN-AUT-151`、`PRG-AUT-003` へ `FN-AUT-152` を追加し、`FN-AUT-006`/`007`/`023`/`024`/`105`/`148` へ Stage B 最終独立レビュー・`done/` 移動後置・審査ロール分離を反映（Approved） |
+| 1.29.0 | 2026-12-13 | PBI-052 | `PRG-AUT-004`（`FN-AUT-008`/`047`）および `PRG-AUT-006`（`FN-AUT-069`/`072`）へ Stage B 最終独立レビュー状態表示・保留 `HUMAN-CHECK` 集約を追加し、`FN-AUT-006` の `AUTONOMOUS_REVIEW_FEEDBACK` 環境変数引き渡しを明確化（Approved） |
 
 # 2 プログラム
 
@@ -2474,6 +2476,7 @@ tags:
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `FN-AUT-148-IN01` | raw_textパラメータ | 独立AIレビュアー出力テキスト | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-AUT-148-IN02` | review_phaseパラメータ | 審査工程（既定 `stage_a_to_b`＝観点 `1..6`、`stage_b_final`＝観点 `1..7`） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.7.9.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
@@ -2482,13 +2485,97 @@ tags:
 
 #### 2.7.9.3 処理論理
 1. `raw_text` から ```json ... ``` コードブロック（複数時は最後または有効なJSONオブジェクト）または生JSONオブジェクトを抽出してパースする。空文字またはJSON解析不能時は `decision="REJECT"` と `[ERR-VAL-008]` 違反を返す。
-2. `checklist` が Stage A→B の6観点（`perspective_id` `1`〜`6`）をすべて網羅しているか検証し、各観点の `evidence` が空または定型句のみ（`問題なし`, `異常なし`, `OK`, `LGTM`, `確認済み`, `-`, `N/A`）で具体的なファイルパス・箇所参照・記述を欠く場合は一言通過禁止違反（`[ERR-VAL-008]`）を記録する。
+2. `checklist` が審査工程の必須観点（`stage_a_to_b` は `perspective_id` `1`〜`6`、`stage_b_final` は `1`〜`7`）をすべて網羅しているか検証し、各観点の `evidence` が空または定型句のみ（`問題なし`, `異常なし`, `OK`, `LGTM`, `確認済み`, `-`, `N/A`）で具体的なファイルパス・箇所参照・記述を欠く場合は一言通過禁止違反（`[ERR-VAL-008]`）を記録する。
 3. `must_items`、`human_check_items`（各要素に `topic`, `options`, `recommendation`, `impact_if_undecided` の4点セット必須）、`should_items`、`nits_items` を検証し、違反または `must_items` 1件以上の場合は `decision="REJECT"`、違反0件・`must_items` 0件で `human_check_items` 1件以上の場合は `decision="ESCALATE"`、すべてクリア時は `decision="PASS"` を [[02_internal_interface_specification#2.225 INT-AUT-148 parseIndependentReviewOutput|INT-AUT-148]] に沿って返却する。
 
 #### 2.7.9.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
-| JSON解析不能・6観点欠落・定型句のみ一言通過・4点セット欠落時 | `ERR-VAL-008` | フェイルクローズとして `decision="REJECT"` と `[ERR-VAL-008]` 違反リストを返却する |
+| JSON解析不能・必須観点（6または7）欠落・定型句のみ一言通過・4点セット欠落時 | `ERR-VAL-008` | フェイルクローズとして `decision="REJECT"` と `[ERR-VAL-008]` 違反リストを返却する |
+### 2.7.10 FN-AUT-149 registerHumanCheckItems
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.7 PRG-AUT-001 自律開発オーケストレーター|PRG-AUT-001]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.7.10.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-149-IN01` | curr_state / parsed_review / issue_number / pbi_id | 状態辞書・解析済みレビュー結果・対象Issue番号・PBI識別子 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.7.10.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-149-OUT01` | エスカレーション要約配列 | 登録（または既登録）した `HC-{issue}-{seq}: {論点}` 文字列配列 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.7.10.3 処理論理
+1. `curr_state["human_check_items"]` から既存管理ID集合を取得する。
+2. `parsed_review["human_check_items"]` を1件ずつ走査し、`id` が `HC-` 接頭辞でない場合は `HC-{issue_number}-{seq:02d}` を採番する。
+3. 既存IDと重複しない場合のみ `topic`, `options`（配列化）, `recommendation`, `impact_if_undecided`, `status: "pending"` を持つレコードを追記し、要約文 `{管理ID}: {論点}` を返却配列へ追加する。Stage A→B と Stage B 最終の双方から共通利用する。
+
+#### 2.7.10.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| `human_check_items` 要素が辞書でない場合 | なし | 当該要素をスキップして処理を継続する |
+
+### 2.7.11 FN-AUT-150 evaluateIndependentReviewResult
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.7 PRG-AUT-001 自律開発オーケストレーター|PRG-AUT-001]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.7.11.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-150-IN01` | review_res / review_phase | ワーカー実行結果辞書と審査工程識別子 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-AUT-150-IN02` | curr_state / issue_number / pbi_id / drafter_role / reviewer_role | 状態辞書・対象・起票（実装）ロール・審査ロール | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.7.11.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-150-OUT01` | ゲート判定辞書 | `pbi_id`, `drafter_agent_id`, `reviewer_agent_id`, `decision`, `violations`, `escalations`, `independent_review` | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.7.11.3 処理論理
+1. `review_res["returncode"]` が非ゼロの場合は `[ERR-VAL-008]` 違反を持つ `decision="REJECT"` を返す（CLI未導入 `cli_missing`/`127` の隔離は呼び出し元が先に判定する）。
+2. ゼロ終了の場合は `parseIndependentReviewOutput`（`FN-AUT-148`）へ `review_phase` を渡して解析する。
+3. 解析結果が `REJECT` の場合は違反と `must_items` を `[MUST] ...` 形式へ結合した `violations` を持つ `REJECT` 辞書を返す。
+4. `ESCALATE` の場合は `registerHumanCheckItems`（`FN-AUT-149`）で `human_check_items` を登録し、`escalations` を持つ `ESCALATE` 辞書を返す。
+5. `PASS` の場合は解析結果を `independent_review` として添付した `PASS` 辞書を返す。Stage A→B（`review_ai`）と Stage B 最終（`stage_b_review`）で共通利用する。
+
+#### 2.7.11.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 非ゼロ終了・解析不能・必須観点欠落・一言通過・4点セット欠落時 | `ERR-VAL-008` | `decision="REJECT"` とし違反リストを返却する |
+
+### 2.7.12 FN-AUT-151 buildIndependentReviewPrompt
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.7 PRG-AUT-001 自律開発オーケストレーター|PRG-AUT-001]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.7.12.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-151-IN01` | review_phase | 審査工程識別子（`stage_a_to_b` / `stage_b_final`） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.7.12.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-151-OUT01` | プロンプト文字列 | 独立審査ロール指示文（`{reviewer_role}`・`{pbi_path}`・`{issue_number}`・`{pbi_id}` のみを含む） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.7.12.3 処理論理
+1. `stage_a_to_b` の場合は `tpl_94_independent_review.md` の Stage A→B 6観点チェックリストと4区分基準で精査し JSON ブロックのみを出力する指示文を返す（PBI-051 の `review_ai` 文言と同一）。
+2. `stage_b_final` の場合は Stage B 最終7観点チェックリスト・4区分基準で精査し、`review_phase` が `stage_b_final` の JSON ブロックのみを出力する指示文を返す。
+3. いずれも外部由来の `{issue_title}` を含めない（Q-09）。4プロバイダの `review_ai` / `stage_b_review` テンプレートはこの関数を共通利用して生成する。
+
+#### 2.7.12.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 未知の `review_phase` 指定時 | `ERR-VAL-006` | `ValueError` を送出する |
+
 ## 2.8 PRG-AUT-002 日報・週報テンプレート生成ツール
 | 項目 | 内容 |
 | :--- | :--- |
@@ -2679,7 +2766,7 @@ tags:
 #### 2.9.2.1 入力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `FN-AUT-006-IN01` | 工程・ワーカー実行設定 | 実行対象工程（`stage_a` / `review_gate` / `review_ai` / `stage_b`）、対象Issue情報、エージェントロールID、および任意 `drafter_role` | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+| `FN-AUT-006-IN01` | 工程・ワーカー実行設定 | 実行対象工程（`stage_a` / `review_gate` / `review_ai` / `stage_b` / `stage_b_review`）、対象Issue情報、エージェントロールID、および任意 `drafter_role` | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
 
 #### 2.9.2.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
@@ -2687,11 +2774,11 @@ tags:
 | `FN-AUT-006-OUT01` | ワーカー実行結果 | 独立ワーカーセッションの終了コード、生成PBIパス、および標準出力ログ | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
 
 #### 2.9.2.3 処理論理
-1. カスタムワーカーランナー（`worker_runner`）が注入されていない場合、選択されたCLIエージェントプロバイダ（`antigravity`, `claude-code`, `github-copilot`, `local-llm`, `custom`）または `worker_commands` から対象工程（`stage_a` 起票、`review_gate` 静的審査、`review_ai` 独立AI多観点レビュー、`stage_b` 実装）のコマンドテンプレートを解決する。
+1. カスタムワーカーランナー（`worker_runner`）が注入されていない場合、選択されたCLIエージェントプロバイダ（`antigravity`, `claude-code`, `github-copilot`, `local-llm`, `custom`）または `worker_commands` から対象工程（`stage_a` 起票、`review_gate` 静的審査、`review_ai` 独立AI多観点レビュー、`stage_b` 実装、`stage_b_review` Stage B 最終独立レビュー）のコマンドテンプレートを解決する。
 2. コマンドテンプレート内の `{cli_bin}` プレースホルダまたは先頭コマンドに対して `resolve_agent_cli_executable` を実行し、環境変数オーバーライド、システム `PATH`、またはOS別の標準インストール先から実行ファイルパスを検証・解決する。
 3. 本番実行モード（`allow_builtin_fallback=False` が既定値）において、コマンドテンプレートが未設定または対象CLIバイナリがホスト上に存在しない場合は、空の成功（`returncode: 0`）や内蔵スタブPBI生成へフォールバックせず、終了コード `127` とCLI導入案内メッセージを返却する。
-4. CLIバイナリが存在する場合は `buildWorkerCliModelArgs`（`FN-AUT-120`）で展開前モデル・思考レベル検証（`ERR-VAL-006`）および `{model_args}`・`{thinking_args}`・`{local_model_name}`・`{model_name}`・`{thinking_level}` 生成を行い、`{cli_bin}`, `{issue_number}`, `{pbi_id}`, `{pbi_path}`, `{agent_role}`, `{drafter_role}`（`drafter_role` 指定時はそれを優先展開）, `{reviewer_role}`（Q-09保護のため `review_ai` テンプレートには外部由来 `{issue_title}` を埋め込まず、リトライ時のみ `issue_info["review_feedback"]` を安全展開）とともに展開し、`AUTONOMOUS_MODEL_NAME`・`AUTONOMOUS_THINKING_LEVEL` 環境変数を付与して新規サブプロセスを独立セッションとして起動・待機する。Windows環境での文字コード不一致障害（`UnicodeDecodeError` / CP932）を排除するため、サブプロセス呼び出し時はバイト列で取得して安全にUTF-8/システムロケールデコードする。冪等レジューム判定および `stage_a` 完了後のPBI探索では `require_explicit_match=True` で対象Issueとの厳密一致を強制し、冪等レジューム時は返却辞書に `"resumed": True` を設定する。
-5. オフライン検証・テスト用に `allow_builtin_fallback=True`（`--simulate-workers`）が明示指定された場合のみ、決定論的シミュレーションワーカーを実行し、`stage_name == "review_ai"` 時は6観点具体根拠付き `PASS` 構造化JSONを `stdout` として返却する。
+4. CLIバイナリが存在する場合は `buildWorkerCliModelArgs`（`FN-AUT-120`）で展開前モデル・思考レベル検証（`ERR-VAL-006`）および `{model_args}`・`{thinking_args}`・`{local_model_name}`・`{model_name}`・`{thinking_level}` 生成を行い、`{cli_bin}`, `{issue_number}`, `{pbi_id}`, `{pbi_path}`, `{agent_role}`, `{drafter_role}`（`drafter_role` 指定時はそれを優先展開）, `{reviewer_role}`（Q-09保護のため `review_ai` および `stage_b_review` テンプレートには外部由来 `{issue_title}` を埋め込まず、リトライ時は `issue_info["review_feedback"]` を環境変数 `AUTONOMOUS_REVIEW_FEEDBACK` 経由で安全に引き渡す）とともに展開し、`AUTONOMOUS_MODEL_NAME`・`AUTONOMOUS_THINKING_LEVEL` 環境変数を付与して新規サブプロセスを独立セッションとして起動・待機する。Windows環境での文字コード不一致障害（`UnicodeDecodeError` / CP932）を排除するため、サブプロセス呼び出し時はバイト列で取得して安全にUTF-8/システムロケールデコードする。冪等レジューム判定および `stage_a` 完了後のPBI探索では `require_explicit_match=True` で対象Issueとの厳密一致を強制し、冪等レジューム時は返却辞書に `"resumed": True` を設定する。
+5. オフライン検証・テスト用に `allow_builtin_fallback=True`（`--simulate-workers`）が明示指定された場合のみ、決定論的シミュレーションワーカーを実行し、`stage_name == "review_ai"` 時は6観点、`stage_name == "stage_b_review"` 時は7観点（`review_phase="stage_b_final"`）の具体根拠付き `PASS` 構造化JSONを `stdout` として返却する。
 6. 工程完了後にサブプロセスを終了させてコンテキストを完全に破棄し、実行結果（終了コード・出力パス・標準出力・標準エラー）を返却する。
 
 #### 2.9.2.4 異常系
@@ -2724,7 +2811,9 @@ tags:
 4. `--issues-json` が未指定の場合は GitHub REST API（`/repos/{owner}/{repo}/issues?state=open`）を自動照会して Open Issue 一覧を取得し（Pull Request を除外し本文から依存関係を抽出）、同時並行Issue上限（デフォルト `max_concurrent_issues = 1`）を確認した上で、完了済み（`completed_issues`）およびエスカレーション保留中（`escalated_issues`）を除いた未対応Issueから `select_next_priority_issue`（`FN-AUT-001`）で最優先Issueを1件選定する。
 5. 最優先Issueに対して `allocatePbiIdForIssue`（`FN-AUT-104`）でPBI IDを解決し、工程遷移ごとに `saveDaemonStateCheckpoint`（`FN-AUT-106`）で `daemon_state.json` へチェックポイント保存を行いながら、設定ファイルから解決した `stage_a` ワーカーコマンドテンプレートを渡して `executeStatelessWorkerStage`（`FN-AUT-006`）を起動する。ワーカーが非ゼロ終了した場合（CLI未導入 `127` 含む）または対象Issueへ厳密一致するPBIが生成されなかった場合はゲート審査へ進まず、リトライまたは `STAGE_A_FAILED_SKIPPED` として `escalated_issues` に隔離する。Stage A が正常終了した場合は起票者（`ROLE-PM`）とは異なる独立審査者（`ROLE-ARCH`）で `evaluate_stage_a_to_b_gate`（`FN-AUT-002`）を実行し、静的検査が `PASS` かつ `multi_agent_gate.enable_ai_stage_a_review == True`（かつ任意引数 `ai_review_runner` 指定または `worker_runner is None`）の場合は `executeStatelessWorkerStage(stage_name="review_ai", drafter_role=drafter_role, ...)` で独立AI多観点レビューを実行し、`parseIndependentReviewOutput`（`FN-AUT-148`）で判定する（`cli_missing`/`127` 時は即 `CLI_AGENT_MISSING_SKIPPED` 隔離、非ゼロ終了時は `ERR-VAL-008` `REJECT`）。
 6. 審査結果が `REJECT`（`MUST` 1件以上または `ERR-VAL-008`）の場合は前回の `violations`/`must_items` 要約を `issue_info["review_feedback"]` へ格納して最大リトライ回数（2回）まで Stage A を再実行し、超過時は `escalated_issues` に記録して次Issueへ遷移する。審査結果が `ESCALATE`（`HUMAN-CHECK` 1件以上または未承認 `ASM-NNN`）時は `human_check_items`（`HC-{issue_number}-{seq:02d}`）を状態辞書へ保存し、`active_sessions` と `in_progress_issues` をクリア保存した上で次サイクルで別Issueへ自動遷移する。
-7. 審査結果が `PASS` の場合は、設定ファイルから解決した `stage_b` ワーカーコマンドテンプレートを渡して Stage B ワーカーを新規セッションで起動し、本番モード時は `verifyStageBCompletion`（`FN-AUT-105`）で対象Issue専用完了済みPBIと成果物差分を確認して空完了を遮断した上で、設定ファイルの `dod_commands`（ビルド・テスト・`verify_rtm.py`）および `verify_github_identity_gate` を実行する。
+7. 審査結果が `PASS` の場合は、設定ファイルから解決した `stage_b` ワーカーコマンドテンプレートを渡して Stage B ワーカーを新規セッションで起動し（PBI は `in_progress/` の `status: testing` のまま完了させる）、本番モード時は `verifyStageBCompletion`（`FN-AUT-105`）で対象Issue専用PBI（`in_progress/` または `done/`）と成果物差分を確認して空完了を遮断した上で、設定ファイルの `dod_commands`（ビルド・テスト・`verify_rtm.py`）を実行する。
+7a. DoD 合格後（`verify_github_identity_gate` の前）、`multi_agent_gate.enable_ai_stage_b_review == True`（かつ任意引数 `ai_review_runner` 指定または `worker_runner is None`）の場合は `executeStatelessWorkerStage(stage_name="stage_b_review", agent_role=stage_b_reviewer_role, ...)` で Stage A→B の `reviewer_role` とは別の審査ロール（既定 `ROLE-QA`）による独立レビューを実行し、`evaluateIndependentReviewResult`（`FN-AUT-150`）で判定する。`REJECT` で再実装回数が `max_stage_b_review_retry`（既定2）未満の場合は前回違反を `review_feedback` へ格納して Step 6（Stage B）・`verifyStageBCompletion`・DoD を再実行して再審査し、超過時は `STAGE_B_REVIEW_REJECTED_SKIPPED`、`ESCALATE` 時は `registerHumanCheckItems`（`FN-AUT-149`）登録のうえ `STAGE_B_REVIEW_ESCALATED`、`cli_missing`/`127` 時は `CLI_AGENT_MISSING_SKIPPED` として保留隔離する。審査結果サマリー（判定・`MUST`/`HUMAN-CHECK`/`SHOULD`/`NITS` 件数・要点）は `worker_history` の `stage="stage_b_review"` 要素へ記録する。
+7b. 審査 `PASS`（または無効化時）かつ `verify_github_identity_gate` 合格後に `finalizePbiToDone`（`FN-AUT-152`）で PBI を `done/` へ移動する。
 8. DoD 合格時は `.github/pull_request_template.md` 準拠のPRドラフトを生成して当該Issueを `completed_issues` に記録し、停止せず次の未対応Issueのサイクルへ遷移する。
 9. `state_json_path` 不在時は例外なく空状態辞書から `normalize_daemon_state({})` で初期化し、初回保存時に親ディレクトリを含めて原子的生成する。また `state_json_path` 未指定時の `stop_signal_path` 解決も `daemon.state_file_path` 設定親ディレクトリ基準で行う。
 10. 起動時の状態読込・正規化直後（`while` ループ開始前）に `recoverStaleActiveSessions`（`FN-AUT-142`, `trigger="startup"`）を呼び出し、終了済みPID・不正PIDの孤立セッションと紐づく `in_progress_issues` を自動回収・原子的保存し、テスト注入用の任意引数 `pid_alive_fn` を各サイクルへも伝播する。
@@ -2834,7 +2923,7 @@ tags:
 | `FN-AUT-023-OUT01` | 実行結果 | 返却値（`Dict[str, Dict[str, Any]]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.7.3 処理論理
-1. 入力パラメータ（なし）を受け取り、全組み込み非カスタム4プロバイダ（`antigravity`, `claude-code`, `github-copilot`, `local-llm`）および `custom` プロバイダの定義辞書（`default_model`, `default_thinking_level`, `model_flag_template`, `thinking_level_flag_template`, `models[]` カタログおよび `{model_args}`/`{thinking_args}`/`{local_model_name}` 対応 `worker_commands` 含む）を構築する。各組み込み非カスタムプロバイダの `stage_a` には `docs/backlog/todo/{pbi_id}_*.md` 起票・`related_issue_numbers: [{issue_number}]` 付与・`'> 関連 GitHub Issue:'` 引用ブロック付与・`'## 0. 解説'`（4項目）の平易記述・`[A-Plan]docs: ...` コミット指示を定義し、`review_gate` に加えて `{issue_title}` を含まない `review_ai`（`docs/templates/tpl_94_independent_review.md` 準拠6観点JSON出力指示）を定義し、`stage_b` には `[B1-Req]〜[B6-RTM]` 指示を定義して `scripts/autonomous_config.json` と完全一致させる。
+1. 入力パラメータ（なし）を受け取り、全組み込み非カスタム4プロバイダ（`antigravity`, `claude-code`, `github-copilot`, `local-llm`）および `custom` プロバイダの定義辞書（`default_model`, `default_thinking_level`, `model_flag_template`, `thinking_level_flag_template`, `models[]` カタログおよび `{model_args}`/`{thinking_args}`/`{local_model_name}` 対応 `worker_commands` 含む）を構築する。各組み込み非カスタムプロバイダの `stage_a` には `docs/backlog/todo/{pbi_id}_*.md` 起票・`related_issue_numbers: [{issue_number}]` 付与・`'> 関連 GitHub Issue:'` 引用ブロック付与・`'## 0. 解説'`（4項目）の平易記述・`[A-Plan]docs: ...` コミット指示を定義し、`review_gate` に加えて `{issue_title}` を含まない `review_ai`（`docs/templates/tpl_94_independent_review.md` 準拠6観点JSON出力指示）を定義し、`stage_b_review`（`buildIndependentReviewPrompt("stage_b_final")` から生成、`{issue_title}` 非含有）を定義し、`stage_b` には `[B1-Req]〜[B6-RTM]` 指示（PBI は `in_progress/` の `status: testing` のまま完了）を定義して `scripts/autonomous_config.json` と完全一致させる。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.91 INT-AUT-019 getDefaultAgentProviders|INT-AUT-019]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.9.7.4 異常系
@@ -2860,7 +2949,7 @@ tags:
 | `FN-AUT-024-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.8.3 処理論理
-1. 入力パラメータ（`repo_root`）を受け取り、`scripts/autonomous_config.json` が存在する場合はUTF-8で読み込んでJSONパースした辞書を返却する。ファイル不在時は `get_default_agent_providers()` を用いたフォールバック辞書を構築し、`multi_agent_gate.enable_ai_stage_a_review: True` およびトップレベル `daemon.worker_commands` を空辞書 `{}`（ユーザーカスタム上書き専用）として生成する。
+1. 入力パラメータ（`repo_root`）を受け取り、`scripts/autonomous_config.json` が存在する場合はUTF-8で読み込んでJSONパースした辞書を返却する。ファイル不在時は `get_default_agent_providers()` を用いたフォールバック辞書を構築し、`multi_agent_gate.enable_ai_stage_a_review: True`、`enable_ai_stage_b_review: True`、`max_stage_b_review_retry: 2`、`stage_b_reviewer_role: "ROLE-QA"` およびトップレベル `daemon.worker_commands` を空辞書 `{}`（ユーザーカスタム上書き専用）として生成する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.92 INT-AUT-020 loadAutonomousConfig|INT-AUT-020]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.9.8.4 異常系
@@ -3397,7 +3486,7 @@ tags:
 | `FN-AUT-105-OUT01` | 検証合否結果 | `Tuple[bool, str]` 型 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.27.3 処理論理
-1. `docs/backlog/done/{pbi_id}*.md` から `_pbi_matches_issue(..., require_explicit_match=True)` が `True` となる専用PBIを探索し、`status: "done"` かつ達成済みAC 1件以上・未達成AC 0件を検証する。
+1. `docs/backlog/done/{pbi_id}*.md` および `docs/backlog/in_progress/{pbi_id}*.md` から `_pbi_matches_issue(..., require_explicit_match=True)` が `True` となる専用PBIを探索し、`done/` の場合は `status: "done"`、`in_progress/` の場合は `status: "testing"`（独立レビュー前の最終状態）であり、かつ達成済みAC 1件以上・未達成AC 0件を検証する。
 2. `.git` が存在し正当レジュームでない場合は、現在の `git rev-parse HEAD` および `git status --porcelain` が `git_before` から変化していることを検証し、[[02_internal_interface_specification#2.178 INT-AUT-105 verifyStageBCompletion|INT-AUT-105]] に従う。
 
 #### 2.9.27.4 異常系
@@ -3629,6 +3718,33 @@ tags:
 | :--- | :--- | :--- |
 | 完了コメントドラフト書込失敗時 | `ERR-SYS-001` | 例外送出により呼び出し元へ通知する |
 | 設定パスがリポジトリルート外へ脱出している場合 | `ERR-VAL-006` | `ValueError` を送出してリポジトリ外書き込みを遮断する |
+### 2.9.36 FN-AUT-152 finalizePbiToDone
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.36.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-152-IN01` | repo_root / pbi_id / issue_number | リポジトリルート・対象PBI識別子・Issue番号 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.9.36.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-152-OUT01` | 移動後PBIパス | `done/` 配下へ移動したPBIの `Path`（対象が無い場合は `None`） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.9.36.3 処理論理
+1. `docs/backlog/in_progress/{pbi_id}*.md` から `_pbi_matches_issue(..., require_explicit_match=True)` が真となる対象Issue専用PBIを探索する。存在しない場合（既に `done/` 直行済みを含む）は `None` を返し何も変更しない。
+2. 対象PBIの Frontmatter `status:` を `"done"` へ更新し、同名ファイルが `done/` に無いことを確認して `done/` へ移動する。
+3. 独立レビュー `PASS`（または `enable_ai_stage_b_review=false`）の後にだけ呼び出され、`REJECT` / `ESCALATE` 時は呼び出されないため PBI は `in_progress/` に留まる。
+
+#### 2.9.36.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 移動先に同名ファイルが既に存在する場合 | `ERR-VAL-005` | 移動せず `ValueError` を送出し呼び出し元で保留隔離する |
+
 ## 2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー
 | 項目 | 内容 |
 | :--- | :--- |
@@ -3657,7 +3773,7 @@ tags:
 
 #### 2.10.1.3 処理論理
 1. `autonomous_config.json` から `repositories[]`（未定義時は既定の単一リポジトリ `N-Y-Public/marp-slide-mcp` を自動補完）および `daemon`・`gui_server`（`done_lane_max_items` 既定 10・範囲 1〜50）設定を読み込む。`daemon.pr_drafts_dir` および各 `repositories[].state_file_path` は `resolveConfiguredRepoPath`（`FN-AUT-111`）で安全解決し、リポジトリ外脱出・絶対パス・NUL文字時は `ERR-VAL-006` で遮断する。
-2. 各リポジトリの `daemon_state.json`（後方互換モード時はルート状態ファイル）から `active_sessions`、`worker_history`、`completed_issues`、`escalated_issues`、`in_progress_issues`、`generated_prs` を読み取る。
+2. 各リポジトリの `daemon_state.json`（後方互換モード時はルート状態ファイル）から `active_sessions`、`worker_history`、`completed_issues`、`escalated_issues`、`in_progress_issues`、`generated_prs`、`human_check_items`、`stage_b_review_results` を読み取る。`human_check_items` のうち `status == "pending"` の項目を選択フィルタ対象リポジトリ分だけ `pending_human_checks` へ収集し、`kpi_summary.pending_decisions_count = len(pending_reports) + len(pending_human_checks)` とし、`pending_reports` または `pending_human_checks` が存在する場合は `global_signal_level` を `"ACTION_REQUIRED"` とする。また、各 Issue カードごとに `stage_b_review_results`（無ければ `worker_history` の `stage == "stage_b_review"` 最新記録）から `stage_b_review_summary` と `latest_sb_outcome` を抽出し、`escalated_issues` 在籍時は `latest_sb_outcome == "STAGE_B_REVIEW_REJECTED_SKIPPED"` で `stage_b_review_status = "STAGE_B_REVIEW_REJECTED_SKIPPED"` / `display_status = "隔離"`、`latest_sb_outcome == "STAGE_B_REVIEW_ESCALATED"` で `stage_b_review_status = "STAGE_B_REVIEW_ESCALATED"` / `display_status = "要判断"`、それ以外の保留時で `has_pending_hc` が真のときは `stage_b_review_status = ""` のまま `display_status = "要判断"`、それ以外は `"保留・隔離"` とする。`active_sessions` または `in_progress_issues` で `current_stage == "stage_b_review"` のときは `stage_status = "reviewing"` / `display_status = "最終審査中"` とする。
 3. GitHub REST API キャッシュ（TTL 30秒、`kind="issues"`, `"pulls"`, `"closed_issues"`, `"closed_pulls"`）から Open Issue 一覧・Open PR 一覧を取得し、続けて `closed_issues`（`FN-AUT-143`）と `closed_pulls`（`FN-AUT-144`）をそれぞれ独立した `try/except` ブロックで取得する（`closed_pulls` 失敗時でも `closed_issues` 表示を継続する）。オンライン取得成功時（`github_closed_issues_fetcher` がリストを返却した場合、または `fetch_github=True` かつ `enabled=True` かつ `github_issues_fetcher is None` で `FN-AUT-143` 取得が成功した場合）は `closed_issues_online = True` として GitHub Closed Issue（`(closed_at, updated_at, number)` 降順上位 `done_lane_max_items` 件）を完了レーンの一次データソースとし、ローカル `completed_issues` による固定タイトル補完を抑止する（オンライン 0 件時もローカルへフォールバックしない）。通信障害・`fetch_github=False`・無効リポジトリ・既存モックテスト互換（`github_issues_fetcher` 注入かつ `github_closed_issues_fetcher` 未注入）時は `closed_issues_online = False` としてローカル `completed_issues`（直近最大 `done_lane_max_items` 件）へ安全フォールバックする。
 4. Open Issue と Closed Issue の双方に出現した再オープン Issue は Open を優先して `closed_issue_nums` から除外する。一方、`closed_issues_online == True` かつ `issue_no in closed_issue_nums` の GitHub 確認済み Closed Issue については、過去のローカル `escalated_set`・`in_progress_set`・`pr_draft_issues`・`linked_pr` より優先して常に `current_stage = "completed"`・`stage_status = "passed"`・`progress_percent = 100` とし、`linked_pr` 不在時にローカル `pr_drafts` から `pr_state = "draft"` へ誤補完せず `"none"` とする。関連 PR は Open Issue には Open/Draft PR のみ、Closed Issue には Open/Draft PR 優先→Closed PR（`merged` 優先・新しい PR 番号優先）を紐付ける。`kpi_summary.open_prs_count` は Open PR 件数のみ、`repo_open_count` は `state != "closed"` かつ `closed_issue_nums` 外のみを集計する。`done_pr` レーンカードは `dod_pr` の後に `completed` を `(closed_at, updated_at, issue_number)` 降順で整列する。また、`resolveEffectiveSandboxPolicy`（`FN-AUT-109` へ `runtime_daemon["execution_mode"]` を伝搬）と `evaluateSessionsWithAutoQuarantine`（`FN-AUT-110`）を適用して `active_sessions` とアイドル制御層を同一ポリシーで4層検査し、状態変化時のみ `notify_sse_subscribers()` を発火して `sandbox_summary`（後方互換フィールド `quarantined_count` を含む）へ反映する。
 5. ホスト絶対パスとPIIを正規表現でマスクした上で `DAT-TYP-012` 形式のスナップショット辞書を返却する。
@@ -3912,7 +4028,7 @@ tags:
 | `FN-AUT-047-OUT01` | 実行結果 | 返却値（`Tuple[str, int]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.10.10.3 処理論理
-1. 入力パラメータ（`current_stage`, `stage_status`）を受け取り、ステージ名から4列カンバン（`waiting` / `design_review` / `implement_verify` / `done_pr`）と進捗率へ写像する（`dod` は `("implement_verify", 85)` へ写像する）。
+1. 入力パラメータ（`current_stage`, `stage_status`）を受け取り、ステージ名から4列カンバン（`waiting` / `design_review` / `implement_verify` / `done_pr`）と進捗率へ写像する（`dod` は `("implement_verify", 85)`、`stage_b_review` は `("implement_verify", 87)` へ写像する）。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.117 INT-AUT-045 mapStageToKanban|INT-AUT-045]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.10.10.4 異常系
@@ -4856,7 +4972,7 @@ tags:
 | `FN-AUT-069-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.12.7.3 処理論理
-1. 入力パラメータ（`snapshot`）を受け取り、SCR-008 コックピット全体の表示をスナップショットで最新化する関数です。`sandbox_summary.quarantined_count`（未設定時は `escape_detected_count` へフォールバック）に基づき、隔離済み存在時は「停止・隔離しました」文言を、自動隔離OFF検知のみ時は「自動隔離OFF」文言を表示する。
+1. 入力パラメータ（`snapshot`）を受け取り、SCR-008 コックピット全体の表示をスナップショットで最新化する関数です。`kpi_summary.pending_decisions_count` が 1 件以上かつ `pending_reports_inbox` が空のときは `pending_human_checks[0]` の `id`・`issue_number`・`topic`（さらに未定義時は汎用要確認文言）を要約表示します。また `sandbox_summary.quarantined_count`（未設定時は `escape_detected_count` へフォールバック）に基づき、隔離済み存在時は「停止・隔離しました」文言を、自動隔離OFF検知のみ時は「自動隔離OFF」文言を表示する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.141 INT-AUT-069 renderDashboardOverview|INT-AUT-069]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.12.7.4 異常系
@@ -4935,7 +5051,7 @@ tags:
 
 #### 2.12.10.3 処理論理
 1. 入力パラメータ（`card`）を受け取り、`thinking_level` が `'default'` 以外のときはモデル名へ思考レベルを併記した上で、SCR-008-C06 最大3行ミニマルカードのHTML文字列をエスケープ安全に構築する関数です。
-2. 右上ステータス文字列は、`card.current_stage === "completed"` 時は過去 `worker_history` 由来の `elapsed_seconds > 0` より PR/完了表記を優先し、`card.pr_number` ありなら `PR #<num> (merged)`（`pr_state === "merged"` 時）または `PR #<num>`、PR なしなら `"完了"` とします。`card.current_stage === "dod_pr"` 時は `card.pr_number` ありなら `PR #<num> (merged)` / `PR #<num>`、PR なし時は `elapsed_seconds > 0` で経過時間・0 時は `"PR準備済"` とします。その他の進行中・待機中ステージでは `elapsed_seconds > 0` で経過時間、`pr_number` ありで `PR #<num>`、それ以外は `"待機中"` を出力します。
+2. 右上ステータス文字列は、`card.current_stage === "completed"` 時は過去 `worker_history` 由来の `elapsed_seconds > 0` より PR/完了表記を優先し、`card.pr_number` ありなら `PR #<num> (merged)`（`pr_state === "merged"` 時）または `PR #<num>`、PR なしなら `"完了"` とします。`card.current_stage === "dod_pr"` 時は `card.pr_number` ありなら `PR #<num> (merged)` / `PR #<num>`、PR なし時は `elapsed_seconds > 0` で経過時間・0 時は `"PR準備済"` とします。`card.elapsed_seconds === 0`（または未加算）の進行・保留状態では、`card.stage_b_review_status === "STAGE_B_REVIEW_ESCALATED"` で `"要判断"`、`card.stage_b_review_status === "STAGE_B_REVIEW_REJECTED_SKIPPED"` で `"隔離"`、`card.current_stage === "stage_b_review"` で `"最終審査中"` を出力します。その他の進行中・待機中ステージでは `elapsed_seconds > 0` で経過時間、`pr_number` ありで `PR #<num>`、それ以外は `"待機中"` を出力します。さらに `card.display_status` が存在し `card.current_stage === "stage_b_review"` または `card.stage_b_review_status` が設定されている場合は、カード3行目メタテキストに `card.display_status` を連結表示します。
 3. 処理結果を内部インターフェース [[02_internal_interface_specification#2.144 INT-AUT-072 buildMinimalCardHtml|INT-AUT-072]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.12.10.4 異常系
