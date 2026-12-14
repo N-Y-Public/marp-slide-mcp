@@ -48,7 +48,7 @@ description: >-
 ## 2. 着手前提条件（Entry Criteria）
 
 以下の条件を満たさない場合は方式設計に着手せず、`ipa-requirements-analyst` へ差し戻すこと：
-1. 対象 `PBI-xxx.md` が存在し、対応する機能要件ID（`REQ-F-*` / `REQ-FNC-*`）および受入基準（AC）が定義・紐付け済みであること。
+1. 対象 `PBI-xxx.md` が存在し、対応する機能要件ID（`REQ-F-*` / `REQ-FNC-*`）および受入基準（AC）が定義・紐付け済みであること（独立エージェント実行時は `docs/reports/handoff/PBI-xxx/02_b1_to_b2.md`［`tpl_88` 準拠］の局所化入力から着手する）。
 2. 非機能要件（性能・可用性・セキュリティ・稼働環境）に要求値（仮置き含む）が設定されていること。
 3. 未確定要件に依存する箇所がある場合、`【仮定: ASM-NNN】` マーカーが付与されていること。
 
@@ -114,5 +114,6 @@ flowchart TD
 - [ ] 外部I/Fの全項目に型・必須区分・制約が定義され、「TBD」が残っていないか。
 - [ ] エラーコード一覧に準正常系が網羅され、最終行に受け皿「上記以外（未定義エラー）」が定義されているか。
 - [ ] **V字モデル同時編集（`[B2-Arch]`）**: 方式・基本設計の差分と同一フェーズ内で、`docs/04_test/01_test_specification.md` の結合テスト仕様（`TEST-IT-*`）が同時編集されているか（設計・結合テスト仕様とも変更不要な場合のみ `chore: N/A` 対象）。
+- [ ] **工程間ハンドオフ（`[B2-Arch]` 完了時）**: `docs/templates/tpl_89_handoff_b2_to_b3.md` に従い `docs/reports/handoff/PBI-xxx/03_b2_to_b3.md`（`.gitignore` 対象・次工程入力の局所化対象を明記）を作成して次工程へ引き継いだか。
 
 > **設計図書の記述規約**: 設計図書の記述は `docs/00_project_charter/03_documentation_standard.md`（`DOC-GOV-003`）と `docs/00_project_charter/04_id_numbering_rules.md`（`DOC-GOV-004`）に従い、図書別の章構造は `docs/templates/tpl_*.md` を正本とする。規約適合は `verify_doc_syntax.py`（`verify_rtm.py` から呼び出し）で機械検査する。

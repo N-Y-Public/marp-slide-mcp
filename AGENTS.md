@@ -114,6 +114,10 @@ flowchart LR
 > - **書式**: 1行目件名を `[{タイミング記号}]{性質記号}: {コミット概要日本語}` とする（性質記号: `feat` / `fix` / `docs` / `refactor` / `test` / `chore`、`]` 直後の空白・スコープ表記なし）。変更がないタイミングでは `[{タイミング記号}]chore: N/A {変更がない理由の説明}` として `git commit --allow-empty` で空コミットを作成する。
 > - **機械検証と2層分離**: `.githooks/commit-msg` が規約適合を検査する（`Merge ` / `Revert ` は自動通過、外部コントリビューターの手動作業時は `SKIP_COMMIT_MSG_CHECK=1` で回避可能、生成AI運用時は回避禁止）。
 >
+> **工程別独立エージェント実行とハンドオフ文書プロトコル (`tpl_87`〜`tpl_93`)**:
+> - Stage A（`A-Plan`/PBI独立レビュー）および Stage B 各工程（`B1-Req`, `B2-Arch`, `B3-Detail`, `B4-Impl`, `B5-Test`, `B6-RTM`/最終独立レビュー）は、工程ごとに独立したエージェントセッション（クラウドLLM・ローカルLLM混在可）で分割実行できる仕様とする。
+> - 工程間の引き継ぎおよび最終独立レビュー `REJECT` 時の修正工程への差し戻しには、`docs/templates/tpl_87_handoff_a_plan_to_b1.md`〜`tpl_93_handoff_b6_review_report.md`（全7種：前工程完了証跡・64K枠等ローカルLLM向け局所化入力一覧・Exit Criteria・制約事項を完備）を用い、実体は `docs/reports/handoff/PBI-xxx/` 配下に配置して `.gitignore` によりリポジトリ非汚染（コミット対象外）とする。
+>
 > **PBI駆動・実装前設計書差分レビュー強制原則 (PBI Pre-Implementation Design Gate)**:
 > **実装コード（`src/`, `pptx_converter/`, `themes/`, `marp.config.js`）の変更は、対象となる `PBI-xxx.md` が存在し、かつそのPBIに対応する詳細設計書（`docs/03_detail_design/` または `docs/legacy/templates/05_software_design.md`）の差分更新が完了している場合のみ許可する。**
 > - **Living Documentation（差分更新原則）**: PBIごとにゼロから巨大な設計書を作るのではなく、既存のマスター設計書に対してPBI単位で差分を追記・更新する。
@@ -146,7 +150,7 @@ flowchart LR
 | 工程 / 領域 | スキル名 (`.agents/skills/`) | 役割・責務 | 参照・更新対象テンプレート (`docs/templates/`) | 既存成果物配置先 (`docs/`) |
 | :--- | :--- | :--- | :--- | :--- |
 | **工程統制ルール** | `@[ipa-process-gate](.agents/rules/ipa-process-gate.md)` | PBI駆動V字/W字工程順序の強制、実装前設計差分ゲート判定、越境管理、QCD基準審査 | 全テンプレート共通 | `docs/README.md` |
-| **0. PBI統制司令塔** | `ipa-pbi-orchestrator` | PBI起票・解析（`## 0. 解説` 4項目含む）、4区分独立レビュー統制、Step 1〜5（要件→設計差分→実装→テスト→RTM）の直列実行 | `tpl_98_pbi_template.md`, `tpl_95_issue_completion_comment.md`, `tpl_94_independent_review.md` | `docs/backlog/{todo,in_progress,done}/` |
+| **0. PBI統制司令塔** | `ipa-pbi-orchestrator` | PBI起票・解析（`## 0. 解説` 4項目含む）、4区分独立レビュー統制、工程別独立実行・7種ハンドオフ連携、Step 1〜5（要件→設計差分→実装→テスト→RTM）の直列実行 | `tpl_98_pbi_template.md`, `tpl_95_issue_completion_comment.md`, `tpl_94_independent_review.md`, `tpl_87`〜`tpl_93` | `docs/backlog/{todo,in_progress,done}/`, `docs/reports/handoff/` (`.gitignore`) |
 | **1. 要件定義(差分)** | `ipa-requirements-analyst` | PBIに基づく業務/機能要件（`REQ-FNC-*`）・AC差分追記、IPA非機能要求グレード6大項目定義、**総合テスト仕様（`TEST-ST-*`）同時編集** | `tpl_01_requirements_specification.md` | `docs/01_requirements/` |
 | **2. 方式設計(差分)** | `ipa-system-architect` | システム構成（Mermaid）、基盤環境、外部I/F差分更新、エラーコード空間閉鎖、方式審査、**結合テスト仕様（`TEST-IT-*`）同時編集** | `tpl_01_system_architecture_design.md` | `docs/02_basic_design/` |
 | **3. 詳細設計(差分)** | `ipa-detail-designer` | ER図・データモデル、モジュール分割（`MOD-*`）、内部I/F・処理論理の差分更新、**単体テスト仕様（`TEST-UT-*`）同時編集**、規約準拠実装 | `tpl_01_software_structure_design.md` | `docs/03_detail_design/` |

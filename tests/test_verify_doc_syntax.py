@@ -127,8 +127,20 @@ class VerifyDocSyntaxTest(unittest.TestCase):
     def test_templates_complete(self):
         # 雛形ファイルの一覧を取得します
         templates = sorted((REPO_ROOT / "docs" / "templates").glob("tpl_*.md"))
-        # 雛形が設計図書19件+PBIテンプレート1件+独立レビューテンプレート1件+日報・週報テンプレート2件+Issue完了コメントテンプレート1件の計24件であることを検証します
-        self.assertEqual(len(templates), 24)
+        # 雛形が設計図書19件+PBIテンプレート1件+独立レビューテンプレート1件+日報・週報テンプレート2件+Issue完了コメントテンプレート1件+工程間ハンドオフテンプレート7件の計31件であることを検証します
+        self.assertEqual(len(templates), 31)
+        # 工程間ハンドオフテンプレート7種が存在することを検証します
+        for handoff_tpl in (
+            "tpl_87_handoff_a_plan_to_b1.md",
+            "tpl_88_handoff_b1_to_b2.md",
+            "tpl_89_handoff_b2_to_b3.md",
+            "tpl_90_handoff_b3_to_b4.md",
+            "tpl_91_handoff_b4_to_b5.md",
+            "tpl_92_handoff_b5_to_b6.md",
+            "tpl_93_handoff_b6_review_report.md",
+        ):
+            # ハンドオフテンプレートファイルが存在することを検証します
+            self.assertTrue((REPO_ROOT / "docs" / "templates" / handoff_tpl).is_file())
         # 独立レビュー結果シートテンプレートが存在することを検証します
         self.assertTrue((REPO_ROOT / "docs" / "templates" / "tpl_94_independent_review.md").is_file())
         # Issue完了コメントテンプレートが存在することを検証します

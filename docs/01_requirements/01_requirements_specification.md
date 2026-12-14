@@ -2,9 +2,9 @@
 id: DOC-REQ-001
 title: 要件定義書
 doc_type: requirements
-version: 1.30.0
+version: 1.32.0
 status: Approved
-date: 2026-12-13
+date: 2026-12-14
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -62,6 +62,7 @@ tags:
 | 1.29.0 | 2026-12-10 | PBI-051 | 独立レビュー判定基準4区分（MUST/HUMAN-CHECK/SHOULD/NITS）の明確化、多観点チェックリスト正本テンプレート（`tpl_94_independent_review.md`）新設、および24H365Dデーモン独立AIレビュー併用要件（REQ-FNC-009-AC08, REQ-FNC-011-AC06, REQ-FNC-013-AC17, REQ-NFR-008拡充）の追加（Approved） |
 | 1.30.0 | 2026-12-13 | PBI-052 | Stage B最終段階の独立セッション品質レビューゲート（7観点・4区分・`done/` 移動の後置・Stage B 専用審査ロール分離）要件（REQ-FNC-009-AC09, REQ-FNC-011-AC07, REQ-FNC-013-AC18, REQ-FNC-014-AC14, REQ-NFR-008拡充）の追加（Approved） |
 | 1.31.0 | 2026-12-13 | PBI-053 | Stage BのV字モデル設計図書・テスト仕様書同時編集（`[B1-Req]`=総合、`[B2-Arch]`=結合、`[B3-Detail]`=単体、`[B5-Test]`=実装・実行・成績書）および `chore: N/A` 境界条件要件（REQ-FNC-009-AC10, REQ-FNC-013-AC19）の追加（Approved） |
+| 1.32.0 | 2026-12-14 | PBI-054 | Stage A・Stage B工程別独立エージェント実行仕様、各工程間「成果報告・作業依頼書」テンプレート群（`tpl_87`〜`tpl_93`）、および `docs/reports/handoff/PBI-xxx/`（`.gitignore` 対象）運用・検証要件（REQ-FNC-009-AC11）の追加（Approved） |
 
 # 2 業務要件
 
@@ -256,6 +257,7 @@ tags:
 | `REQ-FNC-009-AC08` | `.agents/rules/ipa-process-gate.md`、`.agents/skills/ipa-pbi-orchestrator/SKILL.md`、`.agents/skills/ipa-qa-engineer/SKILL.md`、`IPA_FRAMEWORK_SETUP.md`、`AGENTS.md`、`GEMINI.md`、および `docs/templates/tpl_94_independent_review.md` | 独立レビュー4区分判定基準と多観点チェックリストテンプレートを検査 | `MUST`（格下げ禁止・1件で無条件 `REJECT`）・`HUMAN-CHECK`（4点セット出力・手動人間確認と24H365D日報計上）・`SHOULD`（今回対応または新規PBI/Issue切り出しの二択必須）・`NITS`（対応不要）の定義とStage A→B 6観点・Stage B 7観点の根拠表必須（一言通過禁止）が整備され、`ipa-process-gate.md` が24,000バイト以下、`AGENTS.md` と `GEMINI.md` が完全一致であること |
 | `REQ-FNC-009-AC09` | `.agents/rules/ipa-process-gate.md`、`.agents/skills/ipa-pbi-orchestrator/SKILL.md`、`.agents/skills/ipa-qa-engineer/SKILL.md`、`IPA_FRAMEWORK_SETUP.md`、`AGENTS.md`、`GEMINI.md`、`docs/templates/tpl_94_independent_review.md` | Stage B 最終独立レビュー規定（独立セッション必須起動・7観点・4区分・判定制御・`done/` 移動の後置）を検査 | `[B6-RTM]` コミット後かつ PBI の `done/` 移動前に、別コンテキストの独立セッション（手動時 `invoke_subagent`、デーモン時 ステートレスCLIワーカー）を Stage B 最終審査ロールとして必須起動し、7観点・4区分（`MUST` 1件以上で完了拒否・追加コミットで是正し最大2回再審査、`HUMAN-CHECK` は完了報告明示、`SHOULD` は今回対応または切り出し明記）で審査し、`PASS` 後に初めて `done/` 移動と `detach` を行う旨が新旧併存なく統一記載され、`ipa-process-gate.md` が24,000バイト以下、`AGENTS.md` と `GEMINI.md` が完全一致であること |
 | `REQ-FNC-009-AC10` | `.agents/rules/ipa-process-gate.md`、`AGENTS.md`、`GEMINI.md`、`IPA_FRAMEWORK_SETUP.md`、および `.agents/skills/ipa-*/SKILL.md` | Stage B のV字モデル設計図書・テスト仕様書同時編集規定を検査 | `[B1-Req]` で要件定義書と総合テスト仕様（`TEST-ST-*`）、`[B2-Arch]` で方式設計書と結合テスト仕様（`TEST-IT-*`）、`[B3-Detail]` で詳細設計書と単体テスト仕様（`TEST-UT-*`）を同時編集し、`[B5-Test]` でテスト実装・実行・成績書更新を行い、設計図書・対応テスト仕様書の双方に変更不要な場合のみ `chore: N/A {理由}` 空コミットとする旨が矛盾なく統一記載され、`AGENTS.md` と `GEMINI.md` が完全一致かつ `ipa-process-gate.md` が24,000バイト以下であること |
+| `REQ-FNC-009-AC11` | `.agents/rules/ipa-process-gate.md`、`AGENTS.md`、`GEMINI.md`、`IPA_FRAMEWORK_SETUP.md`、`.agents/skills/ipa-*/SKILL.md`、`.gitignore`、および `docs/templates/tpl_87_handoff_*.md`〜`tpl_93_handoff_*.md` | 工程別独立エージェント実行仕様、7種の成果報告・作業依頼書テンプレート、およびハンドオフ文書配置・非汚染運用ルールを検査 | Stage A（`A-Plan`/PBI独立レビュー）および Stage B（`B1-Req`〜`B6-RTM`/最終独立レビュー）を工程別独立セッションで引き継ぎ実行できるプロトコルがガバナンス文書・スキルへ統一記載され、`docs/templates/` 配下の全7種テンプレート（`tpl_87`〜`tpl_93`、最終独立レビュー `REJECT` 時差し戻し依頼書含む）に前工程証跡・局所化入力ファイル一覧・完了条件・制約事項が完備され、`docs/reports/handoff/PBI-xxx/` への配置と `.gitignore` によるリポジトリ非汚染が規定・設定され、`AGENTS.md` と `GEMINI.md` が完全一致かつ `ipa-process-gate.md` が24,000バイト以下であること |
 
 ## 3.10 REQ-FNC-010 設計図書記述規約・構文検査機能
 | 項目 | 内容 |

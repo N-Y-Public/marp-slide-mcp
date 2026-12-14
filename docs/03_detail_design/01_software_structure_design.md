@@ -2,9 +2,9 @@
 id: DOC-DD-001
 title: ソフトウェア構造設計書
 doc_type: detail_design
-version: 1.18.0
+version: 1.19.0
 status: Approved
-date: 2026-12-13
+date: 2026-12-14
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -49,6 +49,7 @@ tags:
 | 1.16.0 | 2026-12-10 | PBI-051 | 独立レビュー4区分判定基準（MUST/HUMAN-CHECK/SHOULD/NITS）・多観点チェックリストひな型（`tpl_94_independent_review.md`）・構造化レビュー解析（`FN-AUT-148`）・24H365Dデーモン `review_ai` 併用と日報 `human_check_items` 計上に伴う `MOD-SKL-001`・`MOD-AUT-001` の責務追記（Approved） |
 | 1.17.0 | 2026-12-13 | PBI-052 | Stage B 最終独立レビュー（`stage_b_review`）の共通化関数（`FN-AUT-149`〜`FN-AUT-151`）・PBI `done/` 移動の後置（`FN-AUT-152`）・審査ロール分離に伴う `MOD-SKL-001`・`MOD-AUT-001` の責務追記（Approved） |
 | 1.18.0 | 2026-12-13 | PBI-052 | Stage B 最終独立レビュー工程（`stage_b_review` / `STAGE_B_REVIEW_*`）および保留 `HUMAN-CHECK` 集約（`pending_human_checks`）の監視表示対応に伴う `MOD-AUT-002` の責務追記（Approved） |
+| 1.19.0 | 2026-12-14 | PBI-054 | 工程別独立エージェント実行仕様、7種「成果報告・作業依頼書」テンプレート（`tpl_87`〜`tpl_93`）、および `docs/reports/handoff/PBI-xxx/`（`.gitignore` 対象）非汚染運用に伴う `MOD-SKL-001` の責務追記（Approved） |
 
 # 2 モジュール構成
 
@@ -135,8 +136,8 @@ flowchart LR
 | 上位ID | `FNC-007` `FNC-009` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 主要ファイル | `.agents/skills/github-workflows/SKILL.md`, `.agents/skills/ipa-pbi-orchestrator/SKILL.md`, `.agents/skills/ipa-qa-engineer/SKILL.md`, `.agents/skills/marp-slides/SKILL.md`, `.agents/skills/marp-slides/references/slide_patterns.md`, `.agents/skills/marp-slides/examples/sample_deck_payload.json`, `prompts/mcp_slide_generator.md`, `.agents/rules/ipa-process-gate.md`, `AGENTS.md`, `GEMINI.md`, `.github/`, `.githooks/commit-msg`, `.githooks/pre-commit`, `CONTRIBUTING.md`, `IPA_FRAMEWORK_SETUP.md`, `docs/00_project_charter/02_coding_standards.md`, `docs/templates/tpl_94_independent_review.md`, `docs/templates/tpl_95_issue_completion_comment.md`, `docs/templates/tpl_98_pbi_template.md` |
-| 責務 | Issue Forms/PRテンプレート、Issue完了コメントテンプレート、独立レビュー多観点チェックリストテンプレート（`tpl_94_independent_review.md`）、コントリビューション規約、ブランチ運用スキル、手動Stage A独立補助レビュー・人間承認ゲート、Stage B 最終独立セッション品質レビュー（`[B6-RTM]` 後・`done/` 移動前）、4区分レビュー指摘基準（`MUST`/`HUMAN-CHECK`/`SHOULD`/`NITS`）、工程統制ルール、7区分コミットタイミング・メッセージ規約および `commit-msg` フック検証、5種ドキュメントの管理職向け平易「解説」章記述規約、ならびに聴衆疑問駆動型（全体結論起点SCQA展開・ページ間Q&A連鎖）ナラティブ章立てスライド構築スキルとプロンプト資産 |
+| 主要ファイル | `.agents/skills/github-workflows/SKILL.md`, `.agents/skills/ipa-pbi-orchestrator/SKILL.md`, `.agents/skills/ipa-requirements-analyst/SKILL.md`, `.agents/skills/ipa-system-architect/SKILL.md`, `.agents/skills/ipa-detail-designer/SKILL.md`, `.agents/skills/ipa-qa-engineer/SKILL.md`, `.agents/skills/ipa-traceability-validator/SKILL.md`, `.agents/skills/marp-slides/SKILL.md`, `.agents/skills/marp-slides/references/slide_patterns.md`, `.agents/skills/marp-slides/examples/sample_deck_payload.json`, `prompts/mcp_slide_generator.md`, `.agents/rules/ipa-process-gate.md`, `AGENTS.md`, `GEMINI.md`, `.github/`, `.githooks/commit-msg`, `.githooks/pre-commit`, `.gitignore`, `CONTRIBUTING.md`, `IPA_FRAMEWORK_SETUP.md`, `docs/00_project_charter/02_coding_standards.md`, `docs/templates/tpl_87_handoff_a_plan_to_b1.md`〜`docs/templates/tpl_93_handoff_b6_review_report.md`, `docs/templates/tpl_94_independent_review.md`, `docs/templates/tpl_95_issue_completion_comment.md`, `docs/templates/tpl_98_pbi_template.md` |
+| 責務 | Issue Forms/PRテンプレート、Issue完了コメントテンプレート、独立レビュー多観点チェックリストテンプレート（`tpl_94_independent_review.md`）、工程別独立エージェント実行および7種工程間「成果報告・作業依頼書」テンプレート（`tpl_87`〜`tpl_93`）・`.gitignore` 対象一時配置（`docs/reports/handoff/PBI-xxx/`）・`REJECT` 時差し戻し引き継ぎ、コントリビューション規約、ブランチ運用スキル、手動Stage A独立補助レビュー・人間承認ゲート、Stage B 最終独立セッション品質レビュー（`[B6-RTM]` 後・`done/` 移動前）、4区分レビュー指摘基準（`MUST`/`HUMAN-CHECK`/`SHOULD`/`NITS`）、工程統制ルール、7区分コミットタイミング・メッセージ規約および `commit-msg` フック検証、5種ドキュメントの管理職向け平易「解説」章記述規約、ならびに聴衆疑問駆動型（全体結論起点SCQA展開・ページ間Q&A連鎖）ナラティブ章立てスライド構築スキルとプロンプト資産 |
 
 ### 2.6.1 依存関係
 ```mermaid

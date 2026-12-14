@@ -2,9 +2,9 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.29.0
+version: 1.31.0
 status: Approved
-date: 2026-12-13
+date: 2026-12-14
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -62,6 +62,7 @@ tags:
 | 1.28.0 | 2026-12-13 | PBI-052 | `PRG-AUT-001` へ `FN-AUT-149`〜`FN-AUT-151`、`PRG-AUT-003` へ `FN-AUT-152` を追加し、`FN-AUT-006`/`007`/`023`/`024`/`105`/`148` へ Stage B 最終独立レビュー・`done/` 移動後置・審査ロール分離を反映（Approved） |
 | 1.29.0 | 2026-12-13 | PBI-052 | `PRG-AUT-004`（`FN-AUT-008`/`047`）および `PRG-AUT-006`（`FN-AUT-069`/`072`）へ Stage B 最終独立レビュー状態表示・保留 `HUMAN-CHECK` 集約を追加し、`FN-AUT-006` の `AUTONOMOUS_REVIEW_FEEDBACK` 環境変数引き渡しを明確化（Approved） |
 | 1.30.0 | 2026-12-13 | PBI-053 | `PRG-SKL-001`（`2.5.1.6`）へ Stage B のV字モデル設計図書・テスト仕様書同時編集および `chore: N/A` 境界仕様を追記し、`PRG-AUT-003`（`FN-AUT-028`）の4プロバイダ `stage_b` テンプレート同期仕様を更新（Approved） |
+| 1.31.0 | 2026-12-14 | PBI-054 | `PRG-SKL-001`（`2.5.1.7`）へ工程別独立エージェント実行仕様、7種「成果報告・作業依頼書」テンプレート（`tpl_87`〜`tpl_93`）、および `docs/reports/handoff/PBI-xxx/` 非汚染運用論理を追記（Approved） |
 
 # 2 プログラム
 
@@ -1640,7 +1641,7 @@ tags:
 | 上位ID | [[01_software_structure_design#2.6 MOD-SKL-001 GitHub運用支援スキル体系|MOD-SKL-001]] |
 | 状態 | Approved |
 | 後継ID | なし |
-| 実装ファイル | `.agents/skills/github-workflows/SKILL.md`, `.agents/skills/marp-slides/SKILL.md`, `.agents/skills/marp-slides/references/slide_patterns.md`, `.agents/skills/marp-slides/examples/sample_deck_payload.json`, `prompts/mcp_slide_generator.md`, `.githooks/commit-msg`, `.githooks/pre-commit`, `.agents/skills/ipa-pbi-orchestrator/SKILL.md`, `.agents/skills/ipa-requirements-analyst/SKILL.md`, `.agents/skills/ipa-system-architect/SKILL.md`, `.agents/skills/ipa-detail-designer/SKILL.md`, `.agents/skills/ipa-qa-engineer/SKILL.md`, `.agents/skills/ipa-traceability-validator/SKILL.md`, `.agents/rules/ipa-process-gate.md`, `AGENTS.md`, `GEMINI.md`, `IPA_FRAMEWORK_SETUP.md`, `docs/templates/tpl_94_independent_review.md` |
+| 実装ファイル | `.agents/skills/github-workflows/SKILL.md`, `.agents/skills/marp-slides/SKILL.md`, `.agents/skills/marp-slides/references/slide_patterns.md`, `.agents/skills/marp-slides/examples/sample_deck_payload.json`, `prompts/mcp_slide_generator.md`, `.githooks/commit-msg`, `.githooks/pre-commit`, `.gitignore`, `.agents/skills/ipa-pbi-orchestrator/SKILL.md`, `.agents/skills/ipa-requirements-analyst/SKILL.md`, `.agents/skills/ipa-system-architect/SKILL.md`, `.agents/skills/ipa-detail-designer/SKILL.md`, `.agents/skills/ipa-qa-engineer/SKILL.md`, `.agents/skills/ipa-traceability-validator/SKILL.md`, `.agents/rules/ipa-process-gate.md`, `AGENTS.md`, `GEMINI.md`, `IPA_FRAMEWORK_SETUP.md`, `docs/templates/tpl_87_handoff_a_plan_to_b1.md`〜`docs/templates/tpl_93_handoff_b6_review_report.md`, `docs/templates/tpl_94_independent_review.md` |
 | 所属モジュール | `MOD-SKL-001` |
 
 ### 2.5.1 スキル処理手順仕様
@@ -1677,6 +1678,20 @@ tags:
 4. `.githooks/commit-msg` は、`SKIP_COMMIT_MSG_CHECK=1`（外部コントリビューター向け回避手段）または `Merge ` / `Revert ` で始まる1行目を終了コード `0` で通過させ、上記正規表現および `N/A` 検証を満たさないメッセージを非ゼロ終了コード（`1`）で拒否する。
 5. Stage Aレビュー指摘反映時は履歴改変（`git commit --amend`）を行わず追加の `[A-Plan]docs: ...` コミットを作成し、Stage A停止中はWorktreeをデタッチせず `[B6-RTM]` コミット後に `git checkout --detach` を実行する。24H365D自律デーモンワーカーのプロンプトテンプレートにも同一の7区分コミット規約を組み込む。
 6. V字モデル同時編集規約として、`[B1-Req]` では要件定義書と総合テスト仕様（`TEST-ST-*`）、`[B2-Arch]` では方式設計書と結合テスト仕様（`TEST-IT-*`）、`[B3-Detail]` では詳細設計書と単体テスト仕様（`TEST-UT-*`）を同時編集し、`[B5-Test]` ではテストコード実装・実行・テスト成績書更新（必要時のテスト仕様微調整含む）を実施する。設計図書・対応テスト仕様書の双方に変更が不要な場合のみ `chore: N/A {理由}` の空コミットを許可し、回帰テスト仕様追記等いずれかに変更がある場合は通常コミットとする。
+
+#### 2.5.1.7 工程別独立エージェント実行および成果報告・作業依頼書引き継ぎ論理
+1. Stage A（`A-Plan` / PBI独立レビュー）および Stage B の各工程（`B1-Req`, `B2-Arch`, `B3-Detail`, `B4-Impl`, `B5-Test`, `B6-RTM` / 最終独立レビュー）は、単一セッションでの一括完走を必須とせず、工程ごとに独立したエージェントセッション（クラウドLLM・ローカルLLM混在可）で分割実行できる構成とする。
+2. 工程間の引き継ぎには、`docs/templates/` 配下の7種専用テンプレート（[[05_file_format_specification#2.12 DAT-FIL-012 HandoffReportMarkdownFile|DAT-FIL-012]] 準拠）を使用する：
+   - `tpl_87_handoff_a_plan_to_b1.md`: `A-Plan` 完了報告・独立レビュー結果および `B1-Req` 作業依頼書
+   - `tpl_88_handoff_b1_to_b2.md`: `B1-Req` 完了報告および `B2-Arch` 作業依頼書（要件定義・総合テスト仕様差分と設計方針引き継ぎ）
+   - `tpl_89_handoff_b2_to_b3.md`: `B2-Arch` 完了報告および `B3-Detail` 作業依頼書（基本設計・結合テスト仕様差分と対象モジュール・API境界引き継ぎ）
+   - `tpl_90_handoff_b3_to_b4.md`: `B3-Detail` 完了報告および `B4-Impl` 作業依頼書（詳細設計・単体テスト仕様差分と実装対象ファイル引き継ぎ）
+   - `tpl_91_handoff_b4_to_b5.md`: `B4-Impl` 完了報告および `B5-Test` 作業依頼書（実装差分・ビルド結果とテスト実装・自己デバッグ反復条件・エスカレーション条件引き継ぎ）
+   - `tpl_92_handoff_b5_to_b6.md`: `B5-Test` 完了報告および `B6-RTM` / 最終独立レビュー作業依頼書（テスト成績・エスカレーション有無とRTM検証・最終審査対象差分引き継ぎ）
+   - `tpl_93_handoff_b6_review_report.md`: `B6-RTM` / 最終独立レビュー完了報告および `REJECT` 時差し戻し修正作業依頼書（7観点・4区分判定結果、および `REJECT` 時に修正担当工程 `B4-Impl`/`B5-Test` 等へ渡す是正項目・対象ファイル・再審査条件引き継ぎ）
+3. 各テンプレートには共通必須セクションとして「1. 前工程の完了証跡（コミット・更新ファイル・関連ID）」「2. 次工程の入力ファイル一覧（64Kコンテキスト枠等のローカルLLMでも過不足なく読める局所化対象）」「3. 実施依頼内容・完了条件（Exit Criteria）」「4. 制約事項（PII・ホスト絶対パス禁止、Docker実行原則、コーディング規約・記述規約等）」を定義する。
+4. 実行時に生成するハンドオフ文書の実体は `docs/reports/handoff/PBI-xxx/` 配下（例: `01_a_plan_to_b1.md`〜`07_b6_review_report.md`）へ出力し、`.gitignore` により Git 管理対象外（リポジトリ非汚染）として運用する。
+5. 最終独立レビューで `REJECT`（`MUST` ≥1件）となった場合、審査セッションは `tpl_93_handoff_b6_review_report.md` に基づいて修正対象工程・是正必須事項・対象ファイル・再審査上限を記載した完了報告書を出力し、修正担当エージェントへ引き継ぐ。
 
 ## 2.6 PRG-DOC-001 設計図書構文検査器
 | 項目 | 内容 |

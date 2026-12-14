@@ -42,9 +42,18 @@ description: >-
 
 ## 2. 参照・更新対象ドキュメントおよび連携スキル
 
-### PBIテンプレート・バックログ
+### PBIテンプレート・バックログおよびハンドオフテンプレート
 - **PBI標準テンプレート**: `@[docs/templates/tpl_98_pbi_template.md](../../../docs/templates/tpl_98_pbi_template.md)`
+- **工程間「成果報告・作業依頼書」テンプレート（全7種）**:
+  - `docs/templates/tpl_87_handoff_a_plan_to_b1.md`（`A-Plan` 完了報告・独立レビュー / `B1-Req` 作業依頼書）
+  - `docs/templates/tpl_88_handoff_b1_to_b2.md`（`B1-Req` 完了報告 / `B2-Arch` 作業依頼書）
+  - `docs/templates/tpl_89_handoff_b2_to_b3.md`（`B2-Arch` 完了報告 / `B3-Detail` 作業依頼書）
+  - `docs/templates/tpl_90_handoff_b3_to_b4.md`（`B3-Detail` 完了報告 / `B4-Impl` 作業依頼書）
+  - `docs/templates/tpl_91_handoff_b4_to_b5.md`（`B4-Impl` 完了報告 / `B5-Test` 作業依頼書）
+  - `docs/templates/tpl_92_handoff_b5_to_b6.md`（`B5-Test` 完了報告 / `B6-RTM`・最終独立レビュー作業依頼書）
+  - `docs/templates/tpl_93_handoff_b6_review_report.md`（`B6-RTM`・最終独立レビュー完了報告 / `REJECT` 時差し戻し修正作業依頼書）
 - **PBI管理ディレクトリ**: `docs/backlog/todo/`, `docs/backlog/in_progress/`, `docs/backlog/done/`
+- **ハンドオフ文書配置先（`.gitignore` 対象・非汚染）**: `docs/reports/handoff/PBI-xxx/`（`01_a_plan_to_b1.md`〜`07_b6_review_report.md`）
 
 ### 順次呼び出す既存IPAスキル群
 1. **要件定義（差分更新）**: `@[.agents/skills/ipa-requirements-analyst/SKILL.md](../ipa-requirements-analyst/SKILL.md)`
@@ -56,7 +65,28 @@ description: >-
 
 ---
 
-## 3. 2段階の対話ワークフロー（Issue起票から完了まで）
+## 3. 2段階の対話ワークフローと工程別独立エージェント実行仕様
+
+Stage A（`A-Plan` / PBI独立レビュー）および Stage B の各工程（`B1-Req`, `B2-Arch`, `B3-Detail`, `B4-Impl`, `B5-Test`, `B6-RTM` / 最終独立レビュー）は、単一セッションで一気通貫実行する運用に加え、**工程ごとに全く別の独立エージェントセッション（クラウドLLM・ローカルLLM混在可）へ分割委譲して実行できる仕様**とする。
+
+### 3.1 工程間「成果報告・作業依頼書（ハンドオフ文書）」引き継ぎプロトコル
+1. **配置場所と非汚染ライフサイクル**:
+   - 各工程の完了時に、担当エージェントは次工程用のハンドオフ文書を `docs/reports/handoff/PBI-xxx/` 配下（`01_a_plan_to_b1.md`〜`07_b6_review_report.md`）へ生成する。
+   - `docs/reports/handoff/` は `.gitignore` に登録されており、Git リポジトリ（作業ツリー・コミット履歴）を一切汚染しない作業インターフェースとして管理する。
+2. **必須 4 セクション構造（64K枠等ローカルLLM配慮）**:
+   - 全テンプレートは共通 Frontmatter（`template_id: "TPL-GOV-087".."TPL-GOV-093"`, `doc_type: "handoff_report"`, `pbi_id`, `from_stage`, `to_stage`, `author_role`, `target_role`, `status`, `created_at_jst`）および以下 4 セクションを備える：
+     1. `## 1. 前工程の完了証跡`: 確定コミットハッシュ/メッセージ、更新ファイル、関連 ID（`REQ-*`, `MOD-*`, `TEST-*` 等）、ビルド・テスト実測値。
+     2. `## 2. 次工程の入力ファイル一覧（局所化対象）`: コンテキスト長に制約のあるローカルLLM（例：64K枠の27Bモデル）でも過不足なく読めるよう、参照すべき相対パスと行範囲を最小限に限定して指定。
+     3. `## 3. 実施依頼内容・完了条件（Exit Criteria）`: 次工程の作業手順および機械的に検証可能な完了条件。
+     4. `## 4. 制約事項・引き継ぎ注意事項`: Q-09（PII・ホスト絶対パス禁止）、Docker 実行原則、規約遵守、越境禁止。
+3. **工程間対応表および `REJECT` 時差し戻し導線**:
+   - `A-Plan` 承認後 → `tpl_87_handoff_a_plan_to_b1.md` (`01_a_plan_to_b1.md`) → `B1-Req`
+   - `B1-Req` 完了後 → `tpl_88_handoff_b1_to_b2.md` (`02_b1_to_b2.md`) → `B2-Arch`
+   - `B2-Arch` 完了後 → `tpl_89_handoff_b2_to_b3.md` (`03_b2_to_b3.md`) → `B3-Detail`
+   - `B3-Detail` 完了後 → `tpl_90_handoff_b3_to_b4.md` (`04_b3_to_b4.md`) → `B4-Impl`
+   - `B4-Impl` 完了後 → `tpl_91_handoff_b4_to_b5.md` (`05_b4_to_b5.md`) → `B5-Test`（Docker内自己デバッグ反復・詰まり時エスカレーション条件を含む）
+   - `B5-Test` 完了後 → `tpl_92_handoff_b5_to_b6.md` (`06_b5_to_b6.md`) → `B6-RTM` / Stage B 最終独立レビュー（テスト成績・エスカレーション有無を含む）
+   - Stage B 最終独立レビュー完了後 → `tpl_93_handoff_b6_review_report.md` (`07_b6_review_report.md`) → **`PASS` 時は `done/` 移動・確定、`REJECT`（`MUST` ≥1件）時は修正対象工程（`B4-Impl` / `B5-Test` / `B6-RTM` 等）へ差し戻し作業依頼書として引き継ぐ**。
 
 ```mermaid
 flowchart LR
@@ -155,7 +185,7 @@ flowchart LR
    ```
 4. **Stage B 最終独立レビューゲート（`[B6-RTM]` 完了後・`done/` 移動および `detach` 直前）**:
    実装セッションからコンテキストを分離した独立セッション（手動時は `invoke_subagent`、24H365D時は新規ステートレスCLIワーカー `stage_b_review`）を Stage B 最終審査ロール（既定 `ROLE-QA`。Stage A→B の `ROLE-ARCH` とは別ロール設定）として必須起動し、`docs/templates/tpl_94_independent_review.md` の Stage B 最終レビュー7観点・4区分基準（確認根拠表必須・一言通過禁止）で審査する（審査手順・共通解析契約は Stage A→B と共通化し、観点数・ロールのみを分離）：
-   - **`MUST` ≥1件時**: 完了を拒否（`REJECT`）し、`git commit --amend` を使わず追加の是正コミット（`[B4-Impl]`/`[B5-Test]`/`[B6-RTM]`）と DoD・`verify_rtm.py` 再実行の上で独立セッションによる再審査へ差し戻す（再審査上限 `max_stage_b_review_retry` = 2回。超過時は未解決 `MUST` を完了報告へ明示し人間へ引き渡す／24H365D時は `STAGE_B_REVIEW_REJECTED_SKIPPED` 隔離）。
+   - **`MUST` ≥1件時**: 完了を拒否（`REJECT`）し、`tpl_93_handoff_b6_review_report.md` 準拠の完了報告書（`docs/reports/handoff/PBI-xxx/07_b6_review_report.md`：差し戻し先工程・是正必須事項・対象ファイル・再審査残回数）を出力した上で、修正担当エージェントへ引き継ぐ。`git commit --amend` を使わず追加の是正コミット（`[B4-Impl]`/`[B5-Test]`/`[B6-RTM]`）と DoD・`verify_rtm.py` 再実行の上で独立セッションによる再審査へ差し戻す（再審査上限 `max_stage_b_review_retry` = 2回。超過時は未解決 `MUST` を完了報告へ明示し人間へ引き渡す／24H365D時は `STAGE_B_REVIEW_REJECTED_SKIPPED` 隔離）。
    - **`HUMAN-CHECK` 存在時**: 手動開発では完了報告へ4点セット（①論点 ②選択肢 ③AI推奨案と理由 ④未決定時の影響）を明示して人間の判断を仰ぎ（`done/` 移動は保留または指示に従う）、24H365Dでは `STAGE_B_REVIEW_ESCALATED` として `human_check_items` 登録・日報セクション2へ自動計上する。
    - **`SHOULD` 存在時**: 「今回修正」または「新規PBI（`docs/backlog/todo/`）/ Issue へのバックログ切り出し」を必ず明記し放置を禁止する。
    - **`PASS` 時**: 初めて PBI の `status` を `"done"` に変更して `docs/backlog/done/` へ移動し、完了確定コミット（`[B6-RTM]docs: ...`）および `verify_rtm.py` Exit Code `0` 確認の後に `git checkout --detach` で Worktree をデタッチし、`.agents/rules/ipa-process-gate.md` 第6章の「工程ゲート判定フォーマット」に従って完了レポートをユーザーへ出力する。

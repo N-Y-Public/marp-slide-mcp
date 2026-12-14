@@ -88,7 +88,7 @@ flowchart TD
 ### Phase 4: W字シフトレフト監査と総合テスト仕様同時編集・トレーサビリティ接続
 1. 定義した全要件ID（`REQ-*`）がテスト可能（Testable）であるか自己監査する。
 2. **V字モデル同時編集（`[B1-Req]`）**: 要件定義の差分と同一フェーズ内で、`docs/04_test/01_test_specification.md` の総合テスト仕様（`TEST-ST-*`）を同時に差分追記・更新する。
-3. `@[docs/05_traceability/01_traceability_matrix.md](../../../docs/05_traceability/01_traceability_matrix.md)`（正本: `DOC-RTM-001`）への新規要件ID登録準備を行い、次工程（`ipa-system-architect`）へ引き継ぐ。
+3. `@[docs/05_traceability/01_traceability_matrix.md](../../../docs/05_traceability/01_traceability_matrix.md)`（正本: `DOC-RTM-001`）への新規要件ID登録準備を行い、`[B1-Req]` コミット後に `docs/templates/tpl_88_handoff_b1_to_b2.md` に従い `docs/reports/handoff/PBI-xxx/02_b1_to_b2.md`（`.gitignore` 対象）を作成して次工程（`ipa-system-architect`）へ引き継ぐ。独立エージェント起動時は入力として `docs/reports/handoff/PBI-xxx/01_a_plan_to_b1.md`（`tpl_87` 準拠）を参照する。
 
 ---
 

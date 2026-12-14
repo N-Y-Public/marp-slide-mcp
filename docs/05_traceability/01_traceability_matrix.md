@@ -2,9 +2,9 @@
 id: DOC-RTM-001
 title: 要件追跡マトリクス
 doc_type: traceability
-version: 1.30.0
+version: 1.31.0
 status: Approved
-date: 2026-12-13
+date: 2026-12-14
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -60,6 +60,7 @@ tags:
 | 1.28.0 | 2026-12-13 | PBI-052 | Stage B最終段階における独立セッション品質レビューゲート（手動・24H365D両対応）、`done/`移動後置、`ROLE-QA`審査ロール分離、および共通レビューヘルパー群（`FN-AUT-149`〜`FN-AUT-152`, `TEST-UT-029`, `TEST-IT-025`, `TEST-ST-037`）の追跡行追加 |
 | 1.29.0 | 2026-12-13 | PBI-052 | Stage B最終独立レビューのGUI表示・状態集約変更に伴う `MOD-AUT-002`（`PRG-AUT-004`/`006`, `FN-AUT-008`/`047`/`069`/`072`）追跡行の分離追記 |
 | 1.30.0 | 2026-12-13 | PBI-053 | Stage BのV字モデル設計図書・テスト仕様書同時編集是正（`PBI-053`, `REQ-FNC-009`, `REQ-FNC-013`, `MOD-SKL-001`, `MOD-AUT-001`, `FN-AUT-028`, `TEST-UT-030`, `TEST-IT-026`, `TEST-ST-038`）の追跡行追加 |
+| 1.31.0 | 2026-12-14 | PBI-054 | 工程別独立エージェント実行仕様・7種「成果報告・作業依頼書」テンプレート・非汚染運用（`PBI-054`, `REQ-FNC-009`, `MOD-SKL-001`, `TEST-UT-031`, `TEST-IT-027`, `TEST-ST-039`）の追跡行追加 |
 
 # 2 追跡表
 
@@ -179,11 +180,12 @@ tags:
 | [[PBI-052_stage_b_final_independent_review_gate\|PBI-052]] | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014]]<br>[[01_requirements_specification#4.8 REQ-NFR-008 マルチエージェント相互牽制・生成と検証の分離統制\|REQ-NFR-008]] | [[02_functional_specification#2.14 FNC-014 24H365D自律開発運用GUI監視・レポート返答・環境隔離監視機能\|FNC-014]] | [[03_external_interface_specification#2.15 EXT-AUT-001 get_ops_overview_api\|EXT-AUT-001]] | [[07_screen_specification#3.8 SCR-008 フルHD常時監視コックピット（計器盤カンバン）\|SCR-008]] | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | [[03_program_specification#2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー\|PRG-AUT-004]]<br>[[03_program_specification#2.12 PRG-AUT-006 24H365D運用監視GUIフロントエンドSPA\|PRG-AUT-006]] | [[03_program_specification#2.10.1 FN-AUT-008 buildDashboardSnapshot\|FN-AUT-008]]<br>[[03_program_specification#2.10.10 FN-AUT-047 mapStageToKanban\|FN-AUT-047]]<br>[[03_program_specification#2.12.7 FN-AUT-069 renderDashboardOverview\|FN-AUT-069]]<br>[[03_program_specification#2.12.10 FN-AUT-072 buildMinimalCardHtml\|FN-AUT-072]] | [[01_test_specification#2.2 結合テスト\|TEST-IT-025]]<br>[[01_test_specification#2.3 総合テスト\|TEST-ST-037]] | [[02_test_report#3.1 結果表\|TRS-IT-025-R01]]<br>[[02_test_report#3.1 結果表\|TRS-ST-037-R01]] |
 | [[PBI-053_fix_stage_b_v_model_simultaneous_test_spec\|PBI-053]] | [[01_requirements_specification#3.9 REQ-FNC-009 業界標準GitHub運用・エージェント支援機能\|REQ-FNC-009]] | [[02_functional_specification#2.9 FNC-009 業界標準GitHub運用・エージェント支援機能\|FNC-009]] | [[03_external_interface_specification#2.9 EXT-CLI-001 marp_cli_pdf\|EXT-CLI-001]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.6 MOD-SKL-001 GitHub運用支援スキル体系\|MOD-SKL-001]] | [[03_program_specification#2.5 PRG-SKL-001 GitHub運用支援スキル\|PRG-SKL-001]] | [[03_program_specification#2.1.1 FN-SRV-001 resolveChromiumPath\|FN-SRV-001]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-030]]<br>[[01_test_specification#2.3 総合テスト\|TEST-ST-038]] | [[02_test_report#3.1 結果表\|TRS-UT-030-R01]]<br>[[02_test_report#3.1 結果表\|TRS-ST-038-R01]] |
 | [[PBI-053_fix_stage_b_v_model_simultaneous_test_spec\|PBI-053]] | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013]] | [[02_functional_specification#2.13 FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン機能\|FNC-013]] | [[03_external_interface_specification#2.13 EXT-CLI-005 autonomous_daemon\|EXT-CLI-005]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | [[03_program_specification#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン\|PRG-AUT-003]] | [[03_program_specification#2.9.12 FN-AUT-028 resolveWorkerCommandTemplates\|FN-AUT-028]] | [[01_test_specification#2.2 結合テスト\|TEST-IT-026]]<br>[[01_test_specification#2.3 総合テスト\|TEST-ST-038]] | [[02_test_report#3.1 結果表\|TRS-IT-026-R01]]<br>[[02_test_report#3.1 結果表\|TRS-ST-038-R01]] |
+| [[PBI-054_independent_agent_handoff_templates\|PBI-054]] | [[01_requirements_specification#3.9 REQ-FNC-009 業界標準GitHub運用・エージェント支援機能\|REQ-FNC-009]] | [[02_functional_specification#2.9 FNC-009 業界標準GitHub運用・エージェント支援機能\|FNC-009]] | [[03_external_interface_specification#2.9 EXT-CLI-001 marp_cli_pdf\|EXT-CLI-001]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.6 MOD-SKL-001 GitHub運用支援スキル体系\|MOD-SKL-001]] | [[03_program_specification#2.5 PRG-SKL-001 GitHub運用支援スキル\|PRG-SKL-001]] | [[03_program_specification#2.1.1 FN-SRV-001 resolveChromiumPath\|FN-SRV-001]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-031]]<br>[[01_test_specification#2.2 結合テスト\|TEST-IT-027]]<br>[[01_test_specification#2.3 総合テスト\|TEST-ST-039]] | [[02_test_report#3.1 結果表\|TRS-UT-031-R01]]<br>[[02_test_report#3.1 結果表\|TRS-IT-027-R01]]<br>[[02_test_report#3.1 結果表\|TRS-ST-039-R01]] |
 
 ## 2.2 集計
 | 追跡指標 | 対象総数 | 追跡完了数 | 断絶数 |
 | :--- | :--- | :--- | :--- |
-| PBI追跡 | 46 | 46 | 0 |
+| PBI追跡 | 47 | 47 | 0 |
 | 機能要件追跡 | 16 | 16 | 0 |
 | 非機能要件追跡 | 9 | 9 | 0 |
 | モジュール追跡 | 9 | 9 | 0 |
@@ -191,4 +193,4 @@ tags:
 | 関数追跡（順方向・逆方向） | 227 | 227 | 0 |
 | 内部I/F追跡（有効227件＋廃止1件） | 228 | 228 | 0 |
 | 実装関数逆方向追跡（タグ付与済宣言関数） | 218 | 218 | 0 |
-| テストケース追跡 | 94 | 94 | 0 |
+| テストケース追跡 | 97 | 97 | 0 |

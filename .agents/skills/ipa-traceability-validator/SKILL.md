@@ -100,7 +100,7 @@ docker compose run --rm app python3 .agents/skills/ipa-traceability-validator/sc
 
 ### Step 3: 要件追跡マトリクス（RTM）の更新と再検証
 1. `@[docs/05_traceability/01_traceability_matrix.md](../../../docs/05_traceability/01_traceability_matrix.md)` および `@[docs/README.md](../../../docs/README.md)` のマトリクス表を最新状態に更新する。
-2. 再度 `verify_rtm.py` を実行し、**断絶件数 0件（Exit Code `0`）** であることを確認してからゲート判定へ進む。
+2. 再度 `verify_rtm.py` を実行し、**断絶件数 0件（Exit Code `0`）** であることを確認してから `[B6-RTM]` コミットおよび Stage B 最終独立レビュー（入力: `docs/reports/handoff/PBI-xxx/06_b5_to_b6.md`［`tpl_92`］、完了報告・`REJECT` 時差し戻し出力: `07_b6_review_report.md`［`tpl_93`］）へ進む。
 
 ---
 

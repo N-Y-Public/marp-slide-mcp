@@ -59,6 +59,14 @@
     │   ├── in_progress/                     # 進行中PBI（status: "designing" | "implementing" | "testing"）
     │   └── done/                            # 完了・RTM監査通過済みPBI（status: "done"）
     ├── templates/                           # IPA共通フレーム2013 × PBI駆動 設計書Markdown雛形一式
+    │   ├── tpl_87_handoff_a_plan_to_b1.md   # A-Plan完了・独立レビュー / B1-Req作業依頼書
+    │   ├── tpl_88_handoff_b1_to_b2.md       # B1-Req完了 / B2-Arch作業依頼書
+    │   ├── tpl_89_handoff_b2_to_b3.md       # B2-Arch完了 / B3-Detail作業依頼書
+    │   ├── tpl_90_handoff_b3_to_b4.md       # B3-Detail完了 / B4-Impl作業依頼書
+    │   ├── tpl_91_handoff_b4_to_b5.md       # B4-Impl完了 / B5-Test作業依頼書
+    │   ├── tpl_92_handoff_b5_to_b6.md       # B5-Test完了 / B6-RTM・最終レビュー作業依頼書
+    │   ├── tpl_93_handoff_b6_review_report.md # B6-RTM・最終レビュー完了報告 / Reject時差し戻し依頼書
+    │   ├── tpl_94_independent_review.md     # 独立レビュー4区分・多観点チェックリスト正本
     │   ├── tpl_98_pbi_template.md           # PBI定義標準テンプレート（YAML Frontmatter + 5セクション構文）
     │   ├── 01_business_requirements.md      # 業務要件定義（背景、目的、システム化範囲、業務フロー）
     │   ├── 02_functional_requirements.md    # 機能要件一覧（一意の REQ-F-xxx 採番テーブル・AC付き）
@@ -175,7 +183,8 @@ Issue #xxx に対応せよ
 ```text
 docs/backlog/todo/PBI-001_sample.md について、ipa-pbi-orchestrator スキルに従い設計・実装・テスト・RTM更新まで完了させよ。
 ```
-- **AIの動作（Stage B: `ipa-pbi-orchestrator` による自動パイプライン / `[B1-Req]`〜`[B6-RTM]`）**:
+- **AIの動作（Stage B: `ipa-pbi-orchestrator` による工程別パイプライン / `[B1-Req]`〜`[B6-RTM]`）**:
+  Stage A（`A-Plan`/PBI独立レビュー）および Stage B の各工程（`B1-Req`〜`B6-RTM`/最終独立レビュー）は、単一セッション一括完走だけでなく**工程ごとに独立したエージェントセッションで分割実行**できる仕様です。工程間は `docs/templates/tpl_87_handoff_a_plan_to_b1.md`〜`tpl_93_handoff_b6_review_report.md` の成果報告・作業依頼書（実体は `.gitignore` 対象の `docs/reports/handoff/PBI-xxx/` へ配置してリポジトリ非汚染）により、完了証跡・局所化入力範囲・完了条件・制約事項を引き継ぎます。
   1. **Input解析 & Phase 1 (要件反映＋総合テスト仕様 / `[B1-Req]`)**: `PBI-xxx.md` のステータスを `designing` に更新し、`docs/backlog/in_progress/` へ移動。`ipa-requirements-analyst` によりマスター要件定義書を差分更新し、同時に `docs/04_test/01_test_specification.md` の総合テスト仕様（`TEST-ST-*`）を編集して `REQ-*` と `TEST-ST-*` をPBIに記録し `[B1-Req]` コミットを作成。
   2. **Phase 2 (方式設計差分＋結合テスト仕様 / `[B2-Arch]`)**: `ipa-system-architect` によりマスター基本・方式設計書を差分更新し、同時に `01_test_specification.md` の結合テスト仕様（`TEST-IT-*`）を編集して `[B2-Arch]` コミットを作成（設計・結合テスト仕様とも変更なし時のみ `[B2-Arch]chore: N/A {理由}` の `--allow-empty` 空コミット）。
   3. **Phase 3 (詳細設計差分＋単体テスト仕様 / `[B3-Detail]`)**: `ipa-detail-designer` によりマスター詳細設計書を差分更新し、同時に `01_test_specification.md` の単体テスト仕様（`TEST-UT-*`）を編集して `MOD-*` と `TEST-UT-*` をPBIに記録し `[B3-Detail]` コミットを作成。

@@ -54,7 +54,7 @@ description: >-
 ## 2. 着手前提条件（Entry Criteria & PBI駆動 Pre-Implementation Gate）
 
 1. **詳細設計着手の前提**:
-   - 対象となる `PBI-xxx.md` が存在し、上流の要件定義（`REQ-*`）および（必要な場合は）システム方式設計・外部I/F定義（`FNC-*`, `EXT-*`）の差分更新が完了していること。
+   - 対象となる `PBI-xxx.md` が存在し、上流の要件定義（`REQ-*`）および（必要な場合は）システム方式設計・外部I/F定義（`FNC-*`, `EXT-*`）の差分更新が完了していること（独立エージェント実行時は `B3-Detail` は `03_b2_to_b3.md`［`tpl_89` 準拠］、`B4-Impl` は `04_b3_to_b4.md`［`tpl_90` 準拠］の局所化入力から着手する）。
 2. **ソースコード実装着手の絶対ゲート（PBI駆動 Pre-Implementation Gate）**:
    - **実装コード（`src/`, `pptx_converter/`, `themes/`, `marp.config.js` 等）の変更は、対象となる `PBI-xxx.md` が存在し、かつそのPBIに対応する詳細設計書（`docs/03_detail_design/`）の差分更新が完了している場合のみ許可する。**
    - PBIまたは詳細設計書の差分更新が未完了の場合は、必ず本スキルにより詳細設計書の差分反映と `related_mod_ids` の記録を完了させてから実装（`status: "implementing"`）に移ること。
@@ -111,5 +111,6 @@ flowchart TD
 - [ ] 各モジュールの単体テスト観点が明記され、`01_test_specification.md` の単体テスト仕様（`TEST-UT-*`）が `[B3-Detail]` で同時編集されてトレース可能か。
 - [ ] （実装を伴う場合）全ソースコード行に直上日本語コメントが付与され、Docker内の `npm run build` が成功（エラー0件）したか。
 - [ ] `@[docs/05_traceability/01_traceability_matrix.md](../../../docs/05_traceability/01_traceability_matrix.md)`（正本: `DOC-RTM-001`）に `REQ` ↔ `MOD` の対応が反映されているか。
+- [ ] **工程間ハンドオフ**: `B3-Detail` 完了時に `docs/reports/handoff/PBI-xxx/04_b3_to_b4.md`（`tpl_90` 準拠）、`B4-Impl` 完了時に `05_b4_to_b5.md`（`tpl_91` 準拠、自己デバッグ反復・エスカレーション条件明記）を `.gitignore` 対象配置へ出力したか。
 
 > **設計図書の記述規約**: 設計図書の記述は `docs/00_project_charter/03_documentation_standard.md`（`DOC-GOV-003`）と `docs/00_project_charter/04_id_numbering_rules.md`（`DOC-GOV-004`）に従い、図書別の章構造は `docs/templates/tpl_*.md` を正本とする。規約適合は `verify_doc_syntax.py`（`verify_rtm.py` から呼び出し）で機械検査する。

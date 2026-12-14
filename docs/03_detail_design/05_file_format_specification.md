@@ -2,9 +2,9 @@
 id: DOC-DD-005
 title: ファイル形式仕様書
 doc_type: detail_design
-version: 1.11.0
+version: 1.12.0
 status: Approved
-date: 2026-12-13
+date: 2026-12-14
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -39,6 +39,7 @@ tags:
 | 1.9.0 | 2026-12-08 | PBI-046 | 実実行コマンド台帳（`DAT-FIL-010`）および生コンソール出力ログ（`DAT-FIL-011`）のファイル形式仕様を追加（Approved） |
 | 1.10.0 | 2026-12-10 | PBI-051 | `DAT-FIL-005-F03` へ `enable_ai_stage_a_review`、`DAT-FIL-005-F04` へ `worker_commands.review_ai`、`DAT-FIL-007` へ `human_check_items` フィールド仕様を追記（Approved） |
 | 1.11.0 | 2026-12-13 | PBI-052 | `DAT-FIL-005-F03` へ `enable_ai_stage_b_review`・`max_stage_b_review_retry`・`stage_b_reviewer_role`、`DAT-FIL-005-F04` へ `worker_commands.stage_b_review`、`DAT-FIL-007-F03` へ Stage B 最終レビュー結果サマリー項目を追記（Approved） |
+| 1.12.0 | 2026-12-14 | PBI-054 | 工程間「成果報告・作業依頼書」Markdownファイル（`DAT-FIL-012`）のファイル形式仕様を追加（Approved） |
 
 # 2 ファイル形式
 
@@ -395,4 +396,42 @@ generated_by: "report-generator-agent"
 ```text
 [2026-12-08T01:00:00+09:00][daemon] [GUI-DAEMON] デーモンを起動しました (pid=4120)
 [2026-12-08T01:00:02+09:00][dod] npm run build -> rc=0
+```
+
+## 2.12 DAT-FIL-012 HandoffReportMarkdownFile
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | なし |
+| 状態 | Approved |
+| 後継ID | なし |
+| 拡張子 | `.md` |
+| 文字コード | UTF-8 |
+| 改行コード | LF |
+| 構文 | YAML Frontmatter＋Markdown（`docs/templates/tpl_87_handoff_*.md`〜`tpl_93_handoff_*.md` 準拠、配置先 `docs/reports/handoff/PBI-xxx/`、`.gitignore` 対象） |
+
+### 2.12.1 キーまたは列
+| フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `DAT-FIL-012-F01` | 雛形ID | `template_id` | `string` | 10〜20 | `'TPL-GOV-087'`〜`'TPL-GOV-093'` | なし | 必須 |
+| `DAT-FIL-012-F02` | 対象PBI ID | `pbi_id` | `string` | 7〜10 | `PBI-NNN` | なし | 必須 |
+| `DAT-FIL-012-F03` | 引き継ぎ元・先工程 | `from_stage` / `to_stage` | `string` | 4〜20 | `A-Plan`, `B1-Req`, `B2-Arch`, `B3-Detail`, `B4-Impl`, `B5-Test`, `B6-RTM`, `Stage-B-Review` 等 | なし | 必須 |
+| `DAT-FIL-012-F04` | 作成・依頼ロール | `author_role` / `target_role` | `string` | 6〜20 | `ROLE-PM`, `ROLE-ARCH`, `ROLE-DEV`, `ROLE-QA` 等 | なし | 必須 |
+| `DAT-FIL-012-F05` | 完了証跡 | `section_1_evidence` | `string` | 1〜16000 | 前工程コミット・更新ファイル・関連ID・ビルド/テスト結果 | なし | 必須 |
+| `DAT-FIL-012-F06` | 局所化入力一覧 | `section_2_inputs` | `string` | 1〜16000 | 次工程担当エージェントが読むべき相対パス・行範囲一覧 | なし | 必須 |
+| `DAT-FIL-012-F07` | 完了条件・制約 | `section_3_4_criteria` | `string` | 1〜16000 | 次工程の Exit Criteria および Q-09/Docker実行等の制約事項 | なし | 必須 |
+
+### 2.12.2 記述例
+```markdown
+---
+template_id: "TPL-GOV-090"
+doc_type: "handoff_report"
+pbi_id: "PBI-054"
+target_issue: 65
+from_stage: "B3-Detail"
+to_stage: "B4-Impl"
+author_role: "ROLE-ARCH"
+target_role: "ROLE-DEV"
+status: "ready"
+created_at_jst: "2026-12-14T08:00:00+09:00"
+---
 ```

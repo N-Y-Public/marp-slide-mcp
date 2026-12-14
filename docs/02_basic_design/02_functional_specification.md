@@ -2,9 +2,9 @@
 id: DOC-BD-002
 title: 機能仕様書
 doc_type: basic_design
-version: 1.18.0
+version: 1.19.0
 status: Approved
-date: 2026-12-13
+date: 2026-12-14
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -48,6 +48,7 @@ tags:
 | 1.16.0 | 2026-12-09 | PBI-050 | FNC-009・FNC-010・FNC-011・FNC-013へ5種文書の管理職向け平易「解説」章、ひな型、自動生成、および3系統検査器の振る舞いを反映（Approved） |
 | 1.17.0 | 2026-12-10 | PBI-051 | FNC-009・FNC-011・FNC-013へ独立レビュー4区分判定基準（MUST/HUMAN-CHECK/SHOULD/NITS）、多観点チェックリスト正本テンプレート（`tpl_94_independent_review.md`）、および24H365Dデーモン独立AIレビュー併用と日報計上の振る舞いを反映（Approved） |
 | 1.18.0 | 2026-12-13 | PBI-052 | FNC-009・FNC-011・FNC-013・FNC-014へ Stage B 最終独立セッション品質レビュー（7観点・4区分、`[B6-RTM]` 後・`done/` 移動前、Stage B 専用審査ロールの分離、`STAGE_B_REVIEW_*` 状態とGUI識別表示）の振る舞いを反映（Approved） |
+| 1.19.0 | 2026-12-14 | PBI-054 | FNC-009へStage A・Stage B工程別独立エージェント実行仕様、7種「成果報告・作業依頼書」テンプレート（`tpl_87`〜`tpl_93`）、および `docs/reports/handoff/PBI-xxx/`（`.gitignore` 対象）引き継ぎプロトコルの振る舞いを反映（Approved） |
 
 # 2 機能仕様
 
@@ -151,6 +152,8 @@ Antigravity向けプラグイン（`.agents/plugins/marp-slide-mcp-tools/`）お
 セッション開始時に現在のGitブランチ名を検査し、規約違反を検知した場合は `git branch -m` により自動是正する。手動開発モード（対話セッションでの作業依頼時）では、Stage A（`docs/backlog/todo/PBI-xxx_*.md` 起票）完了後に起票セッションとコンテキストを分離した独立セッション（`invoke_subagent` による独立レビュアーサブエージェント）およびDocker内 `autonomous_dev_loop.py review-gate` による補助レビューを実施し、その結果を添えて人間へレビューを依頼した上で必ずツール実行を停止する。独立セッションが `PASS` を返した場合でも人間から明示的な承認指示を受領するまでStage B（Step 1〜5）へ移行しない。24H365D自律デーモンモードでは手動時と同一の作業工程を辿りつつStage A→B移行のみ独立審査エージェント（`ROLE-ARCH`）が人間の明示的指示なしで判定・進行し、既存のDoD検証（`npm run build`, `unittest`, `verify_rtm.py`）を経てPR（またはPRドラフト）までを自律実施し、最終的な `main` マージは人間が判断する。
 
 生成AI運用時の作業用ブランチへのコミットは、7区分タイミング（`[A-Plan]`、`[B1-Req]`、`[B2-Arch]`、`[B3-Detail]`、`[B4-Impl]`、`[B5-Test]`、`[B6-RTM]`）ごとに1コミットを実行する。コミットメッセージ1行目は `[{タイミング記号}]{性質記号}: {コミット概要日本語}`（性質記号は `feat`, `fix`, `docs`, `refactor`, `test`, `chore` の6種別、`]` 直後に空白を置かない）とし、変更が存在しないタイミングでは `[{タイミング記号}]chore: N/A {変更がない理由の説明}` の形式で `git commit --allow-empty` による空コミットを作成する。Stage A指摘修正時は履歴改変（`--amend`）を行わず追加の `[A-Plan]docs: ...` コミットを作成し、Stage A停止中はWorktreeをデタッチせず `[B6-RTM]` コミット後に `git checkout --detach` を実行する。`.githooks/commit-msg` が1行目件名を機械検証し、`Merge ` / `Revert ` 開始行と `SKIP_COMMIT_MSG_CHECK=1`（外部コントリビューター向け回避手段）を例外通過させ、24H365D自律デーモンワーカープロンプトへも同一規約を適用する。また、5種ドキュメント（PBI・PR本文・Issue完了コメント・日報・週報）には実装作業から離れた技術部門の管理職が承認判断できる平易な「解説」章（PBI・PR・日報・週報は `## 0. 解説`、Issue完了コメントは `## 1. 解説`、配下は `### 背景`・`### 作業内容`・`### 未対応時の影響・実害`・`### 実施による効果`）を必須化し、`tpl_95_issue_completion_comment.md` を含む5種ひな型整備と `autonomous_dev_loop.py validate-doc` による投稿前検査手順を提供する。さらに、独立レビュー指摘を4区分（`MUST`: ブロッカー・格下げ禁止・1件で無条件 `REJECT`、`HUMAN-CHECK`: 4点セット出力・手動人間確認と24H365D日報計上、`SHOULD`: 今回対応または新規PBI/Issue切り出しの二択必須で放置禁止、`NITS`: 任意で対応・起票不要）として厳格定義し、Stage A→B 6観点および Stage B 最終レビュー7観点の根拠表必須（一言通過禁止）チェックリストを `docs/templates/tpl_94_independent_review.md` へ標準化する。さらに Stage B 最終段階では、`[B6-RTM]` コミット後かつ PBI の `done/` 移動前に、実装セッションと分離した独立セッション（Stage B 最終審査ロール。Stage A→B の `ROLE-ARCH` とは別ロール設定）が `tpl_94_independent_review.md` の7観点・4区分で最終品質レビューを実施する。`MUST` 1件以上は完了拒否とし追加コミットで是正して最大2回まで再審査し、`HUMAN-CHECK` は完了報告へ明示、`SHOULD` は今回対応または切り出しを明記し、`PASS` 後に初めて PBI を `done/` へ移動して `detach` する。
+
+さらに Stage A（`A-Plan` / PBI独立レビュー）および Stage B の各工程（`B1-Req`, `B2-Arch`, `B3-Detail`, `B4-Impl`, `B5-Test`, `B6-RTM` / 最終独立レビュー）は、単一セッション一括完走ではなく工程ごとに独立したエージェントセッションで分割実行できる仕様とする。工程間の成果受け渡しと作業依頼は `docs/templates/tpl_87_handoff_a_plan_to_b1.md`〜`tpl_93_handoff_b6_review_report.md` の7種専用「成果報告・作業依頼書」テンプレート（最終独立レビュー完了報告および `REJECT` 時の修正工程への差し戻し依頼書を含む）を用いて行い、作成された実体文書は `docs/reports/handoff/PBI-xxx/` 配下へ一時配置して `.gitignore` により Git リポジトリ非汚染（コミット対象外）として運用する。各工程担当エージェントは前工程のハンドオフ文書に記載された完了証跡と局所化入力ファイル一覧のみを参照してコンテキスト肥大化を抑えつつ作業し、完了時に次工程向けの成果報告・作業依頼書を出力する。
 
 ## 2.10 FNC-010 設計図書記述規約・構文検査機能
 | 項目 | 内容 |

@@ -2,9 +2,9 @@
 id: DOC-BD-001
 title: システム方式設計書
 doc_type: basic_design
-version: 1.10.0
+version: 1.11.0
 status: Approved
-date: 2026-12-08
+date: 2026-12-14
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -41,6 +41,7 @@ tags:
 | 1.8.0 | 2026-12-02 | PBI-028 | Web App Manifest・OS別ワンクリックランチャーおよびハイブリッドGUI管理デーモン制御方式（ADR-010）の追加（Approved） |
 | 1.9.0 | 2026-12-08 | PBI-046 | 生データリアルタイム監視コレクター（`PRG-AUT-009`）・`GET /api/v1/raw-telemetry`（`EXT-AUT-006`）・真実性検証ドロワー（`SCR-013`）構成の追記（Approved） |
 | 1.10.0 | 2026-12-08 | PBI-047 | 複数Worktree環境向けDocker Compose組み込みbridgeネットワーク統一方式（ADR-011）の追加（Approved） |
+| 1.11.0 | 2026-12-14 | PBI-054 | 工程別独立エージェント実行・7種専用「成果報告・作業依頼書」テンプレートおよび `.gitignore` 対象配置方式（ADR-012）の追加（Approved） |
 
 # 2 システム構成
 
@@ -257,3 +258,14 @@ flowchart TB
 | 判断 | `docker-compose.yml` の全3サービス（`app`, `github-mcp`, `autonomous-gui`）へ `network_mode: bridge` を明示設定してトップレベル `networks:` を定義しない構成とし、既蓄積の未使用Compose既定ネットワーク回収用に `dev.ps1` / `dev.sh` へ `prune-networks`（`-DryRun` / `--dry-run` 対応、`label=com.docker.compose.network=default` 限定）を追加する |
 | 代替案 | トップレベル `name:` 固定のみ（1サブネットを消費し続け他Worktreeの `docker compose down` 干渉が残存するため不採用）、または `networks: default: { name: bridge, external: true }`（Docker Engineのネットワークエイリアス制約エラーにより不適合） |
 | 影響 | Worktree数に依存せず新規サブネット消費を0件へ抑止し、Worktree間の `down` 非干渉とstdio MCP出力のネットワーク作成ログ抑止および `autonomous-gui` ポート公開（`127.0.0.1:8787:8787`）維持を同時に達成する |
+
+## 3.12 ADR-012 工程別独立エージェント実行および7種専用「成果報告・作業依頼書」テンプレートによる非汚染引き継ぎ方式
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `REQ-FNC-009` `REQ-NFR-008` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 背景 | Stage B 全工程（`B1-Req`〜`B6-RTM`）の単一セッション一括完走はクラウドAIクォータ急速消費とコンテキスト肥大化を招き、コンテキスト長制約のあるローカルLLM（例：64K枠の27Bモデル）へ下流工程や独立レビューを安全に委譲できない課題があった |
+| 判断 | Stage A（`A-Plan` / PBI独立レビュー）および Stage B（`B1-Req`〜`B6-RTM` / 最終独立レビュー）を工程ごとに独立したエージェントセッションで実行できる仕様とし、各工程間の引き継ぎには `docs/templates/` 配下に新設する7種の専用「成果報告・作業依頼書」テンプレート（`tpl_87_handoff_a_plan_to_b1.md`〜`tpl_93_handoff_b6_review_report.md`、最終独立レビュー `REJECT` 時の修正工程差し戻し依頼書を含む）を用い、実行時ハンドオフ文書は `docs/reports/handoff/PBI-xxx/` へ配置して `.gitignore` 対象（リポジトリ非汚染）とする方式を採用する |
+| 代替案 | 単一の汎用引き継ぎテンプレートで全工程を賄う案（上流と下流で必要な入力範囲・局所化対象・完了条件が大きく異なりローカルLLMへの指示精度が低下するため不採用）、またはハンドオフ文書を Git コミットして長期保管する案（成果証跡は既に設計書・PBI・テスト成績書・7区分コミット履歴に残るため、二重管理とコンフリクトを招くため不採用） |
+| 影響 | クラウドLLMとローカルLLMの適材適所分業および工程別セッション分離を、既存設計図書やGit履歴の清潔さを損なわずに実現できる |

@@ -75,3 +75,6 @@ docs/reports/raw_command_audit.jsonl
 docs/reports/raw_console_output.log
 docs/reports/pr_drafts/*.md
 !docs/reports/pr_drafts/.gitkeep
+
+# Stage-to-stage independent agent handoff reports (non-polluting workspace artifacts)
+docs/reports/handoff/
