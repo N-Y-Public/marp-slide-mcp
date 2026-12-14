@@ -2,7 +2,7 @@
 id: DOC-RTM-001
 title: 要件追跡マトリクス
 doc_type: traceability
-version: 1.31.0
+version: 1.32.0
 status: Approved
 date: 2026-12-14
 author: N-Y-Public
@@ -61,6 +61,7 @@ tags:
 | 1.29.0 | 2026-12-13 | PBI-052 | Stage B最終独立レビューのGUI表示・状態集約変更に伴う `MOD-AUT-002`（`PRG-AUT-004`/`006`, `FN-AUT-008`/`047`/`069`/`072`）追跡行の分離追記 |
 | 1.30.0 | 2026-12-13 | PBI-053 | Stage BのV字モデル設計図書・テスト仕様書同時編集是正（`PBI-053`, `REQ-FNC-009`, `REQ-FNC-013`, `MOD-SKL-001`, `MOD-AUT-001`, `FN-AUT-028`, `TEST-UT-030`, `TEST-IT-026`, `TEST-ST-038`）の追跡行追加 |
 | 1.31.0 | 2026-12-14 | PBI-054 | 工程別独立エージェント実行仕様・7種「成果報告・作業依頼書」テンプレート・非汚染運用（`PBI-054`, `REQ-FNC-009`, `MOD-SKL-001`, `TEST-UT-031`, `TEST-IT-027`, `TEST-ST-039`）の追跡行追加 |
+| 1.32.0 | 2026-12-14 | PBI-055 | Stage A・Stage B工程別エージェント選択・ローカルLLMハーネス（`hermes`/`pi`/`llama-server`）・GUI設定対応（`PBI-055`, `REQ-FNC-013`, `REQ-FNC-014`, `MOD-AUT-001`, `MOD-AUT-002`, `FN-AUT-153`〜`161`, `TEST-UT-032`/`033`, `TEST-IT-028`/`029`, `TEST-ST-040`/`041`）の追跡行追加 |
 
 # 2 追跡表
 
@@ -181,16 +182,18 @@ tags:
 | [[PBI-053_fix_stage_b_v_model_simultaneous_test_spec\|PBI-053]] | [[01_requirements_specification#3.9 REQ-FNC-009 業界標準GitHub運用・エージェント支援機能\|REQ-FNC-009]] | [[02_functional_specification#2.9 FNC-009 業界標準GitHub運用・エージェント支援機能\|FNC-009]] | [[03_external_interface_specification#2.9 EXT-CLI-001 marp_cli_pdf\|EXT-CLI-001]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.6 MOD-SKL-001 GitHub運用支援スキル体系\|MOD-SKL-001]] | [[03_program_specification#2.5 PRG-SKL-001 GitHub運用支援スキル\|PRG-SKL-001]] | [[03_program_specification#2.1.1 FN-SRV-001 resolveChromiumPath\|FN-SRV-001]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-030]]<br>[[01_test_specification#2.3 総合テスト\|TEST-ST-038]] | [[02_test_report#3.1 結果表\|TRS-UT-030-R01]]<br>[[02_test_report#3.1 結果表\|TRS-ST-038-R01]] |
 | [[PBI-053_fix_stage_b_v_model_simultaneous_test_spec\|PBI-053]] | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013]] | [[02_functional_specification#2.13 FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン機能\|FNC-013]] | [[03_external_interface_specification#2.13 EXT-CLI-005 autonomous_daemon\|EXT-CLI-005]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | [[03_program_specification#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン\|PRG-AUT-003]] | [[03_program_specification#2.9.12 FN-AUT-028 resolveWorkerCommandTemplates\|FN-AUT-028]] | [[01_test_specification#2.2 結合テスト\|TEST-IT-026]]<br>[[01_test_specification#2.3 総合テスト\|TEST-ST-038]] | [[02_test_report#3.1 結果表\|TRS-IT-026-R01]]<br>[[02_test_report#3.1 結果表\|TRS-ST-038-R01]] |
 | [[PBI-054_independent_agent_handoff_templates\|PBI-054]] | [[01_requirements_specification#3.9 REQ-FNC-009 業界標準GitHub運用・エージェント支援機能\|REQ-FNC-009]] | [[02_functional_specification#2.9 FNC-009 業界標準GitHub運用・エージェント支援機能\|FNC-009]] | [[03_external_interface_specification#2.9 EXT-CLI-001 marp_cli_pdf\|EXT-CLI-001]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.6 MOD-SKL-001 GitHub運用支援スキル体系\|MOD-SKL-001]] | [[03_program_specification#2.5 PRG-SKL-001 GitHub運用支援スキル\|PRG-SKL-001]] | [[03_program_specification#2.1.1 FN-SRV-001 resolveChromiumPath\|FN-SRV-001]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-031]]<br>[[01_test_specification#2.2 結合テスト\|TEST-IT-027]]<br>[[01_test_specification#2.3 総合テスト\|TEST-ST-039]] | [[02_test_report#3.1 結果表\|TRS-UT-031-R01]]<br>[[02_test_report#3.1 結果表\|TRS-IT-027-R01]]<br>[[02_test_report#3.1 結果表\|TRS-ST-039-R01]] |
+| [[PBI-055_per_stage_agent_selection\|PBI-055]] | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013]] | [[02_functional_specification#2.13 FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン機能\|FNC-013]] | [[03_external_interface_specification#2.13 EXT-CLI-005 autonomous_daemon\|EXT-CLI-005]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | [[03_program_specification#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン\|PRG-AUT-003]] | [[03_program_specification#2.9.2 FN-AUT-006 executeStatelessWorkerStage\|FN-AUT-006]]<br>[[03_program_specification#2.9.7 FN-AUT-023 getDefaultAgentProviders\|FN-AUT-023]]<br>[[03_program_specification#2.9.31 FN-AUT-118 getProviderModelCatalog\|FN-AUT-118]]<br>[[03_program_specification#2.9.37 FN-AUT-153 validateStageAgentsConfig\|FN-AUT-153]]<br>[[03_program_specification#2.9.38 FN-AUT-154 resolveStageAgentConfig\|FN-AUT-154]]<br>[[03_program_specification#2.9.39 FN-AUT-155 getRecommendedHybridStageAgentsPreset\|FN-AUT-155]]<br>[[03_program_specification#2.9.40 FN-AUT-156 invokeHttpChatCompletionWorker\|FN-AUT-156]]<br>[[03_program_specification#2.9.41 FN-AUT-158 validateSafeEndpointUrl\|FN-AUT-158]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-032]]<br>[[01_test_specification#2.2 結合テスト\|TEST-IT-028]]<br>[[01_test_specification#2.3 総合テスト\|TEST-ST-040]] | [[02_test_report#3.1 結果表\|TRS-UT-032-R01]]<br>[[02_test_report#3.1 結果表\|TRS-IT-028-R01]]<br>[[02_test_report#3.1 結果表\|TRS-ST-040-R01]] |
+| [[PBI-055_per_stage_agent_selection\|PBI-055]] | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014]] | [[02_functional_specification#2.14 FNC-014 24H365D自律開発運用GUI監視・レポート返答・環境隔離監視機能\|FNC-014]] | [[03_external_interface_specification#2.18 EXT-AUT-004 realtime_events_and_config_api\|EXT-AUT-004]] | [[07_screen_specification#3.11 SCR-011 マルチリポジトリ・並行度・運用設定ドロワー\|SCR-011]] | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | [[03_program_specification#2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー\|PRG-AUT-004]]<br>[[03_program_specification#2.12 PRG-AUT-006 24H365D運用監視GUIフロントエンドSPA\|PRG-AUT-006]] | [[03_program_specification#2.10.5 FN-AUT-042 loadGuiConfig\|FN-AUT-042]]<br>[[03_program_specification#2.10.16 FN-AUT-053 updateRepositoriesConfig\|FN-AUT-053]]<br>[[03_program_specification#2.12.17 FN-AUT-079 loadAndRenderSettingsDrawer\|FN-AUT-079]]<br>[[03_program_specification#2.12.18 FN-AUT-080 renderRepoSettingsList\|FN-AUT-080]]<br>[[03_program_specification#2.12.24 FN-AUT-086 collectRepoSettingsFromDom\|FN-AUT-086]]<br>[[03_program_specification#2.12.30 FN-AUT-121 populateDaemonModelAndThinkingSelectors\|FN-AUT-121]]<br>[[03_program_specification#2.12.31 FN-AUT-122 syncRepoCardModelAndThinkingSelects\|FN-AUT-122]]<br>[[03_program_specification#2.12.38 FN-AUT-157 renderRepoStageAgentsSection\|FN-AUT-157]]<br>[[03_program_specification#2.12.39 FN-AUT-159 syncModelAndThinkingElements\|FN-AUT-159]]<br>[[03_program_specification#2.12.40 FN-AUT-160 buildProviderOptionsHtml\|FN-AUT-160]]<br>[[03_program_specification#2.12.41 FN-AUT-161 getFallbackRecommendedHybridPreset\|FN-AUT-161]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-033]]<br>[[01_test_specification#2.2 結合テスト\|TEST-IT-029]]<br>[[01_test_specification#2.3 総合テスト\|TEST-ST-041]] | [[02_test_report#3.1 結果表\|TRS-UT-033-R01]]<br>[[02_test_report#3.1 結果表\|TRS-IT-029-R01]]<br>[[02_test_report#3.1 結果表\|TRS-ST-041-R01]] |
 
 ## 2.2 集計
 | 追跡指標 | 対象総数 | 追跡完了数 | 断絶数 |
 | :--- | :--- | :--- | :--- |
-| PBI追跡 | 47 | 47 | 0 |
+| PBI追跡 | 48 | 48 | 0 |
 | 機能要件追跡 | 16 | 16 | 0 |
 | 非機能要件追跡 | 9 | 9 | 0 |
 | モジュール追跡 | 9 | 9 | 0 |
 | プログラム追跡 | 15 | 15 | 0 |
-| 関数追跡（順方向・逆方向） | 227 | 227 | 0 |
-| 内部I/F追跡（有効227件＋廃止1件） | 228 | 228 | 0 |
-| 実装関数逆方向追跡（タグ付与済宣言関数） | 218 | 218 | 0 |
-| テストケース追跡 | 97 | 97 | 0 |
+| 関数追跡（順方向・逆方向） | 236 | 236 | 0 |
+| 内部I/F追跡（有効236件＋廃止1件） | 237 | 237 | 0 |
+| 実装関数逆方向追跡（タグ付与済宣言関数） | 227 | 227 | 0 |
+| テストケース追跡 | 103 | 103 | 0 |

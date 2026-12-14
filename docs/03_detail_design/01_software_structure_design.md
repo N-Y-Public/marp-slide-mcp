@@ -2,7 +2,7 @@
 id: DOC-DD-001
 title: ソフトウェア構造設計書
 doc_type: detail_design
-version: 1.19.0
+version: 1.20.0
 status: Approved
 date: 2026-12-14
 author: N-Y-Public
@@ -50,6 +50,7 @@ tags:
 | 1.17.0 | 2026-12-13 | PBI-052 | Stage B 最終独立レビュー（`stage_b_review`）の共通化関数（`FN-AUT-149`〜`FN-AUT-151`）・PBI `done/` 移動の後置（`FN-AUT-152`）・審査ロール分離に伴う `MOD-SKL-001`・`MOD-AUT-001` の責務追記（Approved） |
 | 1.18.0 | 2026-12-13 | PBI-052 | Stage B 最終独立レビュー工程（`stage_b_review` / `STAGE_B_REVIEW_*`）および保留 `HUMAN-CHECK` 集約（`pending_human_checks`）の監視表示対応に伴う `MOD-AUT-002` の責務追記（Approved） |
 | 1.19.0 | 2026-12-14 | PBI-054 | 工程別独立エージェント実行仕様、7種「成果報告・作業依頼書」テンプレート（`tpl_87`〜`tpl_93`）、および `docs/reports/handoff/PBI-xxx/`（`.gitignore` 対象）非汚染運用に伴う `MOD-SKL-001` の責務追記（Approved） |
+| 1.20.0 | 2026-12-14 | PBI-055 | Stage A・Stage B工程別エージェント選択（`stage_agents` 9工程検証・解決・推奨ハイブリッドプリセット `FN-AUT-153`〜`155`）、ローカルLLM（`hermes`/`pi` CLIおよび `llama-server` OpenAI互換HTTP直接呼び出し `FN-AUT-156`）、ならびに `SCR-011` 動的プロバイダ・工程別UI対応に伴う `MOD-AUT-001`・`MOD-AUT-002` の責務追記（Approved） |
 
 # 2 モジュール構成
 
@@ -167,7 +168,7 @@ flowchart LR
 | 状態 | Approved |
 | 後継ID | なし |
 | 主要ファイル | `scripts/autonomous_daemon.py`, `scripts/autonomous_dev_loop.py`, `scripts/generate_reports.py`, `scripts/autonomous_config.json`, `docs/templates/tpl_95_issue_completion_comment.md`, `docs/templates/tpl_96_daily_report.md`, `docs/templates/tpl_97_weekly_report.md` |
-| 責務 | 常駐監視デーモンループ、時計監視による日報（1日3回）・週報（毎週水曜16:00）自動生成（`## 0. 解説` 4項目および保留中 `human_check_items` の日報セクション2計上含む）、非同期フィードバック定期スキャン、Issue優先度選定、工程別ステートレスAIワーカー呼び出し（7区分コミット規約・平易解説章連動・Q-09安全 `review_ai` プロンプト統制を含む）、Stage A→B別エージェント静的審査・独立AI多観点レビュー併用ゲートおよび構造化レビュー結果解析（`FN-AUT-148`）、Stage A/B 共通のレビュー結果評価・HUMAN-CHECK登録・プロンプト生成（`FN-AUT-149`〜`FN-AUT-151`）、DoD後の Stage B 最終独立レビュー（`stage_b_review`・専用審査ロール `stage_b_reviewer_role`）と PBI `done/` 移動の後置（`FN-AUT-152`）、5種ドキュメント平易「解説」章単体検証（`FN-AUT-145`, `FN-AUT-146`）、DoD自動検証、PRドラフト・Issue完了コメントドラフト生成（`FN-AUT-147`）、ならびに起動時・サイクル開始時の終了済みPID孤立セッションおよび `in_progress_issues` 自動回収（`FN-AUT-142`） |
+| 責務 | 常駐監視デーモンループ、時計監視による日報（1日3回）・週報（毎週水曜16:00）自動生成（`## 0. 解説` 4項目および保留中 `human_check_items` の日報セクション2計上含む）、非同期フィードバック定期スキャン、Issue優先度選定、工程別ステートレスAIワーカー呼び出し（7区分コミット規約・平易解説章連動・Q-09安全 `review_ai` プロンプト統制を含む）、Stage A→B別エージェント静的審査・独立AI多観点レビュー併用ゲートおよび構造化レビュー結果解析（`FN-AUT-148`）、Stage A/B 共通のレビュー結果評価・HUMAN-CHECK登録・プロンプト生成（`FN-AUT-149`〜`FN-AUT-151`）、DoD後の Stage B 最終独立レビュー（`stage_b_review`・専用審査ロール `stage_b_reviewer_role`）と PBI `done/` 移動の後置（`FN-AUT-152`）、5種ドキュメント平易「解説」章単体検証（`FN-AUT-145`, `FN-AUT-146`）、DoD自動検証、PRドラフト・Issue完了コメントドラフト生成（`FN-AUT-147`）、工程別エージェント設定検証・解決・推奨ハイブリッドプリセット（`FN-AUT-153`〜`FN-AUT-155`）および `execution_mode: "http"` 向けOpenAI互換チャット直接実行（`FN-AUT-156`、ローカルLLM `hermes` / `pi` / `llama-server` 対応）、ならびに起動時・サイクル開始時の終了済みPID孤立セッションおよび `in_progress_issues` 自動回収（`FN-AUT-142`） |
 
 ### 2.8.1 依存関係
 ```mermaid
@@ -184,7 +185,7 @@ flowchart LR
 | 状態 | Approved |
 | 後継ID | なし |
 | 主要ファイル | `scripts/autonomous_gui_server.py`, `scripts/daemon_process_manager.py`, `scripts/gui_desktop_launcher.py`, `scripts/sandbox_monitor.py`, `scripts/raw_telemetry_collector.py`, `scripts/install_desktop_shortcut.ps1`, `scripts/install_desktop_shortcut.sh`, `scripts/launch_gui_desktop.ps1`, `scripts/launch_gui_desktop.vbs`, `scripts/launch_gui_desktop.sh`, `gui/index.html`, `gui/app.js`, `gui/styles.css`, `gui/manifest.json`, `gui/icons/` |
-| 責務 | マルチリポジトリテレメトリ集約、GitHub Closed Issue・Closed/Merged PRのTTLキャッシュ取得（`FN-AUT-143`, `FN-AUT-144`）による「完了・PR」レーン整合化とオフライン安全フォールバック、Stage B最終独立レビュー工程（`stage_b_review` / `STAGE_B_REVIEW_*`）および保留 `HUMAN-CHECK`（`pending_human_checks`）の識別・表示制御、HTTP/SSE APIおよびWeb SPA配信、日報・週報GUI返答と状態即時同期、実行環境3区分・4層脱獄境界検査と自動隔離統制、デスクトップアプリ風ワンクリック起動・ショートカット導入、GUIからのデーモン起動・安全終了・プリフライト診断制御、共通リポジトリ内設定パス安全解決（`FN-AUT-111`）・Windows/POSIX両対応の共通PID生存確認（`FN-AUT-141`）、ならびに実実行コマンド台帳・生コンソール出力・Docker/AI/Git/GitHub API/ホストPC生データ収集と7軸真実性検証（`PRG-AUT-009` / `SCR-013`）の提供 |
+| 責務 | マルチリポジトリテレメトリ集約、GitHub Closed Issue・Closed/Merged PRのTTLキャッシュ取得（`FN-AUT-143`, `FN-AUT-144`）による「完了・PR」レーン整合化とオフライン安全フォールバック、Stage B最終独立レビュー工程（`stage_b_review` / `STAGE_B_REVIEW_*`）および保留 `HUMAN-CHECK`（`pending_human_checks`）の識別・表示制御、HTTP/SSE APIおよびWeb SPA配信、日報・週報GUI返答と状態即時同期、実行環境3区分・4層脱獄境界検査と自動隔離統制、デスクトップアプリ風ワンクリック起動・ショートカット導入、GUIからのデーモン起動・安全終了・プリフライト診断制御、共通リポジトリ内設定パス安全解決（`FN-AUT-111`）・Windows/POSIX両対応の共通PID生存確認（`FN-AUT-141`）、運用設定画面（`SCR-011-C02`）での動的プロバイダ一覧・9工程別 `stage_agents` 編集・推奨ハイブリッドプリセット適用・保存検証、ならびに実実行コマンド台帳・生コンソール出力・Docker/AI/Git/GitHub API/ホストPC生データ収集と7軸真実性検証（`PRG-AUT-009` / `SCR-013`）の提供 |
 
 ### 2.9.1 依存関係
 ```mermaid

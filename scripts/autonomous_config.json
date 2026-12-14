@@ -285,6 +285,161 @@
           "stage_b_review": "\"{cli_bin}\" -p{model_args} \"独立審査ロール {reviewer_role} として {pbi_path} (Issue #{issue_number} / {pbi_id}) を docs/templates/tpl_94_independent_review.md の Stage B 最終レビュー7観点チェックリストと4区分基準（MUST/HUMAN-CHECK/SHOULD/NITS）で精査し、review_phase=stage_b_final 用の第4章契約JSONブロック（perspective_id 1..7）のみを標準出力へ出力せよ\""
         }
       },
+      "hermes": {
+        "display_name": "Hermes Agent CLI (hermes / ローカルLLM)",
+        "execution_mode": "cli",
+        "env_var": "HERMES_CLI_PATH",
+        "binary_candidates": [
+          "hermes",
+          "hermes-agent",
+          "hermes.exe"
+        ],
+        "install_guide": "Hermes Agent CLI (`hermes`) を導入するか、環境変数 HERMES_CLI_PATH に実行ファイルのパスを指定してください。",
+        "default_model": "ternary-bonsai-2.5-27b",
+        "default_thinking_level": "default",
+        "model_flag_template": "--model \"{model_name}\"",
+        "thinking_level_flag_template": "",
+        "models": [
+          {
+            "id": "ternary-bonsai-2.5-27b",
+            "display_name": "Ternary-Bonsai-2.5-27B (既定)",
+            "thinking_levels": [
+              "default"
+            ],
+            "default_thinking_level": "default"
+          },
+          {
+            "id": "",
+            "display_name": "CLI既定モデル",
+            "thinking_levels": [
+              "default"
+            ],
+            "default_thinking_level": "default"
+          },
+          {
+            "id": "qwen2.5-coder",
+            "display_name": "Qwen 2.5 Coder",
+            "thinking_levels": [
+              "default"
+            ],
+            "default_thinking_level": "default"
+          }
+        ],
+        "worker_commands": {
+          "stage_a": "\"{cli_bin}\"{model_args} --print \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票、Frontmatterへの related_issue_numbers: [{issue_number}] 付与、'> 関連 GitHub Issue:' 引用ブロック付与、'## 0. 解説'（4項目）の平易記述、および [A-Plan]docs: ... コミット) を規約準拠で実行せよ\"",
+          "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
+          "review_ai": "\"{cli_bin}\"{model_args} --print \"独立審査ロール {reviewer_role} として {pbi_path} (Issue #{issue_number} / {pbi_id}) を docs/templates/tpl_94_independent_review.md の Stage A->B 6観点チェックリストと4区分基準（MUST/HUMAN-CHECK/SHOULD/NITS）で精査し、第4章契約のJSONブロックのみを標準出力へ出力せよ\"",
+          "stage_b": "\"{cli_bin}\"{model_args} --print \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] の各フェーズ1コミット・V字モデル同時編集:[B1-Req]=要件+総合テスト仕様,[B2-Arch]=方式設計+結合テスト仕様,[B3-Detail]=詳細設計+単体テスト仕様,[B5-Test]=テスト実装・実行・成績書・設計とテスト仕様双方に変更なし時のみ chore: N/A 理由 の --allow-empty コミット。PBIは in_progress/ の status: testing のまま完了) を完遂せよ\"",
+          "stage_b_review": "\"{cli_bin}\"{model_args} --print \"独立審査ロール {reviewer_role} として {pbi_path} (Issue #{issue_number} / {pbi_id}) を docs/templates/tpl_94_independent_review.md の Stage B 最終レビュー7観点チェックリストと4区分基準（MUST/HUMAN-CHECK/SHOULD/NITS）で精査し、review_phase=stage_b_final 用の第4章契約JSONブロック（perspective_id 1..7）のみを標準出力へ出力せよ\""
+        }
+      },
+      "pi": {
+        "display_name": "Pi Coding Agent CLI (pi / ローカルLLM)",
+        "execution_mode": "cli",
+        "env_var": "PI_CLI_PATH",
+        "binary_candidates": [
+          "pi",
+          "pi.exe",
+          "pi.cmd"
+        ],
+        "install_guide": "Pi Coding Agent CLI (`pi`) を導入するか、環境変数 PI_CLI_PATH に実行ファイルのパスを指定してください。",
+        "default_model": "ternary-bonsai-2.5-27b",
+        "default_thinking_level": "default",
+        "model_flag_template": "--model \"{model_name}\"",
+        "thinking_level_flag_template": "--thinking \"{thinking_level}\"",
+        "models": [
+          {
+            "id": "ternary-bonsai-2.5-27b",
+            "display_name": "Ternary-Bonsai-2.5-27B (既定)",
+            "thinking_levels": [
+              "default",
+              "low",
+              "medium",
+              "high"
+            ],
+            "default_thinking_level": "default"
+          },
+          {
+            "id": "",
+            "display_name": "CLI既定モデル",
+            "thinking_levels": [
+              "default",
+              "low",
+              "medium",
+              "high"
+            ],
+            "default_thinking_level": "default"
+          },
+          {
+            "id": "qwen2.5-coder",
+            "display_name": "Qwen 2.5 Coder",
+            "thinking_levels": [
+              "default",
+              "low",
+              "medium",
+              "high"
+            ],
+            "default_thinking_level": "default"
+          }
+        ],
+        "worker_commands": {
+          "stage_a": "\"{cli_bin}\"{model_args}{thinking_args} -p \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票、Frontmatterへの related_issue_numbers: [{issue_number}] 付与、'> 関連 GitHub Issue:' 引用ブロック付与、'## 0. 解説'（4項目）の平易記述、および [A-Plan]docs: ... コミット) を規約準拠で実行せよ\"",
+          "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
+          "review_ai": "\"{cli_bin}\"{model_args}{thinking_args} -p \"独立審査ロール {reviewer_role} として {pbi_path} (Issue #{issue_number} / {pbi_id}) を docs/templates/tpl_94_independent_review.md の Stage A->B 6観点チェックリストと4区分基準（MUST/HUMAN-CHECK/SHOULD/NITS）で精査し、第4章契約のJSONブロックのみを標準出力へ出力せよ\"",
+          "stage_b": "\"{cli_bin}\"{model_args}{thinking_args} -p \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] の各フェーズ1コミット・V字モデル同時編集:[B1-Req]=要件+総合テスト仕様,[B2-Arch]=方式設計+結合テスト仕様,[B3-Detail]=詳細設計+単体テスト仕様,[B5-Test]=テスト実装・実行・成績書・設計とテスト仕様双方に変更なし時のみ chore: N/A 理由 の --allow-empty コミット。PBIは in_progress/ の status: testing のまま完了) を完遂せよ\"",
+          "stage_b_review": "\"{cli_bin}\"{model_args}{thinking_args} -p \"独立審査ロール {reviewer_role} として {pbi_path} (Issue #{issue_number} / {pbi_id}) を docs/templates/tpl_94_independent_review.md の Stage B 最終レビュー7観点チェックリストと4区分基準（MUST/HUMAN-CHECK/SHOULD/NITS）で精査し、review_phase=stage_b_final 用の第4章契約JSONブロック（perspective_id 1..7）のみを標準出力へ出力せよ\""
+        }
+      },
+      "llama-server": {
+        "display_name": "llama-server HTTP API (OpenAI互換直接接続)",
+        "execution_mode": "http",
+        "endpoint_env_var": "LLAMA_SERVER_URL",
+        "endpoint_url": "http://127.0.0.1:8080/v1",
+        "api_type": "openai-compatible",
+        "env_var": "LLAMA_SERVER_CLI_PATH",
+        "binary_candidates": [
+          "llama-server",
+          "llama-server.exe"
+        ],
+        "install_guide": "llama.cpp の `llama-server` を起動し、環境変数 LLAMA_SERVER_URL（既定 http://127.0.0.1:8080/v1）または工程設定の endpoint_url を指定してください。",
+        "default_model": "ternary-bonsai-2.5-27b",
+        "default_thinking_level": "default",
+        "model_flag_template": "--model \"{model_name}\"",
+        "thinking_level_flag_template": "",
+        "models": [
+          {
+            "id": "ternary-bonsai-2.5-27b",
+            "display_name": "Ternary-Bonsai-2.5-27B (既定)",
+            "thinking_levels": [
+              "default"
+            ],
+            "default_thinking_level": "default"
+          },
+          {
+            "id": "",
+            "display_name": "サーバー既定モデル",
+            "thinking_levels": [
+              "default"
+            ],
+            "default_thinking_level": "default"
+          },
+          {
+            "id": "qwen2.5-coder",
+            "display_name": "Qwen 2.5 Coder",
+            "thinking_levels": [
+              "default"
+            ],
+            "default_thinking_level": "default"
+          }
+        ],
+        "worker_commands": {
+          "stage_a": "Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票、Frontmatterへの related_issue_numbers: [{issue_number}] 付与、'> 関連 GitHub Issue:' 引用ブロック付与、'## 0. 解説'（4項目）の平易記述、および [A-Plan]docs: ... コミット) を規約準拠で実行せよ",
+          "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
+          "review_ai": "独立審査ロール {reviewer_role} として {pbi_path} (Issue #{issue_number} / {pbi_id}) を docs/templates/tpl_94_independent_review.md の Stage A->B 6観点チェックリストと4区分基準（MUST/HUMAN-CHECK/SHOULD/NITS）で精査し、第4章契約のJSONブロックのみを標準出力へ出力せよ",
+          "stage_b": "PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] の各フェーズ1コミット・V字モデル同時編集:[B1-Req]=要件+総合テスト仕様,[B2-Arch]=方式設計+結合テスト仕様,[B3-Detail]=詳細設計+単体テスト仕様,[B5-Test]=テスト実装・実行・成績書・設計とテスト仕様双方に変更なし時のみ chore: N/A 理由 の --allow-empty コミット。PBIは in_progress/ の status: testing のまま完了) を完遂せよ",
+          "stage_b_review": "独立審査ロール {reviewer_role} として {pbi_path} (Issue #{issue_number} / {pbi_id}) を docs/templates/tpl_94_independent_review.md の Stage B 最終レビュー7観点チェックリストと4区分基準（MUST/HUMAN-CHECK/SHOULD/NITS）で精査し、review_phase=stage_b_final 用の第4章契約JSONブロック（perspective_id 1..7）のみを標準出力へ出力せよ"
+        }
+      },
       "local-llm": {
         "display_name": "Local Generative AI CLI (ollama / llama-cli)",
         "env_var": "LOCAL_LLM_CLI_PATH",
@@ -389,7 +544,8 @@
       "model_name": "",
       "thinking_level": "default",
       "env_policy": "local-vm",
-      "state_file_path": "docs/reports/daemon_state.json"
+      "state_file_path": "docs/reports/daemon_state.json",
+      "stage_agents": {}
     }
   ],
   "sandbox_monitor": {

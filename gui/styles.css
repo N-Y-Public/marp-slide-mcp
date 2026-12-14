@@ -2128,3 +2128,105 @@ body {
   /* 最大幅です */
   max-width: 420px;
 }
+
+/* 工程別エージェント設定コンテナです */
+.stage-agents-container {
+  /* カード全幅に跨がせます */
+  grid-column: 1 / -1;
+  /* 上境界線を設定します */
+  border-top: 1px solid rgba(148, 163, 184, 0.25);
+  /* 上内側余白を設定します */
+  padding-top: 10px;
+}
+
+/* 工程別エージェント折りたたみヘッダです */
+.stage-agents-summary {
+  /* 横並び配置です */
+  display: flex;
+  /* 垂直中央揃えです */
+  align-items: center;
+  /* 両端配置です */
+  justify-content: space-between;
+  /* 折り返し許可です */
+  flex-wrap: wrap;
+  /* 間隔設定です */
+  gap: 8px;
+  /* クリックカーソルです */
+  cursor: pointer;
+  /* 文字サイズです */
+  font-size: 12px;
+  /* 太字にします */
+  font-weight: 600;
+}
+
+/* プリセット適用・リセットボタン群です */
+.stage-agents-actions {
+  /* 横並び配置です */
+  display: flex;
+  /* 間隔設定です */
+  gap: 8px;
+  /* 折り返し許可です */
+  flex-wrap: wrap;
+}
+
+/* 工程別エージェントグリッドです */
+.stage-agents-grid {
+  /* 縦方向に積みます */
+  display: flex;
+  /* 縦並びです */
+  flex-direction: column;
+  /* 行間ギャップです */
+  gap: 8px;
+  /* 上余白です */
+  margin-top: 10px;
+}
+
+/* 個別工程設定行カードです */
+.stage-agent-row {
+  /* 薄い背景です */
+  background: rgba(248, 250, 252, 0.72);
+  /* 枠線です */
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  /* 角丸です */
+  border-radius: 10px;
+  /* 内側余白です */
+  padding: 8px 10px;
+  /* 縦並びです */
+  display: flex;
+  /* 縦方向です */
+  flex-direction: column;
+  /* 行間ギャップです */
+  gap: 6px;
+}
+
+/* 工程名・プロバイダ・モデル・思考レベルの主行です */
+.stage-agent-main {
+  /* グリッドレイアウトです */
+  display: grid;
+  /* 工程ラベル＋3セレクトです */
+  grid-template-columns: 200px repeat(3, minmax(120px, 1fr));
+  /* 間隔設定です */
+  gap: 8px;
+  /* 垂直中央です */
+  align-items: center;
+}
+
+/* 工程ラベルテキストです */
+.stage-agent-label {
+  /* 文字サイズです */
+  font-size: 12px;
+  /* 中太字です */
+  font-weight: 600;
+}
+
+/* 工程別実行オプション補助行です */
+.stage-agent-options {
+  /* グリッドレイアウトです */
+  display: grid;
+  /* 接続先URL・コンテキスト上限・Docker・エスカレーション先群を折り返し整列します */
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  /* 間隔設定です */
+  gap: 6px;
+  /* 垂直中央です */
+  align-items: center;
+}

@@ -2,7 +2,7 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.31.0
+version: 1.32.0
 status: Approved
 date: 2026-12-14
 author: N-Y-Public
@@ -63,6 +63,7 @@ tags:
 | 1.29.0 | 2026-12-13 | PBI-052 | `PRG-AUT-004`（`FN-AUT-008`/`047`）および `PRG-AUT-006`（`FN-AUT-069`/`072`）へ Stage B 最終独立レビュー状態表示・保留 `HUMAN-CHECK` 集約を追加し、`FN-AUT-006` の `AUTONOMOUS_REVIEW_FEEDBACK` 環境変数引き渡しを明確化（Approved） |
 | 1.30.0 | 2026-12-13 | PBI-053 | `PRG-SKL-001`（`2.5.1.6`）へ Stage B のV字モデル設計図書・テスト仕様書同時編集および `chore: N/A` 境界仕様を追記し、`PRG-AUT-003`（`FN-AUT-028`）の4プロバイダ `stage_b` テンプレート同期仕様を更新（Approved） |
 | 1.31.0 | 2026-12-14 | PBI-054 | `PRG-SKL-001`（`2.5.1.7`）へ工程別独立エージェント実行仕様、7種「成果報告・作業依頼書」テンプレート（`tpl_87`〜`tpl_93`）、および `docs/reports/handoff/PBI-xxx/` 非汚染運用論理を追記（Approved） |
+| 1.32.0 | 2026-12-14 | PBI-055 | `PRG-AUT-003` へ `FN-AUT-153`〜`FN-AUT-156`, `FN-AUT-158`（9工程 `stage_agents` 検証・解決・プリセット・`llama-server` HTTP直接呼び出し・安全URL検証）を追加し、`PRG-AUT-004`（`FN-AUT-053`）および `PRG-AUT-006`（`FN-AUT-157`, `FN-AUT-159`〜`FN-AUT-161`）へ工程別検証保存・動的プロバイダUI論理を追記（Approved） |
 
 # 2 プログラム
 
@@ -3762,6 +3763,137 @@ tags:
 | :--- | :--- | :--- |
 | 移動先に同名ファイルが既に存在する場合 | `ERR-VAL-005` | 移動せず `ValueError` を送出し呼び出し元で保留隔離する |
 
+### 2.9.37 FN-AUT-153 validateStageAgentsConfig
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.37.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-153-IN01` | repo_root / stage_agents_raw / default_provider | リポジトリルート、検証対象辞書、既定プロバイダ名 | 必須 | [[06_data_structure_specification#2.23 DAT-TYP-023 StageAgentOverride|DAT-TYP-023]] |
+
+#### 2.9.37.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-153-OUT01` | 正規化済み `stage_agents` 辞書 | 9工程分の検証済み上書きマップ | 必須 | [[06_data_structure_specification#2.23 DAT-TYP-023 StageAgentOverride|DAT-TYP-023]] |
+
+#### 2.9.37.3 処理論理
+1. `stage_agents_raw` が `None` の場合は `{}` を返し、辞書以外の場合は `[ERR-VAL-006]` を送出する。
+2. 全キーが標準9工程（`A-Plan`〜`B-Review`）に含まれるか検査し、未知キーがあれば `[ERR-VAL-006]` を送出する。
+3. 各工程辞書の `agent_provider`・`model_name`・`thinking_level` を `validate_provider_model_and_thinking` で検証し、`execution_options`（`context_window_tokens` `1024..2097152` 整数・bool除外、`require_docker_isolation` bool型、`endpoint_url` `http/https` 安全URL、`escalation_retry_threshold` `1..10` 整数・bool除外、`escalation_agent_provider`/`model_name`/`thinking_level`）を厳格検証し、[[02_internal_interface_specification#2.230 INT-AUT-153 validateStageAgentsConfig|INT-AUT-153]] に従って返却する。
+
+#### 2.9.37.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 未知キー・型不正・範囲外・不正URL・危険文字時 | `ERR-VAL-006` | `ValueError` を送出して保存・実行を拒否する |
+
+### 2.9.38 FN-AUT-154 resolveStageAgentConfig
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.38.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-154-IN01` | repo_root / stage_key / repo_id | リポジトリルート、工程キー、対象リポジトリID | 必須 | [[06_data_structure_specification#2.23 DAT-TYP-023 StageAgentOverride|DAT-TYP-023]] |
+
+#### 2.9.38.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-154-OUT01` | 解決済み工程エージェント辞書 | 解決元区分と `execution_mode`/`endpoint_url` を含む辞書 | 必須 | [[06_data_structure_specification#2.23 DAT-TYP-023 StageAgentOverride|DAT-TYP-023]] |
+
+#### 2.9.38.3 処理論理
+1. `stage_key` が標準9工程に含まれるか検証する。
+2. `load_autonomous_config` から対象リポジトリの `stage_agents` と既定値を取得し、工程別上書きがあれば検証・補完適用し、未定義時はリポジトリ既定値へフォールバックする。
+3. カタログ情報から `execution_mode`（`cli` または `http`）および優先順位付き `endpoint_url` を解決し、[[02_internal_interface_specification#2.231 INT-AUT-154 resolveStageAgentConfig|INT-AUT-154]] に従って返却する。
+
+#### 2.9.38.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 未知工程キーまたは設定内不正値検出時 | `ERR-VAL-006` | `ValueError` を送出する |
+
+### 2.9.39 FN-AUT-155 getRecommendedHybridStageAgentsPreset
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.39.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-155-IN01` | なし | 引数なし | 任意 | [[06_data_structure_specification#2.23 DAT-TYP-023 StageAgentOverride|DAT-TYP-023]] |
+
+#### 2.9.39.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-155-OUT01` | 推奨ハイブリッドプリセット辞書 | 9工程の推奨設定マップ | 必須 | [[06_data_structure_specification#2.23 DAT-TYP-023 StageAgentOverride|DAT-TYP-023]] |
+
+#### 2.9.39.3 処理論理
+1. 確定方針 `HC-55-02` 案A（`A-Plan=medium`, `B1-Req=high`, `B2-Arch=high` は `antigravity/gemini-4-neon`、`A-Review`, `B3-Detail`〜`B-Review` は `hermes/ternary-bonsai-2.5-27b`、`B3-Detail` に `context_window_tokens: 65536`、`B4-Impl`/`B5-Test` に `require_docker_isolation: true`、`B5-Test` に `antigravity/gemini-4-neon` エスカレーション設定）のディープコピーを [[02_internal_interface_specification#2.232 INT-AUT-155 getRecommendedHybridStageAgentsPreset|INT-AUT-155]] に従って返却する。
+
+#### 2.9.39.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 想定外エラー時 | `ERR-SYS-999` | 例外を送出する |
+
+### 2.9.40 FN-AUT-156 invokeHttpChatCompletionWorker
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.40.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-156-IN01` | endpoint_url / model_name / prompt / timeout_seconds / api_key_env_var / http_opener | HTTP実行対象URL・モデル・プロンプト・注入用オープナー | 必須 | [[06_data_structure_specification#2.23 DAT-TYP-023 StageAgentOverride|DAT-TYP-023]] |
+
+#### 2.9.40.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-156-OUT01` | HTTPワーカー実行結果辞書 | `returncode`, `stdout`, `stderr`, `endpoint_url`, `model_name` | 必須 | [[06_data_structure_specification#2.23 DAT-TYP-023 StageAgentOverride|DAT-TYP-023]] |
+
+#### 2.9.40.3 処理論理
+1. `validate_safe_endpoint_url` でURLを検証し、末尾を `/v1/chat/completions` へ正規化する。
+2. OpenAI互換 Chat Completions JSONペイロードを `urllib.request.Request` でPOSTし、`choices[0].message.content` を抽出して `returncode: 0` の `stdout` として [[02_internal_interface_specification#2.233 INT-AUT-156 invokeHttpChatCompletionWorker|INT-AUT-156]] に従って返却する。
+
+#### 2.9.40.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 不正 `endpoint_url` 指定時 | `ERR-VAL-006` | `ValueError` を送出する |
+| HTTPエラー・接続失敗・応答JSON不正時 | `ERR-ENV-004` | `returncode: 1` と `[ERR-ENV-004]` エラー詳細を返却する |
+
+### 2.9.41 FN-AUT-158 validateSafeEndpointUrl
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.41.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-158-IN01` | endpoint_url | 接続先ベースURL文字列 | 必須 | [[06_data_structure_specification#2.23 DAT-TYP-023 StageAgentOverride|DAT-TYP-023-F05]] |
+
+#### 2.9.41.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-158-OUT01` | 検証済みURL文字列 | 安全検証を通過したURL | 必須 | [[06_data_structure_specification#2.23 DAT-TYP-023 StageAgentOverride|DAT-TYP-023-F05]] |
+
+#### 2.9.41.3 処理論理
+1. 型・空文字・制御文字・シェルメタ文字・`..` を検査し、`urllib.parse.urlparse` で `http`/`https` スキームと `netloc` 存在を検証して [[02_internal_interface_specification#2.235 INT-AUT-158 validateSafeEndpointUrl|INT-AUT-158]] に従って返す。
+
+#### 2.9.41.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 不正URL・危険文字検出時 | `ERR-VAL-006` | `ValueError` を送出する |
+
 ## 2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー
 | 項目 | 内容 |
 | :--- | :--- |
@@ -4214,7 +4346,7 @@ tags:
 | `FN-AUT-053-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.10.16.3 処理論理
-1. 入力パラメータ（`repo_root`, `body_obj`）を受け取り、リポジトリ設定配列（PUT /api/v1/config/repositories）を検証・保存する補助関数です。`local_rel_path`・`state_file_path` に対して `resolveConfiguredRepoPath`（`FN-AUT-111`）でクロスプラットフォーム＆リポジトリ境界検証を実施し、`active_agent_provider`・`model_name`（省略時はプロバイダ既定へ正規化）・`thinking_level`（省略時はモデル既定へ正規化）をカタログホワイトリスト検証し、先頭リポジトリの選択値を `daemon` セクションへも同期します。
+1. 入力パラメータ（`repo_root`, `body_obj`）を受け取り、リポジトリ設定配列（PUT /api/v1/config/repositories）を検証・保存する補助関数です。`local_rel_path`・`state_file_path` に対して `resolveConfiguredRepoPath`（`FN-AUT-111`）でクロスプラットフォーム＆リポジトリ境界検証を実施し、`active_agent_provider`・`model_name`（省略時はプロバイダ既定へ正規化）・`thinking_level`（省略時はモデル既定へ正規化）をカタログホワイトリスト検証し、`stage_agents` 指定時は `validateStageAgentsConfig`（`FN-AUT-153`）で9工程設定を検証し、先頭リポジトリの選択値を `daemon` セクションへも同期します。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.123 INT-AUT-051 updateRepositoriesConfig|INT-AUT-051]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.10.16.4 異常系
@@ -5773,6 +5905,107 @@ tags:
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | 不正タブ名指定時 | `ERR-VAL-006` | 既定タブ `commands` へフォールバックする |
+
+### 2.12.38 FN-AUT-157 renderRepoStageAgentsSection
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.12 PRG-AUT-006 24H365D運用監視GUIフロントエンドSPA|PRG-AUT-006]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.12.38.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-157-IN01` | card / repoItem | リポジトリ設定カード要素および `repositories[]` 要素 | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016-F06]] |
+
+#### 2.12.38.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-157-OUT01` | DOM更新および収集済み `stage_agents` 辞書 | 9工程UI反映と送信用ペイロード | 必須 | [[06_data_structure_specification#2.23 DAT-TYP-023 StageAgentOverride|DAT-TYP-023]] |
+
+#### 2.12.38.3 処理論理
+1. `appState.agentProvidersCatalog` からリポジトリ単位および9工程別のプロバイダ選択肢を動的生成し、モデル・思考レベル選択を連動同期する。
+2. 「推奨ハイブリッドプリセット適用」操作時に `appState.recommendedHybridPreset`（未取得時は内蔵定義）を9工程UIへ反映し、保存時に `stage_agents` ペイロードを構築して [[02_internal_interface_specification#2.234 INT-AUT-157 renderRepoStageAgentsSection|INT-AUT-157]] に従って返却する。
+
+#### 2.12.38.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 不正数値・URL入力時 | `ERR-VAL-006` | バックエンド検証エラーをインライン通知する |
+
+### 2.12.39 FN-AUT-159 syncModelAndThinkingElements
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.12 PRG-AUT-006 24H365D運用監視GUIフロントエンドSPA|PRG-AUT-006]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.12.39.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-159-IN01` | providerName / modelEl / thinkingEl | プロバイダ識別子とセレクト要素群 | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016-F06]] |
+
+#### 2.12.39.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-159-OUT01` | セレクト要素更新 | 連動候補と既定値の反映 | 必須 | [[07_screen_specification#3.11 SCR-011 マルチリポジトリ・並行度・運用設定ドロワー|SCR-011-C02]] |
+
+#### 2.12.39.3 処理論理
+1. 継承モードかつ空プロバイダ時は無効固定表示とし、それ以外はカタログからモデル一覧と思考レベル一覧を組み立て [[02_internal_interface_specification#2.236 INT-AUT-159 syncModelAndThinkingElements|INT-AUT-159]] に従って同期する。
+
+#### 2.12.39.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| DOM要素不在時 | `ERR-NOT-002` | 早期リターンする |
+
+### 2.12.40 FN-AUT-160 buildProviderOptionsHtml
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.12 PRG-AUT-006 24H365D運用監視GUIフロントエンドSPA|PRG-AUT-006]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.12.40.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-160-IN01` | selectedProvider / includeInheritOption | 選択プロバイダと継承オプション有無 | 任意 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016-F06]] |
+
+#### 2.12.40.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-160-OUT01` | option HTML文字列 | `<option>` 群 | 必須 | [[07_screen_specification#3.11 SCR-011 マルチリポジトリ・並行度・運用設定ドロワー|SCR-011-C02]] |
+
+#### 2.12.40.3 処理論理
+1. `appState.providerCatalog` のキー一覧（空時は標準8種フォールバック）を `escapeHtml` で保護して [[02_internal_interface_specification#2.237 INT-AUT-160 buildProviderOptionsHtml|INT-AUT-160]] に従って生成する。
+
+#### 2.12.40.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| カタログ未取得時 | `ERR-NOT-002` | 標準8種リストへフォールバックする |
+
+### 2.12.41 FN-AUT-161 getFallbackRecommendedHybridPreset
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.12 PRG-AUT-006 24H365D運用監視GUIフロントエンドSPA|PRG-AUT-006]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.12.41.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-161-IN01` | なし | 引数なし | 任意 | [[06_data_structure_specification#2.23 DAT-TYP-023 StageAgentOverride|DAT-TYP-023]] |
+
+#### 2.12.41.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-161-OUT01` | 推奨プリセットマップ | 9工程推奨設定の複製 | 必須 | [[06_data_structure_specification#2.23 DAT-TYP-023 StageAgentOverride|DAT-TYP-023]] |
+
+#### 2.12.41.3 処理論理
+1. `appState.recommendedHybridPreset` が取得済みならディープコピーし、未取得なら内蔵 `HC-55-02` 案A定義を [[02_internal_interface_specification#2.238 INT-AUT-161 getFallbackRecommendedHybridPreset|INT-AUT-161]] に従って返す。
+
+#### 2.12.41.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| API未取得時 | `ERR-NOT-002` | 内蔵定義へフォールバックする |
 
 ## 2.13 PRG-AUT-007 デーモンプロセスライフサイクル管理モジュール
 | 項目 | 内容 |

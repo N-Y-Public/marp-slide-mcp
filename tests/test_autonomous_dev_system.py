@@ -2383,12 +2383,12 @@ class TestModelAndThinkingCatalogAndCliPropagationUnit(unittest.TestCase):
         json_providers = cfg_data["daemon"]["agent_providers"]
         # Python側組み込みプロバイダ辞書と比較します
         self.assertEqual(json_providers, get_default_agent_providers())
-        # カタログ関数が全5プロバイダを返すことを確認します
+        # カタログ関数が全8プロバイダを返すことを確認します
         catalog = get_provider_model_catalog(REPO_ROOT)
-        # 5つの標準プロバイダが含まれることを確認します
+        # 8つの標準プロバイダが含まれることを確認します
         self.assertEqual(
             set(catalog.keys()),
-            {"antigravity", "claude-code", "github-copilot", "local-llm", "custom"},
+            {"antigravity", "hermes", "pi", "llama-server", "claude-code", "github-copilot", "local-llm", "custom"},
         )
 
         # 2. 正常なモデル・思考レベルの組み合わせが検証を通過することを検証します

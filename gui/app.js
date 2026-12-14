@@ -27,6 +27,20 @@ const appState = {
   daemonRunning: false,
   // プロバイダ別の利用可能AIモデル・思考レベルカタログ辞書です
   providerCatalog: {},
+  // 標準9工程キー配列です
+  standardWorkflowStages: [
+    "A-Plan",
+    "A-Review",
+    "B1-Req",
+    "B2-Arch",
+    "B3-Detail",
+    "B4-Impl",
+    "B5-Test",
+    "B6-RTM",
+    "B-Review",
+  ],
+  // 推奨ハイブリッドプリセット辞書です
+  recommendedHybridPreset: {},
   // SCR-013で取得した最新の生データスナップショットです
   rawTelemetry: null,
   // SCR-013で現在選択中のタブ識別子です
@@ -849,123 +863,41 @@ const THINKING_LEVEL_LABELS = {
   max: "最大 (max)",
 };
 
-// @spec FN-AUT-121 INT-AUT-121 populateDaemonModelAndThinkingSelectors
-// SCR-012 のモデル選択肢および思考レベル選択肢をプロバイダカタログから連動生成する関数です
-function populateDaemonModelAndThinkingSelectors(provider, preferredModel, preferredThinking) {
-  // モデル選択要素を取得します
-  const modelSelect = document.getElementById("daemon-opt-model");
-  // 思考レベル選択要素を取得します
-  const thinkingSelect = document.getElementById("daemon-opt-thinking");
-  // 対象要素がDOMに存在しない場合は処理を終了します
-  if (!modelSelect || !thinkingSelect) {
+// @spec FN-AUT-159 INT-AUT-159 syncModelAndThinkingElements
+// モデル・思考レベルselect要素を指定プロバイダのカタログに同期する共通ヘルパー関数です
+function _syncModelAndThinkingElements(
+  providerName,
+  modelEl,
+  thinkingEl,
+  preferredModel,
+  preferredThinking,
+  allowInherit = false
+) {
+  // モデルまたは思考レベル要素が存在しない場合は終了します
+  if (!modelEl || !thinkingEl) {
     // 早期リターンします
     return;
   }
-  // カタログから対象プロバイダのプロファイルを取得します
+  // 継承モードかつプロバイダが空文字の場合は既定継承表示として固定します
+  if (allowInherit && !String(providerName || "").trim()) {
+    // モデルselectへ継承選択肢を設定します
+    modelEl.innerHTML = '<option value="">(リポジトリ既定を継承)</option>';
+    // モデルselectを無効化します
+    modelEl.disabled = true;
+    // 思考レベルselectへ継承選択肢を設定します
+    thinkingEl.innerHTML = '<option value="">(リポジトリ既定を継承)</option>';
+    // 思考レベルselectを無効化します
+    thinkingEl.disabled = true;
+    // 処理を終了します
+    return;
+  }
+  // 継承以外の選択時はモデルselectを有効化します
+  modelEl.disabled = false;
+  // カタログ辞書を取得します
   const catalog = appState.providerCatalog || {};
   // プロバイダプロファイルを取得します
-  const profile = catalog[provider] || null;
-  // プロバイダに定義されたモデル配列を取得し、未定義時は既定1件へフォールバックします
-  const models =
-    profile && Array.isArray(profile.models) && profile.models.length > 0
-      ? profile.models
-      : [{ id: "", display_name: "CLI既定モデル", thinking_levels: ["default"], default_thinking_level: "default" }];
-
-  // モデルselect要素の子要素を初期化します
-  modelSelect.innerHTML = "";
-  // 各モデル定義からoption要素を生成して追加します
-  models.forEach((m) => {
-    // option要素を生成します
-    const opt = document.createElement("option");
-    // モデルIDを値として設定します
-    opt.value = String(m.id || "");
-    // モデル表示名をテキストとして設定します
-    opt.textContent = String(m.display_name || m.id || "CLI既定モデル");
-    // セレクトボックスへ追加します
-    modelSelect.appendChild(opt);
-  });
-
-  // 優先指定モデルが選択肢に存在するか確認し選択値を決定します
-  const hasPreferredModel =
-    preferredModel !== undefined &&
-    preferredModel !== null &&
-    models.some((m) => String(m.id || "") === String(preferredModel));
-  // プロバイダ既定モデルが選択肢に存在するか確認します
-  const hasProfileDefault =
-    profile &&
-    profile.default_model !== undefined &&
-    models.some((m) => String(m.id || "") === String(profile.default_model || ""));
-  // 適用するモデルID文字列を決定します
-  const resolvedModel = hasPreferredModel
-    ? String(preferredModel)
-    : (hasProfileDefault ? String(profile.default_model || "") : String(models[0].id || ""));
-  // モデルselectの現在値を設定します
-  modelSelect.value = resolvedModel;
-
-  // 選択されたモデルに対応する思考レベル一覧を取得します
-  const matchedModel = models.find((m) => String(m.id || "") === resolvedModel) || models[0];
-  // 許可されている思考レベル配列を確定します
-  const levels =
-    Array.isArray(matchedModel.thinking_levels) && matchedModel.thinking_levels.length > 0
-      ? matchedModel.thinking_levels
-      : ["default"];
-
-  // 思考レベルselect要素の子要素を初期化します
-  thinkingSelect.innerHTML = "";
-  // 許可されている思考レベルごとにoption要素を追加します
-  levels.forEach((lv) => {
-    // レベル識別子を文字列化します
-    const lvKey = String(lv || "default");
-    // option要素を生成します
-    const opt = document.createElement("option");
-    // 識別子を値として設定します
-    opt.value = lvKey;
-    // 表示用日本語ラベルを設定します
-    opt.textContent = THINKING_LEVEL_LABELS[lvKey] || lvKey;
-    // セレクトボックスへ追加します
-    thinkingSelect.appendChild(opt);
-  });
-
-  // 優先指定の思考レベルが許可配列に含まれるか判定します
-  const hasPreferredThinking = preferredThinking && levels.includes(String(preferredThinking));
-  // モデルの既定思考レベルを取得します
-  const modelDefaultThinking = String(matchedModel.default_thinking_level || levels[0]);
-  // 適用する思考レベル値を決定します
-  const resolvedThinking = hasPreferredThinking
-    ? String(preferredThinking)
-    : (levels.includes(modelDefaultThinking) ? modelDefaultThinking : String(levels[0]));
-  // 思考レベルselectの現在値を設定します
-  thinkingSelect.value = resolvedThinking;
-  // 思考レベル選択肢が1種類のみのとき操作不可状態にして固定表示とします
-  thinkingSelect.disabled = levels.length <= 1;
-}
-
-// @spec FN-AUT-122 INT-AUT-122 syncRepoCardModelAndThinkingSelects
-// SCR-011-C02 の個別リポジトリ設定カード内のモデル・思考レベルセレクトを同期更新する関数です
-function syncRepoCardModelAndThinkingSelects(cardEl, preferredModel, preferredThinking) {
-  // カード要素が存在しない場合は終了します
-  if (!cardEl) {
-    // 早期リターンします
-    return;
-  }
-  // カード内のプロバイダselectを取得します
-  const providerEl = cardEl.querySelector(".cfg-repo-provider");
-  // カード内のモデルselectを取得します
-  const modelEl = cardEl.querySelector(".cfg-repo-model");
-  // カード内の思考レベルselectを取得します
-  const thinkingEl = cardEl.querySelector(".cfg-repo-thinking");
-  // いずれかの要素が欠けている場合は処理を終了します
-  if (!providerEl || !modelEl || !thinkingEl) {
-    // 早期リターンします
-    return;
-  }
-  // 現在選択中のプロバイダ識別子を取得します
-  const provider = String(providerEl.value || "antigravity");
-  // カタログ辞書から該当プロバイダのプロファイルを取得します
-  const catalog = appState.providerCatalog || {};
-  // プロファイルを取得します
-  const profile = catalog[provider] || null;
-  // モデル定義配列を解決します
+  const profile = catalog[String(providerName || "antigravity")] || null;
+  // プロバイダ定義のモデル一覧を解決します
   const models =
     profile && Array.isArray(profile.models) && profile.models.length > 0
       ? profile.models
@@ -1018,7 +950,7 @@ function syncRepoCardModelAndThinkingSelects(cardEl, preferredModel, preferredTh
     const lvKey = String(lv || "default");
     // option要素を生成します
     const opt = document.createElement("option");
-    // 識別子を設定します
+    // 識別子を値として設定します
     opt.value = lvKey;
     // 表示ラベルを設定します
     opt.textContent = THINKING_LEVEL_LABELS[lvKey] || lvKey;
@@ -1040,6 +972,358 @@ function syncRepoCardModelAndThinkingSelects(cardEl, preferredModel, preferredTh
   thinkingEl.disabled = levels.length <= 1;
 }
 
+// @spec FN-AUT-160 INT-AUT-160 buildProviderOptionsHtml
+// カタログ辞書からプロバイダ選択用option HTML文字列を動的生成する共通ヘルパー関数です
+function buildProviderOptionsHtml(selectedProvider, includeInheritOption = false, inheritLabel = "(既定を継承)") {
+  // カタログ辞書を取得します
+  const catalog = appState.providerCatalog || {};
+  // カタログ登録キー一覧を取得し、未取得時は標準8種をフォールバック候補とします
+  const keys =
+    Object.keys(catalog).length > 0
+      ? Object.keys(catalog)
+      : ["antigravity", "hermes", "pi", "llama-server", "claude-code", "github-copilot", "local-llm", "custom"];
+  // 選択中プロバイダが非空かつキー一覧に存在しない場合は末尾に補完します
+  const selKey = String(selectedProvider || "").trim();
+  // 補完済みキー配列を生成します
+  const finalKeys = selKey && !keys.includes(selKey) ? [...keys, selKey] : keys;
+  // HTML片の配列を初期化します
+  const opts = [];
+  // 継承選択肢が有効な場合は先頭へ追加します
+  if (includeInheritOption) {
+    // 空値オプションを追加します
+    opts.push(`<option value="" ${selKey === "" ? "selected" : ""}>${escapeHtml(inheritLabel)}</option>`);
+  }
+  // 各プロバイダキーのoptionを生成します
+  finalKeys.forEach((pKey) => {
+    // カタログの表示名を取得します
+    const dispName = (catalog[pKey] && catalog[pKey].display_name) || pKey;
+    // 選択状態属性を判定します
+    const isSel = selKey === pKey ? "selected" : "";
+    // option HTMLを追加します
+    opts.push(`<option value="${escapeHtml(pKey)}" ${isSel}>${escapeHtml(dispName)}</option>`);
+  });
+  // HTML文字列として結合返却します
+  return opts.join("");
+}
+
+// 9工程表示ラベル定義マップです
+const WORKFLOW_STAGE_LABELS = {
+  "A-Plan": "A-Plan (PBI起票)",
+  "A-Review": "A-Review (PBI独立レビュー)",
+  "B1-Req": "B1-Req (要件・総合テスト)",
+  "B2-Arch": "B2-Arch (基本設計・結合テスト)",
+  "B3-Detail": "B3-Detail (詳細設計・単体テスト)",
+  "B4-Impl": "B4-Impl (実装)",
+  "B5-Test": "B5-Test (テスト・自己デバッグ)",
+  "B6-RTM": "B6-RTM (RTM・整合検証)",
+  "B-Review": "B-Review (最終独立レビュー)",
+};
+
+// @spec FN-AUT-161 INT-AUT-161 getFallbackRecommendedHybridPreset
+// 推奨ハイブリッドプリセット（HC-55-02 案A準拠）のフォールバック定義を返す補助関数です
+function getFallbackRecommendedHybridPreset() {
+  // バックエンドから取得済みであればそれを複製返却します
+  if (appState.recommendedHybridPreset && Object.keys(appState.recommendedHybridPreset).length > 0) {
+    // ディープコピーして返却します
+    return JSON.parse(JSON.stringify(appState.recommendedHybridPreset));
+  }
+  // フォールバック用の推奨ハイブリッドプリセット定義を返却します
+  return {
+    "A-Plan": { agent_provider: "antigravity", model_name: "gemini-4-neon", thinking_level: "medium" },
+    "A-Review": { agent_provider: "hermes", model_name: "ternary-bonsai-2.5-27b", thinking_level: "default" },
+    "B1-Req": { agent_provider: "antigravity", model_name: "gemini-4-neon", thinking_level: "high" },
+    "B2-Arch": { agent_provider: "antigravity", model_name: "gemini-4-neon", thinking_level: "high" },
+    "B3-Detail": {
+      agent_provider: "hermes",
+      model_name: "ternary-bonsai-2.5-27b",
+      thinking_level: "default",
+      execution_options: { context_window_tokens: 65536 },
+    },
+    "B4-Impl": {
+      agent_provider: "hermes",
+      model_name: "ternary-bonsai-2.5-27b",
+      thinking_level: "default",
+      execution_options: { require_docker_isolation: true },
+    },
+    "B5-Test": {
+      agent_provider: "hermes",
+      model_name: "ternary-bonsai-2.5-27b",
+      thinking_level: "default",
+      execution_options: {
+        require_docker_isolation: true,
+        escalation_agent_provider: "antigravity",
+        escalation_model_name: "gemini-4-neon",
+        escalation_thinking_level: "medium",
+        escalation_retry_threshold: 3,
+      },
+    },
+    "B6-RTM": { agent_provider: "hermes", model_name: "ternary-bonsai-2.5-27b", thinking_level: "default" },
+    "B-Review": { agent_provider: "hermes", model_name: "ternary-bonsai-2.5-27b", thinking_level: "default" },
+  };
+}
+
+// @spec FN-AUT-121 INT-AUT-121 populateDaemonModelAndThinkingSelectors
+// SCR-012 のモデル選択肢および思考レベル選択肢をプロバイダカタログから連動生成する関数です
+function populateDaemonModelAndThinkingSelectors(provider, preferredModel, preferredThinking) {
+  // プロバイダ選択要素を取得します
+  const providerSelect = document.getElementById("daemon-opt-provider");
+  // モデル選択要素を取得します
+  const modelSelect = document.getElementById("daemon-opt-model");
+  // 思考レベル選択要素を取得します
+  const thinkingSelect = document.getElementById("daemon-opt-thinking");
+  // 対象要素がDOMに存在しない場合は処理を終了します
+  if (!modelSelect || !thinkingSelect) {
+    // 早期リターンします
+    return;
+  }
+  // カタログが読み込まれている場合は起動プロバイダ一覧も動的同期します
+  if (providerSelect && appState.providerCatalog && Object.keys(appState.providerCatalog).length > 0) {
+    // 現在の選択値を維持してoptionHTMLを更新します
+    providerSelect.innerHTML = buildProviderOptionsHtml(provider || providerSelect.value, false);
+  }
+  // 共通ヘルパーへ委譲してモデル・思考レベル選択肢を同期します
+  _syncModelAndThinkingElements(provider, modelSelect, thinkingSelect, preferredModel, preferredThinking, false);
+}
+
+// @spec FN-AUT-122 INT-AUT-122 syncRepoCardModelAndThinkingSelects
+// SCR-011-C02 の個別リポジトリ設定カード内のモデル・思考レベルセレクトを同期更新する関数です
+function syncRepoCardModelAndThinkingSelects(cardEl, preferredModel, preferredThinking) {
+  // カード要素が存在しない場合は終了します
+  if (!cardEl) {
+    // 早期リターンします
+    return;
+  }
+  // カード内のプロバイダselectを取得します
+  const providerEl = cardEl.querySelector(".cfg-repo-provider");
+  // カード内のモデルselectを取得します
+  const modelEl = cardEl.querySelector(".cfg-repo-model");
+  // カード内の思考レベルselectを取得します
+  const thinkingEl = cardEl.querySelector(".cfg-repo-thinking");
+  // いずれかの要素が欠けている場合は処理を終了します
+  if (!providerEl || !modelEl || !thinkingEl) {
+    // 早期リターンします
+    return;
+  }
+  // 共通ヘルパーへ委譲してモデル・思考レベル選択肢を同期します
+  _syncModelAndThinkingElements(
+    String(providerEl.value || "antigravity"),
+    modelEl,
+    thinkingEl,
+    preferredModel,
+    preferredThinking,
+    false
+  );
+}
+
+// @spec FN-AUT-157 INT-AUT-157 renderRepoStageAgentsSection
+// SCR-011-C02 カード内の9工程別エージェント設定パネルを描画・同期し推奨プリセット適用イベントを接続する関数です
+function renderRepoStageAgentsSection(cardEl, stageAgentsMap) {
+  // コンテナ要素を取得します
+  const hostEl = cardEl ? cardEl.querySelector(".stage-agents-container") : null;
+  // コンテナが存在しない場合は終了します
+  if (!hostEl) {
+    // 早期リターンします
+    return;
+  }
+  // 標準9工程キー配列を取得します
+  const stages = Array.isArray(appState.standardWorkflowStages) && appState.standardWorkflowStages.length > 0
+    ? appState.standardWorkflowStages
+    : ["A-Plan", "A-Review", "B1-Req", "B2-Arch", "B3-Detail", "B4-Impl", "B5-Test", "B6-RTM", "B-Review"];
+  // 入力マップを正規化します
+  const safeMap = stageAgentsMap && typeof stageAgentsMap === "object" ? stageAgentsMap : {};
+  // 上書き件数を算出します
+  const overrideCount = Object.keys(safeMap).length;
+  // 各工程行HTMLを生成します
+  const rowsHtml = stages
+    .map((stageKey) => {
+      // 当該工程の設定エントリを取得します
+      const cfgItem = safeMap[stageKey] && typeof safeMap[stageKey] === "object" ? safeMap[stageKey] : {};
+      // 実行オプションを取得します
+      const execOpts = cfgItem.execution_options && typeof cfgItem.execution_options === "object" ? cfgItem.execution_options : {};
+      // プロバイダ識別子を取得します
+      const provVal = String(cfgItem.agent_provider || "");
+      // エスカレーション先プロバイダを取得します
+      const escProvVal = String(execOpts.escalation_agent_provider || "");
+      // コンテキスト枠値を取得します
+      const ctxVal = execOpts.context_window_tokens !== undefined && execOpts.context_window_tokens !== null ? String(execOpts.context_window_tokens) : "";
+      // リトライ閾値を取得します
+      const thrVal = execOpts.escalation_retry_threshold !== undefined && execOpts.escalation_retry_threshold !== null ? String(execOpts.escalation_retry_threshold) : "";
+      // 接続先URL値を取得します
+      const epVal = String(execOpts.endpoint_url || "");
+      // Docker隔離チェック状態を取得します
+      const dockerChecked = Boolean(execOpts.require_docker_isolation);
+      // 工程行HTMLを返却します
+      return `
+        <div class="stage-agent-row" data-stage-key="${escapeHtml(stageKey)}">
+          <div class="stage-agent-main">
+            <span class="stage-agent-label">${escapeHtml(WORKFLOW_STAGE_LABELS[stageKey] || stageKey)}</span>
+            <select class="glass-select cfg-stage-provider" aria-label="${escapeHtml(stageKey)} プロバイダ">
+              ${buildProviderOptionsHtml(provVal, true, "(リポジトリ既定を継承)")}
+            </select>
+            <select class="glass-select cfg-stage-model" aria-label="${escapeHtml(stageKey)} モデル"></select>
+            <select class="glass-select cfg-stage-thinking" aria-label="${escapeHtml(stageKey)} 思考レベル"></select>
+          </div>
+          <div class="stage-agent-options">
+            <input type="text" class="glass-input cfg-stage-endpoint-url" value="${escapeHtml(epVal)}" placeholder="endpoint_url (例: http://127.0.0.1:8080/v1)" title="HTTP実行時接続先URL上書き" />
+            <input type="number" class="glass-input cfg-stage-ctx-tokens" min="1024" max="2097152" value="${escapeHtml(ctxVal)}" placeholder="context上限" title="context_window_tokens (1024〜2097152)" />
+            <label class="check-row stage-docker-check">
+              <input type="checkbox" class="cfg-stage-docker-iso" ${dockerChecked ? "checked" : ""} />
+              <span>Docker隔離</span>
+            </label>
+            <select class="glass-select cfg-stage-esc-provider" title="エスカレーション先プロバイダ">
+              ${buildProviderOptionsHtml(escProvVal, true, "(エスカレーションなし)")}
+            </select>
+            <select class="glass-select cfg-stage-esc-model" title="エスカレーション先モデル"></select>
+            <select class="glass-select cfg-stage-esc-thinking" title="エスカレーション先思考レベル"></select>
+            <input type="number" class="glass-input cfg-stage-esc-threshold" min="1" max="10" value="${escapeHtml(thrVal)}" placeholder="閾値(1-10)" title="escalation_retry_threshold (1〜10)" />
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+
+  // 折りたたみコンテナ全体を描画します
+  hostEl.innerHTML = `
+    <details class="stage-agents-details" ${overrideCount > 0 ? "open" : ""}>
+      <summary class="stage-agents-summary">
+        <span>工程別AIエージェント割り当て (Stage A・Stage B 9工程: 上書き ${overrideCount}件)</span>
+        <span class="stage-agents-actions">
+          <button type="button" class="secondary-glass-btn btn-apply-hybrid-preset">推奨ハイブリッドプリセット適用</button>
+          <button type="button" class="secondary-glass-btn btn-reset-stage-agents">すべて既定へ戻す</button>
+        </span>
+      </summary>
+      <div class="stage-agents-grid">${rowsHtml}</div>
+    </details>
+  `;
+
+  // 各工程行のセレクト候補初期化と連動イベント登録を行います
+  const rowEls = Array.from(hostEl.querySelectorAll(".stage-agent-row"));
+  // 全行を順番に初期化します
+  rowEls.forEach((rowEl) => {
+    // 対象工程キーを取得します
+    const stageKey = rowEl.getAttribute("data-stage-key") || "";
+    // 初期設定エントリを取得します
+    const cfgItem = safeMap[stageKey] && typeof safeMap[stageKey] === "object" ? safeMap[stageKey] : {};
+    // 初期オプションを取得します
+    const execOpts = cfgItem.execution_options && typeof cfgItem.execution_options === "object" ? cfgItem.execution_options : {};
+    // 工程プロバイダ・モデル・思考レベル要素を取得します
+    const provSel = rowEl.querySelector(".cfg-stage-provider");
+    // 工程モデルselectを取得します
+    const modelSel = rowEl.querySelector(".cfg-stage-model");
+    // 工程思考レベルselectを取得します
+    const thinkSel = rowEl.querySelector(".cfg-stage-thinking");
+    // エスカレーション先プロバイダ・モデル・思考レベル要素を取得します
+    const escProvSel = rowEl.querySelector(".cfg-stage-esc-provider");
+    // エスカレーション先モデルselectを取得します
+    const escModelSel = rowEl.querySelector(".cfg-stage-esc-model");
+    // エスカレーション先思考レベルselectを取得します
+    const escThinkSel = rowEl.querySelector(".cfg-stage-esc-thinking");
+
+    // 工程モデル・思考レベル初期値を反映します
+    _syncModelAndThinkingElements(
+      provSel ? provSel.value : "",
+      modelSel,
+      thinkSel,
+      cfgItem.model_name,
+      cfgItem.thinking_level,
+      true
+    );
+    // エスカレーション先モデル・思考レベル初期値を反映します
+    _syncModelAndThinkingElements(
+      escProvSel ? escProvSel.value : "",
+      escModelSel,
+      escThinkSel,
+      execOpts.escalation_model_name,
+      execOpts.escalation_thinking_level,
+      true
+    );
+
+    // 工程プロバイダ変更時にモデル・思考レベルを再同期します
+    if (provSel) {
+      // 変更イベントを登録します
+      provSel.addEventListener("change", () => {
+        // モデル・思考レベルを新プロバイダ既定へ切り替えます
+        _syncModelAndThinkingElements(provSel.value, modelSel, thinkSel, undefined, undefined, true);
+      });
+    }
+    // 工程モデル変更時に思考レベル候補を再同期します
+    if (modelSel) {
+      // 変更イベントを登録します
+      modelSel.addEventListener("change", () => {
+        // 選択モデルに対応する思考レベルへ更新します
+        _syncModelAndThinkingElements(
+          provSel ? provSel.value : "",
+          modelSel,
+          thinkSel,
+          modelSel.value,
+          thinkSel ? thinkSel.value : undefined,
+          true
+        );
+      });
+    }
+    // エスカレーション先プロバイダ変更時にエスカレーションモデル・思考レベルを再同期します
+    if (escProvSel) {
+      // 変更イベントを登録します
+      escProvSel.addEventListener("change", () => {
+        // 新プロバイダ既定へ切り替えます
+        _syncModelAndThinkingElements(escProvSel.value, escModelSel, escThinkSel, undefined, undefined, true);
+      });
+    }
+    // エスカレーション先モデル変更時に思考レベル候補を再同期します
+    if (escModelSel) {
+      // 変更イベントを登録します
+      escModelSel.addEventListener("change", () => {
+        // 選択モデルに対応する思考レベルへ更新します
+        _syncModelAndThinkingElements(
+          escProvSel ? escProvSel.value : "",
+          escModelSel,
+          escThinkSel,
+          escModelSel.value,
+          escThinkSel ? escThinkSel.value : undefined,
+          true
+        );
+      });
+    }
+  });
+
+  // 推奨ハイブリッドプリセット適用ボタンを接続します
+  const presetBtn = hostEl.querySelector(".btn-apply-hybrid-preset");
+  // ボタンが存在する場合にクリックイベントを登録します
+  if (presetBtn) {
+    // クリック時に推奨ハイブリッドプリセットをこのカードへ反映します
+    presetBtn.addEventListener("click", (evt) => {
+      // summary の開閉トグル伝播を止めます
+      evt.preventDefault();
+      // 親イベント伝播を停止します
+      evt.stopPropagation();
+      // 推奨ハイブリッドプリセットを取得して再描画します
+      renderRepoStageAgentsSection(cardEl, getFallbackRecommendedHybridPreset());
+      // 詳細パネルを明示的に開きます
+      const det = hostEl.querySelector(".stage-agents-details");
+      // 要素が存在すれば開きます
+      if (det) {
+        // open属性を設定します
+        det.open = true;
+      }
+    });
+  }
+
+  // リセットボタンを接続します
+  const resetBtn = hostEl.querySelector(".btn-reset-stage-agents");
+  // ボタンが存在する場合にクリックイベントを登録します
+  if (resetBtn) {
+    // クリック時にすべての工程上書きをクリアして既定継承へ戻します
+    resetBtn.addEventListener("click", (evt) => {
+      // summary の開閉トグル伝播を止めます
+      evt.preventDefault();
+      // 親イベント伝播を停止します
+      evt.stopPropagation();
+      // 空マップで工程セクションを再描画します
+      renderRepoStageAgentsSection(cardEl, {});
+    });
+  }
+}
+
 // @spec FN-AUT-079 INT-AUT-079 loadAndRenderSettingsDrawer
 // SCR-011 運用設定ドロワーを取得・描画する関数です
 async function loadAndRenderSettingsDrawer() {
@@ -1051,6 +1335,16 @@ async function loadAndRenderSettingsDrawer() {
   if (cfg && cfg.agent_providers_catalog && typeof cfg.agent_providers_catalog === "object") {
     // プロバイダ別モデル・思考レベルカタログを更新します
     appState.providerCatalog = cfg.agent_providers_catalog;
+  }
+  // 標準9工程キー配列が返却されていれば同期します
+  if (cfg && Array.isArray(cfg.standard_workflow_stages) && cfg.standard_workflow_stages.length > 0) {
+    // 標準工程一覧を更新します
+    appState.standardWorkflowStages = cfg.standard_workflow_stages;
+  }
+  // 推奨ハイブリッドプリセットが返却されていれば同期します
+  if (cfg && cfg.recommended_hybrid_preset && typeof cfg.recommended_hybrid_preset === "object") {
+    // プリセット辞書を更新します
+    appState.recommendedHybridPreset = cfg.recommended_hybrid_preset;
   }
   // リポジトリ設定カード一覧を描画します
   renderRepoSettingsList(cfg.repositories || []);
@@ -1099,11 +1393,7 @@ function renderRepoSettingsList(repos) {
         <input type="text" class="glass-input cfg-repo-id" value="${escapeHtml(repo.repo_id)}" placeholder="owner/repo" />
         <input type="number" class="glass-input cfg-repo-conc" min="1" max="20" value="${escapeHtml(repo.max_concurrent_issues)}" title="最大並行Issue数" />
         <select class="glass-select cfg-repo-provider" aria-label="CLIエージェントプロバイダ">
-          <option value="antigravity" ${repo.active_agent_provider === "antigravity" ? "selected" : ""}>antigravity</option>
-          <option value="claude-code" ${repo.active_agent_provider === "claude-code" ? "selected" : ""}>claude-code</option>
-          <option value="github-copilot" ${repo.active_agent_provider === "github-copilot" ? "selected" : ""}>github-copilot</option>
-          <option value="local-llm" ${repo.active_agent_provider === "local-llm" ? "selected" : ""}>local-llm</option>
-          <option value="custom" ${repo.active_agent_provider === "custom" ? "selected" : ""}>custom</option>
+          ${buildProviderOptionsHtml(repo.active_agent_provider || "antigravity", false)}
         </select>
         <select class="glass-select cfg-repo-model" aria-label="AIモデル"></select>
         <select class="glass-select cfg-repo-thinking" aria-label="思考レベル"></select>
@@ -1116,6 +1406,7 @@ function renderRepoSettingsList(repos) {
           <input type="checkbox" class="cfg-repo-enabled" ${repo.enabled ? "checked" : ""} />
           <span>有効</span>
         </label>
+        <div class="stage-agents-container"></div>
       </div>
     `
     )
@@ -1129,6 +1420,8 @@ function renderRepoSettingsList(repos) {
     const repoItem = repos[idx] || {};
     // モデルおよび思考レベルセレクトへカタログ候補を反映します
     syncRepoCardModelAndThinkingSelects(card, repoItem.model_name, repoItem.thinking_level);
+    // 工程別エージェント設定パネルを描画・同期します
+    renderRepoStageAgentsSection(card, repoItem.stage_agents || {});
     // プロバイダ変更時にモデル・思考レベルを既定値へ連動更新します
     const providerSel = card.querySelector(".cfg-repo-provider");
     // モデル変更時に思考レベル候補を再計算します
@@ -1723,6 +2016,99 @@ function collectRepoSettingsFromDom() {
     const modelSel = card.querySelector(".cfg-repo-model");
     // 思考レベルselect要素を取得します
     const thinkingSel = card.querySelector(".cfg-repo-thinking");
+    // 工程別設定マップを収集します
+    const stageAgents = {};
+    // カード内の工程行を走査します
+    Array.from(card.querySelectorAll(".stage-agent-row")).forEach((rowEl) => {
+      // 対象工程キーを取得します
+      const stageKey = rowEl.getAttribute("data-stage-key") || "";
+      // キーが空の場合はスキップします
+      if (!stageKey) {
+        // 次の行へ進みます
+        return;
+      }
+      // 工程プロバイダを取得します
+      const provEl = rowEl.querySelector(".cfg-stage-provider");
+      // 工程モデルを取得します
+      const stModelEl = rowEl.querySelector(".cfg-stage-model");
+      // 工程思考レベルを取得します
+      const stThinkEl = rowEl.querySelector(".cfg-stage-thinking");
+      // 接続先URLを取得します
+      const epEl = rowEl.querySelector(".cfg-stage-endpoint-url");
+      // コンテキスト枠上限を取得します
+      const ctxEl = rowEl.querySelector(".cfg-stage-ctx-tokens");
+      // Docker隔離チェックを取得します
+      const dockerEl = rowEl.querySelector(".cfg-stage-docker-iso");
+      // エスカレーション先プロバイダを取得します
+      const escProvEl = rowEl.querySelector(".cfg-stage-esc-provider");
+      // エスカレーション先モデルを取得します
+      const escModelEl = rowEl.querySelector(".cfg-stage-esc-model");
+      // エスカレーション先思考レベルを取得します
+      const escThinkEl = rowEl.querySelector(".cfg-stage-esc-thinking");
+      // エスカレーション閾値を取得します
+      const escThrEl = rowEl.querySelector(".cfg-stage-esc-threshold");
+
+      // 工程プロバイダ文字列を取得します
+      const provStr = provEl ? String(provEl.value || "").trim() : "";
+      // オプションオブジェクトを組み立てます
+      const execOpts = {};
+      // 接続先URLが非空であれば格納します
+      const epStr = epEl ? String(epEl.value || "").trim() : "";
+      // 非空URLを設定します
+      if (epStr) {
+        // endpoint_url を設定します
+        execOpts.endpoint_url = epStr;
+      }
+      // コンテキスト枠上限入力値を取得します
+      const ctxStr = ctxEl ? String(ctxEl.value || "").trim() : "";
+      // 非空数値であれば整数化して設定します
+      if (ctxStr) {
+        // context_window_tokens を設定します
+        execOpts.context_window_tokens = Number(ctxStr);
+      }
+      // Docker隔離がチェックされていれば設定します
+      if (dockerEl && dockerEl.checked) {
+        // require_docker_isolation を設定します
+        execOpts.require_docker_isolation = true;
+      }
+      // エスカレーション先プロバイダを取得します
+      const escProvStr = escProvEl ? String(escProvEl.value || "").trim() : "";
+      // エスカレーション先が指定されている場合は関連フィールドを設定します
+      if (escProvStr) {
+        // escalation_agent_provider を設定します
+        execOpts.escalation_agent_provider = escProvStr;
+        // escalation_model_name を設定します
+        execOpts.escalation_model_name = escModelEl ? String(escModelEl.value || "") : "";
+        // escalation_thinking_level を設定します
+        execOpts.escalation_thinking_level = escThinkEl ? String(escThinkEl.value || "default") : "default";
+      }
+      // エスカレーションリトライ閾値を取得します
+      const thrStr = escThrEl ? String(escThrEl.value || "").trim() : "";
+      // 非空数値であれば整数化して設定します
+      if (thrStr) {
+        // escalation_retry_threshold を設定します
+        execOpts.escalation_retry_threshold = Number(thrStr);
+      }
+
+      // プロバイダも実行オプションも空の場合は継承扱いとして省略します
+      if (!provStr && Object.keys(execOpts).length === 0) {
+        // 省略します
+        return;
+      }
+      // 工程設定エントリを構築します
+      const stageEntry = {
+        agent_provider: provStr,
+        model_name: stModelEl ? String(stModelEl.value || "") : "",
+        thinking_level: stThinkEl ? String(stThinkEl.value || "default") : "default",
+      };
+      // 実行オプションが1件以上ある場合のみ付与します
+      if (Object.keys(execOpts).length > 0) {
+        // execution_options を付与します
+        stageEntry.execution_options = execOpts;
+      }
+      // 工程マップへ登録します
+      stageAgents[stageKey] = stageEntry;
+    });
     // 正規化済みリポジトリ設定オブジェクトを返却します
     return {
       repo_id: card.querySelector(".cfg-repo-id").value.trim(),
@@ -1732,6 +2118,7 @@ function collectRepoSettingsFromDom() {
       thinking_level: thinkingSel ? thinkingSel.value : "default",
       env_policy: card.querySelector(".cfg-repo-env").value,
       enabled: card.querySelector(".cfg-repo-enabled").checked,
+      stage_agents: stageAgents,
     };
   });
 }

@@ -2,9 +2,9 @@
 id: DOC-DD-007
 title: 画面仕様書
 doc_type: detail_design
-version: 1.9.0
+version: 1.10.0
 status: Approved
-date: 2026-12-08
+date: 2026-12-14
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -38,6 +38,7 @@ tags:
 | 1.7.0 | 2026-12-07 | PBI-042 | `SCR-012-C07` 監視GUIサーバー本体制御パネル（PID・コード世代署名・実行モード表示および停止・再起動操作）の追加と `TRN-015` 更新（Approved） |
 | 1.8.0 | 2026-12-07 | PBI-043 | `SCR-012-C03` および `SCR-011-C02` へのプロバイダ連動AIモデル・思考レベル選択UI追加、`SCR-008-C06` の思考レベル併記表示を反映（Approved） |
 | 1.9.0 | 2026-12-08 | PBI-046 | 生データリアルタイム監視・真実性検証ドロワー（`SCR-013`）および画面遷移（`TRN-016`〜`TRN-018`）を追加（Approved） |
+| 1.10.0 | 2026-12-14 | PBI-055 | `SCR-011-C02` へ `agent_providers_catalog` 動的プロバイダ選択肢（`hermes`/`pi`/`llama-server` 含む）、9工程別 `stage_agents` 設定パネル、および推奨ハイブリッドプリセットワンクリック適用UIを追加（Approved） |
 
 # 2 画面遷移
 
@@ -558,7 +559,7 @@ flowchart TB
 | 部品ID | 名称 | 種別 | 表示内容の意味 | 形式参照 | 配置 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `SCR-011-C01` | ドロワー操作ヘッダー | ヘッダー | タイトル「運用設定」と `✕ 閉じる Esc` ボタン | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016-F06]] | ドロワー最上部 |
-| `SCR-011-C02` | 監視リポジトリ設定群 | カードリスト | `owner/repo`、有効トグル、`max_concurrent_issues` 数値指定、CLIプロバイダ・連動モデル・連動思考レベル、環境ポリシー、アカウント検証ピル | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016-F06]] | 第1セクション |
+| `SCR-011-C02` | 監視リポジトリ設定群 | カードリスト | `owner/repo`、有効トグル、`max_concurrent_issues` 数値指定、`agent_providers_catalog` 動的生成CLI/HTTPプロバイダ・連動モデル・連動思考レベル、9工程別 `stage_agents` 設定パネル（プロバイダ・モデル・思考レベル・`endpoint_url`・`context_window_tokens`・Docker隔離・エスカレーション先）、推奨ハイブリッドプリセット適用ボタン、環境ポリシー、アカウント検証ピル | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016-F06]] | 第1セクション |
 | `SCR-011-C03` | レポートスケジュール群 | 情報ブロック | 日報3枠（`07:30`/`11:50`/`18:00`）・週報（水曜`16:00`）とテンプレート相対パス | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile|DAT-FIL-005-F01]] | 第2セクション |
 | `SCR-011-C04` | セキュリティ統制設定群 | フォームブロック | バインドアドレス（`127.0.0.1:8787`）、Origin検証トグル、`AUTONOMOUS_GUI_TOKEN` 状態、脱獄時自動隔離トグル | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016-F01]] | 第3セクション |
 | `SCR-011-C05` | スティッキーフッター | 操作帯 | 最終同期時刻、キャンセルボタン、「保存して反映」主CTAボタン | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012-F02]] | ドロワー最下部固定 |

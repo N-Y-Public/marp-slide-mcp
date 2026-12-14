@@ -2,9 +2,9 @@
 id: DOC-DD-006
 title: データ構造仕様書
 doc_type: detail_design
-version: 1.15.0
+version: 1.16.0
 status: Approved
-date: 2026-12-13
+date: 2026-12-14
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -44,6 +44,7 @@ tags:
 | 1.13.0 | 2026-12-10 | PBI-051 | `DAT-TYP-011` へ `DAT-TYP-011-F08`（`human_check_items`）を追加し、独立AIレビュー解析結果構造体 `DAT-TYP-022 IndependentReviewResult` を追加（Approved） |
 | 1.14.0 | 2026-12-13 | PBI-052 | `DAT-TYP-022-F02` を審査工程別の観点数（6または7）へ拡張し、保留状態名 `STAGE_B_REVIEW_ESCALATED` / `STAGE_B_REVIEW_REJECTED_SKIPPED` を `DAT-TYP-011` へ追記（Approved） |
 | 1.15.0 | 2026-12-13 | PBI-052 | GUIスナップショット `DAT-TYP-012`（`F03`, `F09`）へ保留 `HUMAN-CHECK` 集約を追加し、工程カード `DAT-TYP-013`（`F07`, `F14`〜`F16`）へ `stage_b_review` および最終レビュー状態・サマリーを追加（Approved） |
+| 1.16.0 | 2026-12-14 | PBI-055 | `DAT-TYP-016`（`F06`, `F09`）へ `stage_agents`・`recommended_hybrid_preset`・`standard_workflow_stages` を追記し、工程別エージェント上書き構造体 `DAT-TYP-023 StageAgentOverride` を追加（Approved） |
 
 # 2 データ構造
 
@@ -342,9 +343,10 @@ tags:
 | `DAT-TYP-016-F03` | トークン認証有効フラグ | `auth_token_enabled` | `boolean` | 4〜5 | 環境変数 `AUTONOMOUS_GUI_TOKEN` 設定時に `true` | `false` | 必須 |
 | `DAT-TYP-016-F04` | 許可Origin一覧 | `allowed_origins` | `string[]` | 1〜20 | `http://127.0.0.1:8787`, `http://localhost:8787` 配列 | `['http://127.0.0.1:8787']` | 必須 |
 | `DAT-TYP-016-F05` | SSEハートビート秒数 | `sse_heartbeat_sec` | `number` | 1〜3 | `5`〜`60` 秒 | `15` | 必須 |
-| `DAT-TYP-016-F06` | 監視対象リポジトリ設定配列 | `repositories` | `object[]` | 1〜50 | `owner/repo`・並行上限・プロバイダ・`model_name`・`thinking_level`・環境ポリシー一覧（`GET /api/v1/config` では `agent_providers_catalog` を併せて返却） | なし | 必須 |
+| `DAT-TYP-016-F06` | 監視対象リポジトリ設定配列 | `repositories` | `object[]` | 1〜50 | `owner/repo`・並行上限・プロバイダ・`model_name`・`thinking_level`・環境ポリシー・任意の工程別 `stage_agents`（[[#2.23 DAT-TYP-023 StageAgentOverride|DAT-TYP-023]]）一覧（`GET /api/v1/config` では `agent_providers_catalog` を併せて返却） | なし | 必須 |
 | `DAT-TYP-016-F07` | 脱獄自動隔離ポリシー | `sandbox_policy` | `object` | — | `auto_quarantine_on_escape`（既定 `true`）、`allow_host_local_mode`（既定 `false`）、`allow_host_hybrid_mode`（既定 `true`） | なし | 必須 |
 | `DAT-TYP-016-F08` | 完了レーン最大表示件数 | `done_lane_max_items` | `number` | 1〜2 | `1`〜`50` の整数 | `10` | 任意 |
+| `DAT-TYP-016-F09` | 推奨ハイブリッドプリセット・工程定義 | `recommended_hybrid_preset` | `object` | — | `HC-55-02` 案A準拠の9工程推奨設定マップおよび `standard_workflow_stages` 配列 | `{}` | 任意 |
 
 ## 2.17 DAT-TYP-017 DaemonControlStatus
 | 項目 | 内容 |
@@ -466,3 +468,20 @@ tags:
 | `DAT-TYP-022-F05` | 推奨改善指摘配列 | `should_items` | `object[]` | 0〜50 | `SHOULD` 指摘（`action` 必須）配列 | `[]` | 必須 |
 | `DAT-TYP-022-F06` | 軽微指摘配列 | `nits_items` | `object[]` | 0〜50 | `NITS` 指摘配列 | `[]` | 必須 |
 | `DAT-TYP-022-F07` | 構文・根拠違反リスト | `violations` | `string[]` | 0〜50 | `[ERR-VAL-008]` 等の違反メッセージ配列 | `[]` | 必須 |
+
+## 2.23 DAT-TYP-023 StageAgentOverride
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | なし |
+| 状態 | Approved |
+| 後継ID | なし |
+| 実装上の宣言位置 | `scripts/autonomous_daemon.py` |
+
+### 2.23.1 フィールド
+| フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `DAT-TYP-023-F01` | 対象工程キー | `stage_key` | `string` | 6〜9 | `'A-Plan' \| 'A-Review' \| 'B1-Req' \| 'B2-Arch' \| 'B3-Detail' \| 'B4-Impl' \| 'B5-Test' \| 'B6-RTM' \| 'B-Review'` | なし | 必須 |
+| `DAT-TYP-023-F02` | エージェントプロバイダ | `agent_provider` | `string` | 1〜50 | `agent_providers` カタログ登録キー（`antigravity`, `hermes`, `pi`, `llama-server`, `claude-code`, `github-copilot`, `local-llm`, `custom` 等） | リポジトリ既定 | 任意 |
+| `DAT-TYP-023-F03` | モデルID | `model_name` | `string` | 0〜120 | 対象プロバイダ `models[].id` ホワイトリスト適合文字列（危険文字禁止） | プロバイダ既定 | 任意 |
+| `DAT-TYP-023-F04` | 思考レベル | `thinking_level` | `string` | 3〜10 | `'default' \| 'low' \| 'medium' \| 'high' \| 'xhigh' \| 'max'`（モデル許可配列内） | `'default'` | 任意 |
+| `DAT-TYP-023-F05` | 工程別実行オプション | `execution_options` | `object` | — | `context_window_tokens` (`1024..2097152` 整数), `require_docker_isolation` (bool), `endpoint_url` (`http/https` 安全URL), `escalation_agent_provider`, `escalation_model_name`, `escalation_thinking_level`, `escalation_retry_threshold` (`1..10` 整数) | `{}` | 任意 |

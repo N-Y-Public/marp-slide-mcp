@@ -54,12 +54,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 # 自律開発オーケストレーターの状態正規化・モデルカタログ・GitHub Issue取得関数をインポートします
 from autonomous_daemon import (  # noqa: E402
+    STANDARD_WORKFLOW_STAGES,
     _resolve_github_token,
     fetch_open_issues_from_github,
     get_provider_model_catalog,
+    get_recommended_hybrid_stage_agents_preset,
     load_autonomous_config,
     normalize_daemon_state,
     validate_provider_model_and_thinking,
+    validate_stage_agents_config,
 )
 # メンテナー指示フィードバック解析関数をインポートします
 from autonomous_dev_loop import apply_maintainer_feedback  # noqa: E402
@@ -191,6 +194,7 @@ def load_gui_config(repo_root: Path) -> Dict[str, Any]:
                 "thinking_level": "default",
                 "env_policy": "local-vm",
                 "state_file_path": default_state_rel,
+                "stage_agents": {},
             }
         ]
     else:
@@ -202,6 +206,8 @@ def load_gui_config(repo_root: Path) -> Dict[str, Any]:
             if not isinstance(entry, dict):
                 # スキップします
                 continue
+            # 工程別上書き辞書を取得します（未設定または非辞書時は空辞書とします）
+            raw_stage_map = entry.get("stage_agents")
             # 正規化済みリポジトリ辞書を追加します
             repos_list.append(
                 {
@@ -214,6 +220,7 @@ def load_gui_config(repo_root: Path) -> Dict[str, Any]:
                     "thinking_level": str(entry.get("thinking_level", "default") or "default"),
                     "env_policy": str(entry.get("env_policy", "local-vm")),
                     "state_file_path": str(entry.get("state_file_path", default_state_rel)),
+                    "stage_agents": dict(raw_stage_map) if isinstance(raw_stage_map, dict) else {},
                 }
             )
 
@@ -2374,6 +2381,12 @@ def _update_repositories_config(repo_root: Path, body_obj: Any) -> Dict[str, Any
             model_name=raw_model,
             thinking_level=raw_thinking,
         )
+        # 工程別エージェント上書き設定（stage_agents）を型・境界値・URL・危険文字規則で厳格検証します
+        validated_stage_agents = validate_stage_agents_config(
+            repo_root=repo_root,
+            stage_agents_raw=item.get("stage_agents"),
+            default_provider=provider_val,
+        )
         # 検証通過済みエントリを追加します
         normalized_repos.append(
             {
@@ -2386,6 +2399,7 @@ def _update_repositories_config(repo_root: Path, body_obj: Any) -> Dict[str, Any
                 "thinking_level": validated_thinking,
                 "env_policy": str(item.get("env_policy", "local-vm")).strip() if item.get("env_policy") in ("local", "local-vm", "cloud") else "local-vm",
                 "state_file_path": state_rel,
+                "stage_agents": validated_stage_agents,
             }
         )
 
@@ -3032,6 +3046,8 @@ def handle_gui_http_request(
                 },
                 "repositories": cfg["repositories"],
                 "agent_providers_catalog": get_provider_model_catalog(repo_root),
+                "standard_workflow_stages": list(STANDARD_WORKFLOW_STAGES),
+                "recommended_hybrid_preset": get_recommended_hybrid_stage_agents_preset(),
                 "daily_report": {
                     "schedules_jst": cfg.get("daily_report", {}).get("schedules_jst", ["07:30", "11:50", "18:00"]),
                     "template_path": cfg.get("daily_report", {}).get("template_path", "docs/templates/tpl_96_daily_report.md"),

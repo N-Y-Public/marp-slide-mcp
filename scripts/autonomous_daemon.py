@@ -17,6 +17,8 @@
 # ---------------------------------------------------------------------------
 # コマンドライン引数解析モジュールをインポートします
 import argparse
+# 辞書のディープコピー用モジュールをインポートします
+import copy
 # 日時およびタイムゾーン計算用モジュールをインポートします
 from datetime import datetime, timedelta, timezone
 # JSON入出力モジュールをインポートします
@@ -37,6 +39,10 @@ import subprocess
 import sys
 # スリープ待機用モジュールをインポートします
 import time
+# HTTP通信エラー処理モジュールをインポートします
+import urllib.error
+# URL構文解析モジュールをインポートします
+import urllib.parse
 # HTTPリクエスト送信モジュールをインポートします
 import urllib.request
 # ファイルパス操作モジュールをインポートします
@@ -180,6 +186,34 @@ def normalize_daemon_state(raw_state: Optional[Dict[str, Any]] = None) -> Dict[s
 ALLOWED_THINKING_LEVELS: Tuple[str, ...] = ("default", "low", "medium", "high", "xhigh", "max")
 # CLI引数・設定値で拒否するシェルメタ文字およびパストラバーサル検出パターンを定義します
 _UNSAFE_CLI_ARG_RE = re.compile(r"""['"\\;|&$`<>\r\n]|\.\.""")
+# Stage A・Stage B で工程別エージェント上書きを許可する標準9工程キー順序を定義します
+STANDARD_WORKFLOW_STAGES: Tuple[str, ...] = (
+    "A-Plan",
+    "A-Review",
+    "B1-Req",
+    "B2-Arch",
+    "B3-Detail",
+    "B4-Impl",
+    "B5-Test",
+    "B6-RTM",
+    "B-Review",
+)
+# 既存ステートレスワーカー種別から工程別設定キーへの対応表を定義します（汎用 stage_b は既定値を使用）
+WORKER_STAGE_TO_WORKFLOW_STAGE: Dict[str, str] = {
+    "stage_a": "A-Plan",
+    "review_ai": "A-Review",
+    "stage_b_review": "B-Review",
+}
+# 工程別実行オプション辞書で許可するキー集合を定義します
+ALLOWED_STAGE_EXECUTION_OPTIONS: Tuple[str, ...] = (
+    "context_window_tokens",
+    "require_docker_isolation",
+    "endpoint_url",
+    "escalation_agent_provider",
+    "escalation_model_name",
+    "escalation_thinking_level",
+    "escalation_retry_threshold",
+)
 
 
 # @spec FN-AUT-023 INT-AUT-019 getDefaultAgentProviders
@@ -333,6 +367,126 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
                 "review_ai": f"\"{{cli_bin}}\" -p{{model_args}} \"{review_ai_prompt}\"",
                 "stage_b": "\"{cli_bin}\" copilot suggest -t shell{model_args} \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] 各フェーズ1コミット・V字モデル同時編集:[B1-Req]=要件+総合テスト仕様,[B2-Arch]=方式設計+結合テスト仕様,[B3-Detail]=詳細設計+単体テスト仕様,[B5-Test]=テスト実装・実行・成績書・双方変更なし時のみ chore: N/A 理由。PBIは in_progress/ の status: testing のまま完了) を完遂せよ\"",
                 "stage_b_review": f"\"{{cli_bin}}\" -p{{model_args}} \"{stage_b_review_prompt}\"",
+            },
+        },
+        # ローカル生成AIハーネス Hermes Agent (hermes) のプロファイルです
+        "hermes": {
+            "display_name": "Hermes Agent CLI (hermes / ローカルLLM)",
+            "execution_mode": "cli",
+            "env_var": "HERMES_CLI_PATH",
+            "binary_candidates": ["hermes", "hermes-agent", "hermes.exe"],
+            "install_guide": "Hermes Agent CLI (`hermes`) を導入するか、環境変数 HERMES_CLI_PATH に実行ファイルのパスを指定してください。",
+            "default_model": "ternary-bonsai-2.5-27b",
+            "default_thinking_level": "default",
+            "model_flag_template": '--model "{model_name}"',
+            "thinking_level_flag_template": "",
+            "models": [
+                {
+                    "id": "ternary-bonsai-2.5-27b",
+                    "display_name": "Ternary-Bonsai-2.5-27B (既定)",
+                    "thinking_levels": ["default"],
+                    "default_thinking_level": "default",
+                },
+                {
+                    "id": "",
+                    "display_name": "CLI既定モデル",
+                    "thinking_levels": ["default"],
+                    "default_thinking_level": "default",
+                },
+                {
+                    "id": "qwen2.5-coder",
+                    "display_name": "Qwen 2.5 Coder",
+                    "thinking_levels": ["default"],
+                    "default_thinking_level": "default",
+                },
+            ],
+            "worker_commands": {
+                "stage_a": "\"{cli_bin}\"{model_args} --print \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票、Frontmatterへの related_issue_numbers: [{issue_number}] 付与、'> 関連 GitHub Issue:' 引用ブロック付与、'## 0. 解説'（4項目）の平易記述、および [A-Plan]docs: ... コミット) を規約準拠で実行せよ\"",
+                "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
+                "review_ai": f"\"{{cli_bin}}\"{{model_args}} --print \"{review_ai_prompt}\"",
+                "stage_b": "\"{cli_bin}\"{model_args} --print \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] の各フェーズ1コミット・V字モデル同時編集:[B1-Req]=要件+総合テスト仕様,[B2-Arch]=方式設計+結合テスト仕様,[B3-Detail]=詳細設計+単体テスト仕様,[B5-Test]=テスト実装・実行・成績書・設計とテスト仕様双方に変更なし時のみ chore: N/A 理由 の --allow-empty コミット。PBIは in_progress/ の status: testing のまま完了) を完遂せよ\"",
+                "stage_b_review": f"\"{{cli_bin}}\"{{model_args}} --print \"{stage_b_review_prompt}\"",
+            },
+        },
+        # ローカルLLMハーネス Pi CLI (pi) のプロファイルです
+        "pi": {
+            "display_name": "Pi Coding Agent CLI (pi / ローカルLLM)",
+            "execution_mode": "cli",
+            "env_var": "PI_CLI_PATH",
+            "binary_candidates": ["pi", "pi.exe", "pi.cmd"],
+            "install_guide": "Pi Coding Agent CLI (`pi`) を導入するか、環境変数 PI_CLI_PATH に実行ファイルのパスを指定してください。",
+            "default_model": "ternary-bonsai-2.5-27b",
+            "default_thinking_level": "default",
+            "model_flag_template": '--model "{model_name}"',
+            "thinking_level_flag_template": '--thinking "{thinking_level}"',
+            "models": [
+                {
+                    "id": "ternary-bonsai-2.5-27b",
+                    "display_name": "Ternary-Bonsai-2.5-27B (既定)",
+                    "thinking_levels": ["default", "low", "medium", "high"],
+                    "default_thinking_level": "default",
+                },
+                {
+                    "id": "",
+                    "display_name": "CLI既定モデル",
+                    "thinking_levels": ["default", "low", "medium", "high"],
+                    "default_thinking_level": "default",
+                },
+                {
+                    "id": "qwen2.5-coder",
+                    "display_name": "Qwen 2.5 Coder",
+                    "thinking_levels": ["default", "low", "medium", "high"],
+                    "default_thinking_level": "default",
+                },
+            ],
+            "worker_commands": {
+                "stage_a": "\"{cli_bin}\"{model_args}{thinking_args} -p \"Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票、Frontmatterへの related_issue_numbers: [{issue_number}] 付与、'> 関連 GitHub Issue:' 引用ブロック付与、'## 0. 解説'（4項目）の平易記述、および [A-Plan]docs: ... コミット) を規約準拠で実行せよ\"",
+                "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
+                "review_ai": f"\"{{cli_bin}}\"{{model_args}}{{thinking_args}} -p \"{review_ai_prompt}\"",
+                "stage_b": "\"{cli_bin}\"{model_args}{thinking_args} -p \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] の各フェーズ1コミット・V字モデル同時編集:[B1-Req]=要件+総合テスト仕様,[B2-Arch]=方式設計+結合テスト仕様,[B3-Detail]=詳細設計+単体テスト仕様,[B5-Test]=テスト実装・実行・成績書・設計とテスト仕様双方に変更なし時のみ chore: N/A 理由 の --allow-empty コミット。PBIは in_progress/ の status: testing のまま完了) を完遂せよ\"",
+                "stage_b_review": f"\"{{cli_bin}}\"{{model_args}}{{thinking_args}} -p \"{stage_b_review_prompt}\"",
+            },
+        },
+        # llama.cpp llama-server 直接HTTP接続 (OpenAI互換API) のプロファイルです
+        "llama-server": {
+            "display_name": "llama-server HTTP API (OpenAI互換直接接続)",
+            "execution_mode": "http",
+            "endpoint_env_var": "LLAMA_SERVER_URL",
+            "endpoint_url": "http://127.0.0.1:8080/v1",
+            "api_type": "openai-compatible",
+            "env_var": "LLAMA_SERVER_CLI_PATH",
+            "binary_candidates": ["llama-server", "llama-server.exe"],
+            "install_guide": "llama.cpp の `llama-server` を起動し、環境変数 LLAMA_SERVER_URL（既定 http://127.0.0.1:8080/v1）または工程設定の endpoint_url を指定してください。",
+            "default_model": "ternary-bonsai-2.5-27b",
+            "default_thinking_level": "default",
+            "model_flag_template": '--model "{model_name}"',
+            "thinking_level_flag_template": "",
+            "models": [
+                {
+                    "id": "ternary-bonsai-2.5-27b",
+                    "display_name": "Ternary-Bonsai-2.5-27B (既定)",
+                    "thinking_levels": ["default"],
+                    "default_thinking_level": "default",
+                },
+                {
+                    "id": "",
+                    "display_name": "サーバー既定モデル",
+                    "thinking_levels": ["default"],
+                    "default_thinking_level": "default",
+                },
+                {
+                    "id": "qwen2.5-coder",
+                    "display_name": "Qwen 2.5 Coder",
+                    "thinking_levels": ["default"],
+                    "default_thinking_level": "default",
+                },
+            ],
+            "worker_commands": {
+                "stage_a": "Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票、Frontmatterへの related_issue_numbers: [{issue_number}] 付与、'> 関連 GitHub Issue:' 引用ブロック付与、'## 0. 解説'（4項目）の平易記述、および [A-Plan]docs: ... コミット) を規約準拠で実行せよ",
+                "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
+                "review_ai": review_ai_prompt,
+                "stage_b": "PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] の各フェーズ1コミット・V字モデル同時編集:[B1-Req]=要件+総合テスト仕様,[B2-Arch]=方式設計+結合テスト仕様,[B3-Detail]=詳細設計+単体テスト仕様,[B5-Test]=テスト実装・実行・成績書・設計とテスト仕様双方に変更なし時のみ chore: N/A 理由 の --allow-empty コミット。PBIは in_progress/ の status: testing のまま完了) を完遂せよ",
+                "stage_b_review": stage_b_review_prompt,
             },
         },
         # ローカル生成AI (ollama / llama-cli / aider) のプロファイルです
@@ -578,6 +732,8 @@ def resolve_agent_cli_executable(
 
     # プロバイダ定義を取得します（未定義名の場合は custom 扱いにフォールバックします）
     p_info = providers.get(resolved_provider, providers.get("custom", {}))
+    # 実行モード（cli または http）を取得します
+    exec_mode = str(p_info.get("execution_mode", "cli") or "cli").strip().lower()
     # 表示名を取得します
     display_name = str(p_info.get("display_name", resolved_provider))
     # 環境変数名を取得します
@@ -589,6 +745,24 @@ def resolve_agent_cli_executable(
             f"CLIエージェント '{resolved_provider}' をホスト環境に導入するか、環境変数 {env_var_name} に実行ファイルパスを設定してください。",
         )
     )
+    # HTTP直接接続モード（llama-server 等）の場合はエンドポイントURL解決を優先します
+    if exec_mode == "http":
+        # 環境変数名を取得します
+        ep_env_key = str(p_info.get("endpoint_env_var", "") or "").strip()
+        # 環境変数またはカタログ既定値からエンドポイントURLを取得します
+        ep_url = str((os.environ.get(ep_env_key) if ep_env_key else None) or p_info.get("endpoint_url", "") or "").strip()
+        # 有効なURLが設定されている場合は利用可能として返却します
+        if ep_url.startswith(("http://", "https://")):
+            # HTTPエンドポイント利用可能結果を返却します
+            return {
+                "provider": resolved_provider,
+                "display_name": display_name,
+                "available": True,
+                "executable_path": ep_url,
+                "source": f"http_endpoint:{ep_env_key}" if (ep_env_key and os.environ.get(ep_env_key)) else "http_endpoint:config",
+                "install_guide": install_guide,
+                "message": f"[HTTP-AGENT-READY] {display_name} のエンドポイント設定を確認しました ({ep_url})",
+            }
     # バイナリ名候補リストを取得します
     candidates: List[str] = [str(c) for c in p_info.get("binary_candidates", [])]
     # 使用する which 関数を決定します
@@ -868,9 +1042,19 @@ def get_provider_model_catalog(repo_root: Path) -> Dict[str, Dict[str, Any]]:
         default_model = str(merged.get("default_model", "") or "")
         # 既定思考レベルを取得します
         default_thinking = str(merged.get("default_thinking_level", "default") or "default")
+        # 実行方式（cli または http）を取得します
+        exec_mode = str(merged.get("execution_mode", "cli") or "cli").strip().lower()
+        # HTTPモード以外が指定された場合は cli へ正規化します
+        if exec_mode not in ("cli", "http"):
+            # 安全のため既定の cli とします
+            exec_mode = "cli"
         # カタログ辞書へプロバイダエントリを登録します
         catalog[provider_key] = {
             "display_name": str(merged.get("display_name", provider_key) or provider_key),
+            "execution_mode": exec_mode,
+            "endpoint_url": str(merged.get("endpoint_url", "") or ""),
+            "endpoint_env_var": str(merged.get("endpoint_env_var", "") or ""),
+            "api_type": str(merged.get("api_type", "") or ""),
             "default_model": default_model,
             "default_thinking_level": default_thinking,
             "model_flag_template": str(merged.get("model_flag_template", "") or ""),
@@ -1017,6 +1201,565 @@ def build_worker_cli_model_args(
         "model_args": model_args,
         "thinking_args": thinking_args,
         "local_model_name": local_model_name,
+    }
+
+
+# @spec FN-AUT-158 INT-AUT-158 validateSafeEndpointUrl
+# 工程別エージェント設定の endpoint_url を安全検証する補助関数です
+def validate_safe_endpoint_url(endpoint_url: str) -> str:
+    # 文字列型であることを確認します
+    if not isinstance(endpoint_url, str):
+        # 型違反エラーを送出します
+        raise ValueError("[ERR-VAL-006] endpoint_url は文字列で指定してください。")
+    # 前後空白を除去したURL文字列を取得します
+    trimmed = endpoint_url.strip()
+    # 空文字は拒否します
+    if not trimmed:
+        # 空URLエラーを送出します
+        raise ValueError("[ERR-VAL-006] endpoint_url を空にすることはできません。")
+    # 制御文字や空白・危険文字が含まれていないか確認します
+    if re.search(r"[\s'\"\\;|&$`<>]", trimmed) or ".." in trimmed:
+        # 危険文字検出エラーを送出します
+        raise ValueError(f"[ERR-VAL-006] endpoint_url に不正な文字が含まれています: {trimmed}")
+    # URL構文を解析します
+    parsed = urllib.parse.urlparse(trimmed)
+    # スキームが http または https かつホストが存在することを検証します
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+        # 不正URLスキーム・ホストエラーを送出します
+        raise ValueError(f"[ERR-VAL-006] endpoint_url は有効な http:// または https:// URL で指定してください: {trimmed}")
+    # 検証済みURL文字列を返却します
+    return trimmed
+
+
+# @spec FN-AUT-153 INT-AUT-153 validateStageAgentsConfig
+# リポジトリ別工程上書き辞書 stage_agents（9工程）を型・境界値・URL・危険文字規則で検証・正規化する関数です
+def validate_stage_agents_config(
+    repo_root: Path,
+    stage_agents_raw: Any,
+    default_provider: str = "antigravity",
+) -> Dict[str, Dict[str, Any]]:
+    # None が渡された場合は空辞書を返却します
+    if stage_agents_raw is None:
+        # 既定の空辞書を返します
+        return {}
+    # 辞書型でない場合は入力検証エラーとします
+    if not isinstance(stage_agents_raw, dict):
+        # 型違反エラーを送出します
+        raise ValueError("[ERR-VAL-006] stage_agents はオブジェクト形式で指定してください。")
+
+    # 未知の工程キーが含まれていないか検証します
+    for raw_stage_key in stage_agents_raw.keys():
+        # キーを文字列化します
+        stage_key_str = str(raw_stage_key)
+        # 標準9工程キーに含まれない場合は拒否します
+        if stage_key_str not in STANDARD_WORKFLOW_STAGES:
+            # 未知工程キーエラーを送出します
+            raise ValueError(
+                f"[ERR-VAL-006] 未定義の工程キー '{stage_key_str}' が指定されました。許可値: {list(STANDARD_WORKFLOW_STAGES)}"
+            )
+
+    # 正規化済み工程設定辞書を初期化します
+    normalized: Dict[str, Dict[str, Any]] = {}
+    # 標準工程順序に従ってエントリを検証・格納します
+    for stage_key in STANDARD_WORKFLOW_STAGES:
+        # 当該工程が指定されていない場合はスキップします
+        if stage_key not in stage_agents_raw:
+            # 次の工程へ進みます
+            continue
+        # 工程エントリを取得します
+        entry_raw = stage_agents_raw[stage_key]
+        # None の場合は未設定扱いとしてスキップします
+        if entry_raw is None:
+            # 次の工程へ進みます
+            continue
+        # 辞書型でない場合は拒否します
+        if not isinstance(entry_raw, dict):
+            # 型違反エラーを送出します
+            raise ValueError(f"[ERR-VAL-006] stage_agents.{stage_key} はオブジェクト形式で指定してください。")
+        # 空辞書の場合は未設定扱いとしてスキップします
+        if len(entry_raw) == 0:
+            # 次の工程へ進みます
+            continue
+
+        # 工程エントリ内のプロバイダ値を取得します
+        raw_provider = entry_raw.get("agent_provider")
+        # 文字列以外（None 以外）は拒否します
+        if raw_provider is not None and not isinstance(raw_provider, str):
+            # 型違反エラーを送出します
+            raise ValueError(f"[ERR-VAL-006] stage_agents.{stage_key}.agent_provider は文字列で指定してください。")
+        # 解決基準プロバイダを決定します（空または省略時はリポジトリ既定プロバイダ）
+        effective_provider = str(raw_provider).strip() if raw_provider and str(raw_provider).strip() else default_provider
+
+        # モデル名を取得します
+        raw_model = entry_raw.get("model_name") if "model_name" in entry_raw else None
+        # None 以外で文字列でない場合は拒否します
+        if raw_model is not None and not isinstance(raw_model, str):
+            # 型違反エラーを送出します
+            raise ValueError(f"[ERR-VAL-006] stage_agents.{stage_key}.model_name は文字列で指定してください。")
+        # 思考レベルを取得します
+        raw_thinking = entry_raw.get("thinking_level") if "thinking_level" in entry_raw else None
+        # None 以外で文字列でない場合は拒否します
+        if raw_thinking is not None and not isinstance(raw_thinking, str):
+            # 型違反エラーを送出します
+            raise ValueError(f"[ERR-VAL-006] stage_agents.{stage_key}.thinking_level は文字列で指定してください。")
+
+        # プロバイダ・モデル・思考レベルをカタログホワイトリストと危険文字規則で検証します
+        validated_model, validated_thinking = validate_provider_model_and_thinking(
+            repo_root=repo_root,
+            agent_provider=effective_provider,
+            model_name=raw_model,
+            thinking_level=raw_thinking,
+        )
+
+        # execution_options 辞書を取得・検証します
+        raw_opts = entry_raw.get("execution_options")
+        # 正規化済みオプション辞書を初期化します
+        normalized_opts: Dict[str, Any] = {}
+        # execution_options が指定されている場合
+        if raw_opts is not None:
+            # 辞書型であることを検証します
+            if not isinstance(raw_opts, dict):
+                # 型違反エラーを送出します
+                raise ValueError(f"[ERR-VAL-006] stage_agents.{stage_key}.execution_options はオブジェクト形式で指定してください。")
+            # 未知オプションキーが含まれていないか確認します
+            for opt_key in raw_opts.keys():
+                # 許可リスト外のキーは拒否します
+                if str(opt_key) not in ALLOWED_STAGE_EXECUTION_OPTIONS:
+                    # 未知オプションキーエラーを送出します
+                    raise ValueError(
+                        f"[ERR-VAL-006] stage_agents.{stage_key}.execution_options に未定義のキー '{opt_key}' が含まれています。"
+                    )
+
+            # context_window_tokens の型・上下限を検証します
+            if "context_window_tokens" in raw_opts and raw_opts["context_window_tokens"] is not None:
+                # 値を取得します
+                ctx_val = raw_opts["context_window_tokens"]
+                # bool を除外した整数型かつ 1024..2097152 の範囲であるか検証します
+                if isinstance(ctx_val, bool) or not isinstance(ctx_val, int) or ctx_val < 1024 or ctx_val > 2097152:
+                    # 境界値・型違反エラーを送出します
+                    raise ValueError(
+                        f"[ERR-VAL-006] stage_agents.{stage_key}.execution_options.context_window_tokens は 1024〜2097152 の整数で指定してください。"
+                    )
+                # 検証済み値を格納します
+                normalized_opts["context_window_tokens"] = ctx_val
+
+            # require_docker_isolation の真偽値型を検証します
+            if "require_docker_isolation" in raw_opts and raw_opts["require_docker_isolation"] is not None:
+                # 値を取得します
+                docker_req = raw_opts["require_docker_isolation"]
+                # 真偽値型でない場合は拒否します
+                if not isinstance(docker_req, bool):
+                    # 型違反エラーを送出します
+                    raise ValueError(
+                        f"[ERR-VAL-006] stage_agents.{stage_key}.execution_options.require_docker_isolation は真偽値で指定してください。"
+                    )
+                # 検証済み値を格納します
+                normalized_opts["require_docker_isolation"] = docker_req
+
+            # endpoint_url が指定されている場合は安全URL検証を実施します
+            if "endpoint_url" in raw_opts and raw_opts["endpoint_url"] is not None:
+                # 空文字列は未指定として除外し、非空ならURL検証を行います
+                ep_raw = raw_opts["endpoint_url"]
+                # 文字列型でない場合は拒否します
+                if not isinstance(ep_raw, str):
+                    # 型違反エラーを送出します
+                    raise ValueError(
+                        f"[ERR-VAL-006] stage_agents.{stage_key}.execution_options.endpoint_url は文字列で指定してください。"
+                    )
+                # 非空文字列の場合のみURL構文・安全性を検証します
+                if ep_raw.strip():
+                    # 安全URL検証済み値を格納します
+                    normalized_opts["endpoint_url"] = validate_safe_endpoint_url(ep_raw)
+
+            # escalation_retry_threshold の型・上下限を検証します
+            if "escalation_retry_threshold" in raw_opts and raw_opts["escalation_retry_threshold"] is not None:
+                # 値を取得します
+                thr_val = raw_opts["escalation_retry_threshold"]
+                # bool を除外した整数型かつ 1..10 の範囲であるか検証します
+                if isinstance(thr_val, bool) or not isinstance(thr_val, int) or thr_val < 1 or thr_val > 10:
+                    # 境界値・型違反エラーを送出します
+                    raise ValueError(
+                        f"[ERR-VAL-006] stage_agents.{stage_key}.execution_options.escalation_retry_threshold は 1〜10 の整数で指定してください。"
+                    )
+                # 検証済み値を格納します
+                normalized_opts["escalation_retry_threshold"] = thr_val
+
+            # エスカレーション先プロバイダ・モデル・思考レベルの指定有無を確認します
+            esc_prov_raw = raw_opts.get("escalation_agent_provider")
+            # エスカレーション先モデル名を取得します
+            esc_model_raw = raw_opts.get("escalation_model_name") if "escalation_model_name" in raw_opts else None
+            # エスカレーション先思考レベルを取得します
+            esc_think_raw = raw_opts.get("escalation_thinking_level") if "escalation_thinking_level" in raw_opts else None
+            # 文字列型チェックを実施します
+            for fld_name, fld_val in (
+                ("escalation_agent_provider", esc_prov_raw),
+                ("escalation_model_name", esc_model_raw),
+                ("escalation_thinking_level", esc_think_raw),
+            ):
+                # None 以外で文字列でない場合は拒否します
+                if fld_val is not None and not isinstance(fld_val, str):
+                    # 型違反エラーを送出します
+                    raise ValueError(
+                        f"[ERR-VAL-006] stage_agents.{stage_key}.execution_options.{fld_name} は文字列で指定してください。"
+                    )
+            # いずれかのエスカレーション先項目が非空指定されている場合に基準プロバイダで整合検証します
+            has_esc_target = any(
+                isinstance(v, str) and v.strip() != ""
+                for v in (esc_prov_raw, esc_model_raw, esc_think_raw)
+            )
+            # 対象指定がある場合はカタログ検証を実施します
+            if has_esc_target:
+                # エスカレーション先プロバイダが未指定の場合は当該工程プロバイダを基準にします
+                esc_provider = (
+                    str(esc_prov_raw).strip()
+                    if isinstance(esc_prov_raw, str) and esc_prov_raw.strip()
+                    else effective_provider
+                )
+                # カタログホワイトリストでエスカレーション先のモデルと思考レベルを検証します
+                esc_model_val, esc_think_val = validate_provider_model_and_thinking(
+                    repo_root=repo_root,
+                    agent_provider=esc_provider,
+                    model_name=esc_model_raw,
+                    thinking_level=esc_think_raw,
+                )
+                # 検証済みエスカレーション設定を格納します
+                normalized_opts["escalation_agent_provider"] = esc_provider
+                # エスカレーション先モデル名を格納します
+                normalized_opts["escalation_model_name"] = esc_model_val
+                # エスカレーション先思考レベルを格納します
+                normalized_opts["escalation_thinking_level"] = esc_think_val
+
+        # 正規化済み工程エントリを構築します
+        stage_out: Dict[str, Any] = {
+            "agent_provider": effective_provider,
+            "model_name": validated_model,
+            "thinking_level": validated_thinking,
+        }
+        # 有効な実行オプションがある場合のみ格納します
+        if normalized_opts:
+            # 実行オプション辞書を付与します
+            stage_out["execution_options"] = normalized_opts
+        # 正規化結果辞書へ登録します
+        normalized[stage_key] = stage_out
+
+    # 検証済み工程別設定辞書を返却します
+    return normalized
+
+
+# @spec FN-AUT-155 INT-AUT-155 getRecommendedHybridStageAgentsPreset
+# 親Issue #64 工程分担表および確定方針 HC-55-02 案Aに準拠した推奨ハイブリッド設定プリセットを返す関数です
+def get_recommended_hybrid_stage_agents_preset() -> Dict[str, Dict[str, Any]]:
+    # 9工程すべての推奨ハイブリッド割り当て定義を構築します
+    preset: Dict[str, Dict[str, Any]] = {
+        "A-Plan": {
+            "agent_provider": "antigravity",
+            "model_name": "gemini-4-neon",
+            "thinking_level": "medium",
+        },
+        "A-Review": {
+            "agent_provider": "hermes",
+            "model_name": "ternary-bonsai-2.5-27b",
+            "thinking_level": "default",
+        },
+        "B1-Req": {
+            "agent_provider": "antigravity",
+            "model_name": "gemini-4-neon",
+            "thinking_level": "high",
+        },
+        "B2-Arch": {
+            "agent_provider": "antigravity",
+            "model_name": "gemini-4-neon",
+            "thinking_level": "high",
+        },
+        "B3-Detail": {
+            "agent_provider": "hermes",
+            "model_name": "ternary-bonsai-2.5-27b",
+            "thinking_level": "default",
+            "execution_options": {
+                "context_window_tokens": 65536,
+            },
+        },
+        "B4-Impl": {
+            "agent_provider": "hermes",
+            "model_name": "ternary-bonsai-2.5-27b",
+            "thinking_level": "default",
+            "execution_options": {
+                "require_docker_isolation": True,
+            },
+        },
+        "B5-Test": {
+            "agent_provider": "hermes",
+            "model_name": "ternary-bonsai-2.5-27b",
+            "thinking_level": "default",
+            "execution_options": {
+                "require_docker_isolation": True,
+                "escalation_agent_provider": "antigravity",
+                "escalation_model_name": "gemini-4-neon",
+                "escalation_thinking_level": "medium",
+                "escalation_retry_threshold": 3,
+            },
+        },
+        "B6-RTM": {
+            "agent_provider": "hermes",
+            "model_name": "ternary-bonsai-2.5-27b",
+            "thinking_level": "default",
+        },
+        "B-Review": {
+            "agent_provider": "hermes",
+            "model_name": "ternary-bonsai-2.5-27b",
+            "thinking_level": "default",
+        },
+    }
+    # 呼び出し元での変更が影響しないようディープコピーを返却します
+    return copy.deepcopy(preset)
+
+
+# @spec FN-AUT-154 INT-AUT-154 resolveStageAgentConfig
+# 指定工程キーに対して stage_agents を解決し、未設定時はリポジトリ既定値へフォールバックする関数です
+def resolve_stage_agent_config(
+    repo_root: Path,
+    stage_key: str,
+    repo_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    # 工程キーが標準9工程に含まれるか検証します
+    if str(stage_key) not in STANDARD_WORKFLOW_STAGES:
+        # 未知工程キーエラーを送出します
+        raise ValueError(
+            f"[ERR-VAL-006] 未定義の工程キー '{stage_key}' が指定されました。許可値: {list(STANDARD_WORKFLOW_STAGES)}"
+        )
+
+    # 設定ファイルを読み込みます
+    cfg = load_autonomous_config(repo_root)
+    # daemon セクションを取得します
+    daemon_cfg = cfg.get("daemon", {}) if isinstance(cfg.get("daemon"), dict) else {}
+    # デーモン既定プロバイダを取得します
+    daemon_provider = str(daemon_cfg.get("active_agent_provider", "antigravity") or "antigravity").strip()
+    # デーモン既定モデル名を取得します
+    daemon_model = str(daemon_cfg.get("active_model_name", "") or "")
+    # デーモン既定思考レベルを取得します
+    daemon_thinking = str(daemon_cfg.get("active_thinking_level", "default") or "default")
+
+    # 対象リポジトリ設定エントリを探索します
+    target_repo: Optional[Dict[str, Any]] = None
+    # repositories 配列を取得します
+    repos_raw = cfg.get("repositories")
+    # 配列が存在する場合に対象エントリを特定します
+    if isinstance(repos_raw, list) and len(repos_raw) > 0:
+        # repo_id が指定された場合は一致エントリを優先探索します
+        if repo_id:
+            # 配列を走査します
+            for item in repos_raw:
+                # 辞書かつ repo_id 一致時に採用します
+                if isinstance(item, dict) and str(item.get("repo_id", "")) == str(repo_id):
+                    # 一致リポジトリを設定します
+                    target_repo = item
+                    # 探索を終了します
+                    break
+        # 一致が見つからない場合は先頭の辞書エントリを採用します
+        if target_repo is None:
+            # 配列先頭から有効な辞書を探します
+            for item in repos_raw:
+                # 辞書であれば採用します
+                if isinstance(item, dict):
+                    # 先頭リポジトリを設定します
+                    target_repo = item
+                    # 探索を終了します
+                    break
+
+    # フォールバック基準となるプロバイダ・モデル・思考レベルと出所区分を決定します
+    if target_repo is not None:
+        # リポジトリ既定プロバイダを取得します
+        base_provider = str(target_repo.get("active_agent_provider") or daemon_provider).strip() or "antigravity"
+        # リポジトリ既定モデル名を取得します
+        base_model = target_repo.get("model_name") if "model_name" in target_repo else daemon_model
+        # リポジトリ既定思考レベルを取得します
+        base_thinking = target_repo.get("thinking_level") if "thinking_level" in target_repo else daemon_thinking
+        # フォールバック時の解決元ラベルを設定します
+        fallback_source = "repository_default"
+        # 工程別上書き辞書を取得します
+        raw_stage_agents = target_repo.get("stage_agents")
+    else:
+        # デーモン既定プロバイダを設定します
+        base_provider = daemon_provider
+        # デーモン既定モデルを設定します
+        base_model = daemon_model
+        # デーモン既定思考レベルを設定します
+        base_thinking = daemon_thinking
+        # フォールバック時の解決元ラベルを設定します
+        fallback_source = "daemon_default"
+        # デーモン直下の stage_agents があれば参照します
+        raw_stage_agents = daemon_cfg.get("stage_agents")
+
+    # stage_agents が設定されている場合は全体を検証します
+    validated_map = validate_stage_agents_config(
+        repo_root=repo_root,
+        stage_agents_raw=raw_stage_agents,
+        default_provider=base_provider,
+    )
+
+    # 対象工程に上書き定義が存在する場合はそれを採用し、なければ既定値へフォールバックします
+    if stage_key in validated_map:
+        # 工程別上書き設定を取得します
+        ov = validated_map[stage_key]
+        # プロバイダを確定します
+        resolved_provider = ov["agent_provider"]
+        # モデル名を確定します
+        resolved_model = ov["model_name"]
+        # 思考レベルを確定します
+        resolved_thinking = ov["thinking_level"]
+        # 実行オプションを複製します
+        resolved_options = dict(ov.get("execution_options", {}))
+        # 解決元ラベルを設定します
+        resolved_source = "stage_override"
+    else:
+        # リポジトリまたはデーモン既定値を検証して確定します
+        resolved_model, resolved_thinking = validate_provider_model_and_thinking(
+            repo_root=repo_root,
+            agent_provider=base_provider,
+            model_name=base_model if isinstance(base_model, str) else None,
+            thinking_level=base_thinking if isinstance(base_thinking, str) else None,
+        )
+        # 既定プロバイダを設定します
+        resolved_provider = base_provider
+        # 実行オプションを空辞書とします
+        resolved_options = {}
+        # フォールバック解決元ラベルを設定します
+        resolved_source = fallback_source
+
+    # プロバイダカタログから execution_mode とエンドポイント既定値を取得します
+    catalog = get_provider_model_catalog(repo_root)
+    # 対象プロバイダのカタログ情報を取得します
+    provider_meta = catalog.get(resolved_provider, {})
+    # 実行モードを取得します
+    exec_mode = str(provider_meta.get("execution_mode", "cli") or "cli")
+    # 環境変数名の解決を行います
+    ep_env_var = str(provider_meta.get("endpoint_env_var", "") or "").strip()
+    # 環境変数からURLを取得します
+    env_ep_url = str(os.environ.get(ep_env_var) or "").strip() if ep_env_var else ""
+    # 工程オプション → 環境変数 → カタログ既定の優先順位で endpoint_url を確定します
+    resolved_endpoint = str(
+        resolved_options.get("endpoint_url")
+        or env_ep_url
+        or provider_meta.get("endpoint_url", "")
+        or ""
+    ).strip()
+    # 非空URLの場合は安全検証を通します
+    if resolved_endpoint:
+        # 安全URL検証を実行します
+        resolved_endpoint = validate_safe_endpoint_url(resolved_endpoint)
+
+    # 解決済み工程設定辞書を返却します
+    return {
+        "stage_key": stage_key,
+        "agent_provider": resolved_provider,
+        "model_name": resolved_model,
+        "thinking_level": resolved_thinking,
+        "execution_options": resolved_options,
+        "execution_mode": exec_mode,
+        "endpoint_url": resolved_endpoint,
+        "source": resolved_source,
+    }
+
+
+# @spec FN-AUT-156 INT-AUT-156 invokeHttpChatCompletionWorker
+# execution_mode="http" プロバイダ（llama-server等）へ OpenAI互換 /v1/chat/completions をPOSTして応答を得る関数です
+def invoke_http_chat_completion_worker(
+    endpoint_url: str,
+    model_name: str,
+    prompt: str,
+    timeout_seconds: int = 120,
+    api_key_env_var: Optional[str] = None,
+    http_opener: Optional[Callable[[urllib.request.Request, int], Any]] = None,
+) -> Dict[str, Any]:
+    # 接続先ベースURLを安全検証します
+    safe_base = validate_safe_endpoint_url(endpoint_url).rstrip("/")
+    # OpenAI互換の chat/completions エンドポイントURLを組み立てます
+    if safe_base.endswith("/chat/completions"):
+        # 既に完全パスの場合はそのまま使用します
+        target_url = safe_base
+    elif safe_base.endswith("/v1"):
+        # /v1 終端の場合は /chat/completions を付与します
+        target_url = f"{safe_base}/chat/completions"
+    else:
+        # ベースホストのみの場合は /v1/chat/completions を付与します
+        target_url = f"{safe_base}/v1/chat/completions"
+
+    # リクエストJSONボディを構築します
+    req_body = {
+        "model": str(model_name or "default"),
+        "messages": [{"role": "user", "content": str(prompt)}],
+        "temperature": 0.2,
+    }
+    # UTF-8 JSON バイト列へ変換します
+    payload_bytes = json.dumps(req_body, ensure_ascii=False).encode("utf-8")
+    # HTTPヘッダ辞書を初期化します
+    headers: Dict[str, str] = {"Content-Type": "application/json"}
+    # 任意APIキー環境変数が指定されている場合は確認します
+    if api_key_env_var:
+        # 環境変数からAPIキーを取得します
+        api_key_val = (os.environ.get(str(api_key_env_var)) or "").strip()
+        # 非空であればAuthorizationヘッダへ設定します
+        if api_key_val:
+            # Bearer認証ヘッダを設定します
+            headers["Authorization"] = f"Bearer {api_key_val}"
+
+    # urllib.request.Request オブジェクトを生成します
+    req = urllib.request.Request(target_url, data=payload_bytes, headers=headers, method="POST")
+    # 使用するHTTPオープナー関数を決定します
+    opener = http_opener or (lambda r, t: urllib.request.urlopen(r, timeout=t))
+    # HTTP POST リクエストを送信して応答を取得します
+    try:
+        # タイムアウト付きでリクエストを実行します
+        with opener(req, int(timeout_seconds)) as resp:
+            # 応答本文をUTF-8で読み取ります
+            raw_text = resp.read().decode("utf-8", errors="replace")
+    except Exception as exc:
+        # 通信・HTTPエラー時は終了コード1とエラー詳細を返却します
+        return {
+            "returncode": 1,
+            "stdout": "",
+            "stderr": f"[ERR-ENV-004] HTTPワーカー ({target_url}) の呼び出しに失敗しました: {exc}",
+            "endpoint_url": target_url,
+            "model_name": str(model_name or ""),
+        }
+
+    # 応答JSONからメッセージ本文を抽出します
+    try:
+        # JSON文字列をパースします
+        parsed = json.loads(raw_text or "{}")
+        # choices 配列を取得します
+        choices = parsed.get("choices")
+        # 有効な choices 配列が存在する場合
+        if isinstance(choices, list) and len(choices) > 0 and isinstance(choices[0], dict):
+            # message 辞書を取得します
+            msg_obj = choices[0].get("message")
+            # message.content を抽出します
+            if isinstance(msg_obj, dict) and "content" in msg_obj:
+                # コンテンツ文字列を取得します
+                content_text = str(msg_obj.get("content") or "").strip()
+            else:
+                # text フィールドがあればフォールバック取得します
+                content_text = str(choices[0].get("text") or "").strip()
+        else:
+            # choices 欠落時は解析エラーとします
+            raise ValueError("choices 配列が存在しません")
+    except Exception as exc:
+        # JSON解析・構造違反時は終了コード1を返却します
+        return {
+            "returncode": 1,
+            "stdout": "",
+            "stderr": f"[ERR-ENV-004] HTTPワーカー応答JSONの解析に失敗しました ({target_url}): {exc}",
+            "endpoint_url": target_url,
+            "model_name": str(model_name or ""),
+        }
+
+    # 正常応答結果を返却します
+    return {
+        "returncode": 0,
+        "stdout": content_text,
+        "stderr": "",
+        "endpoint_url": target_url,
+        "model_name": str(model_name or ""),
     }
 
 
@@ -2300,15 +3043,77 @@ def execute_stateless_worker_stage(
     allow_builtin_fallback: bool = False,
     which_fn: Optional[Callable[[str], Optional[str]]] = None,
     drafter_role: Optional[str] = None,
+    stage_key_override: Optional[str] = None,
+    http_opener: Optional[Callable[[urllib.request.Request, int], Any]] = None,
 ) -> Dict[str, Any]:
     # 独立したワーカーセッション識別子を生成します
     session_id = f"stateless-{stage_name}-issue-{issue_info['issue_number']}-{agent_role}"
     # 設定から既定プロバイダ識別子を取得しておきます
     cfg_for_provider = load_autonomous_config(repo_root)
+    # 工程別エージェント設定から解決されたメタデータを初期化します
+    resolved_stage_cfg: Optional[Dict[str, Any]] = None
+    # 対象ワーカーに対応する標準9工程キーを決定します
+    target_wf_stage = stage_key_override or WORKER_STAGE_TO_WORKFLOW_STAGE.get(stage_name)
+    # 明示引数およびプロバイダ環境変数が未指定の場合の工程別解決・既定値解決を行います
+    if (
+        agent_provider is None
+        and model_name is None
+        and thinking_level is None
+        and not os.environ.get("AUTONOMOUS_AGENT_PROVIDER")
+    ):
+        # 対象ワーカーが標準9工程に対応する場合は stage_agents を解決します
+        if target_wf_stage:
+            # リポジトリの工程別設定または既定値フォールバックを取得します
+            resolved_stage_cfg = resolve_stage_agent_config(
+                repo_root=repo_root,
+                stage_key=target_wf_stage,
+            )
+            # 解決された工程別プロバイダを採用します
+            agent_provider = resolved_stage_cfg["agent_provider"]
+            # 解決された工程別モデル名を採用します
+            model_name = resolved_stage_cfg["model_name"]
+            # 解決された工程別思考レベルを採用します
+            thinking_level = resolved_stage_cfg["thinking_level"]
+        elif stage_name != "review_gate":
+            # 汎用 stage_b 等は repositories[0] 既定値（無ければ daemon 既定値）を参照します
+            repos_raw = cfg_for_provider.get("repositories")
+            # 先頭リポジトリ設定辞書を取得します
+            first_repo = repos_raw[0] if isinstance(repos_raw, list) and len(repos_raw) > 0 and isinstance(repos_raw[0], dict) else None
+            # 先頭リポジトリが存在する場合はリポジトリ既定値を採用します
+            if first_repo is not None:
+                # リポジトリ既定プロバイダを設定します
+                agent_provider = str(first_repo.get("active_agent_provider") or cfg_for_provider.get("daemon", {}).get("active_agent_provider", "antigravity")).strip()
+                # リポジトリ既定モデルを設定します
+                if "model_name" in first_repo and isinstance(first_repo.get("model_name"), str):
+                    # モデル名を設定します
+                    model_name = first_repo.get("model_name")
+                # リポジトリ既定思考レベルを設定します
+                if "thinking_level" in first_repo and isinstance(first_repo.get("thinking_level"), str):
+                    # 思考レベルを設定します
+                    thinking_level = first_repo.get("thinking_level")
     # 明示指定プロバイダまたは設定ファイル既定プロバイダを解決します
     base_provider = agent_provider or str(
         cfg_for_provider.get("daemon", {}).get("active_agent_provider", "antigravity") or "antigravity"
     )
+    # プロバイダカタログから実行方式（cli/http）と接続先情報を取得します
+    provider_catalog = get_provider_model_catalog(repo_root)
+    # 対象プロバイダの詳細情報を取得します
+    base_provider_meta = provider_catalog.get(base_provider, {})
+    # 実行モードを決定します
+    resolved_exec_mode = str(
+        (resolved_stage_cfg or {}).get("execution_mode")
+        or base_provider_meta.get("execution_mode", "cli")
+        or "cli"
+    )
+    # HTTP実行モード時の環境変数名を取得します
+    base_ep_env = str(base_provider_meta.get("endpoint_env_var", "") or "").strip()
+    # HTTP実行モード時の接続先URLを決定します
+    resolved_http_endpoint = str(
+        (resolved_stage_cfg or {}).get("endpoint_url")
+        or (os.environ.get(base_ep_env) if base_ep_env else None)
+        or base_provider_meta.get("endpoint_url", "")
+        or ""
+    ).strip()
     # モデル名または思考レベルが明示指定された場合はランナー分岐前に検証を実施します
     validated_pre_args: Optional[Dict[str, str]] = None
     # 明示指定がある場合はホワイトリストと危険文字規則で事前検証します
@@ -2423,8 +3228,17 @@ def execute_stateless_worker_stage(
     resolved_provider_for_cli = base_provider
     # テンプレート先頭トークンを抽出します
     first_token = str(effective_template).strip().split()[0].strip("'\"")
-    # {cli_bin} プレースホルダが含まれるか、または先頭が agy / claude / copilot / ollama の場合
-    if "{cli_bin}" in effective_template or first_token in ("agy", "agy.exe", "claude", "copilot", "ollama"):
+    # HTTP直接実行モードかつ review_gate 以外のステージであるか判定します
+    is_direct_http_stage = (
+        resolved_exec_mode == "http"
+        and worker_cmd_template is None
+        and stage_name != "review_gate"
+    )
+    # HTTP直接実行でない場合のみ CLI バイナリの存在を検証します
+    if not is_direct_http_stage and (
+        "{cli_bin}" in effective_template
+        or first_token in ("agy", "agy.exe", "claude", "copilot", "ollama", "hermes", "hermes-agent", "pi")
+    ):
         # 先頭トークンから対応プロバイダ名を推定します（明示指定があればそれを優先します）
         inferred_provider = agent_provider
         # プロバイダ未指定時に先頭トークンから推定します
@@ -2436,6 +3250,9 @@ def execute_stateless_worker_stage(
                 "claude": "claude-code",
                 "copilot": "github-copilot",
                 "ollama": "local-llm",
+                "hermes": "hermes",
+                "hermes-agent": "hermes",
+                "pi": "pi",
             }
             # マッピングから取得します
             inferred_provider = token_map.get(first_token)
@@ -2505,7 +3322,7 @@ def execute_stateless_worker_stage(
         # 解決された実行ファイルパスを取得します
         cli_bin_value = cli_info["executable_path"]
         # テンプレートが {cli_bin} ではなく生の先頭コマンド名（例: "agy chat ..."）で書かれていた場合は実パスへ置換します
-        if "{cli_bin}" not in effective_template and first_token in ("agy", "agy.exe", "claude", "copilot", "ollama"):
+        if "{cli_bin}" not in effective_template and first_token in ("agy", "agy.exe", "claude", "copilot", "ollama", "hermes", "hermes-agent", "pi"):
             # 先頭トークンをクォート付きの実バイナリパスへ置換します
             effective_template = re.sub(
                 rf"^['\"]?{re.escape(first_token)}['\"]?",
@@ -2624,16 +3441,18 @@ def execute_stateless_worker_stage(
         # 前回独立レビューのMUST指摘要約を環境変数へ設定します
         sub_env["AUTONOMOUS_REVIEW_FEEDBACK"] = str(issue_info.get("review_feedback"))
 
-    # 6. サブプロセスを新規起動し完了まで待機します（内部スレッドでのUnicodeDecodeErrorを100%防ぐためバイト列で取得します）
+    # 6. HTTP直接実行モード（llama-server等）またはサブプロセス新規起動でワーカーを実行します
     worker_started_mono = time.monotonic()
+    # 監査記録用のコマンドまたはHTTP実行表記文字列を決定します
+    audit_cmd_label = f"HTTP POST {resolved_http_endpoint} ({cli_args_info['model_name']})" if is_direct_http_stage else cmd_str
     # ワーカーコマンド開始イベントを監査台帳へ安全に記録します
     try:
         # RUNNING状態で台帳へ追記します
         append_raw_command_audit(
             repo_root=repo_root,
             category=f"worker_{stage_name}",
-            command_raw=cmd_str,
-            shell_mode=True,
+            command_raw=audit_cmd_label,
+            shell_mode=not is_direct_http_stage,
             status="RUNNING",
             issue_number=target_issue_num,
             pbi_id=pbi_id,
@@ -2642,30 +3461,46 @@ def execute_stateless_worker_stage(
     except Exception:
         # 無視します
         pass
-    # サブプロセス実行を試行します
-    try:
-        # subprocess.run で独立ワーカープロセスを起動します
-        proc = subprocess.run(
-            cmd_str,
-            shell=True,
-            cwd=str(repo_root),
-            capture_output=True,
-            text=False,
-            env=sub_env,
+    # HTTP直接接続モードの場合はOpenAI互換エンドポイントへ直接POSTします
+    if is_direct_http_stage:
+        # HTTPチャット完了ワーカーを呼び出します
+        http_res = invoke_http_chat_completion_worker(
+            endpoint_url=resolved_http_endpoint,
+            model_name=cli_args_info["model_name"],
+            prompt=cmd_str,
+            http_opener=http_opener,
         )
         # 終了コードを取得します
-        worker_rc = proc.returncode
-        # 標準出力文字列をNull安全にデコードして取得します
-        worker_stdout = _decode_subprocess_output(proc.stdout).strip()
-        # 標準エラー出力文字列をNull安全にデコードして取得します
-        worker_stderr = _decode_subprocess_output(proc.stderr).strip()
-    except Exception as exc:
-        # プロセス起動例外時は非ゼロ終了コードを設定します
-        worker_rc = 1
-        # 標準出力を空文字列とします
-        worker_stdout = ""
-        # エラーメッセージに例外詳細を設定します
-        worker_stderr = f"Subprocess execution failed with exception: {exc}"
+        worker_rc = int(http_res["returncode"])
+        # 標準出力文字列を取得します
+        worker_stdout = str(http_res["stdout"])
+        # 標準エラー出力文字列を取得します
+        worker_stderr = str(http_res["stderr"])
+    else:
+        # サブプロセス実行を試行します
+        try:
+            # subprocess.run で独立ワーカープロセスを起動します
+            proc = subprocess.run(
+                cmd_str,
+                shell=True,
+                cwd=str(repo_root),
+                capture_output=True,
+                text=False,
+                env=sub_env,
+            )
+            # 終了コードを取得します
+            worker_rc = proc.returncode
+            # 標準出力文字列をNull安全にデコードして取得します
+            worker_stdout = _decode_subprocess_output(proc.stdout).strip()
+            # 標準エラー出力文字列をNull安全にデコードして取得します
+            worker_stderr = _decode_subprocess_output(proc.stderr).strip()
+        except Exception as exc:
+            # プロセス起動例外時は非ゼロ終了コードを設定します
+            worker_rc = 1
+            # 標準出力を空文字列とします
+            worker_stdout = ""
+            # エラーメッセージに例外詳細を設定します
+            worker_stderr = f"Subprocess execution failed with exception: {exc}"
     # ワーカーコマンド完了イベントと生出力を監査台帳・コンソールログへ記録します
     try:
         # 所要ミリ秒を算出します
@@ -2674,8 +3509,8 @@ def execute_stateless_worker_stage(
         append_raw_command_audit(
             repo_root=repo_root,
             category=f"worker_{stage_name}",
-            command_raw=cmd_str,
-            shell_mode=True,
+            command_raw=audit_cmd_label,
+            shell_mode=not is_direct_http_stage,
             status="COMPLETED" if int(worker_rc) == 0 else "FAILED",
             returncode=int(worker_rc),
             duration_ms=worker_dur_ms,
@@ -2686,7 +3521,7 @@ def execute_stateless_worker_stage(
             session_id=session_id,
         )
         # ワーカー実行行および標準出力・標準エラー出力をコンソール生ログへ記録します
-        for raw_ln in (f"[{stage_name}] {cmd_str}", *worker_stdout.splitlines()[-50:], *worker_stderr.splitlines()[-50:]):
+        for raw_ln in (f"[{stage_name}] {audit_cmd_label}", *worker_stdout.splitlines()[-50:], *worker_stderr.splitlines()[-50:]):
             # 非空行のみ追記します
             if raw_ln.strip():
                 # workerチャネルとして記録します
@@ -2708,12 +3543,16 @@ def execute_stateless_worker_stage(
             require_explicit_match=True,
         )
 
-    # サブプロセス実行結果を返却します
+    # サブプロセスまたはHTTPワーカー実行結果を返却します
     return {
         "stage": stage_name,
         "agent_role": agent_role,
+        "agent_provider": resolved_provider_for_cli,
+        "model_name": cli_args_info["model_name"],
+        "thinking_level": cli_args_info["thinking_level"],
+        "execution_mode": resolved_exec_mode,
         "session_id": session_id,
-        "command": cmd_str,
+        "command": audit_cmd_label,
         "returncode": worker_rc,
         "pbi_path": str(resolved_pbi) if resolved_pbi else "",
         "stdout": worker_stdout,
