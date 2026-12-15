@@ -52,6 +52,7 @@ tags:
 | 1.19.0 | 2026-12-14 | PBI-054 | 工程別独立エージェント実行仕様、7種「成果報告・作業依頼書」テンプレート（`tpl_87`〜`tpl_93`）、および `docs/reports/handoff/PBI-xxx/`（`.gitignore` 対象）非汚染運用に伴う `MOD-SKL-001` の責務追記（Approved） |
 | 1.20.0 | 2026-12-14 | PBI-055 | Stage A・Stage B工程別エージェント選択（`stage_agents` 9工程検証・解決・推奨ハイブリッドプリセット `FN-AUT-153`〜`155`）、ローカルLLM（`hermes`/`pi` CLIおよび `llama-server` OpenAI互換HTTP直接呼び出し `FN-AUT-156`）、ならびに `SCR-011` 動的プロバイダ・工程別UI対応に伴う `MOD-AUT-001`・`MOD-AUT-002` の責務追記（Approved） |
 | 1.21.0 | 2026-12-15 | PBI-058 | 工程分割ハイブリッドリレー実行・ハンドオフ自動生成検証（`FN-AUT-162`〜`164`）・`B5-Test` 自己デバッグ＆条件付きクラウドエスカレーション（`FN-AUT-165`）・二層Docker隔離（`FN-AUT-166`）・分割工程カンバン写像に伴う `MOD-AUT-001`・`MOD-AUT-002` の責務追記（Approved） |
+| 1.22.0 | 2026-12-16 | PBI-059 | `MOD-AUT-001` 検証テストにおけるDocker＋Git worktree到達不能 `.git` ポインタ（`gitdir:` 相対/絶対解決・プレフィックス不在時異常系維持）判定仕様の追記（Approved） |
 
 # 2 モジュール構成
 

@@ -62,19 +62,20 @@ tags:
 | 1.31.0 | 2026-12-14 | PBI-055 | Stage A・Stage B工程別エージェント選択・ローカルLLMハーネス（`hermes`/`pi`/`llama-server`）・GUI設定対応（TEST-UT-032, TEST-UT-033, TEST-IT-028, TEST-IT-029, TEST-ST-040, TEST-ST-041）の実行結果（TRS-UT-032-R01〜TRS-ST-041-R01）追加 |
 | 1.32.0 | 2026-12-15 | PBI-058 | 工程分割ハイブリッドワークフロー（TEST-UT-034, TEST-UT-035, TEST-IT-030, TEST-IT-031, TEST-ST-042, TEST-ST-043）および既存テスト `split` 対応の実行結果（TRS-UT-034-R01〜TRS-ST-043-R01）追加 |
 | 1.33.0 | 2026-12-16 | PBI-056 | GUIサーバー初期設定既定モデル動的解決・Q-09衛生（TEST-UT-036, TEST-ST-044）の実行結果（TRS-UT-036-R01, TRS-ST-044-R01）追加 |
+| 1.34.0 | 2026-12-16 | PBI-059 | Docker＋Git worktree到達不能環境におけるTEST-ST-025のフォールバック解消・TEST-UT-037実行結果（TRS-UT-037-R01, TRS-ST-025-R02）追加、および実行環境注記の解消反映 |
 
 # 2 数値サマリー
 
 ## 2.1 サマリー表
 | 指標 | 計画値 | 実測値 | 判定 |
 | :--- | :--- | :--- | :--- |
-| 総テストケース数 | 111 | 111 | 合格（PASS） |
-| 合格件数 | 111 | 111 | 合格（PASS） |
+| 総テストケース数 | 112 | 112 | 合格（PASS） |
+| 合格件数 | 112 | 112 | 合格（PASS） |
 | 不合格件数 | 0 | 0 | 合格（PASS） |
 | トレーサビリティ断絶件数 | 0 | 0 | 合格（PASS） |
 
 > [!NOTE] 実行環境条件に関する注記
-> `PBI-058` 関連テスト（`TEST-UT-034`, `TEST-UT-035`, `TEST-IT-030`, `TEST-IT-031`, `TEST-ST-042`, `TEST-ST-043`）を含む新設6テストおよび既存 `split` 対応済みテスト群（`tests/test_hybrid_split_stage_workflow.py` + `tests/test_per_stage_agent_selection.py` + `tests/test_independent_review_gate.py` + `tests/test_stage_b_final_review_gate.py` + `tests/test_independent_agent_handoff.py` + GUI/システム関連スイート）、`npm run build`、および `verify_doc_syntax.py`（37図書0違反）は Docker コンテナ内にて合格している。ただし、Git worktree ディレクトリをそのまま Docker コンテナへマウントした環境で全 `unittest` を一括実行した場合に限り、既存 `PBI-033` 由来の 1 件（`test_runtime_artifacts_excluded_and_git_working_tree_stays_clean`）が `.git` ポインタファイルのホストパス参照により `git ls-files` 終了コード `128` となる（本件は既存の Docker worktree 管理対象）。
+> `PBI-058`・`PBI-059` 関連テストを含む全テストスイート、`npm run build`、および `verify_doc_syntax.py` / `verify_rtm.py` は Docker コンテナ内にて合格している。なお、v1.28.0 で注記していた Git worktree マウント環境における `TEST-ST-025`（`test_runtime_artifacts_excluded_and_git_working_tree_stays_clean`）の `git ls-files` 終了コード `128` 問題は `PBI-059`（Issue #63）により解消済みであり、Docker worktree 環境でも一括 `unittest` 実行が完走する。
 
 # 3 実行結果
 
@@ -117,6 +118,7 @@ tags:
 | `TRS-UT-034-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-034]] | 2026-12-15 | PASS | `validate_stage_execution_mode` 既定 `split`/退避 `legacy_single`/不正 `ERR-VAL-006` 拒否、CLI 終了コード 2、`autonomous_config.json`/`get_default_agent_providers()` 全プロバイダ分割コマンド完全同期、および Q-09 違反0件正常終了 | なし |
 | `TRS-UT-035-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-035]] | 2026-12-15 | PASS | `generate_stage_handoff_report` 全7遷移（`01`〜`07`）・4096トークン局所化丸め・Q-09マスク、および `validate_handoff_report_file` `ERR-NOT-002`/`ERR-VAL-006`/`ERR-VAL-008` 検証正常終了 | なし |
 | `TRS-UT-036-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-036]] | 2026-12-16 | PASS | `load_gui_config` の `repositories` 空/未定義・`model_name` 省略/`null`/空文字・未知プロバイダ時フォールバック解決、および `_evaluate_sessions_with_auto_quarantine` での旧モデル名非混入検証正常終了 | なし |
+| `TRS-UT-037-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-037]] | 2026-12-16 | PASS | 通常 `.git`・到達可能/到達不能（絶対・相対 `gitdir:`）worktree `.git`・破損 `.git` 各構成の判定、到達不能 `exit 128` 時 `.gitkeep` フォールバック、および非対象エラー時 `CalledProcessError` 送出検証正常終了 | なし |
 | `TRS-IT-001-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-001]] | 2026-11-04 | PASS | MCPツール連携正常終了 | なし |
 | `TRS-IT-002-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-002]] | 2026-11-04 | PASS | エラーコード全網羅・プロセス正常維持 | なし |
 | `TRS-IT-003-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-003]] | 2026-11-04 | PASS | Issueテンプレート構文検証正常終了 | なし |
@@ -173,6 +175,7 @@ tags:
 | `TRS-ST-023-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-023]] | 2026-12-05 | PASS | ホスト模擬 `dod` ステージの `env_type: "local-vm"`・`pid` 記録とブリッジ変数未設定下第2層 `OK` 評価、実GUI資産の自動隔離ON/OFFバナー文言分岐、およびQ-09ハングル混入0件検証正常終了 | なし |
 | `TRS-ST-024-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-024]] | 2026-12-05 | PASS | `autonomous_config.json` と `get_default_agent_providers()` の完全一致、全4組み込みプロバイダの `stage_a`/`stage_b` 必須指示包含、およびQ-09違反0件検証正常終了 | なし |
 | `TRS-ST-025-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-025]] | 2026-12-05 | PASS | `.gitignore` 除外ルール確認、`daemon_state.json`・`PR_issue_*.md` 非追跡および `.gitkeep` 追跡確認、一時Gitリポジトリ1サイクル実行後 `git status --porcelain` 非汚染確認、およびQ-09違反0件検証正常終了 | なし |
+| `TRS-ST-025-R02` | [[01_test_specification#2.3 総合テスト\|TEST-ST-025]] | 2026-12-16 | PASS | Docker＋Git worktree到達不能 `.git` 環境での `git ls-files` 終了コード `128` フォールバック（`.gitkeep` 実在・`.gitignore`・隔離一時 `git init` 1サイクル非汚染・Q-09違反0件）正常終了 | なし |
 | `TRS-ST-026-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-026]] | 2026-12-06 | PASS | 実リポジトリ `docs/reports/` の全日週報スキャン誤抽出0件、旧サンプル日報3件および週報 `2026-W46` の `escalation_count == 0`・`acknowledged` 判定、ならびに修正スクリプトQ-09違反0件検証正常終了 | なし |
 | `TRS-ST-027-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-027]] | 2026-12-07 | PASS | `SCR-012-C07` 全UI要素・`handleGuiServerControlClick`・`dev.ps1`/`dev.sh` の `gui-stop`/`gui-restart`・ランチャー `--restart` 整合および全変更ファイルQ-09違反0件検証正常終了 | なし |
 | `TRS-ST-028-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-028]] | 2026-12-07 | PASS | `SCR-012-C03`（`daemon-opt-model`, `daemon-opt-thinking`）・`SCR-011-C02`（`cfg-repo-model`, `cfg-repo-thinking`）連動UI、24H365D `dod_commands` 不変性、および全8変更ファイルのQ-09（ホスト絶対パス・ハングル）違反0件検証正常終了（1 passed） | なし |

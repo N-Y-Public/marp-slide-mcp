@@ -2111,6 +2111,163 @@ class TestConfiguredRuntimePathResolutionAndGuard(unittest.TestCase):
             self.assertFalse((tmp_root.parent / "outside_pr_drafts").exists())
 
 
+# Dockerコンテナ内のGit worktreeで .git ファイルの gitdir が到達不能かを判定するヘルパー関数です
+def _is_unreachable_worktree_git_file(repo_root: Path) -> bool:
+    # リポジトリ直下の .git パスを取得します
+    dot_git = repo_root / ".git"
+    # .git が通常ファイル（worktreeポインタ）でない場合は対象外として False を返します
+    if not dot_git.is_file():
+        # 通常ディレクトリまたは不在のため False を返します
+        return False
+    # .git ファイルの内容をUTF-8で読み込みます
+    content = dot_git.read_text(encoding="utf-8", errors="replace")
+    # 各行を走査して gitdir: プレフィックス行を探します
+    for raw_line in content.splitlines():
+        # 前後の空白を除去した行文字列を取得します
+        line = raw_line.strip()
+        # gitdir: で始まる行が見つかった場合に参照先を解決します
+        if line.startswith("gitdir:"):
+            # コロン以降の参照先パス文字列を抽出します
+            raw_gitdir = line.split(":", 1)[1].strip()
+            # 参照先が空文字の場合は破損扱いとして False を返します
+            if not raw_gitdir:
+                # フォールバック対象外のため False を返します
+                return False
+            # 抽出したパス文字列を Path オブジェクトへ変換します
+            gitdir_path = Path(raw_gitdir)
+            # 相対パスの場合は repo_root 基準で絶対パスへ解決します
+            if not gitdir_path.is_absolute():
+                # repo_root と結合して正規化パスを取得します
+                gitdir_path = (repo_root / gitdir_path).resolve()
+            # 参照先ディレクトリが存在しない（コンテナ内から到達不能）場合に True を返します
+            return not gitdir_path.exists()
+    # gitdir: プレフィックスが見つからない破損ファイルはフォールバック対象外とします
+    return False
+
+
+# 実リポジトリのランタイム生成物非追跡状態（および到達不能worktree時のフォールバック）を検証するヘルパー関数です
+def _verify_repo_runtime_tracking(repo_root: Path, test_case: unittest.TestCase) -> None:
+    # check=False で git ls-files を実行し終了コードと出力を取得します
+    ls_proc = subprocess.run(
+        ["git", "-c", "safe.directory=*", "ls-files", "docs/reports/daemon_state.json", "docs/reports/pr_drafts"],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    # 終了コード 0 の場合は追跡ファイル一覧を通常どおり検証します
+    if ls_proc.returncode == 0:
+        # 追跡ファイル一覧を行配列として取得します
+        tracked_files = [line.strip() for line in ls_proc.stdout.splitlines() if line.strip()]
+        # daemon_state.json が追跡対象に含まれないことを確認します
+        test_case.assertNotIn("docs/reports/daemon_state.json", tracked_files)
+        # PR_issue_*.md が追跡対象に含まれないことを確認します
+        test_case.assertFalse(any("PR_issue_" in item for item in tracked_files))
+        # .gitkeep が追跡されていることを確認します
+        test_case.assertIn("docs/reports/pr_drafts/.gitkeep", tracked_files)
+        # 検証完了のため早期リターンします
+        return
+    # 終了コード 128 かつ到達不能な worktree .git 環境の場合のみフォールバック検証を行います
+    if ls_proc.returncode == 128 and _is_unreachable_worktree_git_file(repo_root):
+        # .gitkeep ファイルが実在することを確認します
+        test_case.assertTrue((repo_root / "docs" / "reports" / "pr_drafts" / ".gitkeep").is_file())
+        # フォールバック検証完了のためリターンします
+        return
+    # 上記以外のエラーはサイレントに握り潰さず CalledProcessError を送出します
+    raise subprocess.CalledProcessError(
+        ls_proc.returncode,
+        ls_proc.args,
+        output=ls_proc.stdout,
+        stderr=ls_proc.stderr,
+    )
+
+
+# @test TEST-UT-037
+# Git worktree到達不能環境判定ヘルパーおよび異常系CalledProcessError送出の単体テストクラスです
+class TestWorktreeGitFallbackUnit(unittest.TestCase):
+    # AC-1, AC-2, AC-3: 通常/到達可能/到達不能/破損の各種 .git 構成における判定と例外送出を検証します
+    def test_worktree_git_file_detection_and_error_handling(self) -> None:
+        # 一時ディレクトリを作成して各種 .git 構成を模擬します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートパスを取得します
+            tmp_root = Path(tmp_dir)
+            # 1. 通常 .git ディレクトリの場合は False となり非ゼロ終了時に CalledProcessError を送出します
+            normal_repo = tmp_root / "normal_repo"
+            # .git ディレクトリを作成します
+            (normal_repo / ".git").mkdir(parents=True, exist_ok=True)
+            # 通常リポジトリでは到達不能 worktree と判定されないことを確認します
+            self.assertFalse(_is_unreachable_worktree_git_file(normal_repo))
+            # 非ゼロ終了を返すモックで CalledProcessError が送出されることを確認します
+            with patch(
+                "tests.test_autonomous_dev_system.subprocess.run",
+                return_value=subprocess.CompletedProcess(args=["git"], returncode=128, stdout="", stderr="fatal"),
+            ):
+                # 例外送出を検証します
+                with self.assertRaises(subprocess.CalledProcessError):
+                    # 検証ヘルパーを実行します
+                    _verify_repo_runtime_tracking(normal_repo, self)
+
+            # 2. 到達可能な相対 gitdir を持つ worktree .git ファイルの場合は False となります
+            reachable_repo = tmp_root / "reachable_repo"
+            # リポジトリディレクトリを作成します
+            reachable_repo.mkdir(parents=True, exist_ok=True)
+            # 実在する相対 gitdir 先ディレクトリを作成します
+            (tmp_root / "shared_gitdir" / "worktrees" / "wt1").mkdir(parents=True, exist_ok=True)
+            # 相対パスの gitdir ポインタを書き込みます
+            (reachable_repo / ".git").write_text("gitdir: ../shared_gitdir/worktrees/wt1\n", encoding="utf-8")
+            # 到達可能な worktree は False となることを確認します
+            self.assertFalse(_is_unreachable_worktree_git_file(reachable_repo))
+
+            # 3. 到達不能な絶対/相対 gitdir を持つ worktree .git ファイルは True となり exit 128 でフォールバック成功します
+            unreachable_repo = tmp_root / "unreachable_repo"
+            # フォールバック検証対象の .gitkeep 配置ディレクトリを作成します
+            (unreachable_repo / "docs" / "reports" / "pr_drafts").mkdir(parents=True, exist_ok=True)
+            # .gitkeep ファイルを配置します
+            (unreachable_repo / "docs" / "reports" / "pr_drafts" / ".gitkeep").write_text("", encoding="utf-8")
+            # 存在しない相対 gitdir ポインタを書き込みます
+            (unreachable_repo / ".git").write_text("gitdir: ../missing_parent/.git/worktrees/wt_none\n", encoding="utf-8")
+            # 相対パスの到達不能判定が True となることを確認します
+            self.assertTrue(_is_unreachable_worktree_git_file(unreachable_repo))
+            # 存在しない絶対 gitdir ポインタへ書き換えます
+            (unreachable_repo / ".git").write_text("gitdir: /nonexistent_host_mount/repo/.git/worktrees/wt_none\n", encoding="utf-8")
+            # 絶対パスの到達不能判定も True となることを確認します
+            self.assertTrue(_is_unreachable_worktree_git_file(unreachable_repo))
+            # exit 128 時にフォールバック成功することを検証します
+            with patch(
+                "tests.test_autonomous_dev_system.subprocess.run",
+                return_value=subprocess.CompletedProcess(args=["git"], returncode=128, stdout="", stderr="fatal"),
+            ):
+                # 例外なく .gitkeep 確認で通過することを確認します
+                _verify_repo_runtime_tracking(unreachable_repo, self)
+            # 到達不能 worktree でも exit 128 以外の終了コード（例: 1）は CalledProcessError となることを確認します
+            with patch(
+                "tests.test_autonomous_dev_system.subprocess.run",
+                return_value=subprocess.CompletedProcess(args=["git"], returncode=1, stdout="", stderr="error"),
+            ):
+                # 例外送出を検証します
+                with self.assertRaises(subprocess.CalledProcessError):
+                    # 検証ヘルパーを実行します
+                    _verify_repo_runtime_tracking(unreachable_repo, self)
+
+            # 4. gitdir: プレフィックスが欠落した破損 .git ファイルは False となり CalledProcessError を送出します
+            broken_repo = tmp_root / "broken_repo"
+            # 破損リポジトリディレクトリを作成します
+            broken_repo.mkdir(parents=True, exist_ok=True)
+            # gitdir: を含まない不正文字列を書き込みます
+            (broken_repo / ".git").write_text("invalid pointer content\n", encoding="utf-8")
+            # 破損ファイルがフォールバック対象外であることを確認します
+            self.assertFalse(_is_unreachable_worktree_git_file(broken_repo))
+            # exit 128 時に CalledProcessError が送出されることを確認します
+            with patch(
+                "tests.test_autonomous_dev_system.subprocess.run",
+                return_value=subprocess.CompletedProcess(args=["git"], returncode=128, stdout="", stderr="fatal"),
+            ):
+                # 例外送出を検証します
+                with self.assertRaises(subprocess.CalledProcessError):
+                    # 検証ヘルパーを実行します
+                    _verify_repo_runtime_tracking(broken_repo, self)
+
+
 # @test TEST-ST-025
 # デーモン実行時生成物のGit非汚染化・追跡除外状態・Q-09準拠の総合テストクラスです
 class TestRuntimeArtifactsGitNonPollutionSystem(unittest.TestCase):
@@ -2128,21 +2285,7 @@ class TestRuntimeArtifactsGitNonPollutionSystem(unittest.TestCase):
         self.assertIn("!docs/reports/pr_drafts/.gitkeep", gitignore_text)
 
         # 2. 実リポジトリでランタイム生成物が未追跡であり、.gitkeep のみが追跡されていることを検証します
-        ls_proc = subprocess.run(
-            ["git", "-c", "safe.directory=*", "ls-files", "docs/reports/daemon_state.json", "docs/reports/pr_drafts"],
-            cwd=str(REPO_ROOT),
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        # 追跡ファイル一覧を行配列として取得します
-        tracked_files = [line.strip() for line in ls_proc.stdout.splitlines() if line.strip()]
-        # daemon_state.json が追跡対象に含まれないことを確認します
-        self.assertNotIn("docs/reports/daemon_state.json", tracked_files)
-        # PR_issue_*.md が追跡対象に含まれないことを確認します
-        self.assertFalse(any("PR_issue_" in item for item in tracked_files))
-        # .gitkeep が追跡されていることを確認します
-        self.assertIn("docs/reports/pr_drafts/.gitkeep", tracked_files)
+        _verify_repo_runtime_tracking(REPO_ROOT, self)
 
         # 3. 本リポジトリの .gitignore を適用した一時Gitリポジトリでデーモン1サイクル実行後の非汚染を検証します
         with tempfile.TemporaryDirectory() as tmp_dir:
