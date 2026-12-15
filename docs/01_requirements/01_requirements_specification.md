@@ -65,6 +65,7 @@ tags:
 | 1.32.0 | 2026-12-14 | PBI-054 | Stage A・Stage B工程別独立エージェント実行仕様、各工程間「成果報告・作業依頼書」テンプレート群（`tpl_87`〜`tpl_93`）、および `docs/reports/handoff/PBI-xxx/`（`.gitignore` 対象）運用・検証要件（REQ-FNC-009-AC11）の追加（Approved） |
 | 1.33.0 | 2026-12-14 | PBI-055 | Stage A・Stage B工程別エージェント選択（`stage_agents`）・ローカルLLMハーネス（`hermes`/`pi` CLIおよび `llama-server` OpenAI互換HTTP直接呼び出し）・推奨ハイブリッドプリセット・GUI動的設定要件（REQ-FNC-013-AC20, REQ-FNC-014-AC15）の追加（Approved） |
 | 1.34.0 | 2026-12-15 | PBI-058 | 工程分割ハイブリッドリレー実行パイプライン・成果報告/作業依頼書自動受け渡し検証・B5自己デバッグ反復＆条件付きクラウドエスカレーション・二層Docker隔離整合要件（REQ-FNC-013-AC21, REQ-FNC-013-AC22, REQ-FNC-014-AC16）の追加（Approved） |
+| 1.35.0 | 2026-12-16 | PBI-056 | GUIサーバー初期設定（`load_gui_config` 等）における旧ハードコード既定モデル名 `"Gemini 3.8"` の廃止と現行プロバイダカタログ既定モデル動的解決・安全フォールバック要件（REQ-FNC-014-AC17）の追加（Approved） |
 
 # 2 業務要件
 
@@ -381,6 +382,7 @@ tags:
 | `REQ-FNC-014-AC14` | 監視GUI（`scripts/autonomous_gui_server.py`）に `stage_b_review` 実行中および `STAGE_B_REVIEW_*` 状態を含む `daemon_state.json` が与えられた環境 | 工程表示・要判断表示・隔離表示を取得 | `stage_b_review` が独立工程として識別表示され、`STAGE_B_REVIEW_ESCALATED` が要判断、`STAGE_B_REVIEW_REJECTED_SKIPPED` が隔離として表示されること |
 | `REQ-FNC-014-AC15` | `GET /api/v1/config`、`PUT /api/v1/config/repositories`、および運用設定画面 `SCR-011-C02` が構成された監視GUI環境 | 動的カタログ（`agent_providers_catalog`：`hermes`, `pi`, `llama-server` 等含む）の参照、工程別 `stage_agents` の編集、推奨ハイブリッドプリセット（`HC-55-02` 案A：`A-Plan=medium`, `B2-Arch=high`）適用、および正常/不正設定の保存リクエストを実行 | 正常時は `stage_agents` 検証後に保存・再読込保持され、リポジトリ既定値互換を損なわず、`SCR-011-C02` がカタログ全プロバイダと工程別設定UIを描画し、不正工程キー・型/境界値違反・不正 `endpoint_url` 送信時は HTTP `400`（`ERR-VAL-006`）で保存を拒否すること |
 | `REQ-FNC-014-AC16` | 工程分割リレーの各段階（`B1-Req`〜`B6-RTM`, `PBI_APPROVAL_PENDING`）のテレメトリ（工程別実使用プロバイダ/モデル/思考レベルおよびDocker隔離検証証跡）を保持する `daemon_state.json` と `sandbox_monitor` が稼働する環境 | `_map_stage_to_kanban`、`build_dashboard_snapshot`、および `inspect_worker_environment` を実行 | 分割各工程（`B1-Req`〜`B6-RTM`）および `PBI_APPROVAL_PENDING` が適切なカンバン列・進捗率へ写像されて実使用エージェント/モデル情報が維持され、二層Docker隔離ポリシー下での正規ホストCLI＋Docker委譲検証セッションが `ERR-ENV-005` 誤隔離を起こさず Worktree・危険コマンド・アカウント検証の境界監視は継続すること |
+| `REQ-FNC-014-AC17` | 監視GUIサーバー（`autonomous_gui_server.py`）が `repositories` 未定義・空配列、`model_name` 省略または `null`（`None`）指定、あるいはプロバイダカタログに存在しない未知プロバイダを含む設定を読み込む環境 | `load_gui_config`、およびカンバンカード生成（`build_dashboard_snapshot`）を実行 | ハードコードされた旧モデル名 `"Gemini 3.8"` ではなく、現行デフォルトプロバイダ（`get_default_agent_providers` / `scripts/autonomous_config.json`）のカタログに存在する有効な既定モデル名（`default_model` 相当）で補完され、未知プロバイダや `null` 指定時も例外を送出せず安全にフォールバック（`""`）し、既存単体テストが全件合格すること |
 
 ## 3.15 REQ-FNC-015 監視GUIデスクトップアプリ風ワンクリック起動およびGUIからのデーモン起動・終了制御機能
 | 項目 | 内容 |

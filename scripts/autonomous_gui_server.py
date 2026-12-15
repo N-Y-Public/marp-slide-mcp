@@ -153,6 +153,29 @@ def load_gui_config(repo_root: Path) -> Dict[str, Any]:
     default_provider = str(daemon_cfg.get("active_agent_provider", "antigravity"))
     # 既定状態ファイル相対パスを解決します
     default_state_rel = str(daemon_cfg.get("state_file_path", "docs/reports/daemon_state.json"))
+    # 現行プロバイダ別のモデルカタログを取得します
+    provider_catalog = get_provider_model_catalog(repo_root)
+
+    # 指定プロバイダに対応する現行カタログ上の既定モデル名を解決する内部補助関数です
+    def _resolve_default_model_name(provider_name: str) -> str:
+        # カタログから対象プロバイダのプロファイル辞書を取得します
+        profile = provider_catalog.get(provider_name)
+        # プロファイル辞書が存在する場合のみ既定モデルを探索します
+        if isinstance(profile, dict):
+            # 明示的な既定モデル定義を取得します
+            default_model = profile.get("default_model")
+            # 文字列として定義されていればそのまま返却します
+            if isinstance(default_model, str):
+                # カタログ定義の既定モデル名を返却します
+                return default_model
+            # モデル一覧配列を取得します
+            models = profile.get("models")
+            # 先頭モデル定義が有効であればそのIDを既定値として採用します
+            if isinstance(models, list) and len(models) > 0 and isinstance(models[0], dict):
+                # 先頭モデルのID文字列を返却します
+                return str(models[0].get("id", "") or "")
+        # 未知プロバイダまたは取得不能時は安全な空文字へフォールバックします
+        return ""
 
     # gui_serverセクションを既定値とマージします
     gui_defaults: Dict[str, Any] = {
@@ -190,7 +213,7 @@ def load_gui_config(repo_root: Path) -> Dict[str, Any]:
                 "local_rel_path": ".",
                 "max_concurrent_issues": default_concurrency,
                 "active_agent_provider": default_provider,
-                "model_name": "Gemini 3.8",
+                "model_name": _resolve_default_model_name(default_provider),
                 "thinking_level": "default",
                 "env_policy": "local-vm",
                 "state_file_path": default_state_rel,
@@ -208,6 +231,12 @@ def load_gui_config(repo_root: Path) -> Dict[str, Any]:
                 continue
             # 工程別上書き辞書を取得します（未設定または非辞書時は空辞書とします）
             raw_stage_map = entry.get("stage_agents")
+            # エントリのプロバイダ名を解決します
+            entry_provider = str(entry.get("active_agent_provider", default_provider))
+            # エントリのモデル名を取得します（未設定またはNone時はカタログ既定モデルで補完します）
+            raw_model_name = entry.get("model_name")
+            # Noneまたはキー未指定時は動的解決し、空文字を含む明示文字列はそのまま保持します
+            resolved_model_name = _resolve_default_model_name(entry_provider) if raw_model_name is None else str(raw_model_name)
             # 正規化済みリポジトリ辞書を追加します
             repos_list.append(
                 {
@@ -215,8 +244,8 @@ def load_gui_config(repo_root: Path) -> Dict[str, Any]:
                     "enabled": bool(entry.get("enabled", True)),
                     "local_rel_path": str(entry.get("local_rel_path", ".")),
                     "max_concurrent_issues": max(1, int(entry.get("max_concurrent_issues", default_concurrency))),
-                    "active_agent_provider": str(entry.get("active_agent_provider", default_provider)),
-                    "model_name": str(entry.get("model_name", "Gemini 3.8")),
+                    "active_agent_provider": entry_provider,
+                    "model_name": resolved_model_name,
                     "thinking_level": str(entry.get("thinking_level", "default") or "default"),
                     "env_policy": str(entry.get("env_policy", "local-vm")),
                     "state_file_path": str(entry.get("state_file_path", default_state_rel)),
@@ -1173,13 +1202,21 @@ def _evaluate_sessions_with_auto_quarantine(
         sess_login = sess.get("actual_github_login")
         # GitHubアカウントIDがあれば整数変換して取得します
         sess_id_num = int(sess["actual_github_id"]) if sess.get("actual_github_id") is not None else None
+        # リポジトリ設定側のモデル名フォールバック値を安全に解決します
+        fallback_repo_model = repo_entry.get("model_name")
+        # None時は空文字へ正規化します
+        fallback_model_str = "" if fallback_repo_model is None else str(fallback_repo_model)
+        # セッション側のモデル名を取得します
+        sess_model_raw = sess.get("model_name")
+        # 未指定またはNone時はリポジトリ設定側のモデル名へフォールバックします
+        resolved_sess_model = fallback_model_str if sess_model_raw is None else str(sess_model_raw)
         # 4層境界検査を実行します
         inspected = inspect_worker_environment(
             session_id=s_id,
             repo_root=repo_root,
             repo_id=s_repo,
             issue_number=s_issue,
-            agent_and_model=f"{sess.get('agent_role', 'ROLE-DEV')} · {sess.get('model_name', repo_entry.get('model_name', 'Gemini 3.8'))}",
+            agent_and_model=f"{sess.get('agent_role', 'ROLE-DEV')} · {resolved_sess_model}",
             working_dir=(repo_root / str(sess["worktree_rel_path"])) if sess.get("worktree_rel_path") else repo_root,
             referenced_paths=list(sess.get("referenced_paths", [])),
             executed_commands=list(sess.get("executed_commands", [])),

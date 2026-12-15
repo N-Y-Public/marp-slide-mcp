@@ -3008,6 +3008,154 @@ class TestKanbanDoneLaneFrontendAndQ09System(unittest.TestCase):
             self.assertIsNone(hangul_re.search(content), f"Hangul found in {rel_path}")
 
 
+# PBI-056: GUIサーバー初期設定の既定モデル動的解決・フォールバック単体テストクラスです（TEST-UT-036）
+class TestGuiConfigDefaultModelResolutionUnit(unittest.TestCase):
+    # repositories未定義・空配列、model_name省略/null/空文字、未知プロバイダ時の補完を検証します
+    def test_load_gui_config_resolves_catalog_default_model_and_fallbacks(self) -> None:
+        # 一時ディレクトリを作成して各種設定パターンを検証します
+        with tempfile.TemporaryDirectory() as tmpdir:
+            # 一時ルートパスを生成します
+            root = Path(tmpdir)
+            # scriptsディレクトリを作成します
+            (root / "scripts").mkdir(parents=True, exist_ok=True)
+            # 設定ファイルパスを定義します
+            cfg_path = root / "scripts" / "autonomous_config.json"
+
+            # ケース1: repositories未定義時は現行デフォルトプロバイダ(antigravity)のdefault_model("")が補完されること
+            cfg_path.write_text(
+                json.dumps({"daemon": {"active_agent_provider": "antigravity"}}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            # 設定を読み込みます
+            cfg_empty_repos = load_gui_config(root)
+            # 既定リポジトリのモデル名が旧ハードコード値ではなく""であることを確認します
+            self.assertNotEqual(cfg_empty_repos["repositories"][0]["model_name"], "Gemini 3.8")
+            self.assertEqual(cfg_empty_repos["repositories"][0]["model_name"], "")
+
+            # ケース2: model_name省略・None・明示空文字・未知プロバイダを混在させて検証します
+            cfg_path.write_text(
+                json.dumps(
+                    {
+                        "daemon": {"active_agent_provider": "antigravity"},
+                        "repositories": [
+                            {"repo_id": "N-Y-Public/omitted", "active_agent_provider": "antigravity"},
+                            {"repo_id": "N-Y-Public/null-model", "active_agent_provider": "antigravity", "model_name": None},
+                            {"repo_id": "N-Y-Public/empty-model", "active_agent_provider": "antigravity", "model_name": ""},
+                            {"repo_id": "N-Y-Public/unknown-prov", "active_agent_provider": "unknown-provider"},
+                        ],
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            # 設定を読み込みます
+            cfg_mixed = load_gui_config(root)
+            # 各エントリのmodel_nameが仕様どおり解決されていることを確認します
+            by_id = {r["repo_id"]: r for r in cfg_mixed["repositories"]}
+            # 省略時はカタログ既定値""となることを確認します
+            self.assertEqual(by_id["N-Y-Public/omitted"]["model_name"], "")
+            # None指定時は"None"文字列化せず""へフォールバックすることを確認します
+            self.assertEqual(by_id["N-Y-Public/null-model"]["model_name"], "")
+            # 明示空文字はそのまま""として保持されることを確認します
+            self.assertEqual(by_id["N-Y-Public/empty-model"]["model_name"], "")
+            # 未知プロバイダ省略時は例外送出せず安全フォールバック""となることを確認します
+            self.assertEqual(by_id["N-Y-Public/unknown-prov"]["model_name"], "")
+
+    # _evaluate_sessions_with_auto_quarantineでモデル名省略・None時にGemini 3.8やNoneが混入しないことを検証します
+    def test_evaluate_sessions_fallback_excludes_legacy_model_name(self) -> None:
+        # 一時ディレクトリを作成して検証します
+        with tempfile.TemporaryDirectory() as tmpdir:
+            # 一時ルートパスを生成します
+            root = Path(tmpdir)
+            # 状態ファイルパスを定義します
+            state_path = root / "docs" / "reports" / "daemon_state.json"
+            # 親ディレクトリを作成します
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            # 空状態ファイルを書き込みます
+            state_path.write_text(json.dumps({"sandbox_events": []}), encoding="utf-8")
+            # モデル名を持たないセッションとリポジトリ設定で4層境界検査を実行します
+            inspected_list, _, _, _ = _evaluate_sessions_with_auto_quarantine(
+                repo_root=root,
+                repo_id="N-Y-Public/marp-slide-mcp",
+                repo_entry={"repo_id": "N-Y-Public/marp-slide-mcp", "env_policy": "local-vm", "model_name": None},
+                repo_state={
+                    "active_sessions": [
+                        {
+                            "session_id": "sess-no-model",
+                            "repo_id": "N-Y-Public/marp-slide-mcp",
+                            "issue_number": 68,
+                            "agent_role": "ROLE-DEV",
+                            "model_name": None,
+                            "env_type": "local-vm",
+                        }
+                    ],
+                    "sandbox_events": [],
+                },
+                repo_state_path=state_path,
+                sandbox_policy={"require_docker_isolation": True, "allow_host_local_mode": False, "auto_quarantine_on_escape": False, "max_audit_events": 50},
+                current_dt=datetime(2026, 12, 16, 0, 0, 0, tzinfo=JST),
+                runtime_daemon={"execution_mode": "local-vm"},
+            )
+            # 検査結果が1件返却され、agent_and_modelに旧モデル名や"None"が含まれないことを確認します
+            self.assertEqual(len(inspected_list), 1)
+            self.assertNotIn("Gemini 3.8", inspected_list[0]["agent_and_model"])
+            self.assertNotIn("None", inspected_list[0]["agent_and_model"])
+
+
+# PBI-056: GUIサーバー旧デフォルトモデル整理・Q-09衛生総合テストクラスです（TEST-ST-044）
+class TestGuiConfigLegacyModelCleanupSystem(unittest.TestCase):
+    # GET /api/v1/configの返却値・実ソース非残存・Q-09静的衛生を検証します
+    def test_get_config_no_legacy_default_model_and_q09_hygiene(self) -> None:
+        # 一時ディレクトリでGET /api/v1/configを呼び出します
+        with tempfile.TemporaryDirectory() as tmpdir:
+            # 一時ルートパスを生成します
+            root = Path(tmpdir)
+            # scriptsディレクトリを作成します
+            (root / "scripts").mkdir(parents=True, exist_ok=True)
+            # model_name省略の最小設定を書き込みます
+            (root / "scripts" / "autonomous_config.json").write_text(
+                json.dumps({"daemon": {"active_agent_provider": "antigravity"}, "repositories": []}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            # HTTPリクエストハンドラ経由でGET /api/v1/configを実行します
+            status_code, _ct, body_bytes, _hdr = handle_gui_http_request(
+                repo_root=root,
+                method="GET",
+                raw_path="/api/v1/config",
+                headers={"Origin": "http://127.0.0.1:8787"},
+                body_bytes=b"",
+            )
+            # HTTP 200で返却されることを確認します
+            self.assertEqual(status_code, 200)
+            # レスポンスJSONを解析します
+            payload = json.loads(body_bytes.decode("utf-8"))
+            # 補完されたmodel_nameが"Gemini 3.8"ではなくカタログの有効IDに含まれることを確認します
+            catalog_ids = [m.get("id") for m in payload["agent_providers_catalog"]["antigravity"]["models"]]
+            repo_model = payload["repositories"][0]["model_name"]
+            self.assertNotEqual(repo_model, "Gemini 3.8")
+            self.assertIn(repo_model, catalog_ids)
+
+        # scripts/autonomous_gui_server.pyに"Gemini 3.8"が残存していないことを確認します
+        gui_server_src = (REPO_ROOT / "scripts" / "autonomous_gui_server.py").read_text(encoding="utf-8")
+        self.assertNotIn("Gemini 3.8", gui_server_src)
+
+        # 変更対象ファイルのQ-09静的衛生検査（ホスト絶対パス・ハングル文字混入ゼロ）を実行します
+        host_path_re = re.compile(r"(?:/Us" + r"ers/|/ho" + r"me/[A-Za-z]|[A-Za-z]:\\Users\\)")
+        # ハングル文字検出用正規表現です
+        hangul_re = re.compile(r"[\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f]")
+        # 対象ファイルを順次走査します
+        for rel_path in (
+            "scripts/autonomous_gui_server.py",
+            "tests/test_autonomous_ops_gui.py",
+        ):
+            # UTF-8で読み込みます
+            content = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
+            # ホスト絶対パス非混入を確認します
+            self.assertIsNone(host_path_re.search(content), f"Host path found in {rel_path}")
+            # ハングル文字非混入を確認します
+            self.assertIsNone(hangul_re.search(content), f"Hangul found in {rel_path}")
+
+
 # スクリプト直接実行時のテストランナーエントリポイントです
 if __name__ == "__main__":
     # 全テストケースを実行します

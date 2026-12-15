@@ -2,9 +2,9 @@
 id: DOC-TST-002
 title: テスト成績書
 doc_type: test
-version: 1.32.0
+version: 1.33.0
 status: Approved
-date: 2026-12-15
+date: 2026-12-16
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -61,14 +61,15 @@ tags:
 | 1.30.0 | 2026-12-14 | PBI-054 | 工程別独立エージェント実行仕様と7種「成果報告・作業依頼書」テンプレート（TEST-UT-031, TEST-IT-027, TEST-ST-039）の実行結果（TRS-UT-031-R01, TRS-IT-027-R01, TRS-ST-039-R01）追加 |
 | 1.31.0 | 2026-12-14 | PBI-055 | Stage A・Stage B工程別エージェント選択・ローカルLLMハーネス（`hermes`/`pi`/`llama-server`）・GUI設定対応（TEST-UT-032, TEST-UT-033, TEST-IT-028, TEST-IT-029, TEST-ST-040, TEST-ST-041）の実行結果（TRS-UT-032-R01〜TRS-ST-041-R01）追加 |
 | 1.32.0 | 2026-12-15 | PBI-058 | 工程分割ハイブリッドワークフロー（TEST-UT-034, TEST-UT-035, TEST-IT-030, TEST-IT-031, TEST-ST-042, TEST-ST-043）および既存テスト `split` 対応の実行結果（TRS-UT-034-R01〜TRS-ST-043-R01）追加 |
+| 1.33.0 | 2026-12-16 | PBI-056 | GUIサーバー初期設定既定モデル動的解決・Q-09衛生（TEST-UT-036, TEST-ST-044）の実行結果（TRS-UT-036-R01, TRS-ST-044-R01）追加 |
 
 # 2 数値サマリー
 
 ## 2.1 サマリー表
 | 指標 | 計画値 | 実測値 | 判定 |
 | :--- | :--- | :--- | :--- |
-| 総テストケース数 | 109 | 109 | 合格（PASS） |
-| 合格件数 | 109 | 109 | 合格（PASS） |
+| 総テストケース数 | 111 | 111 | 合格（PASS） |
+| 合格件数 | 111 | 111 | 合格（PASS） |
 | 不合格件数 | 0 | 0 | 合格（PASS） |
 | トレーサビリティ断絶件数 | 0 | 0 | 合格（PASS） |
 
@@ -115,6 +116,7 @@ tags:
 | `TRS-UT-033-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-033]] | 2026-12-15 | PASS | `_update_repositories_config` / `load_gui_config` の `stage_agents` 検証保存・後方互換正規化、`[ERR-VAL-006]` HTTP 400 拒否、および Node.js による `gui/app.js` `buildProviderOptionsHtml`（`hermes`, `pi`, `llama-server` 動的生成）・`getFallbackRecommendedHybridPreset` 実実行正常終了 | なし |
 | `TRS-UT-034-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-034]] | 2026-12-15 | PASS | `validate_stage_execution_mode` 既定 `split`/退避 `legacy_single`/不正 `ERR-VAL-006` 拒否、CLI 終了コード 2、`autonomous_config.json`/`get_default_agent_providers()` 全プロバイダ分割コマンド完全同期、および Q-09 違反0件正常終了 | なし |
 | `TRS-UT-035-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-035]] | 2026-12-15 | PASS | `generate_stage_handoff_report` 全7遷移（`01`〜`07`）・4096トークン局所化丸め・Q-09マスク、および `validate_handoff_report_file` `ERR-NOT-002`/`ERR-VAL-006`/`ERR-VAL-008` 検証正常終了 | なし |
+| `TRS-UT-036-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-036]] | 2026-12-16 | PASS | `load_gui_config` の `repositories` 空/未定義・`model_name` 省略/`null`/空文字・未知プロバイダ時フォールバック解決、および `_evaluate_sessions_with_auto_quarantine` での旧モデル名非混入検証正常終了 | なし |
 | `TRS-IT-001-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-001]] | 2026-11-04 | PASS | MCPツール連携正常終了 | なし |
 | `TRS-IT-002-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-002]] | 2026-11-04 | PASS | エラーコード全網羅・プロセス正常維持 | なし |
 | `TRS-IT-003-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-003]] | 2026-11-04 | PASS | Issueテンプレート構文検証正常終了 | なし |
@@ -189,6 +191,7 @@ tags:
 | `TRS-ST-041-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-041]] | 2026-12-15 | PASS | GUI API・Node.js フロント描画（35テスト全件合格）・`SCR-011-C02` 9工程UI・変更対象全9ファイルのQ-09（ホスト固有絶対パス・ハングル文字）違反0件検証正常終了 | なし |
 | `TRS-ST-042-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-042]] | 2026-12-15 | PASS | `multi_agent_gate.require_human_pbi_approval=true` 下の `PBI_APPROVAL_PENDING` 待機停止・`pending_pbi_approvals` 登録・日報 `[APPROVE: PBI-xxx]` 記載後の `B1-Req`〜`B6-RTM` 自動再開完走、および GUI `design_review(50%)` 写像正常終了 | なし |
 | `TRS-ST-043-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-043]] | 2026-12-15 | PASS | `autonomous_daemon.main --simulate-workers` 既定 `split` E2E完走（`01`〜`07` ハンドオフ全検証通過・`done/` 移動・PRドラフト生成）、`Stage-B-Review` `REJECT` 後の `B5-Test` 部分差し戻し再開、既存テスト `split` 対応群、および全変更ファイル Q-09（ホスト固有絶対パス・ハングル文字）違反0件検証正常終了 | なし |
+| `TRS-ST-044-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-044]] | 2026-12-16 | PASS | Dockerコンテナ内GUI単体・結合・総合テスト全45件合格（`Ran 45 tests in 8.570s, OK`）、`GET /api/v1/config` 返却値・実ソース内 `"Gemini 3.8"` 残存0件、および変更対象全ファイルのQ-09（ホスト固有絶対パス・ハングル文字）違反0件検証正常終了 | なし |
 
 # 4 不具合記録
 

@@ -65,6 +65,7 @@ tags:
 | 1.31.0 | 2026-12-14 | PBI-054 | `PRG-SKL-001`（`2.5.1.7`）へ工程別独立エージェント実行仕様、7種「成果報告・作業依頼書」テンプレート（`tpl_87`〜`tpl_93`）、および `docs/reports/handoff/PBI-xxx/` 非汚染運用論理を追記（Approved） |
 | 1.32.0 | 2026-12-14 | PBI-055 | `PRG-AUT-003` へ `FN-AUT-153`〜`FN-AUT-156`, `FN-AUT-158`（9工程 `stage_agents` 検証・解決・プリセット・`llama-server` HTTP直接呼び出し・安全URL検証）を追加し、`PRG-AUT-004`（`FN-AUT-053`）および `PRG-AUT-006`（`FN-AUT-157`, `FN-AUT-159`〜`FN-AUT-161`）へ工程別検証保存・動的プロバイダUI論理を追記（Approved） |
 | 1.33.0 | 2026-12-15 | PBI-058 | `PRG-AUT-003` へ `FN-AUT-162`〜`FN-AUT-166` を追加し、`FN-AUT-006`/`022`/`023`/`039`（工程分割リレー・ハンドオフ自動受け渡し・`B5-Test` 自己デバッグエスカレーション・任意人間PBI承認・`legacy_single` 退避）、`PRG-AUT-004`（`FN-AUT-047` 分割工程写像）、`PRG-AUT-005`（`FN-AUT-011` 二層Docker委譲整合）を更新（Approved） |
+| 1.34.0 | 2026-12-16 | PBI-056 | `PRG-AUT-004`（`FN-AUT-042` `loadGuiConfig`, `FN-AUT-110` `evaluateSessionsWithAutoQuarantine`）の旧ハードコード既定モデル名 `"Gemini 3.8"` 廃止と現行プロバイダカタログ動的解決・`None`/未知プロバイダ時安全フォールバック仕様を更新（Approved） |
 
 # 2 プログラム
 
@@ -4165,7 +4166,8 @@ tags:
 
 #### 2.10.5.3 処理論理
 1. 入力パラメータ（`repo_root`）を受け取り、GUIサーバー（`done_lane_max_items` の既定値 `10`・`1`〜`50` 正規化含む）・マルチリポジトリ（`model_name`, `thinking_level` 補完含む）・環境監視の設定を既定値補完付きで読み込む補助関数です。
-2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.112 INT-AUT-040 loadGuiConfig|INT-AUT-040]] の仕様に沿って呼び出し元へ返却する。
+2. 各リポジトリエントリおよび既定リポジトリの `model_name` 補完にあたっては、旧ハードコード値 `"Gemini 3.8"` を使用せず、`get_provider_model_catalog(repo_root)` から対象プロバイダ（`active_agent_provider`）の `default_model`（未定義時は `models[0]["id"]`、未知プロバイダまたは取得不能時は安全フォールバック `""`）を動的解決する。`entry` に `model_name` キーが存在しない場合だけでなく `model_name: null`（`None`）の場合も動的解決した既定モデル名で補完し、空文字 `""` が明示されている場合は有効なモデルID（例: `CLI既定モデル`）としてそのまま保持する。
+3. 処理結果を内部インターフェース [[02_internal_interface_specification#2.112 INT-AUT-040 loadGuiConfig|INT-AUT-040]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.10.5.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -4648,7 +4650,7 @@ tags:
 | `FN-AUT-110-OUT01` | 評価・隔離連動結果タプル | `(inspected_list, updated_state, active_by_issue, state_mutated)` タプル | 必須 | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015]] |
 
 #### 2.10.22.3 処理論理
-1. `runtime_daemon["execution_mode"]` を渡して `resolveEffectiveSandboxPolicy` で実効ポリシーを解決し、`active_sessions` の各未隔離セッションへ `inspectWorkerEnvironment` を実行する。
+1. `runtime_daemon["execution_mode"]` を渡して `resolveEffectiveSandboxPolicy` で実効ポリシーを解決し、`active_sessions` の各未隔離セッションへ `inspectWorkerEnvironment` を実行する。その際、`agent_and_model` 文字列のモデル名フォールバックには旧ハードコード値 `"Gemini 3.8"` を使用せず、`repo_entry.get("model_name", "")`（`None` 時は `""`）を用いる。
 2. `health_status == "ESCAPE_DETECTED"` かつ `auto_quarantine_on_escape == True` の場合は、対象セッションPID（自己PID除外。GUI管理下デーモン稼働中かつPID一致時は `stopManagedDaemon` (`FN-AUT-091`) と整合停止）を指定して `quarantineEscapedWorker` を1回のみ実行し、`escalated_issues` 移動・`sandbox_events` 永続化・`state_mutated = True` を設定する（既に `quarantined=True` の再評価時は重複実行しない）。
 3. `auto_quarantine_on_escape == False` の場合は非隔離（`quarantined = False`）を維持し、重複抑止キー `(session_id, action="ESCAPE_DETECTED", error_code="ERR-ENV-005", detail)` の一致有無を確認した上で未記録時のみ `sandbox_events` へ `ESCAPE_DETECTED` 監査イベントを原子的永続化して `state_mutated = True` とする。呼び出し元は `state_mutated == True` の場合のみ `notify_sse_subscribers()` を発火し、[[02_internal_interface_specification#2.183 INT-AUT-110 evaluateSessionsWithAutoQuarantine|INT-AUT-110]] に従う。
 
