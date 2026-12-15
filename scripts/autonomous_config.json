@@ -39,6 +39,7 @@
   "multi_agent_gate": {
     "enforce_distinct_stage_reviewer": true,
     "enable_ai_stage_a_review": true,
+    "require_human_pbi_approval": false,
     "drafter_role": "ROLE-PM",
     "reviewer_role": "ROLE-ARCH",
     "qa_auditor_role": "ROLE-QA",
@@ -55,6 +56,7 @@
     "github_repo": "N-Y-Public/marp-slide-mcp",
     "max_concurrent_issues": 1,
     "poll_interval_seconds": 30,
+    "stage_execution_mode": "split",
     "state_file_path": "docs/reports/daemon_state.json",
     "pr_drafts_dir": "docs/reports/pr_drafts",
     "active_agent_provider": "antigravity",
@@ -153,6 +155,12 @@
           "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
           "review_ai": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions --print \"独立審査ロール {reviewer_role} として {pbi_path} (Issue #{issue_number} / {pbi_id}) を docs/templates/tpl_94_independent_review.md の Stage A->B 6観点チェックリストと4区分基準（MUST/HUMAN-CHECK/SHOULD/NITS）で精査し、第4章契約のJSONブロックのみを標準出力へ出力せよ\"",
           "stage_b": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions --print \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] の各フェーズ1コミット・V字モデル同時編集:[B1-Req]=要件+総合テスト仕様,[B2-Arch]=方式設計+結合テスト仕様,[B3-Detail]=詳細設計+単体テスト仕様,[B5-Test]=テスト実装・実行・成績書・設計とテスト仕様双方に変更なし時のみ chore: N/A 理由 の --allow-empty コミット。PBIは in_progress/ の status: testing のまま完了) を完遂せよ\"",
+          "stage_b1_req": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions --print \"工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、in_progress/ 移動(status: designing)・docs/01_requirements/01_requirements_specification.md と docs/04_test/01_test_specification.md(総合テスト) のV字モデル同時編集・[B1-Req] コミットを実行せよ\"",
+          "stage_b2_arch": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions --print \"工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、docs/02_basic_design/ と docs/04_test/01_test_specification.md(結合テスト) のV字モデル同時編集(双方不要時のみ chore: N/A 理由)・[B2-Arch] コミットを実行せよ\"",
+          "stage_b3_detail": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions --print \"工程 {stage_key} (枠目安 {context_window_tokens}) として {handoff_path} と {pbi_path} ({pbi_id}) のみを確認し、docs/03_detail_design/ と docs/04_test/01_test_specification.md(単体テスト) のV字モデル同時編集・[B3-Detail] コミットを実行せよ\"",
+          "stage_b4_impl": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions --print \"工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、status: implementing へ更新の上で全行直上平易コメント規則準拠で実装し、Docker内 npm run build 合格後に [B4-Impl] コミットを実行せよ\"",
+          "stage_b5_test": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions --print \"工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、status: testing へ更新・Docker隔離テスト実装と自己デバッグ反復・成績書更新・全AC[x]化・[B5-Test] コミットを実行せよ\"",
+          "stage_b6_rtm": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions --print \"工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、docs/05_traceability/01_traceability_matrix.md 更新と Docker内 verify_rtm.py 断絶0件確認後に in_progress/ の status: testing のまま [B6-RTM] コミットを実行せよ\"",
           "stage_b_review": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions --print \"独立審査ロール {reviewer_role} として {pbi_path} (Issue #{issue_number} / {pbi_id}) を docs/templates/tpl_94_independent_review.md の Stage B 最終レビュー7観点チェックリストと4区分基準（MUST/HUMAN-CHECK/SHOULD/NITS）で精査し、review_phase=stage_b_final 用の第4章契約JSONブロック（perspective_id 1..7）のみを標準出力へ出力せよ\""
         }
       },
@@ -226,6 +234,12 @@
           "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
           "review_ai": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions -p \"独立審査ロール {reviewer_role} として {pbi_path} (Issue #{issue_number} / {pbi_id}) を docs/templates/tpl_94_independent_review.md の Stage A->B 6観点チェックリストと4区分基準（MUST/HUMAN-CHECK/SHOULD/NITS）で精査し、第4章契約のJSONブロックのみを標準出力へ出力せよ\"",
           "stage_b": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions -p \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] の各フェーズ1コミット・V字モデル同時編集:[B1-Req]=要件+総合テスト仕様,[B2-Arch]=方式設計+結合テスト仕様,[B3-Detail]=詳細設計+単体テスト仕様,[B5-Test]=テスト実装・実行・成績書・設計とテスト仕様双方に変更なし時のみ chore: N/A 理由 の --allow-empty コミット。PBIは in_progress/ の status: testing のまま完了) を完遂せよ\"",
+          "stage_b1_req": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions -p \"工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、in_progress/ 移動(status: designing)・docs/01_requirements/01_requirements_specification.md と docs/04_test/01_test_specification.md(総合テスト) のV字モデル同時編集・[B1-Req] コミットを実行せよ\"",
+          "stage_b2_arch": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions -p \"工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、docs/02_basic_design/ と docs/04_test/01_test_specification.md(結合テスト) のV字モデル同時編集(双方不要時のみ chore: N/A 理由)・[B2-Arch] コミットを実行せよ\"",
+          "stage_b3_detail": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions -p \"工程 {stage_key} (枠目安 {context_window_tokens}) として {handoff_path} と {pbi_path} ({pbi_id}) のみを確認し、docs/03_detail_design/ と docs/04_test/01_test_specification.md(単体テスト) のV字モデル同時編集・[B3-Detail] コミットを実行せよ\"",
+          "stage_b4_impl": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions -p \"工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、status: implementing へ更新の上で全行直上平易コメント規則準拠で実装し、Docker内 npm run build 合格後に [B4-Impl] コミットを実行せよ\"",
+          "stage_b5_test": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions -p \"工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、status: testing へ更新・Docker隔離テスト実装と自己デバッグ反復・成績書更新・全AC[x]化・[B5-Test] コミットを実行せよ\"",
+          "stage_b6_rtm": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions -p \"工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、docs/05_traceability/01_traceability_matrix.md 更新と Docker内 verify_rtm.py 断絶0件確認後に in_progress/ の status: testing のまま [B6-RTM] コミットを実行せよ\"",
           "stage_b_review": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions -p \"独立審査ロール {reviewer_role} として {pbi_path} (Issue #{issue_number} / {pbi_id}) を docs/templates/tpl_94_independent_review.md の Stage B 最終レビュー7観点チェックリストと4区分基準（MUST/HUMAN-CHECK/SHOULD/NITS）で精査し、review_phase=stage_b_final 用の第4章契約JSONブロック（perspective_id 1..7）のみを標準出力へ出力せよ\""
         }
       },
@@ -282,6 +296,12 @@
           "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
           "review_ai": "\"{cli_bin}\" -p{model_args} \"独立審査ロール {reviewer_role} として {pbi_path} (Issue #{issue_number} / {pbi_id}) を docs/templates/tpl_94_independent_review.md の Stage A->B 6観点チェックリストと4区分基準（MUST/HUMAN-CHECK/SHOULD/NITS）で精査し、第4章契約のJSONブロックのみを標準出力へ出力せよ\"",
           "stage_b": "\"{cli_bin}\" copilot suggest -t shell{model_args} \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] 各フェーズ1コミット・V字モデル同時編集:[B1-Req]=要件+総合テスト仕様,[B2-Arch]=方式設計+結合テスト仕様,[B3-Detail]=詳細設計+単体テスト仕様,[B5-Test]=テスト実装・実行・成績書・双方変更なし時のみ chore: N/A 理由。PBIは in_progress/ の status: testing のまま完了) を完遂せよ\"",
+          "stage_b1_req": "\"{cli_bin}\" -p{model_args} \"工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、in_progress/ 移動(status: designing)・docs/01_requirements/01_requirements_specification.md と docs/04_test/01_test_specification.md(総合テスト) のV字モデル同時編集・[B1-Req] コミットを実行せよ\"",
+          "stage_b2_arch": "\"{cli_bin}\" -p{model_args} \"工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、docs/02_basic_design/ と docs/04_test/01_test_specification.md(結合テスト) のV字モデル同時編集(双方不要時のみ chore: N/A 理由)・[B2-Arch] コミットを実行せよ\"",
+          "stage_b3_detail": "\"{cli_bin}\" -p{model_args} \"工程 {stage_key} (枠目安 {context_window_tokens}) として {handoff_path} と {pbi_path} ({pbi_id}) のみを確認し、docs/03_detail_design/ と docs/04_test/01_test_specification.md(単体テスト) のV字モデル同時編集・[B3-Detail] コミットを実行せよ\"",
+          "stage_b4_impl": "\"{cli_bin}\" -p{model_args} \"工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、status: implementing へ更新の上で全行直上平易コメント規則準拠で実装し、Docker内 npm run build 合格後に [B4-Impl] コミットを実行せよ\"",
+          "stage_b5_test": "\"{cli_bin}\" -p{model_args} \"工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、status: testing へ更新・Docker隔離テスト実装と自己デバッグ反復・成績書更新・全AC[x]化・[B5-Test] コミットを実行せよ\"",
+          "stage_b6_rtm": "\"{cli_bin}\" -p{model_args} \"工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、docs/05_traceability/01_traceability_matrix.md 更新と Docker内 verify_rtm.py 断絶0件確認後に in_progress/ の status: testing のまま [B6-RTM] コミットを実行せよ\"",
           "stage_b_review": "\"{cli_bin}\" -p{model_args} \"独立審査ロール {reviewer_role} として {pbi_path} (Issue #{issue_number} / {pbi_id}) を docs/templates/tpl_94_independent_review.md の Stage B 最終レビュー7観点チェックリストと4区分基準（MUST/HUMAN-CHECK/SHOULD/NITS）で精査し、review_phase=stage_b_final 用の第4章契約JSONブロック（perspective_id 1..7）のみを標準出力へ出力せよ\""
         }
       },
@@ -330,6 +350,12 @@
           "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
           "review_ai": "\"{cli_bin}\"{model_args} --print \"独立審査ロール {reviewer_role} として {pbi_path} (Issue #{issue_number} / {pbi_id}) を docs/templates/tpl_94_independent_review.md の Stage A->B 6観点チェックリストと4区分基準（MUST/HUMAN-CHECK/SHOULD/NITS）で精査し、第4章契約のJSONブロックのみを標準出力へ出力せよ\"",
           "stage_b": "\"{cli_bin}\"{model_args} --print \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] の各フェーズ1コミット・V字モデル同時編集:[B1-Req]=要件+総合テスト仕様,[B2-Arch]=方式設計+結合テスト仕様,[B3-Detail]=詳細設計+単体テスト仕様,[B5-Test]=テスト実装・実行・成績書・設計とテスト仕様双方に変更なし時のみ chore: N/A 理由 の --allow-empty コミット。PBIは in_progress/ の status: testing のまま完了) を完遂せよ\"",
+          "stage_b1_req": "\"{cli_bin}\"{model_args} --print \"工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、in_progress/ 移動(status: designing)・docs/01_requirements/01_requirements_specification.md と docs/04_test/01_test_specification.md(総合テスト) のV字モデル同時編集・[B1-Req] コミットを実行せよ\"",
+          "stage_b2_arch": "\"{cli_bin}\"{model_args} --print \"工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、docs/02_basic_design/ と docs/04_test/01_test_specification.md(結合テスト) のV字モデル同時編集(双方不要時のみ chore: N/A 理由)・[B2-Arch] コミットを実行せよ\"",
+          "stage_b3_detail": "\"{cli_bin}\"{model_args} --print \"工程 {stage_key} (枠目安 {context_window_tokens}) として {handoff_path} と {pbi_path} ({pbi_id}) のみを確認し、docs/03_detail_design/ と docs/04_test/01_test_specification.md(単体テスト) のV字モデル同時編集・[B3-Detail] コミットを実行せよ\"",
+          "stage_b4_impl": "\"{cli_bin}\"{model_args} --print \"工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、status: implementing へ更新の上で全行直上平易コメント規則準拠で実装し、Docker内 npm run build 合格後に [B4-Impl] コミットを実行せよ\"",
+          "stage_b5_test": "\"{cli_bin}\"{model_args} --print \"工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、status: testing へ更新・Docker隔離テスト実装と自己デバッグ反復・成績書更新・全AC[x]化・[B5-Test] コミットを実行せよ\"",
+          "stage_b6_rtm": "\"{cli_bin}\"{model_args} --print \"工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、docs/05_traceability/01_traceability_matrix.md 更新と Docker内 verify_rtm.py 断絶0件確認後に in_progress/ の status: testing のまま [B6-RTM] コミットを実行せよ\"",
           "stage_b_review": "\"{cli_bin}\"{model_args} --print \"独立審査ロール {reviewer_role} として {pbi_path} (Issue #{issue_number} / {pbi_id}) を docs/templates/tpl_94_independent_review.md の Stage B 最終レビュー7観点チェックリストと4区分基準（MUST/HUMAN-CHECK/SHOULD/NITS）で精査し、review_phase=stage_b_final 用の第4章契約JSONブロック（perspective_id 1..7）のみを標準出力へ出力せよ\""
         }
       },
@@ -387,6 +413,12 @@
           "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
           "review_ai": "\"{cli_bin}\"{model_args}{thinking_args} -p \"独立審査ロール {reviewer_role} として {pbi_path} (Issue #{issue_number} / {pbi_id}) を docs/templates/tpl_94_independent_review.md の Stage A->B 6観点チェックリストと4区分基準（MUST/HUMAN-CHECK/SHOULD/NITS）で精査し、第4章契約のJSONブロックのみを標準出力へ出力せよ\"",
           "stage_b": "\"{cli_bin}\"{model_args}{thinking_args} -p \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] の各フェーズ1コミット・V字モデル同時編集:[B1-Req]=要件+総合テスト仕様,[B2-Arch]=方式設計+結合テスト仕様,[B3-Detail]=詳細設計+単体テスト仕様,[B5-Test]=テスト実装・実行・成績書・設計とテスト仕様双方に変更なし時のみ chore: N/A 理由 の --allow-empty コミット。PBIは in_progress/ の status: testing のまま完了) を完遂せよ\"",
+          "stage_b1_req": "\"{cli_bin}\"{model_args}{thinking_args} -p \"工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、in_progress/ 移動(status: designing)・docs/01_requirements/01_requirements_specification.md と docs/04_test/01_test_specification.md(総合テスト) のV字モデル同時編集・[B1-Req] コミットを実行せよ\"",
+          "stage_b2_arch": "\"{cli_bin}\"{model_args}{thinking_args} -p \"工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、docs/02_basic_design/ と docs/04_test/01_test_specification.md(結合テスト) のV字モデル同時編集(双方不要時のみ chore: N/A 理由)・[B2-Arch] コミットを実行せよ\"",
+          "stage_b3_detail": "\"{cli_bin}\"{model_args}{thinking_args} -p \"工程 {stage_key} (枠目安 {context_window_tokens}) として {handoff_path} と {pbi_path} ({pbi_id}) のみを確認し、docs/03_detail_design/ と docs/04_test/01_test_specification.md(単体テスト) のV字モデル同時編集・[B3-Detail] コミットを実行せよ\"",
+          "stage_b4_impl": "\"{cli_bin}\"{model_args}{thinking_args} -p \"工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、status: implementing へ更新の上で全行直上平易コメント規則準拠で実装し、Docker内 npm run build 合格後に [B4-Impl] コミットを実行せよ\"",
+          "stage_b5_test": "\"{cli_bin}\"{model_args}{thinking_args} -p \"工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、status: testing へ更新・Docker隔離テスト実装と自己デバッグ反復・成績書更新・全AC[x]化・[B5-Test] コミットを実行せよ\"",
+          "stage_b6_rtm": "\"{cli_bin}\"{model_args}{thinking_args} -p \"工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、docs/05_traceability/01_traceability_matrix.md 更新と Docker内 verify_rtm.py 断絶0件確認後に in_progress/ の status: testing のまま [B6-RTM] コミットを実行せよ\"",
           "stage_b_review": "\"{cli_bin}\"{model_args}{thinking_args} -p \"独立審査ロール {reviewer_role} として {pbi_path} (Issue #{issue_number} / {pbi_id}) を docs/templates/tpl_94_independent_review.md の Stage B 最終レビュー7観点チェックリストと4区分基準（MUST/HUMAN-CHECK/SHOULD/NITS）で精査し、review_phase=stage_b_final 用の第4章契約JSONブロック（perspective_id 1..7）のみを標準出力へ出力せよ\""
         }
       },
@@ -437,6 +469,12 @@
           "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
           "review_ai": "独立審査ロール {reviewer_role} として {pbi_path} (Issue #{issue_number} / {pbi_id}) を docs/templates/tpl_94_independent_review.md の Stage A->B 6観点チェックリストと4区分基準（MUST/HUMAN-CHECK/SHOULD/NITS）で精査し、第4章契約のJSONブロックのみを標準出力へ出力せよ",
           "stage_b": "PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] の各フェーズ1コミット・V字モデル同時編集:[B1-Req]=要件+総合テスト仕様,[B2-Arch]=方式設計+結合テスト仕様,[B3-Detail]=詳細設計+単体テスト仕様,[B5-Test]=テスト実装・実行・成績書・設計とテスト仕様双方に変更なし時のみ chore: N/A 理由 の --allow-empty コミット。PBIは in_progress/ の status: testing のまま完了) を完遂せよ",
+          "stage_b1_req": "工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、in_progress/ 移動(status: designing)・docs/01_requirements/01_requirements_specification.md と docs/04_test/01_test_specification.md(総合テスト) のV字モデル同時編集・[B1-Req] コミットを実行せよ",
+          "stage_b2_arch": "工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、docs/02_basic_design/ と docs/04_test/01_test_specification.md(結合テスト) のV字モデル同時編集(双方不要時のみ chore: N/A 理由)・[B2-Arch] コミットを実行せよ",
+          "stage_b3_detail": "工程 {stage_key} (枠目安 {context_window_tokens}) として {handoff_path} と {pbi_path} ({pbi_id}) のみを確認し、docs/03_detail_design/ と docs/04_test/01_test_specification.md(単体テスト) のV字モデル同時編集・[B3-Detail] コミットを実行せよ",
+          "stage_b4_impl": "工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、status: implementing へ更新の上で全行直上平易コメント規則準拠で実装し、Docker内 npm run build 合格後に [B4-Impl] コミットを実行せよ",
+          "stage_b5_test": "工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、status: testing へ更新・Docker隔離テスト実装と自己デバッグ反復・成績書更新・全AC[x]化・[B5-Test] コミットを実行せよ",
+          "stage_b6_rtm": "工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、docs/05_traceability/01_traceability_matrix.md 更新と Docker内 verify_rtm.py 断絶0件確認後に in_progress/ の status: testing のまま [B6-RTM] コミットを実行せよ",
           "stage_b_review": "独立審査ロール {reviewer_role} として {pbi_path} (Issue #{issue_number} / {pbi_id}) を docs/templates/tpl_94_independent_review.md の Stage B 最終レビュー7観点チェックリストと4区分基準（MUST/HUMAN-CHECK/SHOULD/NITS）で精査し、review_phase=stage_b_final 用の第4章契約JSONブロック（perspective_id 1..7）のみを標準出力へ出力せよ"
         }
       },
@@ -485,6 +523,12 @@
           "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
           "review_ai": "\"{cli_bin}\" run {local_model_name} \"独立審査ロール {reviewer_role} として {pbi_path} (Issue #{issue_number} / {pbi_id}) を docs/templates/tpl_94_independent_review.md の Stage A->B 6観点チェックリストと4区分基準（MUST/HUMAN-CHECK/SHOULD/NITS）で精査し、第4章契約のJSONブロックのみを標準出力へ出力せよ\"",
           "stage_b": "\"{cli_bin}\" run {local_model_name} \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] 各フェーズ1コミット・V字モデル同時編集:[B1-Req]=要件+総合テスト仕様,[B2-Arch]=方式設計+結合テスト仕様,[B3-Detail]=詳細設計+単体テスト仕様,[B5-Test]=テスト実装・実行・成績書・双方変更なし時のみ chore: N/A 理由。PBIは in_progress/ の status: testing のまま完了) を完遂せよ\"",
+          "stage_b1_req": "\"{cli_bin}\" run {local_model_name} \"工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、in_progress/ 移動(status: designing)・docs/01_requirements/01_requirements_specification.md と docs/04_test/01_test_specification.md(総合テスト) のV字モデル同時編集・[B1-Req] コミットを実行せよ\"",
+          "stage_b2_arch": "\"{cli_bin}\" run {local_model_name} \"工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、docs/02_basic_design/ と docs/04_test/01_test_specification.md(結合テスト) のV字モデル同時編集(双方不要時のみ chore: N/A 理由)・[B2-Arch] コミットを実行せよ\"",
+          "stage_b3_detail": "\"{cli_bin}\" run {local_model_name} \"工程 {stage_key} (枠目安 {context_window_tokens}) として {handoff_path} と {pbi_path} ({pbi_id}) のみを確認し、docs/03_detail_design/ と docs/04_test/01_test_specification.md(単体テスト) のV字モデル同時編集・[B3-Detail] コミットを実行せよ\"",
+          "stage_b4_impl": "\"{cli_bin}\" run {local_model_name} \"工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、status: implementing へ更新の上で全行直上平易コメント規則準拠で実装し、Docker内 npm run build 合格後に [B4-Impl] コミットを実行せよ\"",
+          "stage_b5_test": "\"{cli_bin}\" run {local_model_name} \"工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、status: testing へ更新・Docker隔離テスト実装と自己デバッグ反復・成績書更新・全AC[x]化・[B5-Test] コミットを実行せよ\"",
+          "stage_b6_rtm": "\"{cli_bin}\" run {local_model_name} \"工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、docs/05_traceability/01_traceability_matrix.md 更新と Docker内 verify_rtm.py 断絶0件確認後に in_progress/ の status: testing のまま [B6-RTM] コミットを実行せよ\"",
           "stage_b_review": "\"{cli_bin}\" run {local_model_name} \"独立審査ロール {reviewer_role} として {pbi_path} (Issue #{issue_number} / {pbi_id}) を docs/templates/tpl_94_independent_review.md の Stage B 最終レビュー7観点チェックリストと4区分基準（MUST/HUMAN-CHECK/SHOULD/NITS）で精査し、review_phase=stage_b_final 用の第4章契約JSONブロック（perspective_id 1..7）のみを標準出力へ出力せよ\""
         }
       },

@@ -2,9 +2,9 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.23.0
+version: 1.24.0
 status: Approved
-date: 2026-12-14
+date: 2026-12-15
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -53,6 +53,7 @@ tags:
 | 1.21.0 | 2026-12-13 | PBI-052 | `INT-AUT-148` への `review_phase` 引数追加、共通レビュー評価（`INT-AUT-149`〜`INT-AUT-151`）・PBI `done/` 移動（`INT-AUT-152`）の追加、ならびに `INT-AUT-003`/`105` への Stage B 最終独立レビュー対応更新（Approved） |
 | 1.22.0 | 2026-12-13 | PBI-052 | `INT-AUT-004`・`INT-AUT-045`・`INT-AUT-069`・`INT-AUT-072` へ Stage B 最終独立レビュー工程（`stage_b_review` / `STAGE_B_REVIEW_*`）および保留 `HUMAN-CHECK` 集約（`pending_human_checks`）の表示・写像仕様を追加（Approved） |
 | 1.23.0 | 2026-12-14 | PBI-055 | `INT-AUT-051`・`INT-AUT-118` へ工程別 `stage_agents` 検証および `execution_mode`/`endpoint_url` カタログ配信仕様を反映し、工程別設定検証・解決・プリセット・HTTPチャット実行・GUI UI構築・補助I/F（`INT-AUT-153`〜`INT-AUT-161`）を追加（Approved） |
+| 1.24.0 | 2026-12-15 | PBI-058 | 工程分割実行モード検証・ハンドオフ生成/検証・`B5-Test` 自己デバッグ＆条件付きエスカレーション・二層Docker隔離コマンド解決I/F（`INT-AUT-162`〜`INT-AUT-166`）を追加（Approved） |
 
 # 2 内部インターフェース
 
@@ -6243,3 +6244,132 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | バックエンド未取得時 | なし（クライアント内蔵定義返却） |
+
+## 2.239 INT-AUT-162 validateStageExecutionMode
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `daemon.stage_execution_mode` 設定値またはCLI引数を検証し、未指定時は `'split'` を返し、不正値指定時は `ERR-VAL-006` を送出する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.239.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-162-IN01` | modeパラメータ | 工程実行モード文字列（`'split'` / `'legacy_single'` / `None`） | 任意 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile|DAT-FIL-005-F04]] |
+
+### 2.239.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-162-OUT01` | 正規化実行モード | `'split'` または `'legacy_single'` の文字列 | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile|DAT-FIL-005-F04]] |
+
+### 2.239.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 文字列型不正または許可値以外指定時 | `ERR-VAL-006` |
+
+## 2.240 INT-AUT-163 generateStageHandoffReport
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 工程完了証跡・変更ファイル・次工程入力範囲・`B5-Test` エスカレーション情報または `B-Review` 差し戻し詳細を `tpl_87`〜`tpl_93` へ展開し、`docs/reports/handoff/{PBI_ID}/` へ生成する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.240.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-163-IN01` | repo_root / pbi_id / issue_number | 対象リポジトリとPBI・Issue識別情報 | 必須 | [[05_file_format_specification#2.12 DAT-FIL-012 HandoffReportMarkdownFile|DAT-FIL-012]] |
+| `INT-AUT-163-IN02` | from_stage / to_stage / context | 遷移元・遷移先工程キー、変更ファイル、関連ID、ビルド/テスト/レビュー要約、および `context_window_tokens` 上限情報 | 必須 | [[05_file_format_specification#2.12 DAT-FIL-012 HandoffReportMarkdownFile|DAT-FIL-012]] |
+
+### 2.240.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-163-OUT01` | 生成ハンドオフパス | 生成済み `docs/reports/handoff/{PBI_ID}/*.md` の `Path` | 必須 | [[05_file_format_specification#2.12 DAT-FIL-012 HandoffReportMarkdownFile|DAT-FIL-012]] |
+
+### 2.240.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 未定義工程遷移指定またはリポジトリ境界外パス指定時 | `ERR-VAL-006` |
+
+## 2.241 INT-AUT-164 validateHandoffReportFile
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 生成されたハンドオフ文書の必須Frontmatter・4セクション・未置換プレースホルダ0件・Q-09（ホストパス/PII/ハングル非混入）を検証する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.241.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-164-IN01` | handoff_path / expected_meta | 検査対象ハンドオフファイルパスおよび期待 `pbi_id`・`from_stage`・`to_stage` | 必須 | [[05_file_format_specification#2.12 DAT-FIL-012 HandoffReportMarkdownFile|DAT-FIL-012]] |
+
+### 2.241.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-164-OUT01` | 検証結果辞書 | `DAT-TYP-024` 準拠の `decision` (`PASS`/`FAIL`) と `violations` 配列 | 必須 | [[06_data_structure_specification#2.24 DAT-TYP-024 HandoffValidationResult|DAT-TYP-024]] |
+
+### 2.241.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| ファイル不在時 | `ERR-NOT-002` |
+| Frontmatter・4セクション・プレースホルダ・Q-09違反時（`FAIL` 返却） | `ERR-VAL-008` |
+
+## 2.242 INT-AUT-165 executeB5TestSelfDebugLoop
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `B5-Test` においてローカルLLMによるテスト自己デバッグ反復を `escalation_retry_threshold` 回まで実行し、連続失敗到達時のみクラウドLLMエスカレーション先へ自動移行して結果を記録する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.242.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-165-IN01` | repo_root / issue_info / pbi_path | 対象リポジトリ、Issue情報、PBIパス、および `05_b4_to_b5.md` パス | 必須 | [[06_data_structure_specification#2.23 DAT-TYP-023 StageAgentOverride|DAT-TYP-023]] |
+| `INT-AUT-165-IN02` | stage_cfg / test_checker / runner | `B5-Test` 工程解決設定（閾値・エスカレーション先・Docker隔離）、テスト検証関数、およびワーカーランナー | 任意 | [[06_data_structure_specification#2.23 DAT-TYP-023 StageAgentOverride|DAT-TYP-023]] |
+
+### 2.242.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-165-OUT01` | 反復・エスカレーション結果 | `passed`, `cli_missing`, `escalated`, `escalation_summary`, `attempts_used`, `error_message` | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+
+### 2.242.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| CLIバイナリ未導入時 | `ERR-ENV-004` |
+| エスカレーション後もテスト失敗または未設定で上限到達時 | `ERR-VAL-005` |
+
+## 2.243 INT-AUT-166 resolveDockerIsolatedCommand
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | ホスト稼働時にコンテナ内実行コマンド（`npm`/`npx`/`node`/`python3`）を `docker compose run --rm app` 経由へ統一ルーティングし、コンテナ委譲有無フラグを返す |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.243.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-166-IN01` | repo_root / raw_cmd / force_docker | リポジトリルート、実行予定コマンド文字列、および `require_docker_isolation` 強制フラグ | 必須 | [[06_data_structure_specification#2.23 DAT-TYP-023 StageAgentOverride|DAT-TYP-023-F05]] |
+
+### 2.243.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-166-OUT01` | 解決済みコマンドと委譲フラグ | `(exec_cmd, docker_delegated)` タプル | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.243.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| `force_docker=True` 下で `docker` または Compose 定義が必須検証不可の場合（環境外ではフォールバックまたは失敗通知） | `ERR-ENV-005` |

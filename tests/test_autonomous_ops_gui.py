@@ -809,8 +809,17 @@ class TestRealtimeKanbanProgressAndSseIntegration(unittest.TestCase):
                 agent_role: str,
                 pbi_path_arg: Any,
             ) -> Dict[str, Any]:
-                # ディスク上の現在工程状態を記録します
-                _capture_disk_snapshot(stage_name)
+                # ディスク上の現在工程状態を記録します（split時はチェックポイントの標準工程キー名へ対応付けます）
+                ckpt_stage_map = {
+                    "stage_b1_req": "B1-Req",
+                    "stage_b2_arch": "B2-Arch",
+                    "stage_b3_detail": "B3-Detail",
+                    "stage_b4_impl": "B4-Impl",
+                    "stage_b5_test": "B5-Test",
+                    "stage_b6_rtm": "B6-RTM",
+                }
+                # 検証期待ステージキーを決定します
+                _capture_disk_snapshot(ckpt_stage_map.get(stage_name, stage_name))
                 # Stage A の場合は規約準拠PBIを作成します
                 if stage_name == "stage_a":
                     p_file = repo_root_arg / "docs" / "backlog" / "todo" / "PBI-024_kanban.md"
@@ -892,12 +901,17 @@ related_test_ids: ["TEST-IT-011"]
             )
             # 完了ステータスを確認します
             self.assertEqual(cyc["status"], "ISSUE_COMPLETED")
-            # 遷移中カンバン列が design_review(25) → implement_verify(70) → implement_verify(85) であったことを確認します
+            # 遷移中カンバン列が design_review(25→55→60→65) → implement_verify(72→78→82→85) であることを確認します
             self.assertEqual(
                 observed_snapshots,
                 [
                     ("stage_a", "design_review", 25),
-                    ("stage_b", "implement_verify", 70),
+                    ("B1-Req", "design_review", 55),
+                    ("B2-Arch", "design_review", 60),
+                    ("B3-Detail", "design_review", 65),
+                    ("B4-Impl", "implement_verify", 72),
+                    ("B5-Test", "implement_verify", 78),
+                    ("B6-RTM", "implement_verify", 82),
                     ("dod", "implement_verify", 85),
                 ],
             )

@@ -1430,8 +1430,23 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_daemon.add_argument("--drafter", type=str, default="ROLE-PM", help="Stage A起票エージェントロールID")
     # 審査ロールID引数を追加します
     p_daemon.add_argument("--reviewer", type=str, default="ROLE-ARCH", help="Stage A→B独立審査エージェントロールID")
-    # リアルタイムコンソール進捗ログ出力を抑制するフラグ引数を追加します
+    # 進捗ログ出力を抑制するフラグを追加します
     p_daemon.add_argument("--quiet", action="store_true", help="リアルタイム進捗ログ出力を抑制します")
+    # 工程分割実行モード指定引数を追加します（既定: split、退避: legacy_single）
+    p_daemon.add_argument(
+        "--stage-execution-mode",
+        type=str,
+        choices=["split", "legacy_single"],
+        default=None,
+        help="Stage Bの実行方式（split: 工程分割リレー既定 / legacy_single: 単一ワーカー退避）",
+    )
+    # 24H365D実行時にStage A後の人間PBI承認待ちゲートを有効化するフラグ引数を追加します
+    p_daemon.add_argument(
+        "--require-human-pbi-approval",
+        action="store_true",
+        default=None,
+        help="A-Review合格後に[APPROVE: PBI-xxx]指示受領まで待機するゲートを有効化します",
+    )
 
     # 5. serve-gui サブコマンド（EXT-CLI-006）を定義します
     p_gui = subparsers.add_parser("serve-gui", help="24H365D運用監視Web GUIダッシュボードサーバーを起動します")
@@ -1548,6 +1563,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             thinking_level=args.thinking_level,
             allow_builtin_fallback=args.simulate_workers,
             verbose=not args.quiet,
+            stage_execution_mode=args.stage_execution_mode,
+            require_human_pbi_approval=args.require_human_pbi_approval,
         )
         # 実行結果をJSON出力します
         print(json.dumps(daemon_res, ensure_ascii=False, indent=2))

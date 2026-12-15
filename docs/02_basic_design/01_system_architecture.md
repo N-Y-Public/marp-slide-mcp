@@ -2,9 +2,9 @@
 id: DOC-BD-001
 title: システム方式設計書
 doc_type: basic_design
-version: 1.11.0
+version: 1.12.0
 status: Approved
-date: 2026-12-14
+date: 2026-12-15
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -42,6 +42,7 @@ tags:
 | 1.9.0 | 2026-12-08 | PBI-046 | 生データリアルタイム監視コレクター（`PRG-AUT-009`）・`GET /api/v1/raw-telemetry`（`EXT-AUT-006`）・真実性検証ドロワー（`SCR-013`）構成の追記（Approved） |
 | 1.10.0 | 2026-12-08 | PBI-047 | 複数Worktree環境向けDocker Compose組み込みbridgeネットワーク統一方式（ADR-011）の追加（Approved） |
 | 1.11.0 | 2026-12-14 | PBI-054 | 工程別独立エージェント実行・7種専用「成果報告・作業依頼書」テンプレートおよび `.gitignore` 対象配置方式（ADR-012）の追加（Approved） |
+| 1.12.0 | 2026-12-15 | PBI-058 | 工程分割ハイブリッドリレー・二層Docker隔離・条件付きクラウドエスカレーション方式（ADR-013）の追加（Approved） |
 
 # 2 システム構成
 
@@ -269,3 +270,14 @@ flowchart TB
 | 判断 | Stage A（`A-Plan` / PBI独立レビュー）および Stage B（`B1-Req`〜`B6-RTM` / 最終独立レビュー）を工程ごとに独立したエージェントセッションで実行できる仕様とし、各工程間の引き継ぎには `docs/templates/` 配下に新設する7種の専用「成果報告・作業依頼書」テンプレート（`tpl_87_handoff_a_plan_to_b1.md`〜`tpl_93_handoff_b6_review_report.md`、最終独立レビュー `REJECT` 時の修正工程差し戻し依頼書を含む）を用い、実行時ハンドオフ文書は `docs/reports/handoff/PBI-xxx/` へ配置して `.gitignore` 対象（リポジトリ非汚染）とする方式を採用する |
 | 代替案 | 単一の汎用引き継ぎテンプレートで全工程を賄う案（上流と下流で必要な入力範囲・局所化対象・完了条件が大きく異なりローカルLLMへの指示精度が低下するため不採用）、またはハンドオフ文書を Git コミットして長期保管する案（成果証跡は既に設計書・PBI・テスト成績書・7区分コミット履歴に残るため、二重管理とコンフリクトを招くため不採用） |
 | 影響 | クラウドLLMとローカルLLMの適材適所分業および工程別セッション分離を、既存設計図書やGit履歴の清潔さを損なわずに実現できる |
+
+## 3.13 ADR-013 工程分割ハイブリッドリレー・二層Docker隔離・条件付きクラウドエスカレーション方式
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `REQ-FNC-013` `REQ-FNC-014` `REQ-NFR-008` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 背景 | 工程別独立実行仕様（ADR-012）と工程別エージェント選択基盤（PBI-055）の統合にあたり、24H365Dオーケストレーターの標準実行方式、Docker未収録の外部CLI（`hermes`/`agy`/`pi`）に対する `require_docker_isolation` 担保方法、および `B5-Test` 自己デバッグ失敗時のクラウドLLMエスカレーション制御を確立する必要があった |
+| 判断 | 確定方針（HC-67-01〜03）に基づき、以下を採用する。（1）`stage_execution_mode` の標準既定を `"split"`（`A-Plan` → `review_gate` → `A-Review` → `B1-Req`〜`B6-RTM` → `dod` → `B-Review` の工程分割リレー）とし、設定またはCLIで明示指定された場合のみ退避互換経路 `"legacy_single"` を維持する。（2）オーケストレーター主導で `docs/reports/handoff/{PBI_ID}/` 配下の成果報告・作業依頼書（`01_a_plan_to_b1.md`〜`07_b6_review_report.md`）を展開・構造/Q-09検証して次工程へ引き渡す。（3）`multi_agent_gate.require_human_pbi_approval`（既定 `false`、`true` 時は `A-Review` 後 `PBI_APPROVAL_PENDING` 待機）を導入する。（4）`B4-Impl`/`B5-Test` の `require_docker_isolation: true` に対して「AIワーカー呼出（ホストCLI/HTTP）とビルド・テスト検証コマンド（`docker compose run --rm app` 強制隔離）の二層分離」を採用し、コンテナ委譲証跡と `sandbox_monitor` の整合判定を実装する。（5）`B5-Test` で連続失敗が `escalation_retry_threshold`（既定 `3`）に到達した場合のみ設定済みクラウドLLMエスカレーション先へ自動移行する。Python標準ライブラリのみで実現可能であり新規外部パッケージは導入しない |
+| 代替案 | Python既定を `"legacy_single"` に留める案（新規ハイブリッドパイプラインが標準稼働しないため却下）、`.devcontainer/Dockerfile` へ全外部CLIを同梱する案（保守負荷とホスト専用CLI制約のため不採用）、および `B5-Test` 失敗初回からクラウドLLMへ切り替える案（クォータ節約目的を損なうため却下） |
+| 影響 | 既存テストを含めた完全な `split` 標準移行、ホスト外部CLIとDocker隔離検証の両立、およびクラウドクォータ消費の最小化を実現できる |

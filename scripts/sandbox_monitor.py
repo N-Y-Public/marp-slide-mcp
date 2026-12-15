@@ -358,7 +358,13 @@ def inspect_worker_environment(
     # -----------------------------------------------------------------------
     # 第2層: Docker強制規約（AGENTS.md §1）との隔離整合性検査
     # -----------------------------------------------------------------------
-    if env_type == "local" and require_docker and not allow_host_local:
+    # 実行コマンド一覧に Docker Compose コンテナ委譲実行の証跡が含まれるか判定します
+    has_docker_delegation_evidence = any(
+        re.search(r"\bdocker\s+compose\s+run\b", str(cmd or ""))
+        for cmd in (executed_commands or [])
+    )
+    # ホスト上でのローカル実行かつDocker隔離必須時の判定を行います
+    if env_type == "local" and require_docker and not allow_host_local and not has_docker_delegation_evidence:
         # Docker強制環境で許可なくホスト実行されているため境界違反と判定します
         dk_detail = "[ERR-ENV-005] Docker隔離外（host local）での無許可ワーカー実行を検知しました。"
         # 第2層結果を格納します
@@ -375,6 +381,12 @@ def inspect_worker_environment(
                 "detail": dk_detail,
             }
         )
+    elif env_type == "local" and has_docker_delegation_evidence:
+        # 二層Docker隔離（ホストCLI＋コンテナ委譲検証）の正規運用として記録します
+        boundary_checks["docker_isolation"] = {
+            "status": "OK",
+            "detail": "二層Docker隔離（ホストCLI＋docker compose検証委譲）で正常稼働中",
+        }
     elif env_type == "local" and allow_host_local:
         # 意図されたホストCLI連携モード時は誤検知隔離せず WARNING として可視化します
         has_warning = True

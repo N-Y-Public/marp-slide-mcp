@@ -2,9 +2,9 @@
 id: DOC-TST-002
 title: テスト成績書
 doc_type: test
-version: 1.31.0
+version: 1.32.0
 status: Approved
-date: 2026-12-14
+date: 2026-12-15
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -60,19 +60,20 @@ tags:
 | 1.29.0 | 2026-12-13 | PBI-053 | Stage B V字モデル同時編集是正（TEST-UT-030, TEST-IT-026, TEST-ST-038）の実行結果（TRS-UT-030-R01, TRS-IT-026-R01, TRS-ST-038-R01）追加 |
 | 1.30.0 | 2026-12-14 | PBI-054 | 工程別独立エージェント実行仕様と7種「成果報告・作業依頼書」テンプレート（TEST-UT-031, TEST-IT-027, TEST-ST-039）の実行結果（TRS-UT-031-R01, TRS-IT-027-R01, TRS-ST-039-R01）追加 |
 | 1.31.0 | 2026-12-14 | PBI-055 | Stage A・Stage B工程別エージェント選択・ローカルLLMハーネス（`hermes`/`pi`/`llama-server`）・GUI設定対応（TEST-UT-032, TEST-UT-033, TEST-IT-028, TEST-IT-029, TEST-ST-040, TEST-ST-041）の実行結果（TRS-UT-032-R01〜TRS-ST-041-R01）追加 |
+| 1.32.0 | 2026-12-15 | PBI-058 | 工程分割ハイブリッドワークフロー（TEST-UT-034, TEST-UT-035, TEST-IT-030, TEST-IT-031, TEST-ST-042, TEST-ST-043）および既存テスト `split` 対応の実行結果（TRS-UT-034-R01〜TRS-ST-043-R01）追加 |
 
 # 2 数値サマリー
 
 ## 2.1 サマリー表
 | 指標 | 計画値 | 実測値 | 判定 |
 | :--- | :--- | :--- | :--- |
-| 総テストケース数 | 103 | 103 | 合格（PASS） |
-| 合格件数 | 103 | 103 | 合格（PASS） |
+| 総テストケース数 | 109 | 109 | 合格（PASS） |
+| 合格件数 | 109 | 109 | 合格（PASS） |
 | 不合格件数 | 0 | 0 | 合格（PASS） |
 | トレーサビリティ断絶件数 | 0 | 0 | 合格（PASS） |
 
 > [!NOTE] 実行環境条件に関する注記
-> `PBI-055` 関連テスト（`TEST-UT-032`, `TEST-UT-033`, `TEST-IT-028`, `TEST-IT-029`, `TEST-ST-040`, `TEST-ST-041`）および関連テスト群（`test_per_stage_agent_selection.py` + `test_autonomous_ops_gui.py` + `test_verify_doc_syntax.py`: 46件 PASS、`npm run build`: PASS、`verify_rtm.py`: 断絶0件 PASS、`PBI-055` `done/` 移動後も再検証済み）は Docker コンテナ内にて合格している。ただし、Git worktree ディレクトリをそのまま Docker コンテナへマウントした環境で `unittest discover`（全140件）を一括実行した場合に限り、139件が合格し、既存 `PBI-033` 由来の 1 件（`test_runtime_artifacts_excluded_and_git_working_tree_stays_clean`）が `.git` ポインタファイルのホストパス参照により `git ls-files` 終了コード `128` となる（本件は Docker worktree 対応として別 Issue 切り出し管理対象）。
+> `PBI-058` 関連テスト（`TEST-UT-034`, `TEST-UT-035`, `TEST-IT-030`, `TEST-IT-031`, `TEST-ST-042`, `TEST-ST-043`）を含む新設6テストおよび既存 `split` 対応済みテスト群（`tests/test_hybrid_split_stage_workflow.py` + `tests/test_per_stage_agent_selection.py` + `tests/test_independent_review_gate.py` + `tests/test_stage_b_final_review_gate.py` + `tests/test_independent_agent_handoff.py` + GUI/システム関連スイート）、`npm run build`、および `verify_doc_syntax.py`（37図書0違反）は Docker コンテナ内にて合格している。ただし、Git worktree ディレクトリをそのまま Docker コンテナへマウントした環境で全 `unittest` を一括実行した場合に限り、既存 `PBI-033` 由来の 1 件（`test_runtime_artifacts_excluded_and_git_working_tree_stays_clean`）が `.git` ポインタファイルのホストパス参照により `git ls-files` 終了コード `128` となる（本件は既存の Docker worktree 管理対象）。
 
 # 3 実行結果
 
@@ -112,6 +113,8 @@ tags:
 | `TRS-UT-031-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-031]] | 2026-12-14 | PASS | 7種ハンドオフテンプレート（`tpl_87`〜`tpl_93`、`TPL-GOV-087`〜`093`・必須4セクション・Q-09制約・`tpl_91`自己デバッグ反復・`tpl_93`差し戻し導線）、`.gitignore` 除外、ガバナンス文書・全6スキル統一、`AGENTS.md`/`GEMINI.md` 完全一致、および `.agents/rules/ipa-process-gate.md` 23,180バイト（24KB上限以内）正常終了（1 passed） | なし |
 | `TRS-UT-032-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-032]] | 2026-12-15 | PASS | 全8プロバイダ（`hermes`, `pi`, `llama-server` 含む）JSON/Python完全一致、9工程 `stage_agents` 境界値（1024/2097152, 1/10）・型/URL/未知キー `[ERR-VAL-006]` 拒否、フォールバック解決、推奨ハイブリッドプリセット（`HC-55-02` 案A）、および `invoke_http_chat_completion_worker` OpenAI互換 `/v1/chat/completions` モック呼出・`[ERR-ENV-004]` 正常終了 | なし |
 | `TRS-UT-033-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-033]] | 2026-12-15 | PASS | `_update_repositories_config` / `load_gui_config` の `stage_agents` 検証保存・後方互換正規化、`[ERR-VAL-006]` HTTP 400 拒否、および Node.js による `gui/app.js` `buildProviderOptionsHtml`（`hermes`, `pi`, `llama-server` 動的生成）・`getFallbackRecommendedHybridPreset` 実実行正常終了 | なし |
+| `TRS-UT-034-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-034]] | 2026-12-15 | PASS | `validate_stage_execution_mode` 既定 `split`/退避 `legacy_single`/不正 `ERR-VAL-006` 拒否、CLI 終了コード 2、`autonomous_config.json`/`get_default_agent_providers()` 全プロバイダ分割コマンド完全同期、および Q-09 違反0件正常終了 | なし |
+| `TRS-UT-035-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-035]] | 2026-12-15 | PASS | `generate_stage_handoff_report` 全7遷移（`01`〜`07`）・4096トークン局所化丸め・Q-09マスク、および `validate_handoff_report_file` `ERR-NOT-002`/`ERR-VAL-006`/`ERR-VAL-008` 検証正常終了 | なし |
 | `TRS-IT-001-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-001]] | 2026-11-04 | PASS | MCPツール連携正常終了 | なし |
 | `TRS-IT-002-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-002]] | 2026-11-04 | PASS | エラーコード全網羅・プロセス正常維持 | なし |
 | `TRS-IT-003-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-003]] | 2026-11-04 | PASS | Issueテンプレート構文検証正常終了 | なし |
@@ -141,6 +144,8 @@ tags:
 | `TRS-IT-027-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-027]] | 2026-12-14 | PASS | `A-Plan→B1-Req→B2-Arch→B3-Detail→B4-Impl→B5-Test→B6-RTM` 全工程間ハンドオフ連鎖接続および一時Gitリポジトリ上の `docs/reports/handoff/PBI-054/` 全7種ファイル生成時 `git status --porcelain == ""` 非汚染正常終了（1 passed） | なし |
 | `TRS-IT-028-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-028]] | 2026-12-15 | PASS | `execute_stateless_worker_stage` の `stage_a`（`pi`）・`review_ai`（`llama-server` HTTP POST 直接通信）・`stage_b_review`（`hermes`）・汎用 `stage_b` リポジトリ既定フォールバック連携、および `resolve_agent_cli_executable` 全プロバイダ解決正常終了 | なし |
 | `TRS-IT-029-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-029]] | 2026-12-15 | PASS | `GET /api/v1/config` の8プロバイダカタログ・9工程配列・推奨プリセット配信、`PUT /api/v1/config/repositories` の `stage_agents` 永続化・後方互換・不正入力 HTTP 400 `ERR-VAL-006` 拒否、およびフロントJS連動正常終了 | なし |
+| `TRS-IT-030-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-030]] | 2026-12-15 | PASS | `execute_b5_test_self_debug_loop` の閾値内ローカル完結・閾値到達後 `claude-code` エスカレーション、`B1-Req`〜`B6-RTM` 分割リレー実プロバイダ記録、`STAGE_B_SPLIT_FAILED_SKIPPED` 隔離、および明示 `legacy_single` 退避経路正常終了 | なし |
+| `TRS-IT-031-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-031]] | 2026-12-15 | PASS | `resolve_docker_isolated_command` の `docker compose run --rm app` ルーティング、`sandbox_monitor` 二層Docker隔離 `OK` 認識、および未委譲ホスト実行 `ERR-ENV-005` `ESCAPE_DETECTED` 維持正常終了 | なし |
 | `TRS-ST-001-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-001]] | 2026-11-04 | PASS | TypeScriptビルドおよびPDF出力正常終了 | なし |
 | `TRS-ST-002-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-002]] | 2026-11-04 | PASS | PPTX変換正常終了（60秒以内） | なし |
 | `TRS-ST-003-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-003]] | 2026-11-04 | PASS | コメント規約・PII・RTM断絶0件 | なし |
@@ -182,6 +187,8 @@ tags:
 | `TRS-ST-039-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-039]] | 2026-12-14 | PASS | 31件テンプレート完全性・関連テスト30件全件合格（Docker `unittest`）・`verify_doc_syntax.py` 37図書0違反、`npm run build` 成功、および `PBI-054` 全28対象ファイルのQ-09（ホスト固有絶対パス・ハングル文字）違反0件検証正常終了（1 passed） | なし |
 | `TRS-ST-040-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-040]] | 2026-12-15 | PASS | 実リポジトリ9工程 `stage_agents` 解決・`dod_commands` 不変・`npm run build` 成功・`verify_doc_syntax.py` 37図書0違反・Q-09（ホスト固有絶対パス・ハングル文字）違反0件検証正常終了 | なし |
 | `TRS-ST-041-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-041]] | 2026-12-15 | PASS | GUI API・Node.js フロント描画（35テスト全件合格）・`SCR-011-C02` 9工程UI・変更対象全9ファイルのQ-09（ホスト固有絶対パス・ハングル文字）違反0件検証正常終了 | なし |
+| `TRS-ST-042-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-042]] | 2026-12-15 | PASS | `multi_agent_gate.require_human_pbi_approval=true` 下の `PBI_APPROVAL_PENDING` 待機停止・`pending_pbi_approvals` 登録・日報 `[APPROVE: PBI-xxx]` 記載後の `B1-Req`〜`B6-RTM` 自動再開完走、および GUI `design_review(50%)` 写像正常終了 | なし |
+| `TRS-ST-043-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-043]] | 2026-12-15 | PASS | `autonomous_daemon.main --simulate-workers` 既定 `split` E2E完走（`01`〜`07` ハンドオフ全検証通過・`done/` 移動・PRドラフト生成）、`Stage-B-Review` `REJECT` 後の `B5-Test` 部分差し戻し再開、既存テスト `split` 対応群、および全変更ファイル Q-09（ホスト固有絶対パス・ハングル文字）違反0件検証正常終了 | なし |
 
 # 4 不具合記録
 

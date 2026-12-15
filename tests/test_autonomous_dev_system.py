@@ -1308,16 +1308,28 @@ related_test_ids: ["TEST-UT-009"]
 ## 5. 実行ログ・トレーサビリティ記録 (AI記入欄)
 - なし
 ''', encoding="utf-8")
-elif stage == "stage_b":
+elif stage == "stage_b1_req":
     todo_pbi = repo / "docs" / "backlog" / "todo" / f"{pbi_id}_wired_task.md"
-    done_pbi = repo / "docs" / "backlog" / "done" / f"{pbi_id}_wired_task.md"
-    done_pbi.parent.mkdir(parents=True, exist_ok=True)
+    in_prog_pbi = repo / "docs" / "backlog" / "in_progress" / f"{pbi_id}_wired_task.md"
+    in_prog_pbi.parent.mkdir(parents=True, exist_ok=True)
     if todo_pbi.is_file():
-        updated = todo_pbi.read_text(encoding="utf-8").replace('status: "todo"', 'status: "done"').replace("- [ ] **AC-1:**", "- [x] **AC-1:**")
-        done_pbi.write_text(updated, encoding="utf-8")
+        updated = todo_pbi.read_text(encoding="utf-8").replace('status: "todo"', 'status: "designing"')
+        in_prog_pbi.write_text(updated, encoding="utf-8")
         todo_pbi.unlink()
+elif stage in ("stage_b5_test", "stage_b"):
+    in_prog_pbi = repo / "docs" / "backlog" / "in_progress" / f"{pbi_id}_wired_task.md"
+    todo_pbi = repo / "docs" / "backlog" / "todo" / f"{pbi_id}_wired_task.md"
+    src_pbi = in_prog_pbi if in_prog_pbi.is_file() else todo_pbi
+    dst_pbi = repo / "docs" / "backlog" / "done" / f"{pbi_id}_wired_task.md"
+    dst_pbi.parent.mkdir(parents=True, exist_ok=True)
+    if src_pbi.is_file():
+        updated = src_pbi.read_text(encoding="utf-8").replace('status: "todo"', 'status: "done"').replace('status: "designing"', 'status: "done"').replace("- [ ] **AC-1:**", "- [x] **AC-1:**")
+        dst_pbi.write_text(updated, encoding="utf-8")
+        src_pbi.unlink()
     marker = repo / "stage_b_executed.txt"
     marker.write_text(f"Stage B completed for {pbi_id}\\n", encoding="utf-8")
+elif stage in ("stage_b2_arch", "stage_b3_detail", "stage_b4_impl", "stage_b6_rtm"):
+    pass
 """,
                 encoding="utf-8",
             )
@@ -1326,10 +1338,16 @@ elif stage == "stage_b":
             cfg = json.loads((REPO_ROOT / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"))
             # テスト用の python 実行パスを取得します
             py_exe = Path(sys.executable).as_posix()
-            # stage_a と stage_b のコマンドテンプレートを設定します
+            # stage_a と split Stage B (stage_b1_req〜stage_b6_rtm) のコマンドテンプレートを設定します
             cfg["daemon"]["worker_commands"] = {
                 "stage_a": f'"{py_exe}" scripts/mock_cli_agent.py stage_a {{issue_number}} {{pbi_id}}',
                 "stage_b": f'"{py_exe}" scripts/mock_cli_agent.py stage_b {{issue_number}} {{pbi_id}}',
+                "stage_b1_req": f'"{py_exe}" scripts/mock_cli_agent.py stage_b1_req {{issue_number}} {{pbi_id}}',
+                "stage_b2_arch": f'"{py_exe}" scripts/mock_cli_agent.py stage_b2_arch {{issue_number}} {{pbi_id}}',
+                "stage_b3_detail": f'"{py_exe}" scripts/mock_cli_agent.py stage_b3_detail {{issue_number}} {{pbi_id}}',
+                "stage_b4_impl": f'"{py_exe}" scripts/mock_cli_agent.py stage_b4_impl {{issue_number}} {{pbi_id}}',
+                "stage_b5_test": f'"{py_exe}" scripts/mock_cli_agent.py stage_b5_test {{issue_number}} {{pbi_id}}',
+                "stage_b6_rtm": f'"{py_exe}" scripts/mock_cli_agent.py stage_b6_rtm {{issue_number}} {{pbi_id}}',
             }
             # 旧構成テストのため独立AIレビュー併用は無効化して配線検証のみを行います
             cfg.setdefault("multi_agent_gate", {})["enable_ai_stage_a_review"] = False
@@ -1771,6 +1789,12 @@ related_test_ids: []
             cfg["daemon"]["worker_commands"] = {
                 "stage_a": f'"{py_exe}" scripts/noop_stage_b_agent.py stage_a {{issue_number}} {{pbi_id}}',
                 "stage_b": f'"{py_exe}" scripts/noop_stage_b_agent.py stage_b {{issue_number}} {{pbi_id}}',
+                "stage_b1_req": f'"{py_exe}" scripts/noop_stage_b_agent.py stage_b1_req {{issue_number}} {{pbi_id}}',
+                "stage_b2_arch": f'"{py_exe}" scripts/noop_stage_b_agent.py stage_b2_arch {{issue_number}} {{pbi_id}}',
+                "stage_b3_detail": f'"{py_exe}" scripts/noop_stage_b_agent.py stage_b3_detail {{issue_number}} {{pbi_id}}',
+                "stage_b4_impl": f'"{py_exe}" scripts/noop_stage_b_agent.py stage_b4_impl {{issue_number}} {{pbi_id}}',
+                "stage_b5_test": f'"{py_exe}" scripts/noop_stage_b_agent.py stage_b5_test {{issue_number}} {{pbi_id}}',
+                "stage_b6_rtm": f'"{py_exe}" scripts/noop_stage_b_agent.py stage_b6_rtm {{issue_number}} {{pbi_id}}',
             }
             # 旧構成テストのため独立AIレビュー併用は無効化して空完了遮断を検証します
             cfg.setdefault("multi_agent_gate", {})["enable_ai_stage_a_review"] = False
@@ -2832,8 +2856,8 @@ class TestSafePathResolutionAndRelativeRepoRootUnit(unittest.TestCase):
                     )
                     # 解決済み絶対パスを文字列で返却します（相対repo_rootと異なる形式でも安全に正規化比較されることを検証）
                     return {"returncode": 0, "pbi_path": str(pbi_f)}
-                # Stage B時はdone/へPBIを移動して完了を模擬します
-                if stage == "stage_b":
+                # Stage B / split最終工程時は done/ へPBIを移動して完了を模擬します
+                if stage in ("stage_b", "stage_b6_rtm"):
                     # todoからdoneへ移動します
                     src_pbi = tmp_root / "docs" / "backlog" / "todo" / "PBI-046_rel_root_probe.md"
                     # done先パスです

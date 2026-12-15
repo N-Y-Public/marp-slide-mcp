@@ -494,12 +494,12 @@ class TestStageBFinalReviewIntegration(unittest.TestCase):
 
             # 最終的に ISSUE_COMPLETED となることを確認します
             self.assertEqual(res["status"], "ISSUE_COMPLETED")
-            # Stage B が差し戻しを含め2回実行されたことを確認します
-            self.assertEqual(len(stage_b_feedbacks), 2)
-            # 初回 Stage B にはフィードバックが空であることを確認します
+            # split モード（初回6工程 + MUST「テスト」判定に伴う B5-Test/B6-RTM 再実行2工程 = 8回）で完了したことを確認します
+            self.assertEqual(len(stage_b_feedbacks), 8)
+            # 初回6工程にはフィードバックが空であることを確認します
             self.assertEqual(stage_b_feedbacks[0], "")
-            # 2回目 Stage B に前回の MUST 指摘が渡されたことを確認します
-            self.assertIn("異常系テストが不足", stage_b_feedbacks[1])
+            # B5-Test 差し戻し再実行時に前回の MUST 指摘が渡されたことを確認します
+            self.assertIn("異常系テストが不足", stage_b_feedbacks[6])
             # PASS 後の done/ 配下PBIパスを構築します
             done_pbi = tmp_root / "docs" / "backlog" / "done" / "PBI-082_issue_82.md"
             # done/ へ移動されていることを確認します
@@ -600,8 +600,8 @@ class TestStageBFinalReviewIntegration(unittest.TestCase):
             )
             # 上限超過隔離ステータスを確認します
             self.assertEqual(res_lim["status"], "STAGE_B_REVIEW_REJECTED_SKIPPED")
-            # max_stage_b_review_retry=2 に達したことを確認します
-            self.assertEqual(sb_count, 2)
+            # split モード（初回6工程 + 差し戻し B4-Impl〜B6-RTM の3工程 = 計9ワーカー実行）で max_stage_b_review_retry=2 に達したことを確認します
+            self.assertEqual(sb_count, 9)
             # escalated_issues への登録を確認します
             self.assertIn(83, res_lim["state"]["escalated_issues"])
             # PBIが in_progress/ に残留していることを確認します
@@ -677,8 +677,8 @@ class TestStageBFinalReviewIntegration(unittest.TestCase):
             )
             # 即時隔離ステータスを確認します
             self.assertEqual(res_cli["status"], "CLI_AGENT_MISSING_SKIPPED")
-            # リトライせず1回で終了していることを確認します
-            self.assertEqual(sb_calls, 1)
+            # CLI未導入検知時にリトライせず初回レビューで即隔離終了（split 6工程の1巡分のみ実行）していることを確認します
+            self.assertEqual(sb_calls, 6)
             # escalated_issues 登録を確認します
             self.assertIn(84, res_cli["state"]["escalated_issues"])
 

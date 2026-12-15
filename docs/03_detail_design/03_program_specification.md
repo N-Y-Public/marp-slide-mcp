@@ -2,9 +2,9 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.32.0
+version: 1.33.0
 status: Approved
-date: 2026-12-14
+date: 2026-12-15
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -64,6 +64,7 @@ tags:
 | 1.30.0 | 2026-12-13 | PBI-053 | `PRG-SKL-001`（`2.5.1.6`）へ Stage B のV字モデル設計図書・テスト仕様書同時編集および `chore: N/A` 境界仕様を追記し、`PRG-AUT-003`（`FN-AUT-028`）の4プロバイダ `stage_b` テンプレート同期仕様を更新（Approved） |
 | 1.31.0 | 2026-12-14 | PBI-054 | `PRG-SKL-001`（`2.5.1.7`）へ工程別独立エージェント実行仕様、7種「成果報告・作業依頼書」テンプレート（`tpl_87`〜`tpl_93`）、および `docs/reports/handoff/PBI-xxx/` 非汚染運用論理を追記（Approved） |
 | 1.32.0 | 2026-12-14 | PBI-055 | `PRG-AUT-003` へ `FN-AUT-153`〜`FN-AUT-156`, `FN-AUT-158`（9工程 `stage_agents` 検証・解決・プリセット・`llama-server` HTTP直接呼び出し・安全URL検証）を追加し、`PRG-AUT-004`（`FN-AUT-053`）および `PRG-AUT-006`（`FN-AUT-157`, `FN-AUT-159`〜`FN-AUT-161`）へ工程別検証保存・動的プロバイダUI論理を追記（Approved） |
+| 1.33.0 | 2026-12-15 | PBI-058 | `PRG-AUT-003` へ `FN-AUT-162`〜`FN-AUT-166` を追加し、`FN-AUT-006`/`022`/`023`/`039`（工程分割リレー・ハンドオフ自動受け渡し・`B5-Test` 自己デバッグエスカレーション・任意人間PBI承認・`legacy_single` 退避）、`PRG-AUT-004`（`FN-AUT-047` 分割工程写像）、`PRG-AUT-005`（`FN-AUT-011` 二層Docker委譲整合）を更新（Approved） |
 
 # 2 プログラム
 
@@ -2784,7 +2785,7 @@ tags:
 #### 2.9.2.1 入力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `FN-AUT-006-IN01` | 工程・ワーカー実行設定 | 実行対象工程（`stage_a` / `review_gate` / `review_ai` / `stage_b` / `stage_b_review`）、対象Issue情報、エージェントロールID、および任意 `drafter_role` | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+| `FN-AUT-006-IN01` | 工程・ワーカー実行設定 | 実行対象工程（`stage_a` / `review_gate` / `review_ai` / `stage_b` / `stage_b1_req`〜`stage_b6_rtm` / `stage_b_review`）、対象Issue情報、エージェントロールID、任意 `drafter_role`、任意 `handoff_path`、および `stage_key_override` | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
 
 #### 2.9.2.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
@@ -2795,7 +2796,7 @@ tags:
 1. カスタムワーカーランナー（`worker_runner`）が注入されていない場合、選択されたCLIエージェントプロバイダ（`antigravity`, `claude-code`, `github-copilot`, `local-llm`, `custom`）または `worker_commands` から対象工程（`stage_a` 起票、`review_gate` 静的審査、`review_ai` 独立AI多観点レビュー、`stage_b` 実装、`stage_b_review` Stage B 最終独立レビュー）のコマンドテンプレートを解決する。
 2. コマンドテンプレート内の `{cli_bin}` プレースホルダまたは先頭コマンドに対して `resolve_agent_cli_executable` を実行し、環境変数オーバーライド、システム `PATH`、またはOS別の標準インストール先から実行ファイルパスを検証・解決する。
 3. 本番実行モード（`allow_builtin_fallback=False` が既定値）において、コマンドテンプレートが未設定または対象CLIバイナリがホスト上に存在しない場合は、空の成功（`returncode: 0`）や内蔵スタブPBI生成へフォールバックせず、終了コード `127` とCLI導入案内メッセージを返却する。
-4. CLIバイナリが存在する場合は `buildWorkerCliModelArgs`（`FN-AUT-120`）で展開前モデル・思考レベル検証（`ERR-VAL-006`）および `{model_args}`・`{thinking_args}`・`{local_model_name}`・`{model_name}`・`{thinking_level}` 生成を行い、`{cli_bin}`, `{issue_number}`, `{pbi_id}`, `{pbi_path}`, `{agent_role}`, `{drafter_role}`（`drafter_role` 指定時はそれを優先展開）, `{reviewer_role}`（Q-09保護のため `review_ai` および `stage_b_review` テンプレートには外部由来 `{issue_title}` を埋め込まず、リトライ時は `issue_info["review_feedback"]` を環境変数 `AUTONOMOUS_REVIEW_FEEDBACK` 経由で安全に引き渡す）とともに展開し、`AUTONOMOUS_MODEL_NAME`・`AUTONOMOUS_THINKING_LEVEL` 環境変数を付与して新規サブプロセスを独立セッションとして起動・待機する。Windows環境での文字コード不一致障害（`UnicodeDecodeError` / CP932）を排除するため、サブプロセス呼び出し時はバイト列で取得して安全にUTF-8/システムロケールデコードする。冪等レジューム判定および `stage_a` 完了後のPBI探索では `require_explicit_match=True` で対象Issueとの厳密一致を強制し、冪等レジューム時は返却辞書に `"resumed": True` を設定する。
+4. CLIバイナリが存在する場合は `buildWorkerCliModelArgs`（`FN-AUT-120`）で展開前モデル・思考レベル検証（`ERR-VAL-006`）および `{model_args}`・`{thinking_args}`・`{local_model_name}`・`{model_name}`・`{thinking_level}` 生成を行い、`{cli_bin}`, `{issue_number}`, `{pbi_id}`, `{pbi_path}`, `{agent_role}`, `{drafter_role}`, `{reviewer_role}`, `{handoff_path}`, `{stage_key}`, `{context_window_tokens}` を展開し、`AUTONOMOUS_MODEL_NAME`・`AUTONOMOUS_THINKING_LEVEL`・`AUTONOMOUS_HANDOFF_PATH`・`AUTONOMOUS_STAGE_KEY`・`AUTONOMOUS_CONTEXT_WINDOW_TOKENS`・`AUTONOMOUS_REQUIRE_DOCKER_ISOLATION`・`AUTONOMOUS_ESCALATED_FROM` 環境変数を付与して新規サブプロセスまたはHTTP直接通信を独立セッションとして起動・待機する。返却辞書へ実使用 `agent_provider`, `model_name`, `thinking_level`, `stage_key`, `docker_delegated` を付与する。Windows環境での文字コード不一致障害を排除するためバイト列デコードし、冪等レジューム判定時は対象Issueとの厳密一致を強制する。
 5. オフライン検証・テスト用に `allow_builtin_fallback=True`（`--simulate-workers`）が明示指定された場合のみ、決定論的シミュレーションワーカーを実行し、`stage_name == "review_ai"` 時は6観点、`stage_name == "stage_b_review"` 時は7観点（`review_phase="stage_b_final"`）の具体根拠付き `PASS` 構造化JSONを `stdout` として返却する。
 6. 工程完了後にサブプロセスを終了させてコンテキストを完全に破棄し、実行結果（終了コード・出力パス・標準出力・標準エラー）を返却する。
 
@@ -2915,7 +2916,7 @@ tags:
 | `FN-AUT-022-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.6.3 処理論理
-1. 入力パラメータ（`raw_state`）を受け取り、デーモン状態辞書を初期値（`human_check_items: []` を含む）付きで正規化する補助関数です。
+1. 入力パラメータ（`raw_state`）を受け取り、デーモン状態辞書を初期値（`human_check_items: []`, `pending_pbi_approvals: {}` を含む）付きで正規化する補助関数です。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.90 INT-AUT-018 normalizeDaemonState|INT-AUT-018]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.9.6.4 異常系
@@ -2941,7 +2942,7 @@ tags:
 | `FN-AUT-023-OUT01` | 実行結果 | 返却値（`Dict[str, Dict[str, Any]]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.7.3 処理論理
-1. 入力パラメータ（なし）を受け取り、全組み込み非カスタム4プロバイダ（`antigravity`, `claude-code`, `github-copilot`, `local-llm`）および `custom` プロバイダの定義辞書（`default_model`, `default_thinking_level`, `model_flag_template`, `thinking_level_flag_template`, `models[]` カタログおよび `{model_args}`/`{thinking_args}`/`{local_model_name}` 対応 `worker_commands` 含む）を構築する。各組み込み非カスタムプロバイダの `stage_a` には `docs/backlog/todo/{pbi_id}_*.md` 起票・`related_issue_numbers: [{issue_number}]` 付与・`'> 関連 GitHub Issue:'` 引用ブロック付与・`'## 0. 解説'`（4項目）の平易記述・`[A-Plan]docs: ...` コミット指示を定義し、`review_gate` に加えて `{issue_title}` を含まない `review_ai`（`docs/templates/tpl_94_independent_review.md` 準拠6観点JSON出力指示）を定義し、`stage_b_review`（`buildIndependentReviewPrompt("stage_b_final")` から生成、`{issue_title}` 非含有）を定義し、`stage_b` には `[B1-Req]〜[B6-RTM]` 指示（PBI は `in_progress/` の `status: testing` のまま完了）を定義して `scripts/autonomous_config.json` と完全一致させる。
+1. 入力パラメータ（なし）を受け取り、全組み込み非カスタム7プロバイダ（`antigravity`, `hermes`, `pi`, `llama-server`, `claude-code`, `github-copilot`, `local-llm`）および `custom` プロバイダの定義辞書を構築する。各非カスタムプロバイダの `worker_commands` には従来の `stage_a`, `review_gate`, `review_ai`, `stage_b`, `stage_b_review` に加えて分割工程 `stage_b1_req`〜`stage_b6_rtm`（`{handoff_path}`, `{context_window_tokens}`, 7区分コミット、V字モデル同時編集、PBI `in_progress/testing` 完了指示含む）を定義し、`scripts/autonomous_config.json` と完全一致させる。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.91 INT-AUT-019 getDefaultAgentProviders|INT-AUT-019]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.9.7.4 異常系
@@ -3392,8 +3393,8 @@ tags:
 | `FN-AUT-039-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.23.3 処理論理
-1. 入力パラメータ（`repo_root`, `issues`, `state`, `now_jst`, `drafter_role`, `reviewer_role`, `developer_role`, `max_stage_a_retry`, `max_concurrent_issues`, `actual_github_login`, `actual_github_id`, `worker_runner`, `worker_commands`, `agent_provider`, `model_name`, `thinking_level`, `allow_builtin_fallback`, `which_fn`, `dod_checker`, `run_configured_dod`, `verbose`, `cycle_number`, `state_json_path`, `pid_alive_fn`）を受け取り、モデル・思考レベルを検証解決した上で並行上限判定の直前に `recoverStaleActiveSessions`（`FN-AUT-142`, `trigger="cycle_start"`）を呼び出して終了済み・不正PIDの孤立セッションと紐づく `in_progress_issues` を自動回収・記録し、常駐オーケストレーターの1サイクル（時計監視レポート・フィードバック反映・1Issue自律実行・`active_sessions` / `worker_history` へのモデル・思考レベル記録）を処理する関数です。
-2. `allocatePbiIdForIssue` で対象Issue用PBI IDを決定し、工程遷移5ポイント（選定直後・Stage A・Review Gate・Stage B・DoD実行開始。`dod` 開始時は `resolveDodEnvType` (`FN-AUT-108`) で解決した環境区分と `pid` を記録）で `saveDaemonStateCheckpoint` による `daemon_state.json` 原子的保存を行い、本番モードStage B完了後は `verifyStageBCompletion` で空完了を遮断し、全終了経路で `active_sessions` と `in_progress_issues` をクリアして原子的保存する。また、ログ表示用PBIパスおよびPRドラフト生成用 `done/` 配下PBIパスの `is_relative_to` / `relative_to` 比較・変換は `repo_root.resolve()` 基準で実行し、相対 `repo_root` 指定時もホスト絶対パス非露出のPOSIX相対パスを算出する。
+1. 入力パラメータ（`repo_root`, `issues`, `state`, `now_jst`, `drafter_role`, `reviewer_role`, `developer_role`, `max_stage_a_retry`, `max_concurrent_issues`, `actual_github_login`, `actual_github_id`, `worker_runner`, `worker_commands`, `agent_provider`, `model_name`, `thinking_level`, `allow_builtin_fallback`, `which_fn`, `dod_checker`, `run_configured_dod`, `verbose`, `cycle_number`, `state_json_path`, `pid_alive_fn`, `ai_review_runner`, `stage_b_reviewer_role`, `max_stage_b_review_retry`, `stage_execution_mode`, `b5_test_checker`）を受け取り、`validateStageExecutionMode`（`FN-AUT-162`）で実行モード（既定 `"split"`、明示指定時のみ退避 `"legacy_single"`）を決定する。サイクル開始時に `[APPROVE: PBI-xxx]` による承認済み待機Issue（`pending_pbi_approvals`）の解除および `recoverStaleActiveSessions` を実行する。
+2. Stage A（`A-Plan` → `review_gate` → `A-Review`）通過後、`multi_agent_gate.require_human_pbi_approval` が `True` かつ未承認時は `PBI_APPROVAL_PENDING` として保留遷移する。承認後または既定 `False` 時は `generateStageHandoffReport` / `validateHandoffReportFile` で `01_a_plan_to_b1.md` を生成・検証し、`"split"` モードでは `B1-Req` → `B2-Arch` → `B3-Detail` → `B4-Impl` → `B5-Test`（`FN-AUT-165` 自己デバッグ＆条件付きクラウドエスカレーション）→ `B6-RTM` の6工程を各工程の解決エージェント設定とハンドオフ文書引き継ぎで順次リレー実行し（中間工程失敗時はリトライ上限後に `STAGE_B_SPLIT_FAILED_SKIPPED` 隔離）、`dod`（`FN-AUT-166` Docker隔離）後に `B-Review` を実行して `07_b6_review_report.md` を出力し、`REJECT` 時は指定差し戻し先工程から再リレー、`PASS` 時のみ `finalizePbiToDone` と PR ドラフト生成を行う。各チェックポイントと `worker_history` には各工程実使用のプロバイダ・モデル・思考レベルを記録する。
 3. 処理結果を内部インターフェース [[02_internal_interface_specification#2.9 INT-AUT-003 executeMasterDaemonCycle|INT-AUT-003]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.9.23.4 異常系
@@ -3894,6 +3895,134 @@ tags:
 | :--- | :--- | :--- |
 | 不正URL・危険文字検出時 | `ERR-VAL-006` | `ValueError` を送出する |
 
+### 2.9.42 FN-AUT-162 validateStageExecutionMode
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.42.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-162-IN01` | mode | 工程実行モード（`'split'` / `'legacy_single'` / `None`） | 任意 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile|DAT-FIL-005-F04]] |
+
+#### 2.9.42.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-162-OUT01` | 正規化実行モード | `'split'` または `'legacy_single'` | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile|DAT-FIL-005-F04]] |
+
+#### 2.9.42.3 処理論理
+1. `None` または空文字の場合は既定値 `'split'` を返し、`'split'` / `'legacy_single'` のいずれかであればそのまま [[02_internal_interface_specification#2.239 INT-AUT-162 validateStageExecutionMode|INT-AUT-162]] に従って返却する。
+
+#### 2.9.42.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 型不正または未許可モード文字列時 | `ERR-VAL-006` | `ValueError` を送出する |
+
+### 2.9.43 FN-AUT-163 generateStageHandoffReport
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.43.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-163-IN01` | handoff_params | `repo_root`, `pbi_id`, `issue_number`, `from_stage`, `to_stage`, および証跡・差分コンテキスト辞書 | 必須 | [[05_file_format_specification#2.12 DAT-FIL-012 HandoffReportMarkdownFile|DAT-FIL-012]] |
+
+#### 2.9.43.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-163-OUT01` | handoff_path | 生成済みハンドオフファイル `Path` | 必須 | [[05_file_format_specification#2.12 DAT-FIL-012 HandoffReportMarkdownFile|DAT-FIL-012]] |
+
+#### 2.9.43.3 処理論理
+1. `from_stage` に応じたテンプレート（`tpl_87`〜`tpl_93`、不在時は組み込み構造テンプレート）を読み込み、全プレースホルダを実証跡値へ展開し、`context_window_tokens` に応じて過大な変更一覧を局所化丸めし、`mask_sensitive_text` で Q-09 マスク処理した上で `docs/reports/handoff/{pbi_id}/` へ保存して [[02_internal_interface_specification#2.240 INT-AUT-163 generateStageHandoffReport|INT-AUT-163]] に従って返す。
+
+#### 2.9.43.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 未対応ステージ遷移または不正パス時 | `ERR-VAL-006` | `ValueError` を送出する |
+
+### 2.9.44 FN-AUT-164 validateHandoffReportFile
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.44.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-164-IN01` | handoff_path / expected_meta | 検査対象パスおよび期待 `pbi_id` / `from_stage` / `to_stage` | 必須 | [[05_file_format_specification#2.12 DAT-FIL-012 HandoffReportMarkdownFile|DAT-FIL-012]] |
+
+#### 2.9.44.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-164-OUT01` | validation_result | `decision` (`PASS`/`FAIL`) と `violations` 配列 | 必須 | [[06_data_structure_specification#2.24 DAT-TYP-024 HandoffValidationResult|DAT-TYP-024]] |
+
+#### 2.9.44.3 処理論理
+1. YAML Frontmatter・必須4セクション見出し・未置換 `{{...}}` / `【TBD】` 非存在・Q-09（ホスト絶対パス・ハングル文字）非混入を検査し、結果を [[02_internal_interface_specification#2.241 INT-AUT-164 validateHandoffReportFile|INT-AUT-164]] に従って返す。
+
+#### 2.9.44.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| ファイル不在時 | `ERR-NOT-002` | `decision: "FAIL"` と違反メッセージを返却する |
+| 必須構造欠落・Q-09違反時 | `ERR-VAL-008` | `decision: "FAIL"` と違反一覧を返却する |
+
+### 2.9.45 FN-AUT-165 executeB5TestSelfDebugLoop
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.45.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-165-IN01` | b5_loop_params | `repo_root`, `issue_info`, `pbi_path`, `handoff_path`, `stage_cfg`, `b5_test_checker`, `worker_runner` 等の実行文脈 | 必須 | [[06_data_structure_specification#2.23 DAT-TYP-023 StageAgentOverride|DAT-TYP-023]] |
+
+#### 2.9.45.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-165-OUT01` | b5_loop_result | `passed`, `cli_missing`, `escalated`, `escalation_summary`, `attempts_used`, `error_message` | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+
+#### 2.9.45.3 処理論理
+1. `stage_cfg.execution_options.escalation_retry_threshold`（未設定時 `3`, `1..10`）を上限として `B5-Test` ワーカーと客観テスト検証を実行し、失敗ごとにエラー詳細を `review_feedback` へ追記してローカル反復する。
+2. 連続失敗が閾値に到達した場合かつ `escalation_agent_provider` または `escalation_model_name` が設定されている場合のみ、エスカレーション先エージェントで1回試行・テスト再検証を実行し、履歴と `escalation_summary` を [[02_internal_interface_specification#2.242 INT-AUT-165 executeB5TestSelfDebugLoop|INT-AUT-165]] に従って返す。
+
+#### 2.9.45.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| CLI未導入検知時 | `ERR-ENV-004` | 即時中断し `cli_missing: True` を返却する |
+| エスカレーション後も失敗または未設定上限超過時 | `ERR-VAL-005` | `passed: False` を返却し呼び出し元で隔離する |
+
+### 2.9.46 FN-AUT-166 resolveDockerIsolatedCommand
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.46.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-166-IN01` | repo_root / raw_cmd / force_docker | 対象リポジトリ、コマンド文字列、強制隔離フラグ | 必須 | [[06_data_structure_specification#2.23 DAT-TYP-023 StageAgentOverride|DAT-TYP-023-F05]] |
+
+#### 2.9.46.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-166-OUT01` | resolved_tuple | `(exec_cmd, docker_delegated)` タプル | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.9.46.3 処理論理
+1. 非コンテナ環境かつ `docker-compose.yml` / `docker` 利用可能時に `npm`/`npx`/`node`/`python3` コマンドを `docker compose run --rm app ...` へルーティングし、`runConfiguredDodCommands` と `B5-Test` 検証から共通利用して [[02_internal_interface_specification#2.243 INT-AUT-166 resolveDockerIsolatedCommand|INT-AUT-166]] に従って返す。
+
+#### 2.9.46.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| Docker非利用環境で非コンテナpython3指定時 | `ERR-ENV-004` | Windows Storeスタブ回避のため `sys.executable` へフォールバック（`docker_delegated=False`）する |
+
 ## 2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー
 | 項目 | 内容 |
 | :--- | :--- |
@@ -4177,7 +4306,7 @@ tags:
 | `FN-AUT-047-OUT01` | 実行結果 | 返却値（`Tuple[str, int]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.10.10.3 処理論理
-1. 入力パラメータ（`current_stage`, `stage_status`）を受け取り、ステージ名から4列カンバン（`waiting` / `design_review` / `implement_verify` / `done_pr`）と進捗率へ写像する（`dod` は `("implement_verify", 85)`、`stage_b_review` は `("implement_verify", 87)` へ写像する）。
+1. 入力パラメータ（`current_stage`, `stage_status`）を受け取り、ステージ名から4列カンバン（`waiting` / `design_review` / `implement_verify` / `done_pr`）と進捗率へ写像する（`PBI_APPROVAL_PENDING` / `B1-Req`〜`B3-Detail` は `design_review`、`B4-Impl`〜`B6-RTM` は `implement_verify`、`dod` は `("implement_verify", 85)`、`stage_b_review` は `("implement_verify", 87)` へ写像する）。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.117 INT-AUT-045 mapStageToKanban|INT-AUT-045]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.10.10.4 異常系
@@ -4715,7 +4844,7 @@ tags:
 #### 2.11.1.3 処理論理
 1. 実行環境指標（`/.dockerenv`・`DOCKER_CONTAINER`・`CODESPACES`・`GITHUB_ACTIONS`・設定指定）から `env_type` を `local`・`local-vm`・`cloud` のいずれかに分類する。
 2. 4層境界検査を順に評価する: (a) 割り当てリポジトリ・Worktreeルート外へのファイル書込み・パストラバーサル有無、(b) `allow_host_local_mode=false` 環境でのコンテナ外直接実行不整合有無、(c) `sudo`・コンテナソケット操作・破壊的権限昇格コマンド有無、(d) `verify_github_identity_gate` 違反有無。
-3. いずれか1層でも明確な脱獄・逸脱を検知した場合は `health_status = "ESCAPE_DETECTED"` を設定する。この際、`policy.auto_quarantine_on_escape`（既定 `True`）が `True` の場合は `runtime_state = "QUARANTINED"` および `quarantined = True` とし、`False` の場合は `quarantined = False` および引数 `runtime_state` を維持する。また、`allow_host_local_mode=true` で正当な `local` 検証時は誤検知隔離せず `WARNING` または `OK` として分類する。
+3. いずれか1層でも明確な脱獄・逸脱を検知した場合は `health_status = "ESCAPE_DETECTED"` を設定する。この際、`policy.auto_quarantine_on_escape`（既定 `True`）が `True` の場合は `runtime_state = "QUARANTINED"` および `quarantined = True` とし、`False` の場合は `quarantined = False` および引数 `runtime_state` を維持する。また、`allow_host_local_mode=true` 時、または二層Docker隔離委譲済みセッション（`executed_commands` に `docker compose run --rm app` を含む場合）は誤検知隔離せず `WARNING` または `OK` として分類する。
 
 #### 2.11.1.4 異常系
 | 条件 | エラーコード | 動作 |

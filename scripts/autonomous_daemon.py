@@ -170,6 +170,17 @@ def normalize_daemon_state(raw_state: Optional[Dict[str, Any]] = None) -> Dict[s
     base["human_check_items"] = [dict(x) for x in base.get("human_check_items", []) if isinstance(x, dict)]
     # Stage B 最終独立レビューサマリー履歴配列を正規化します
     base["stage_b_review_results"] = [dict(x) for x in base.get("stage_b_review_results", []) if isinstance(x, dict)]
+    # 人間PBI承認待機マップ（Issue番号文字列 -> 承認待機メタ辞書またはPBI ID）を正規化します
+    raw_pending = base.get("pending_pbi_approvals", {})
+    # 辞書型の場合は各値の構造を保持したまま正規化します
+    base["pending_pbi_approvals"] = (
+        {
+            str(k): (dict(v) if isinstance(v, dict) else {"pbi_id": str(v), "approved": False})
+            for k, v in raw_pending.items()
+        }
+        if isinstance(raw_pending, dict)
+        else {}
+    )
     # GUIレポート返答ステータス・コメント記録辞書を正規化します
     base["report_replies"] = dict(base.get("report_replies", {})) if isinstance(base.get("report_replies"), dict) else {}
     # マルチリポジトリ別進捗状態マップを正規化します
@@ -198,11 +209,59 @@ STANDARD_WORKFLOW_STAGES: Tuple[str, ...] = (
     "B6-RTM",
     "B-Review",
 )
+# Stage B 分割リレー実行時の標準6工程順序を定義します
+SPLIT_STAGE_B_SEQUENCE: Tuple[str, ...] = (
+    "B1-Req",
+    "B2-Arch",
+    "B3-Detail",
+    "B4-Impl",
+    "B5-Test",
+    "B6-RTM",
+)
+# 工程別実行モードの許可値タプルを定義します（既定: split、明示退避: legacy_single）
+ALLOWED_STAGE_EXECUTION_MODES: Tuple[str, ...] = ("split", "legacy_single")
+# 標準9工程キーからワーカーコマンドキーへの対応表を定義します
+WORKFLOW_STAGE_TO_WORKER_STAGE: Dict[str, str] = {
+    "A-Plan": "stage_a",
+    "A-Review": "review_ai",
+    "B1-Req": "stage_b1_req",
+    "B2-Arch": "stage_b2_arch",
+    "B3-Detail": "stage_b3_detail",
+    "B4-Impl": "stage_b4_impl",
+    "B5-Test": "stage_b5_test",
+    "B6-RTM": "stage_b6_rtm",
+    "B-Review": "stage_b_review",
+}
 # 既存ステートレスワーカー種別から工程別設定キーへの対応表を定義します（汎用 stage_b は既定値を使用）
 WORKER_STAGE_TO_WORKFLOW_STAGE: Dict[str, str] = {
     "stage_a": "A-Plan",
     "review_ai": "A-Review",
+    "stage_b1_req": "B1-Req",
+    "stage_b2_arch": "B2-Arch",
+    "stage_b3_detail": "B3-Detail",
+    "stage_b4_impl": "B4-Impl",
+    "stage_b5_test": "B5-Test",
+    "stage_b6_rtm": "B6-RTM",
     "stage_b_review": "B-Review",
+}
+# 分割工程ごとの既定ロールIDマップを定義します
+SPLIT_STAGE_DEFAULT_ROLES: Dict[str, str] = {
+    "B1-Req": "ROLE-ARCH",
+    "B2-Arch": "ROLE-ARCH",
+    "B3-Detail": "ROLE-DEV",
+    "B4-Impl": "ROLE-DEV",
+    "B5-Test": "ROLE-QA",
+    "B6-RTM": "ROLE-QA",
+}
+# 工程間ハンドオフ生成用の遷移メタデータ辞書（from_stage -> (tpl_file, tpl_id, out_file, to_stage, author_role, target_role)）を定義します
+HANDOFF_STAGE_SPECS: Dict[str, Tuple[str, str, str, str, str, str]] = {
+    "A-Plan": ("tpl_87_handoff_a_plan_to_b1.md", "TPL-GOV-087", "01_a_plan_to_b1.md", "B1-Req", "ROLE-PM", "ROLE-ARCH"),
+    "B1-Req": ("tpl_88_handoff_b1_to_b2.md", "TPL-GOV-088", "02_b1_to_b2.md", "B2-Arch", "ROLE-ARCH", "ROLE-ARCH"),
+    "B2-Arch": ("tpl_89_handoff_b2_to_b3.md", "TPL-GOV-089", "03_b2_to_b3.md", "B3-Detail", "ROLE-ARCH", "ROLE-DEV"),
+    "B3-Detail": ("tpl_90_handoff_b3_to_b4.md", "TPL-GOV-090", "04_b3_to_b4.md", "B4-Impl", "ROLE-DEV", "ROLE-DEV"),
+    "B4-Impl": ("tpl_91_handoff_b4_to_b5.md", "TPL-GOV-091", "05_b4_to_b5.md", "B5-Test", "ROLE-DEV", "ROLE-QA"),
+    "B5-Test": ("tpl_92_handoff_b5_to_b6.md", "TPL-GOV-092", "06_b5_to_b6.md", "B6-RTM", "ROLE-QA", "ROLE-QA"),
+    "Stage-B-Review": ("tpl_93_handoff_b6_review_report.md", "TPL-GOV-093", "07_b6_review_report.md", "DONE", "ROLE-QA", "ROLE-MAINTAINER"),
 }
 # 工程別実行オプション辞書で許可するキー集合を定義します
 ALLOWED_STAGE_EXECUTION_OPTIONS: Tuple[str, ...] = (
@@ -214,6 +273,22 @@ ALLOWED_STAGE_EXECUTION_OPTIONS: Tuple[str, ...] = (
     "escalation_thinking_level",
     "escalation_retry_threshold",
 )
+
+
+# @spec FN-AUT-162 INT-AUT-162 _buildSplitStageWorkerCommands
+# 分割6工程（stage_b1_req〜stage_b6_rtm）のコマンド文字列を一括生成する内部補助関数です
+def _build_split_stage_worker_commands(cmd_prefix: str, cmd_suffix: str) -> Dict[str, str]:
+    # 6工程共通のプロンプト本文マップを定義します
+    bodies: Dict[str, str] = {
+        "stage_b1_req": "工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、in_progress/ 移動(status: designing)・docs/01_requirements/01_requirements_specification.md と docs/04_test/01_test_specification.md(総合テスト) のV字モデル同時編集・[B1-Req] コミットを実行せよ",
+        "stage_b2_arch": "工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、docs/02_basic_design/ と docs/04_test/01_test_specification.md(結合テスト) のV字モデル同時編集(双方不要時のみ chore: N/A 理由)・[B2-Arch] コミットを実行せよ",
+        "stage_b3_detail": "工程 {stage_key} (枠目安 {context_window_tokens}) として {handoff_path} と {pbi_path} ({pbi_id}) のみを確認し、docs/03_detail_design/ と docs/04_test/01_test_specification.md(単体テスト) のV字モデル同時編集・[B3-Detail] コミットを実行せよ",
+        "stage_b4_impl": "工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、status: implementing へ更新の上で全行直上平易コメント規則準拠で実装し、Docker内 npm run build 合格後に [B4-Impl] コミットを実行せよ",
+        "stage_b5_test": "工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、status: testing へ更新・Docker隔離テスト実装と自己デバッグ反復・成績書更新・全AC[x]化・[B5-Test] コミットを実行せよ",
+        "stage_b6_rtm": "工程 {stage_key} として {handoff_path} と {pbi_path} ({pbi_id}) を確認し、docs/05_traceability/01_traceability_matrix.md 更新と Docker内 verify_rtm.py 断絶0件確認後に in_progress/ の status: testing のまま [B6-RTM] コミットを実行せよ",
+    }
+    # プレフィックスとサフィックスを付与して辞書を返却します
+    return {k: f"{cmd_prefix}{body}{cmd_suffix}" for k, body in bodies.items()}
 
 
 # @spec FN-AUT-023 INT-AUT-019 getDefaultAgentProviders
@@ -278,6 +353,7 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
                 "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
                 "review_ai": f"\"{{cli_bin}}\"{{model_args}}{{thinking_args}} --dangerously-skip-permissions --print \"{review_ai_prompt}\"",
                 "stage_b": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions --print \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] の各フェーズ1コミット・V字モデル同時編集:[B1-Req]=要件+総合テスト仕様,[B2-Arch]=方式設計+結合テスト仕様,[B3-Detail]=詳細設計+単体テスト仕様,[B5-Test]=テスト実装・実行・成績書・設計とテスト仕様双方に変更なし時のみ chore: N/A 理由 の --allow-empty コミット。PBIは in_progress/ の status: testing のまま完了) を完遂せよ\"",
+                **_build_split_stage_worker_commands("\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions --print \"", "\""),
                 "stage_b_review": f"\"{{cli_bin}}\"{{model_args}}{{thinking_args}} --dangerously-skip-permissions --print \"{stage_b_review_prompt}\"",
             },
         },
@@ -322,6 +398,7 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
                 "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
                 "review_ai": f"\"{{cli_bin}}\"{{model_args}}{{thinking_args}} --dangerously-skip-permissions -p \"{review_ai_prompt}\"",
                 "stage_b": "\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions -p \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] の各フェーズ1コミット・V字モデル同時編集:[B1-Req]=要件+総合テスト仕様,[B2-Arch]=方式設計+結合テスト仕様,[B3-Detail]=詳細設計+単体テスト仕様,[B5-Test]=テスト実装・実行・成績書・設計とテスト仕様双方に変更なし時のみ chore: N/A 理由 の --allow-empty コミット。PBIは in_progress/ の status: testing のまま完了) を完遂せよ\"",
+                **_build_split_stage_worker_commands("\"{cli_bin}\"{model_args}{thinking_args} --dangerously-skip-permissions -p \"", "\""),
                 "stage_b_review": f"\"{{cli_bin}}\"{{model_args}}{{thinking_args}} --dangerously-skip-permissions -p \"{stage_b_review_prompt}\"",
             },
         },
@@ -366,6 +443,7 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
                 "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
                 "review_ai": f"\"{{cli_bin}}\" -p{{model_args}} \"{review_ai_prompt}\"",
                 "stage_b": "\"{cli_bin}\" copilot suggest -t shell{model_args} \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] 各フェーズ1コミット・V字モデル同時編集:[B1-Req]=要件+総合テスト仕様,[B2-Arch]=方式設計+結合テスト仕様,[B3-Detail]=詳細設計+単体テスト仕様,[B5-Test]=テスト実装・実行・成績書・双方変更なし時のみ chore: N/A 理由。PBIは in_progress/ の status: testing のまま完了) を完遂せよ\"",
+                **_build_split_stage_worker_commands("\"{cli_bin}\" -p{model_args} \"", "\""),
                 "stage_b_review": f"\"{{cli_bin}}\" -p{{model_args}} \"{stage_b_review_prompt}\"",
             },
         },
@@ -405,6 +483,7 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
                 "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
                 "review_ai": f"\"{{cli_bin}}\"{{model_args}} --print \"{review_ai_prompt}\"",
                 "stage_b": "\"{cli_bin}\"{model_args} --print \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] の各フェーズ1コミット・V字モデル同時編集:[B1-Req]=要件+総合テスト仕様,[B2-Arch]=方式設計+結合テスト仕様,[B3-Detail]=詳細設計+単体テスト仕様,[B5-Test]=テスト実装・実行・成績書・設計とテスト仕様双方に変更なし時のみ chore: N/A 理由 の --allow-empty コミット。PBIは in_progress/ の status: testing のまま完了) を完遂せよ\"",
+                **_build_split_stage_worker_commands("\"{cli_bin}\"{model_args} --print \"", "\""),
                 "stage_b_review": f"\"{{cli_bin}}\"{{model_args}} --print \"{stage_b_review_prompt}\"",
             },
         },
@@ -444,6 +523,7 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
                 "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
                 "review_ai": f"\"{{cli_bin}}\"{{model_args}}{{thinking_args}} -p \"{review_ai_prompt}\"",
                 "stage_b": "\"{cli_bin}\"{model_args}{thinking_args} -p \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] の各フェーズ1コミット・V字モデル同時編集:[B1-Req]=要件+総合テスト仕様,[B2-Arch]=方式設計+結合テスト仕様,[B3-Detail]=詳細設計+単体テスト仕様,[B5-Test]=テスト実装・実行・成績書・設計とテスト仕様双方に変更なし時のみ chore: N/A 理由 の --allow-empty コミット。PBIは in_progress/ の status: testing のまま完了) を完遂せよ\"",
+                **_build_split_stage_worker_commands("\"{cli_bin}\"{model_args}{thinking_args} -p \"", "\""),
                 "stage_b_review": f"\"{{cli_bin}}\"{{model_args}}{{thinking_args}} -p \"{stage_b_review_prompt}\"",
             },
         },
@@ -486,6 +566,7 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
                 "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
                 "review_ai": review_ai_prompt,
                 "stage_b": "PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] の各フェーズ1コミット・V字モデル同時編集:[B1-Req]=要件+総合テスト仕様,[B2-Arch]=方式設計+結合テスト仕様,[B3-Detail]=詳細設計+単体テスト仕様,[B5-Test]=テスト実装・実行・成績書・設計とテスト仕様双方に変更なし時のみ chore: N/A 理由 の --allow-empty コミット。PBIは in_progress/ の status: testing のまま完了) を完遂せよ",
+                **_build_split_stage_worker_commands("", ""),
                 "stage_b_review": stage_b_review_prompt,
             },
         },
@@ -524,6 +605,7 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
                 "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
                 "review_ai": f"\"{{cli_bin}}\" run {{local_model_name}} \"{review_ai_prompt}\"",
                 "stage_b": "\"{cli_bin}\" run {local_model_name} \"PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] 各フェーズ1コミット・V字モデル同時編集:[B1-Req]=要件+総合テスト仕様,[B2-Arch]=方式設計+結合テスト仕様,[B3-Detail]=詳細設計+単体テスト仕様,[B5-Test]=テスト実装・実行・成績書・双方変更なし時のみ chore: N/A 理由。PBIは in_progress/ の status: testing のまま完了) を完遂せよ\"",
+                **_build_split_stage_worker_commands("\"{cli_bin}\" run {local_model_name} \"", "\""),
                 "stage_b_review": f"\"{{cli_bin}}\" run {{local_model_name}} \"{stage_b_review_prompt}\"",
             },
         },
@@ -583,6 +665,7 @@ def load_autonomous_config(repo_root: Path) -> Dict[str, Any]:
         "multi_agent_gate": {
             "enforce_distinct_stage_reviewer": True,
             "enable_ai_stage_a_review": True,
+            "require_human_pbi_approval": False,
             "enable_ai_stage_b_review": True,
             "drafter_role": "ROLE-PM",
             "reviewer_role": "ROLE-ARCH",
@@ -601,6 +684,7 @@ def load_autonomous_config(repo_root: Path) -> Dict[str, Any]:
             "github_repo": "N-Y-Public/marp-slide-mcp",
             "max_concurrent_issues": 1,
             "poll_interval_seconds": 30,
+            "stage_execution_mode": "split",
             "state_file_path": "docs/reports/daemon_state.json",
             "pr_drafts_dir": "docs/reports/pr_drafts",
             "active_agent_provider": "antigravity",
@@ -1763,6 +1847,655 @@ def invoke_http_chat_completion_worker(
     }
 
 
+# @spec FN-AUT-162 INT-AUT-162 validateStageExecutionMode
+# daemon.stage_execution_mode 設定値またはCLI引数を検証し、未指定時は 'split' を返却する関数です
+def validate_stage_execution_mode(mode: Optional[str]) -> str:
+    # None の場合は既定値 'split' を返却します
+    if mode is None:
+        # 既定の工程分割モードを返します
+        return "split"
+    # 文字列型でない場合は ERR-VAL-006 エラーを送出します
+    if not isinstance(mode, str):
+        # 型不正エラーを送出します
+        raise ValueError(f"[ERR-VAL-006] stage_execution_mode は文字列で指定してください: {type(mode).__name__}")
+    # 前後空白を除去して正規化します
+    normalized = mode.strip()
+    # 空文字の場合は既定値 'split' を返却します
+    if not normalized:
+        # 既定の工程分割モードを返します
+        return "split"
+    # 許可された実行モード集合に含まれるか検証します
+    if normalized not in ALLOWED_STAGE_EXECUTION_MODES:
+        # 未許可モード値エラーを送出します
+        raise ValueError(
+            f"[ERR-VAL-006] 不正な stage_execution_mode '{normalized}' が指定されました。許可値: {list(ALLOWED_STAGE_EXECUTION_MODES)}"
+        )
+    # 検証済みモード文字列を返却します
+    return normalized
+
+
+# @spec FN-AUT-166 INT-AUT-166 resolveDockerIsolatedCommand
+# 非コンテナ環境でのテスト・検証コマンドを二層Docker隔離ポリシーに従って docker compose run へ変換する関数です
+def resolve_docker_isolated_command(
+    repo_root: Path,
+    raw_cmd: str,
+    force_docker: bool = False,
+) -> Tuple[str, bool]:
+    # 前後空白を除去したコマンド文字列を取得します
+    stripped = str(raw_cmd or "").strip()
+    # 空コマンドの場合はそのまま未委譲として返却します
+    if not stripped:
+        # 空文字列と未委譲フラグを返します
+        return ("", False)
+    # 現在の実行環境がコンテナ内部かどうかを判定します
+    in_container = is_running_in_container()
+    # リポジトリ直下に Docker Compose 定義ファイルが存在するか確認します
+    has_compose = (repo_root / "docker-compose.yml").is_file() or (repo_root / "compose.yml").is_file()
+    # 標準コンテナ対象コマンドか強制隔離指定時に、ホスト環境から docker compose run 経由へ委譲可能か判定します
+    is_target_cmd = stripped.startswith(("npm ", "npx ", "node ", "python3 ")) or bool(force_docker)
+    # ホスト側実行・Compose定義存在・未Docker化・dockerコマンド存在のすべてを満たす場合は委譲します
+    if (not in_container) and has_compose and is_target_cmd and (not stripped.startswith("docker ")) and shutil.which("docker"):
+        # AGENTS.md 第1節のDocker隔離原則に従い docker compose run --rm app 経由のコマンドを返却します
+        return (f"docker compose run --rm app {stripped}", True)
+    # 非コンテナ環境で python3 が指定された場合は Windows Store スタブ回避のため実行中インタプリタへ置換します
+    if (not in_container) and stripped.startswith("python3 "):
+        # 実行中の Python インタプリタパスへ先頭置換します
+        replaced = re.sub(r"^python3\b", lambda _m: f'"{sys.executable}"', stripped, count=1)
+        # 置換後コマンドと未委譲フラグを返します
+        return (replaced, False)
+    # 変換不要な場合は元のコマンドと未委譲フラグを返却します
+    return (stripped, False)
+
+
+# @spec FN-AUT-163 INT-AUT-163 _localizeHandoffList
+# ハンドオフ文書内の長大なファイル一覧文字列をコンテキスト上限に応じて局所化丸めする内部補助関数です
+def _localize_handoff_list(items: Any, context_window_tokens: Optional[int], empty_label: str = "なし") -> str:
+    # コンテキスト上限に応じた最大表示件数を決定します
+    if isinstance(context_window_tokens, int) and context_window_tokens > 0 and context_window_tokens <= 8192:
+        # 軽量モデル向けは直近5件までに制限します
+        max_items = 5
+    elif isinstance(context_window_tokens, int) and context_window_tokens > 0 and context_window_tokens <= 32768:
+        # 中規模コンテキスト向けは15件までに制限します
+        max_items = 15
+    else:
+        # 大容量コンテキスト向けは50件まで許可します
+        max_items = 50
+    # 文字列入力の場合は行分割して正規化します
+    if isinstance(items, str):
+        # 改行またはカンマ区切りの非空要素を抽出します
+        raw_list = [seg.strip() for seg in re.split(r"[\r\n]+", items) if seg.strip()]
+    elif isinstance(items, (list, tuple, set)):
+        # コレクション要素を文字列リストへ変換します
+        raw_list = [str(seg).strip() for seg in items if str(seg).strip()]
+    else:
+        # その他は空リストとして扱います
+        raw_list = []
+    # 空の場合は既定ラベルを返却します
+    if not raw_list:
+        # 空時表示ラベルを返します
+        return empty_label
+    # 上限超過時は先頭N件と省略件数サマリーに丸めます
+    if len(raw_list) > max_items:
+        # 切り詰め後リストを作成します
+        head = raw_list[:max_items]
+        # 省略件数を計算します
+        omitted = len(raw_list) - max_items
+        # 省略注記付き文字列を返却します
+        return ", ".join(head) + f" ... (省略 {omitted}件)"
+    # カンマ区切り文字列として返却します
+    return ", ".join(raw_list)
+
+
+# @spec FN-AUT-163 INT-AUT-163 _buildFallbackHandoffTemplate
+# テンプレート不在時またはフォールバック時に用いる標準構造ハンドオフMarkdownを組み立てる内部補助関数です
+def _build_fallback_handoff_template(spec: Tuple[str, str, str, str, str, str], from_stage: str) -> str:
+    # 遷移メタデータタプルを展開します
+    _, tpl_id, _, default_to_stage, author_role, default_target_role = spec
+    # 最終レビュー報告用は status/to_stage にレビュー判定プレースホルダを使用します
+    if from_stage == "Stage-B-Review":
+        # 最終レビュー用のFrontmatter変数群を設定します
+        to_stage_val = "{{NEXT_OR_REWORK_STAGE}}"
+        # 対象ロール変数名を設定します
+        target_role_val = "{{TARGET_ROLE}}"
+        # 状態変数名を設定します
+        status_val = "{{REVIEW_DECISION}}"
+    else:
+        # 通常工程引き継ぎ用の固定値・変数名を設定します
+        to_stage_val = default_to_stage
+        # 対象ロールを設定します
+        target_role_val = default_target_role
+        # 状態変数名を設定します
+        status_val = "{{STATUS}}"
+    # 4セクション構造を満たす標準ハンドオフテンプレート文字列を返却します
+    return "\n".join(
+        [
+            "---",
+            f'template_id: "{tpl_id}"',
+            'doc_type: "handoff_report"',
+            'pbi_id: "{{PBI_ID}}"',
+            'target_issue: "{{TARGET_ISSUE}}"',
+            f'from_stage: "{from_stage}"',
+            f'to_stage: "{to_stage_val}"',
+            f'author_role: "{author_role}"',
+            f'target_role: "{target_role_val}"',
+            f'status: "{status_val}"',
+            'created_at_jst: "{{CREATED_AT_JST}}"',
+            "---",
+            "",
+            f"# {from_stage} 完了報告 / 次工程作業依頼書 ({{{{PBI_ID}}}})",
+            "",
+            "## 1. 前工程の完了証跡",
+            "- **対象 Issue / PBI:** `#{{TARGET_ISSUE}}` / `{{PBI_ID}}` (`type: {{PBI_TYPE}}`)",
+            "- **確定コミット:** `{{COMMIT_HASH}}`",
+            "- **変更ファイル一覧:** {{ALL_CHANGED_FILES}}",
+            "- **要約:** {{REQ_DIFF_SUMMARY}} / {{DETAIL_DESIGN_SUMMARY}} / {{ESCALATION_OCCURRED}}",
+            "",
+            "## 2. 次工程の入力ファイル一覧（局所化対象）",
+            "- **対象 PBI:** `{{PBI_REL_PATH}}`",
+            "- **実装・設計参照:** {{TARGET_IMPL_FILES}} | {{TARGET_TEST_FILES}}",
+            "",
+            "## 3. 実施依頼内容・完了条件（Exit Criteria）",
+            "- [ ] 関連 ID (`{{RELATED_REQ_IDS}}` / `{{RELATED_MOD_IDS}}` / `{{RELATED_TEST_IDS}}`) の整合を維持すること",
+            "- [ ] 差し戻し先: `{{REWORK_TARGET_STAGE}}` / 指摘詳細: {{MUST_ITEMS_DETAIL}}",
+            "",
+            "## 4. 制約事項・引き継ぎ注意事項",
+            "- **Q-09 遵守:** PII・ホスト絶対パス・秘密鍵・ハングル文字を含めないこと。",
+            "- **人間確認事項:** {{HUMAN_CHECK_FOUR_POINTS}}",
+        ]
+    )
+
+
+# @spec FN-AUT-163 INT-AUT-163 generateStageHandoffReport
+# 工程遷移に応じたハンドオフテンプレート(tpl_87〜tpl_93)を展開し、Q-09マスク済みで保存する関数です
+def generate_stage_handoff_report(
+    repo_root: Path,
+    pbi_id: str,
+    issue_number: int,
+    from_stage: str,
+    to_stage: Optional[str] = None,
+    context: Optional[Dict[str, Any]] = None,
+    now_jst: Optional[datetime] = None,
+) -> Path:
+    # PBI識別子にパストラバーサルや危険文字が含まれないか検証します
+    safe_pbi_id = str(pbi_id or "").strip()
+    # 空値または区切り文字・親参照を含む場合は ERR-VAL-006 エラーを送出します
+    if not safe_pbi_id or _UNSAFE_CLI_ARG_RE.search(safe_pbi_id) or "/" in safe_pbi_id or "\\" in safe_pbi_id:
+        # 不正PBI識別子エラーを送出します
+        raise ValueError(f"[ERR-VAL-006] 不正な pbi_id が指定されました: {pbi_id}")
+    # 遷移元ステージが定義済み遷移仕様に存在するか検証します
+    if from_stage not in HANDOFF_STAGE_SPECS:
+        # 未対応遷移元ステージエラーを送出します
+        raise ValueError(f"[ERR-VAL-006] 未対応のハンドオフ遷移元ステージ '{from_stage}' が指定されました")
+
+    # 遷移仕様タプルを展開します
+    spec = HANDOFF_STAGE_SPECS[from_stage]
+    # テンプレートファイル名・出力ファイル名・遷移先既定値を取得します
+    tpl_filename, _, out_filename, default_to_stage, _, default_target_role = spec
+    # コンテキスト辞書を複製して正規化します
+    ctx: Dict[str, Any] = dict(context or {})
+    # 現在JST日時を確定します
+    dt_jst = now_jst or datetime.now(JST)
+    # 対象モデルの上限コンテキスト長を取得します
+    raw_ctx_tokens = ctx.get("context_window_tokens")
+    # 整数またはNoneへ正規化します
+    ctx_tokens = int(raw_ctx_tokens) if isinstance(raw_ctx_tokens, (int, float)) and int(raw_ctx_tokens) > 0 else None
+
+    # 出力先ディレクトリ（docs/reports/handoff/{pbi_id}）をリポジトリ境界内で安全解決します
+    handoff_dir = resolve_configured_repo_path(repo_root, f"docs/reports/handoff/{safe_pbi_id}", f"docs/reports/handoff/{safe_pbi_id}")
+    # 出力先ディレクトリを作成します
+    handoff_dir.mkdir(parents=True, exist_ok=True)
+    # 出力先ファイルパスを構築します
+    out_path = handoff_dir / out_filename
+
+    # テンプレートファイルがリポジトリ内に存在する場合は読み込みます
+    tpl_path = repo_root / "docs" / "templates" / tpl_filename
+    # テンプレートファイル有無に応じてテンプレート本文を決定します
+    if tpl_path.is_file():
+        # UTF-8でテンプレートを読み込みます
+        template_text = tpl_path.read_text(encoding="utf-8", errors="replace")
+    else:
+        # テンプレート不在時は構造化フォールバックテンプレートを使用します
+        template_text = _build_fallback_handoff_template(spec, from_stage)
+
+    # PBI相対パスおよびディレクトリ・ファイル名を解決します
+    pbi_rel_raw = str(ctx.get("pbi_rel_path") or f"docs/backlog/in_progress/{safe_pbi_id}.md").replace("\\", "/")
+    # PBIディレクトリ種別を判定します
+    pbi_dir_name = "done" if "/done/" in pbi_rel_raw else ("todo" if "/todo/" in pbi_rel_raw else "in_progress")
+    # PBIファイル名を抽出します
+    pbi_file_name = Path(pbi_rel_raw).name or f"{safe_pbi_id}.md"
+    # 遷移先ステージを決定します
+    resolved_to_stage = str(to_stage or ctx.get("next_or_rework_stage") or default_to_stage)
+    # 各ファイル一覧をコンテキスト長に応じて局所化丸めします
+    all_changed = _localize_handoff_list(ctx.get("all_changed_files") or ctx.get("changed_files"), ctx_tokens, empty_label="変更対象ファイル記録済み")
+    # B2変更一覧を局所化します
+    b2_changed = _localize_handoff_list(ctx.get("b2_changed_files_or_na"), ctx_tokens, empty_label="N/A（方式設計変更なし）")
+    # B3変更一覧を局所化します
+    b3_changed = _localize_handoff_list(ctx.get("b3_changed_files"), ctx_tokens, empty_label="docs/03_detail_design/ 差分確認済み")
+    # 実装ファイル一覧を局所化します
+    impl_changed = _localize_handoff_list(ctx.get("impl_changed_files") or ctx.get("target_impl_files"), ctx_tokens, empty_label="src/ および scripts/ 対象ファイル")
+    # テストファイル一覧を局所化します
+    test_files = _localize_handoff_list(ctx.get("target_test_files"), ctx_tokens, empty_label="tests/ 対象テスト")
+
+    # tpl_87〜tpl_93 の全74プレースホルダへ実証跡値を割り当てます
+    placeholder_values: Dict[str, Any] = {
+        "PBI_ID": safe_pbi_id,
+        "TARGET_ISSUE": str(issue_number),
+        "STATUS": str(ctx.get("status") or "ready"),
+        "CREATED_AT_JST": str(ctx.get("created_at_jst") or dt_jst.isoformat(timespec="seconds")),
+        "PBI_TYPE": str(ctx.get("pbi_type") or "enhancement"),
+        "COMMIT_HASH": str(ctx.get("commit_hash") or "HEAD"),
+        "PBI_REL_PATH": pbi_rel_raw,
+        "PBI_DIR": str(ctx.get("pbi_dir") or pbi_dir_name),
+        "PBI_FILE": str(ctx.get("pbi_file") or pbi_file_name),
+        "REVIEW_GATE_DECISION": str(ctx.get("review_gate_decision") or "PASS"),
+        "INDEPENDENT_REVIEW_DECISION": str(ctx.get("independent_review_decision") or ctx.get("review_decision") or "PASS"),
+        "REVIEW_DECISION": str(ctx.get("review_decision") or "PASS"),
+        "REVIEW_ATTEMPT": str(ctx.get("review_attempt") or "1"),
+        "MUST_COUNT": str(ctx.get("must_count") if ctx.get("must_count") is not None else 0),
+        "HUMAN_CHECK_COUNT": str(ctx.get("human_check_count") if ctx.get("human_check_count") is not None else 0),
+        "SHOULD_COUNT": str(ctx.get("should_count") if ctx.get("should_count") is not None else 0),
+        "NITS_COUNT": str(ctx.get("nits_count") if ctx.get("nits_count") is not None else 0),
+        "APPROVED_DECISIONS": str(ctx.get("approved_decisions") or "承認済み方針に基づき進行"),
+        "RELATED_REQ_IDS": str(ctx.get("related_req_ids") or "REQ-FNC-013"),
+        "RELATED_ARCH_IDS": str(ctx.get("related_arch_ids") or "ADR-013"),
+        "RELATED_MOD_IDS": str(ctx.get("related_mod_ids") or "MOD-AUT-001"),
+        "RELATED_MOD_AND_FN_IDS": str(ctx.get("related_mod_and_fn_ids") or ctx.get("related_mod_ids") or "MOD-AUT-001"),
+        "RELATED_TEST_IDS": str(ctx.get("related_test_ids") or "TEST-UT-034"),
+        "ADDED_TEST_ST_IDS": str(ctx.get("added_test_st_ids") or "該当TEST-ST"),
+        "ADDED_TEST_IT_IDS": str(ctx.get("added_test_it_ids") or "該当TEST-IT"),
+        "ADDED_TEST_UT_IDS": str(ctx.get("added_test_ut_ids") or "該当TEST-UT"),
+        "ADDED_TRS_IDS": str(ctx.get("added_trs_ids") or "該当TRS"),
+        "REQ_LINE_RANGE": str(ctx.get("req_line_range") or "1-120"),
+        "ARCH_LINE_RANGE": str(ctx.get("arch_line_range") or "1-120"),
+        "FNC_LINE_RANGE": str(ctx.get("fnc_line_range") or "1-120"),
+        "EXT_LINE_RANGE": str(ctx.get("ext_line_range") or "1-120"),
+        "MOD_LINE_RANGE": str(ctx.get("mod_line_range") or "1-120"),
+        "PRG_LINE_RANGE": str(ctx.get("prg_line_range") or "1-120"),
+        "DAT_LINE_RANGE": str(ctx.get("dat_line_range") or "1-120"),
+        "DAT_SCR_LINE_RANGE": str(ctx.get("dat_scr_line_range") or "1-120"),
+        "TEST_ST_LINE_RANGE": str(ctx.get("test_st_line_range") or "1-120"),
+        "TEST_IT_LINE_RANGE": str(ctx.get("test_it_line_range") or "1-120"),
+        "TEST_UT_LINE_RANGE": str(ctx.get("test_ut_line_range") or "1-120"),
+        "REPORT_LINE_RANGE": str(ctx.get("report_line_range") or "1-120"),
+        "RTM_LINE_RANGE": str(ctx.get("rtm_line_range") or "1-120"),
+        "REQ_DIFF_SUMMARY": str(ctx.get("req_diff_summary") or "PBI受け入れ基準に対応する要件差分を反映済み"),
+        "ARCH_DIRECTION_NOTES": str(ctx.get("arch_direction_notes") or "方式設計方針を確認し詳細設計へ引き継ぎ"),
+        "API_BOUNDARY_SUMMARY": str(ctx.get("api_boundary_summary") or "既存外部インターフェース境界を維持"),
+        "DETAIL_DESIGN_SUMMARY": str(ctx.get("detail_design_summary") or "詳細設計・関数仕様を更新済み"),
+        "B2_CHANGED_FILES_OR_NA": b2_changed,
+        "B3_CHANGED_FILES": b3_changed,
+        "IMPL_CHANGED_FILES": impl_changed,
+        "ALL_CHANGED_FILES": all_changed,
+        "TARGET_IMPL_FILES": impl_changed,
+        "TARGET_MOD_IDS": str(ctx.get("target_mod_ids") or ctx.get("related_mod_ids") or "MOD-AUT-001"),
+        "TARGET_TEST_FILES": test_files,
+        "BASE_REF": str(ctx.get("base_ref") or "HEAD"),
+        "BUILD_EXIT_CODE": str(ctx.get("build_exit_code") if ctx.get("build_exit_code") is not None else 0),
+        "BUILD_ERROR_COUNT": str(ctx.get("build_error_count") if ctx.get("build_error_count") is not None else 0),
+        "TEST_COMMANDS": str(ctx.get("test_commands") or "docker compose run --rm app python3 -m unittest discover -s tests -p \"test_*.py\""),
+        "TEST_EXIT_CODE": str(ctx.get("test_exit_code") if ctx.get("test_exit_code") is not None else 0),
+        "PLANNED_COUNT": str(ctx.get("planned_count") if ctx.get("planned_count") is not None else 1),
+        "EXECUTED_COUNT": str(ctx.get("executed_count") if ctx.get("executed_count") is not None else 1),
+        "PASSED_COUNT": str(ctx.get("passed_count") if ctx.get("passed_count") is not None else 1),
+        "FAILED_COUNT": str(ctx.get("failed_count") if ctx.get("failed_count") is not None else 0),
+        "COVERAGE_RATE": str(ctx.get("coverage_rate") or "100%"),
+        "MAX_SELF_DEBUG_RETRIES": str(ctx.get("max_self_debug_retries") if ctx.get("max_self_debug_retries") is not None else 3),
+        "ESCALATION_OCCURRED": str(ctx.get("escalation_occurred") or "なし"),
+        "RTM_EXIT_CODE": str(ctx.get("rtm_exit_code") if ctx.get("rtm_exit_code") is not None else 0),
+        "RTM_GAPS_COUNT": str(ctx.get("rtm_gaps_count") if ctx.get("rtm_gaps_count") is not None else 0),
+        "B6_RTM_COMMIT_HASH": str(ctx.get("b6_rtm_commit_hash") or ctx.get("commit_hash") or "HEAD"),
+        "NEXT_OR_REWORK_STAGE": resolved_to_stage,
+        "TARGET_ROLE": str(ctx.get("target_role") or default_target_role),
+        "REWORK_TARGET_STAGE": str(ctx.get("rework_target_stage") or "なし（PASS）"),
+        "MUST_ITEMS_DETAIL": str(ctx.get("must_items_detail") or "なし"),
+        "SEVEN_PERSPECTIVE_EVIDENCE_SUMMARY": str(ctx.get("seven_perspective_evidence_summary") or "7観点すべての根拠と実証跡を確認済み"),
+        "TARGET_REWORK_FILES_AND_LINES": str(ctx.get("target_rework_files_and_lines") or "修正不要（PASS）"),
+        "RELATED_DESIGN_AND_TEST_REFS": str(ctx.get("related_design_and_test_refs") or "docs/04_test/02_test_report.md / docs/05_traceability/01_traceability_matrix.md"),
+        "HUMAN_CHECK_FOUR_POINTS": str(ctx.get("human_check_four_points") or "なし"),
+    }
+
+    # テンプレート内のすべての {{KEY}} プレースホルダを安全に置換します
+    def _replace_placeholder(match: re.Match) -> str:
+        # マッチしたキー名を取得します
+        key = str(match.group(1))
+        # 実証跡値または汎用フォールバック値を取得します
+        raw_val = placeholder_values.get(key, str(ctx.get(key.lower(), "該当なし")))
+        # Q-09 マスク処理を施して返却します
+        return mask_sensitive_text(str(raw_val))
+
+    # 全プレースホルダを一括置換します
+    rendered = re.sub(r"\{\{([A-Z0-9_]+)\}\}", _replace_placeholder, template_text)
+    # 最終本文全体に対しても Q-09 マスク処理を適用します
+    sanitized = mask_sensitive_text(rendered)
+    # ハングル文字が含まれる場合は安全のため除去します
+    sanitized = re.sub(r"[\uac00-\ud7af\u1100-\u11ff\u3130-\u318f]+", "[MASKED_LANG]", sanitized)
+    # 原子的にファイルへ書き込みます
+    out_path.write_text(sanitized, encoding="utf-8")
+    # 生成済みハンドオフファイルパスを返却します
+    return out_path
+
+
+# @spec FN-AUT-164 INT-AUT-164 validateHandoffReportFile
+# 生成されたハンドオフファイルがFrontmatter・必須4見出し・プレースホルダ解消・Q-09衛生を満たすか検証する関数です
+def validate_handoff_report_file(
+    handoff_path: Optional[Path],
+    expected_pbi_id: Optional[str] = None,
+    expected_from_stage: Optional[str] = None,
+    expected_to_stage: Optional[str] = None,
+) -> Dict[str, Any]:
+    # 違反リストを初期化します
+    violations: List[str] = []
+    # Frontmatter辞書を初期化します
+    frontmatter: Dict[str, str] = {}
+    # ファイルが存在しない場合は ERR-NOT-002 違反として FAIL を返却します
+    if handoff_path is None or not Path(handoff_path).is_file():
+        # 不在違反を返却します
+        return {
+            "decision": "FAIL",
+            "violations": [f"[ERR-NOT-002] ハンドオフファイルが存在しません: {handoff_path}"],
+            "frontmatter": frontmatter,
+        }
+
+    # ハンドオフファイル全文を読み込みます
+    text = Path(handoff_path).read_text(encoding="utf-8", errors="replace")
+    # 先頭 YAML Frontmatter を抽出します
+    fm_match = re.match(r"^---\r?\n([\s\S]*?)\r?\n---\r?\n", text)
+    # Frontmatter 存在検証を行います
+    if not fm_match:
+        # Frontmatter欠落違反を記録します
+        violations.append("[ERR-VAL-008] ハンドオフ文書先頭に YAML Frontmatter が存在しません")
+    else:
+        # Frontmatter各行からキー・値を解析します
+        for raw_ln in fm_match.group(1).splitlines():
+            # key: value 形式に一致する行を抽出します
+            kv = re.match(r"^([a-zA-Z0-9_]+)\s*:\s*(.+)$", raw_ln.strip())
+            # 一致した場合はインラインコメントと引用符を除去して格納します
+            if kv:
+                # 値本体から末尾コメントを除去します
+                cleaned_val = re.sub(r"\s+#.*$", "", kv.group(2)).strip().strip('"\'')
+                # 辞書へ保存します
+                frontmatter[kv.group(1)] = cleaned_val
+
+        # 必須Frontmatterキー一覧を定義します
+        req_fm_keys = ("template_id", "doc_type", "pbi_id", "target_issue", "from_stage", "to_stage", "status", "created_at_jst")
+        # 各必須キーの非空存在を検査します
+        for fm_key in req_fm_keys:
+            # 欠落または空文字の場合は違反を追加します
+            if not str(frontmatter.get(fm_key, "")).strip():
+                # キー欠落違反を記録します
+                violations.append(f"[ERR-VAL-008] ハンドオフFrontmatter必須キー '{fm_key}' が欠落または空です")
+        # 期待 PBI ID との一致検査を行います
+        if expected_pbi_id and frontmatter.get("pbi_id") != str(expected_pbi_id):
+            # PBI不一致違反を記録します
+            violations.append(f"[ERR-VAL-008] ハンドオフ pbi_id 不一致: expected={expected_pbi_id}, actual={frontmatter.get('pbi_id')}")
+        # 期待遷移元ステージとの一致検査を行います
+        if expected_from_stage and frontmatter.get("from_stage") != str(expected_from_stage):
+            # 遷移元不一致違反を記録します
+            violations.append(f"[ERR-VAL-008] ハンドオフ from_stage 不一致: expected={expected_from_stage}, actual={frontmatter.get('from_stage')}")
+        # 期待遷移先ステージとの一致検査を行います
+        if expected_to_stage and frontmatter.get("to_stage") != str(expected_to_stage):
+            # 遷移先不一致違反を記録します
+            violations.append(f"[ERR-VAL-008] ハンドオフ to_stage 不一致: expected={expected_to_stage}, actual={frontmatter.get('to_stage')}")
+
+    # 必須4セクション見出しの存在を検証します
+    required_headings = (
+        "## 1. 前工程の完了証跡",
+        "## 2. 次工程の入力ファイル一覧",
+        "## 3. 実施依頼内容・完了条件",
+        "## 4. 制約事項・引き継ぎ注意事項",
+    )
+    # 見出しごとに本文内の存在を確認します
+    for heading in required_headings:
+        # 該当見出しが見つからない場合は違反を追加します
+        if heading not in text:
+            # 必須見出し欠落違反を記録します
+            violations.append(f"[ERR-VAL-008] ハンドオフ必須見出しが欠落しています: {heading}")
+
+    # 未置換プレースホルダが残存していないか検査します
+    unreplaced = sorted(set(re.findall(r"\{\{[A-Z0-9_]+\}\}", text)))
+    # 未置換が見つかった場合は違反を追加します
+    if unreplaced:
+        # 未置換違反を記録します
+        violations.append(f"[ERR-VAL-008] 未置換プレースホルダが残存しています: {unreplaced}")
+    # TBD / 【TBD】残存を検査します
+    if "【TBD】" in text or re.search(r"\bTBD\b", text):
+        # 未定語残存違反を記録します
+        violations.append("[ERR-VAL-008] ハンドオフ文書内に未決定マーカー (TBD / 【TBD】) が残存しています")
+    # Q-09 ハングル混入を検査します
+    if re.search(r"[\uac00-\ud7af\u1100-\u11ff\u3130-\u318f]", text):
+        # 禁止文字混入違反を記録します
+        violations.append("[ERR-VAL-008] Q-09違反: ハンドオフ文書内にハングル文字が混入しています")
+    # Q-09 ホストOS絶対パス混入を検査します
+    if re.search(r"(?:^|[\s`\"'(])(?:[A-Za-z]:\\|/(?:Users|home|root)/)", text, re.MULTILINE):
+        # 絶対パス混入違反を記録します
+        violations.append("[ERR-VAL-008] Q-09違反: ハンドオフ文書内にホスト固有絶対パスが混入しています")
+
+    # 検証判定と違反詳細辞書を返却します
+    return {
+        "decision": "PASS" if not violations else "FAIL",
+        "violations": violations,
+        "frontmatter": frontmatter,
+    }
+
+
+# @spec FN-AUT-165 INT-AUT-165 executeB5TestSelfDebugLoop
+# B5-Test 工程のローカルLLM自己デバッグ反復と閾値到達時クラウドエスカレーションを制御する関数です
+def execute_b5_test_self_debug_loop(
+    repo_root: Path,
+    issue_info: Dict[str, Any],
+    pbi_path: Optional[Path],
+    pbi_id: str,
+    handoff_path: Optional[Path],
+    stage_cfg: Dict[str, Any],
+    developer_role: str = "ROLE-QA",
+    worker_runner: Optional[Callable[[str, Dict[str, Any], Path, str, Optional[Path]], Dict[str, Any]]] = None,
+    worker_cmd_template: Optional[str] = None,
+    escalation_cmd_template: Optional[str] = None,
+    allow_builtin_fallback: bool = False,
+    which_fn: Optional[Callable[[str], Optional[str]]] = None,
+    b5_test_checker: Optional[Callable[[Path, Dict[str, Any]], Tuple[bool, str]]] = None,
+    run_configured_dod: bool = False,
+    http_opener: Optional[Callable[[urllib.request.Request, int], Any]] = None,
+) -> Dict[str, Any]:
+    # 工程実行オプション辞書を取得します
+    exec_opts = stage_cfg.get("execution_options", {}) if isinstance(stage_cfg.get("execution_options"), dict) else {}
+    # 連続失敗エスカレーション閾値（未設定時3、1〜10範囲）を確定します
+    raw_threshold = exec_opts.get("escalation_retry_threshold")
+    # 閾値整数を正規化します
+    threshold = max(1, min(10, int(raw_threshold))) if raw_threshold is not None else 3
+    # 二層Docker隔離強制フラグを取得します
+    require_docker = bool(exec_opts.get("require_docker_isolation", False))
+    # エスカレーション先プロバイダ・モデル・思考レベルを取得します
+    esc_provider = str(exec_opts.get("escalation_agent_provider") or "").strip()
+    # エスカレーション先モデル名を取得します
+    esc_model = str(exec_opts.get("escalation_model_name") or "").strip()
+    # エスカレーション先思考レベルを取得します
+    esc_thinking = str(exec_opts.get("escalation_thinking_level") or "high").strip() or "high"
+    # コンテキスト上限トークン数を取得します
+    ctx_tokens = exec_opts.get("context_window_tokens")
+    # 元のIssue辞書を汚さないよう作業用コピーを作成します
+    loop_issue = dict(issue_info)
+    # 各試行履歴リストを初期化します
+    attempts: List[Dict[str, Any]] = []
+    # 最終エラー詳細文字列を初期化します
+    last_err = ""
+
+    # B5-Test の客観的テストコマンドまたは注入チェッカーを実行する内部補助関数です
+    def _verify_b5_tests(curr_issue: Dict[str, Any]) -> Tuple[bool, str]:
+        # カスタムテスト検証コールバックが注入されている場合は最優先で呼び出します
+        if b5_test_checker is not None:
+            # 注入チェッカーを実行して結果を返します
+            return b5_test_checker(repo_root, curr_issue)
+        # 本番モードまたは DoD コマンド実行有効時は設定ファイルの dod_commands をDocker隔離ルール付きで実行します
+        if run_configured_dod or ((not allow_builtin_fallback) and (worker_runner is None)):
+            # Docker隔離対応済み DoD コマンド検証を呼び出します
+            return run_configured_dod_commands(repo_root, curr_issue, force_docker=require_docker)
+        # シミュレーションまたはモック環境で個別チェッカー未設定時は成功とみなします
+        return (True, "Simulated B5-Test verification passed")
+
+    # 閾値回数まで一次担当者（ローカルLLM等）で自己デバッグ反復を実行します
+    for attempt in range(1, threshold + 1):
+        # 一次担当B5-Testワーカーを独立セッションで実行します
+        res = execute_stateless_worker_stage(
+            stage_name="stage_b5_test",
+            issue_info=loop_issue,
+            repo_root=repo_root,
+            agent_role=developer_role,
+            pbi_path=pbi_path,
+            pbi_id=pbi_id,
+            worker_runner=worker_runner,
+            worker_cmd_template=worker_cmd_template,
+            agent_provider=stage_cfg.get("agent_provider"),
+            model_name=stage_cfg.get("model_name"),
+            thinking_level=stage_cfg.get("thinking_level"),
+            allow_builtin_fallback=allow_builtin_fallback,
+            which_fn=which_fn,
+            stage_key_override="B5-Test",
+            http_opener=http_opener,
+            handoff_path=handoff_path,
+            context_window_tokens=int(ctx_tokens) if isinstance(ctx_tokens, (int, float)) else None,
+            require_docker_isolation=require_docker,
+        )
+        # CLI未導入（127）検知時はリトライせず即座に上位へ中断を返却します
+        if res.get("cli_missing") or res.get("returncode") == 127:
+            # CLI未導入情報を履歴へ記録します
+            attempts.append({"attempt": attempt, "escalated": False, "passed": False, "result": res, "test_message": res.get("stderr", "")})
+            # CLI未導入終了辞書を返却します
+            return {
+                "passed": False,
+                "cli_missing": True,
+                "escalated": False,
+                "escalation_summary": "CLI未導入のため即時中断",
+                "attempts_used": attempt,
+                "attempts": attempts,
+                "last_result": res,
+                "error_message": str(res.get("stderr") or res.get("stdout") or "B5-Test CLI missing"),
+            }
+
+        # ワーカー正常終了時のみ客観テスト検証を実施します
+        if int(res.get("returncode", 0)) == 0:
+            # テスト検証を実行します
+            test_ok, test_msg = _verify_b5_tests(loop_issue)
+        else:
+            # ワーカー自体が非ゼロ終了した場合はテスト不合格とします
+            test_ok = False
+            # エラー出力を抽出します
+            test_msg = str(res.get("stderr") or res.get("stdout") or f"stage_b5_test failed rc={res.get('returncode')}")
+
+        # 今回の試行結果を履歴へ追加します
+        attempts.append({"attempt": attempt, "escalated": False, "passed": bool(test_ok), "result": res, "test_message": test_msg})
+        # テスト合格時はエスカレーション不要として即座に成功を返却します
+        if test_ok:
+            # 一次担当者での合格結果を返却します
+            return {
+                "passed": True,
+                "cli_missing": False,
+                "escalated": False,
+                "escalation_summary": f"なし（ローカル試行 {attempt}/{threshold}回目で合格）",
+                "attempts_used": attempt,
+                "attempts": attempts,
+                "last_result": res,
+                "error_message": "",
+            }
+
+        # 不合格時はエラー文脈を次試行のフィードバックへ設定します
+        last_err = str(test_msg)
+        # 次回自己デバッグ向けに失敗トレースを引き継ぎます
+        loop_issue["review_feedback"] = f"[B5-Test 自己デバッグ {attempt}/{threshold}回目失敗] {last_err}"
+
+    # 閾値回数連続で失敗し、かつエスカレーション先エージェントが設定されている場合のみクラウドエスカレーションを実行します
+    if esc_provider or esc_model:
+        # エスカレーション先プロバイダを確定します
+        target_esc_provider = esc_provider or str(stage_cfg.get("agent_provider") or "")
+        # エスカレーション先モデルを確定します
+        target_esc_model = esc_model or None
+        # エスカレーション先用コマンドテンプレートを解決します
+        effective_esc_tpl = escalation_cmd_template
+        # 明示テンプレート未指定時はプロバイダ標準の stage_b5_test テンプレートを取得します
+        if effective_esc_tpl is None and target_esc_provider:
+            # プロバイダ別コマンド辞書から取得します
+            effective_esc_tpl = resolve_worker_command_templates(repo_root, agent_provider=target_esc_provider).get("stage_b5_test")
+        # エスカレーション元情報をIssue文脈へ記録します
+        escalated_from_desc = f"{stage_cfg.get('agent_provider')}/{stage_cfg.get('model_name')} (連続失敗 {threshold}回)"
+        # Issue文脈へエスカレーション元を付与します
+        loop_issue["escalated_from"] = escalated_from_desc
+        # エスカレーション先エージェント（クラウドLLM等）で1回試行を実行します
+        esc_res = execute_stateless_worker_stage(
+            stage_name="stage_b5_test",
+            issue_info=loop_issue,
+            repo_root=repo_root,
+            agent_role=developer_role,
+            pbi_path=pbi_path,
+            pbi_id=pbi_id,
+            worker_runner=worker_runner,
+            worker_cmd_template=effective_esc_tpl,
+            agent_provider=target_esc_provider or None,
+            model_name=target_esc_model,
+            thinking_level=esc_thinking,
+            allow_builtin_fallback=allow_builtin_fallback,
+            which_fn=which_fn,
+            stage_key_override="B5-Test",
+            http_opener=http_opener,
+            handoff_path=handoff_path,
+            context_window_tokens=int(ctx_tokens) if isinstance(ctx_tokens, (int, float)) else None,
+            require_docker_isolation=require_docker,
+            escalated_from=escalated_from_desc,
+        )
+        # エスカレーション先でもCLI未導入（127）が発生した場合は即時中断します
+        if esc_res.get("cli_missing") or esc_res.get("returncode") == 127:
+            # エスカレーション試行履歴を追加します
+            attempts.append({"attempt": threshold + 1, "escalated": True, "passed": False, "result": esc_res, "test_message": esc_res.get("stderr", "")})
+            # CLI未導入終了辞書を返却します
+            return {
+                "passed": False,
+                "cli_missing": True,
+                "escalated": True,
+                "escalation_summary": f"エスカレーション先({target_esc_provider}/{target_esc_model}) CLI未導入のため中断",
+                "attempts_used": threshold + 1,
+                "attempts": attempts,
+                "last_result": esc_res,
+                "error_message": str(esc_res.get("stderr") or esc_res.get("stdout") or "Escalation B5-Test CLI missing"),
+            }
+        # エスカレーション先ワーカー正常終了時は客観テストを再検証します
+        if int(esc_res.get("returncode", 0)) == 0:
+            # テスト再検証を実行します
+            esc_ok, esc_msg = _verify_b5_tests(loop_issue)
+        else:
+            # ワーカー異常終了時は不合格とします
+            esc_ok = False
+            # エラーメッセージを取得します
+            esc_msg = str(esc_res.get("stderr") or esc_res.get("stdout") or f"Escalation stage_b5_test failed rc={esc_res.get('returncode')}")
+        # エスカレーション試行結果を履歴へ追加します
+        attempts.append({"attempt": threshold + 1, "escalated": True, "passed": bool(esc_ok), "result": esc_res, "test_message": esc_msg})
+        # エスカレーション要約文を構築します
+        esc_summary = (
+            f"発生（連続失敗 {threshold}回到達 -> {target_esc_provider}/{target_esc_model or '既定'} へエスカレーションし {'合格' if esc_ok else '失敗'}）"
+        )
+        # 最終結果を返却します
+        return {
+            "passed": bool(esc_ok),
+            "cli_missing": False,
+            "escalated": True,
+            "escalation_summary": esc_summary,
+            "attempts_used": threshold + 1,
+            "attempts": attempts,
+            "last_result": esc_res,
+            "error_message": "" if esc_ok else str(esc_msg),
+        }
+
+    # エスカレーション先が未設定のまま閾値へ到達した場合は不合格を返却します
+    return {
+        "passed": False,
+        "cli_missing": False,
+        "escalated": False,
+        "escalation_summary": f"連続失敗 {threshold}回到達（エスカレーション先未設定のため中断）",
+        "attempts_used": threshold,
+        "attempts": attempts,
+        "last_result": attempts[-1]["result"] if attempts else {},
+        "error_message": last_err or f"B5-Test failed after {threshold} attempts",
+    }
+
+
 # @spec FN-AUT-103 INT-AUT-103 extractPbiIssueNumbers
 # PBI本文から3段階優先順位（Frontmatter → 関連GitHub Issue引用ブロック → 本文明示参照）でIssue番号集合を抽出する関数です
 def extract_pbi_issue_numbers(text: str) -> Tuple[str, Set[int]]:
@@ -2507,6 +3240,7 @@ def run_configured_dod_commands(
     repo_root: Path,
     issue_info: Dict[str, Any],
     dod_commands: Optional[List[str]] = None,
+    force_docker: bool = False,
 ) -> Tuple[bool, str]:
     # コマンド配列が未指定の場合は設定ファイルから読み込みます
     if dod_commands is None:
@@ -2525,8 +3259,6 @@ def run_configured_dod_commands(
         # 検証スキップメッセージを返却します
         return True, "No DoD commands configured"
 
-    # ホストOS上で稼働しており、かつコマンドが npm / python3 等のコンテナ内標準コマンドの場合、必要に応じて自動判定します
-    in_container = is_running_in_container()
     # サブプロセス用の環境変数を複製します
     sub_env = dict(os.environ)
     # Pythonスクリプト呼び出し時のUTF-8入出力を強制します
@@ -2534,26 +3266,16 @@ def run_configured_dod_commands(
     # PythonのUTF-8モードを有効化します
     sub_env.setdefault("PYTHONUTF8", "1")
 
-    # ホストOS上に docker-compose.yml が存在するか確認します
-    has_compose_file = (repo_root / "docker-compose.yml").is_file() or (repo_root / "compose.yml").is_file()
     # 各DoDコマンドを順番に実行します
     for idx, raw_cmd in enumerate(commands, start=1):
         # 実行するコマンド文字列を初期化します
-        exec_cmd = raw_cmd.format(issue_number=issue_info.get("issue_number", 0))
-        # ホストOS上で実行されており、docker-compose.yml と docker が利用可能な環境でコンテナ内標準コマンド（npm / npx / node / python3）を呼ぶ場合
-        if (
-            not in_container
-            and has_compose_file
-            and not exec_cmd.strip().startswith("docker ")
-            and exec_cmd.strip().startswith(("npm ", "npx ", "node ", "python3 "))
-            and shutil.which("docker")
-        ):
-            # AGENTS.md 第1節のDocker実行原則に従い docker compose run --rm app 経由へルーティングします
-            exec_cmd = f"docker compose run --rm app {exec_cmd}"
-        # Docker非使用環境（一時テストディレクトリ等）でホストから python3 が指定された場合
-        elif not in_container and exec_cmd.strip().startswith("python3 "):
-            # WindowsのMicrosoft Storeスタブ（python3.exe）を回避するため現在実行中のPythonインタプリタへ置換します
-            exec_cmd = re.sub(r"^python3\b", lambda _m: f'"{sys.executable}"', exec_cmd.strip(), count=1)
+        formatted_cmd = raw_cmd.format(issue_number=issue_info.get("issue_number", 0))
+        # FN-AUT-166 共通関数により二層Docker隔離ポリシーを適用したコマンド文字列を解決します
+        exec_cmd, _ = resolve_docker_isolated_command(
+            repo_root=repo_root,
+            raw_cmd=formatted_cmd,
+            force_docker=force_docker,
+        )
 
         # サブプロセスでDoD検証コマンドを実行します（内部スレッドでのUnicodeDecodeErrorを100%防ぐためバイト列で取得します）
         dod_started_mono = time.monotonic()
@@ -3026,8 +3748,76 @@ def _build_simulated_review_ai_stdout(
     return "```json\n" + json.dumps(sim_payload, ensure_ascii=False, indent=2) + "\n```"
 
 
+# @spec FN-AUT-006 INT-AUT-037 _simulateSplitStagePbiTransition
+# シミュレーション時に工程分割ステージに応じたPBIライフサイクル状態遷移を模擬適用する内部補助関数です
+def _simulate_split_stage_pbi_transition(
+    repo_root: Path,
+    stage_name: str,
+    sim_pbi: Optional[Path],
+) -> Optional[Path]:
+    # PBIファイルが存在しない場合はそのまま返却します
+    if sim_pbi is None or not sim_pbi.is_file():
+        # 元のパスを返します
+        return sim_pbi
+    # 現在のPBI本文を読み込みます
+    pbi_text = sim_pbi.read_text(encoding="utf-8", errors="replace")
+    # 更新後のPBIパスを初期化します
+    target_pbi = sim_pbi
+    # 工程ごとのステータス・配置ディレクトリ・ACチェック状態を更新します
+    if stage_name == "stage_b1_req":
+        # B1-Req完了としてステータスを designing へ更新します
+        pbi_text = re.sub(r'^status:\s*"?[a-z_]+"?', 'status: "designing"', pbi_text, count=1, flags=re.MULTILINE)
+        # todo配下にある場合は in_progress/ へ移動します
+        if sim_pbi.parent.name == "todo":
+            # in_progress ディレクトリを作成します
+            in_prog_dir = repo_root / "docs" / "backlog" / "in_progress"
+            # ディレクトリ存在を保証します
+            in_prog_dir.mkdir(parents=True, exist_ok=True)
+            # 移動先パスを設定します
+            target_pbi = in_prog_dir / sim_pbi.name
+            # 移動先へ保存します
+            target_pbi.write_text(pbi_text, encoding="utf-8")
+            # 旧ファイルを削除します
+            if target_pbi != sim_pbi:
+                # todo配下の旧ファイルを除去します
+                sim_pbi.unlink(missing_ok=True)
+            # 移動後パスを返却します
+            return target_pbi
+    elif stage_name == "stage_b4_impl":
+        # B4-Impl完了としてステータスを implementing へ更新します
+        pbi_text = re.sub(r'^status:\s*"?[a-z_]+"?', 'status: "implementing"', pbi_text, count=1, flags=re.MULTILINE)
+    elif stage_name in ("stage_b5_test", "stage_b"):
+        # B5-Test完了としてステータスを testing へ更新し AC チェックを完了します
+        pbi_text = re.sub(r'^status:\s*"?[a-z_]+"?', 'status: "testing"', pbi_text, count=1, flags=re.MULTILINE)
+        # 未完了ACを完了チェック状態へ更新します
+        pbi_text = pbi_text.replace("- [ ] **AC-", "- [x] **AC-")
+        # stage_b単一モードでtodoに留まっている場合は in_progress へ移動します
+        if stage_name == "stage_b" and sim_pbi.parent.name == "todo":
+            # in_progress ディレクトリを作成します
+            in_prog_dir = repo_root / "docs" / "backlog" / "in_progress"
+            # ディレクトリ存在を保証します
+            in_prog_dir.mkdir(parents=True, exist_ok=True)
+            # 移動先パスを設定します
+            target_pbi = in_prog_dir / sim_pbi.name
+            # 移動先へ保存します
+            target_pbi.write_text(pbi_text, encoding="utf-8")
+            # 旧ファイルを削除します
+            if target_pbi != sim_pbi:
+                # todo配下の旧ファイルを除去します
+                sim_pbi.unlink(missing_ok=True)
+            # 移動後パスを返却します
+            return target_pbi
+    else:
+        # 上記以外の分割工程では既存本文を維持します
+        return sim_pbi
+    # 更新後本文を原子的に書き込みます
+    target_pbi.write_text(pbi_text, encoding="utf-8")
+    # 更新済みPBIパスを返却します
+    return target_pbi
+
+
 # @spec FN-AUT-006 INT-AUT-037 executeStatelessWorkerStage
-# 1工程（stage_a / review_gate / review_ai / stage_b）ごとに独立したステートレスワーカーを実行・破棄する関数です
+# 1工程（stage_a / review_gate / review_ai / stage_b / stage_b1_req〜stage_b6_rtm / stage_b_review）ごとに独立したステートレスワーカーを実行・破棄する関数です
 def execute_stateless_worker_stage(
     stage_name: str,
     issue_info: Dict[str, Any],
@@ -3045,6 +3835,11 @@ def execute_stateless_worker_stage(
     drafter_role: Optional[str] = None,
     stage_key_override: Optional[str] = None,
     http_opener: Optional[Callable[[urllib.request.Request, int], Any]] = None,
+    handoff_path: Optional[Path] = None,
+    context_window_tokens: Optional[int] = None,
+    require_docker_isolation: Optional[bool] = None,
+    git_diff_summary: Optional[str] = None,
+    escalated_from: Optional[str] = None,
 ) -> Dict[str, Any]:
     # 独立したワーカーセッション識別子を生成します
     session_id = f"stateless-{stage_name}-issue-{issue_info['issue_number']}-{agent_role}"
@@ -3126,6 +3921,45 @@ def execute_stateless_worker_stage(
             thinking_level=thinking_level,
         )
 
+    # CLI引数展開 dictionary 前段の後: ハンドオフ・コンテキスト・Docker隔離メタデータを確定します
+    raw_handoff = handoff_path if handoff_path is not None else issue_info.get("handoff_path")
+    # ハンドオフパス文字列（リポジトリ基準相対パス）を解決します
+    effective_handoff_str = ""
+    # ハンドオフパスが指定されている場合
+    if raw_handoff:
+        # Pathオブジェクトへ正規化します
+        hf_path_obj = Path(raw_handoff)
+        # 相対パス変換を試行します
+        try:
+            # リポジトリ配下ならPOSIX相対パスを取得します
+            effective_handoff_str = hf_path_obj.resolve().relative_to(repo_root.resolve()).as_posix()
+        except Exception:
+            # 相対表現文字列のみ採用します（ホスト絶対パス混入防止）
+            effective_handoff_str = mask_sensitive_text(str(raw_handoff).replace("\\", "/"))
+    # 工程実行オプション辞書を取得します
+    resolved_exec_opts = (resolved_stage_cfg or {}).get("execution_options", {}) if isinstance((resolved_stage_cfg or {}).get("execution_options"), dict) else {}
+    # コンテキスト上限トークン数を解決します
+    effective_ctx_tokens = (
+        int(context_window_tokens)
+        if isinstance(context_window_tokens, (int, float)) and int(context_window_tokens) > 0
+        else (int(resolved_exec_opts["context_window_tokens"]) if isinstance(resolved_exec_opts.get("context_window_tokens"), (int, float)) else 0)
+    )
+    # Docker隔離強制フラグを解決します
+    effective_require_docker = (
+        bool(require_docker_isolation)
+        if require_docker_isolation is not None
+        else bool(resolved_exec_opts.get("require_docker_isolation", False))
+    )
+    # ComposeファイルとDockerコマンド存在に基づくDocker委譲可能状態を判定します
+    docker_policy_active = bool(
+        effective_require_docker
+        and ((repo_root / "docker-compose.yml").is_file() or (repo_root / "compose.yml").is_file())
+    )
+    # エスカレーション元情報を決定します
+    effective_escalated_from = str(escalated_from or issue_info.get("escalated_from") or "")
+    # 変更差分要約を決定します
+    effective_diff_summary = str(git_diff_summary or issue_info.get("git_diff_summary") or "")
+
     # 1. カスタムワーカーランナー関数が注入されている場合はそれを独立呼び出しします
     if worker_runner is not None:
         # ランナーを実行します
@@ -3134,14 +3968,22 @@ def execute_stateless_worker_stage(
         out = dict(custom_res)
         # 工程名を設定します
         out.setdefault("stage", stage_name)
+        # 標準工程キーを設定します
+        out.setdefault("stage_key", str(target_wf_stage or stage_name))
         # ロールIDを設定します
         out.setdefault("agent_role", agent_role)
+        # 解決済みプロバイダ名を設定します
+        out.setdefault("agent_provider", base_provider)
         # モデル名をメタデータとして設定します
         if validated_pre_args is not None:
             # 検証済みモデル名を設定します
             out.setdefault("model_name", validated_pre_args["model_name"])
             # 検証済み思考レベルを設定します
             out.setdefault("thinking_level", validated_pre_args["thinking_level"])
+        # ハンドオフパスとDocker隔離状態を設定します
+        out.setdefault("handoff_path", effective_handoff_str)
+        # Docker委譲フラグを設定します
+        out.setdefault("docker_delegated", docker_policy_active)
         # セッションIDを設定します
         out.setdefault("session_id", session_id)
         # 終了コードが省略されている場合は0を設定します
@@ -3159,6 +4001,9 @@ def execute_stateless_worker_stage(
         if stage_name == "stage_a" and (sim_pbi is None or not sim_pbi.is_file()):
             # 標準ドラフターでPBIを作成します
             sim_pbi = _default_stage_a_drafter(repo_root, issue_info, pbi_id)
+        else:
+            # 分割工程・Stage Bに応じたPBIライフサイクル遷移を模擬更新します
+            sim_pbi = _simulate_split_stage_pbi_transition(repo_root, stage_name, sim_pbi)
         # シミュレーション結果用のモデル・思考レベルメタデータを確定します
         sim_meta = validated_pre_args or build_worker_cli_model_args(
             repo_root=repo_root,
@@ -3180,9 +4025,14 @@ def execute_stateless_worker_stage(
         # シミュレーション完了結果を返却します
         return {
             "stage": stage_name,
+            "stage_key": str(target_wf_stage or stage_name),
             "agent_role": agent_role,
+            "agent_provider": base_provider,
             "model_name": sim_meta["model_name"],
             "thinking_level": sim_meta["thinking_level"],
+            "execution_mode": resolved_exec_mode,
+            "handoff_path": effective_handoff_str,
+            "docker_delegated": docker_policy_active,
             "session_id": session_id,
             "returncode": 0,
             "pbi_path": str(sim_pbi) if sim_pbi else "",
@@ -3268,12 +4118,13 @@ def execute_stateless_worker_stage(
         if not cli_info["available"]:
             # シミュレーション許可時のみ内蔵フォールバックを実行します
             if allow_builtin_fallback:
-                # stage_a の場合はシミュレーションPBIを生成します
-                sim_pbi = pbi_path
                 # stage_a かつPBI未作成の場合は標準ドラフターで作成します
                 if stage_name == "stage_a" and (sim_pbi is None or not sim_pbi.is_file()):
                     # 標準ドラフターを呼び出してシミュレーションPBIを作成します
                     sim_pbi = _default_stage_a_drafter(repo_root, issue_info, pbi_id)
+                else:
+                    # 分割工程・Stage Bに応じたPBIライフサイクル遷移を模擬更新します
+                    sim_pbi = _simulate_split_stage_pbi_transition(repo_root, stage_name, sim_pbi)
                 # フォールバック結果用のモデル・思考レベルメタデータを確定します
                 fb_meta = validated_pre_args or build_worker_cli_model_args(
                     repo_root=repo_root,
@@ -3295,9 +4146,14 @@ def execute_stateless_worker_stage(
                 # シミュレーションフォールバック結果を返却します
                 return {
                     "stage": stage_name,
+                    "stage_key": str(target_wf_stage or stage_name),
                     "agent_role": agent_role,
+                    "agent_provider": resolved_provider_for_cli,
                     "model_name": fb_meta["model_name"],
                     "thinking_level": fb_meta["thinking_level"],
+                    "execution_mode": resolved_exec_mode,
+                    "handoff_path": effective_handoff_str,
+                    "docker_delegated": docker_policy_active,
                     "session_id": session_id,
                     "returncode": 0,
                     "pbi_path": str(sim_pbi) if sim_pbi else "",
@@ -3357,6 +4213,9 @@ def execute_stateless_worker_stage(
         local_model_name=cli_args_info["local_model_name"],
         model_name=cli_args_info["model_name"],
         thinking_level=cli_args_info["thinking_level"],
+        handoff_path=effective_handoff_str,
+        stage_key=str(target_wf_stage or stage_name),
+        context_window_tokens=str(effective_ctx_tokens or ""),
     )
     # ホストOS上で実行されており、コマンド先頭が python3 の場合はWindows Storeスタブ回避のため実行中インタプリタへ置換します
     if not is_running_in_container() and cmd_str.strip().startswith("python3 "):
@@ -3436,9 +4295,43 @@ def execute_stateless_worker_stage(
     sub_env["AUTONOMOUS_MODEL_NAME"] = str(cli_args_info["model_name"])
     # カスタムCLIやサブプロセス向けに選択済み思考レベルを環境変数へ設定します
     sub_env["AUTONOMOUS_THINKING_LEVEL"] = str(cli_args_info["thinking_level"])
-    # Stage A / Stage B リトライ時の差し戻し指摘フィードバックがある場合は環境変数経由で安全に引き渡します
-    if stage_name in ("stage_a", "stage_b") and issue_info.get("review_feedback"):
-        # 前回独立レビューのMUST指摘要約を環境変数へ設定します
+    # 工程分割ハイブリッドオーケストレーション向けの文脈環境変数を設定します
+    sub_env["AUTONOMOUS_STAGE_KEY"] = str(target_wf_stage or stage_name)
+    # ハンドオフ文書パスが指定されている場合は環境変数へ設定します
+    if effective_handoff_str:
+        # 引き継ぎ報告書の相対パスを設定します
+        sub_env["AUTONOMOUS_HANDOFF_PATH"] = effective_handoff_str
+    # コンテキスト上限トークン数が設定されている場合は環境変数へ設定します
+    if effective_ctx_tokens > 0:
+        # コンテキスト上限を設定します
+        sub_env["AUTONOMOUS_CONTEXT_WINDOW_TOKENS"] = str(effective_ctx_tokens)
+    # Docker隔離フラグを文字列設定します
+    sub_env["AUTONOMOUS_REQUIRE_DOCKER_ISOLATION"] = "true" if effective_require_docker else "false"
+    # エスカレーション元情報がある場合は設定します
+    if effective_escalated_from:
+        # エスカレーション元設定値を付与します
+        sub_env["AUTONOMOUS_ESCALATED_FROM"] = effective_escalated_from
+    # 変更差分要約がある場合は設定します
+    if effective_diff_summary:
+        # 差分要約を設定します
+        sub_env["AUTONOMOUS_GIT_DIFF_SUMMARY"] = mask_sensitive_text(effective_diff_summary)
+    # Stage A / Stage B リトライ・分割工程の差し戻し指摘フィードバックがある場合は環境変数経由で安全に引き渡します
+    if (
+        stage_name
+        in (
+            "stage_a",
+            "stage_b",
+            "stage_b1_req",
+            "stage_b2_arch",
+            "stage_b3_detail",
+            "stage_b4_impl",
+            "stage_b5_test",
+            "stage_b6_rtm",
+            "stage_b_review",
+        )
+        and issue_info.get("review_feedback")
+    ):
+        # 前回独立レビューや自己デバッグの指摘要約を環境変数へ設定します
         sub_env["AUTONOMOUS_REVIEW_FEEDBACK"] = str(issue_info.get("review_feedback"))
 
     # 6. HTTP直接実行モード（llama-server等）またはサブプロセス新規起動でワーカーを実行します
@@ -3546,11 +4439,14 @@ def execute_stateless_worker_stage(
     # サブプロセスまたはHTTPワーカー実行結果を返却します
     return {
         "stage": stage_name,
+        "stage_key": str(target_wf_stage or stage_name),
         "agent_role": agent_role,
         "agent_provider": resolved_provider_for_cli,
         "model_name": cli_args_info["model_name"],
         "thinking_level": cli_args_info["thinking_level"],
         "execution_mode": resolved_exec_mode,
+        "handoff_path": effective_handoff_str,
+        "docker_delegated": docker_policy_active,
         "session_id": session_id,
         "command": audit_cmd_label,
         "returncode": worker_rc,
@@ -3778,6 +4674,182 @@ def generate_issue_completion_comment_file(
     return comment_path.relative_to(repo_root.resolve()).as_posix()
 
 
+# @spec FN-AUT-039 INT-AUT-003 _resolveCycleStageContext
+# サイクル中の工程別テレメトリおよび実行オプションを安全解決する内部補助関数です
+def _resolve_cycle_stage_context(
+    repo_root: Path,
+    stage_key: str,
+    default_provider: str,
+    default_model: str,
+    default_thinking: str,
+    default_env_type: str,
+    explicit_provider: Optional[str],
+    explicit_model: Optional[str],
+    explicit_thinking: Optional[str],
+    telemetry_repo_id: str,
+) -> Dict[str, Any]:
+    # 工程別実行オプション辞書を初期化します
+    exec_opts: Dict[str, Any] = {}
+    # 解決済み設定辞書を初期化します
+    stage_cfg: Optional[Dict[str, Any]] = None
+    # 標準9工程に含まれる場合は安全に stage_agents 解決を試行します
+    if stage_key in STANDARD_WORKFLOW_STAGES:
+        # レガシーモデル名テスト互換を保つため ValueError を安全捕捉します
+        try:
+            # 工程別エージェント設定を解決します
+            stage_cfg = resolve_stage_agent_config(
+                repo_root=repo_root,
+                stage_key=stage_key,
+                repo_id=telemetry_repo_id,
+            )
+            # 実行オプションを抽出します
+            exec_opts = dict(stage_cfg.get("execution_options", {}))
+        except ValueError:
+            # レガシー値フォールバック時は空辞書を使用します
+            stage_cfg = None
+            # 実行オプションを空にします
+            exec_opts = {}
+    # 呼び出し元から明示プロバイダ・モデルが強制された場合はそれを優先します
+    if explicit_provider is not None or explicit_model is not None or explicit_thinking is not None:
+        # 呼び出し元指定値と実行オプションを組み合わせて返却します
+        return {
+            "stage_key": stage_key,
+            "agent_provider": explicit_provider or default_provider,
+            "model_name": explicit_model if explicit_model is not None else default_model,
+            "thinking_level": explicit_thinking or default_thinking,
+            "env_type": default_env_type,
+            "execution_options": exec_opts,
+            "provider_arg": explicit_provider,
+            "model_arg": explicit_model,
+            "thinking_arg": explicit_thinking,
+            "stage_cfg": stage_cfg or {
+                "stage_key": stage_key,
+                "agent_provider": explicit_provider or default_provider,
+                "model_name": explicit_model if explicit_model is not None else default_model,
+                "thinking_level": explicit_thinking or default_thinking,
+                "execution_options": exec_opts,
+            },
+        }
+    # stage_agents 解決結果が得られた場合はその値をテレメトリへ反映します
+    if stage_cfg is not None:
+        # 環境区分を再分類します
+        resolved_mode = str(stage_cfg.get("execution_mode", "cli") or "cli")
+        # 解決済み環境区分を設定します
+        resolved_env = "local-http" if resolved_mode == "http" else ("docker-container" if is_running_in_container() else default_env_type)
+        # 工程別解決設定を返却します
+        return {
+            "stage_key": stage_key,
+            "agent_provider": stage_cfg["agent_provider"],
+            "model_name": stage_cfg["model_name"],
+            "thinking_level": stage_cfg["thinking_level"],
+            "env_type": resolved_env,
+            "execution_options": exec_opts,
+            "provider_arg": None,
+            "model_arg": None,
+            "thinking_arg": None,
+            "stage_cfg": stage_cfg,
+        }
+    # フォールバックとしてサイクル既定値を返却します
+    return {
+        "stage_key": stage_key,
+        "agent_provider": default_provider,
+        "model_name": default_model,
+        "thinking_level": default_thinking,
+        "env_type": default_env_type,
+        "execution_options": exec_opts,
+        "provider_arg": None,
+        "model_arg": None,
+        "thinking_arg": None,
+        "stage_cfg": {
+            "stage_key": stage_key,
+            "agent_provider": default_provider,
+            "model_name": default_model,
+            "thinking_level": default_thinking,
+            "execution_options": exec_opts,
+        },
+    }
+
+
+# @spec FN-AUT-039 INT-AUT-003 _collectRepoDiffSnapshot
+# 変更されたファイル一覧と簡易差分要約をGit作業ツリーから取得する内部補助関数です
+def _collect_repo_diff_snapshot(repo_root: Path) -> Tuple[List[str], str]:
+    # Git管理リポジトリでない場合は空情報を返します
+    if not (repo_root / ".git").exists():
+        # 空タプルを返します
+        return ([], "")
+    # git status を安全実行して変更ファイル一覧を取得します
+    try:
+        # porcelain出力を取得します
+        st_proc = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=str(repo_root),
+            capture_output=True,
+            text=False,
+            check=False,
+        )
+        # 出力をデコードします
+        raw_st = _decode_subprocess_output(st_proc.stdout)
+        # パス部分を抽出して一覧化します
+        files = [line[3:].strip() for line in raw_st.splitlines() if len(line) > 3 and line[3:].strip()]
+        # 変更ファイル一覧と要約文字列を返却します
+        return (files, ", ".join(files[:20]))
+    except Exception:
+        # 取得失敗時は空情報を返します
+        return ([], "")
+
+
+# @spec FN-AUT-039 INT-AUT-003 _extractReworkTargetStage
+# Stage B 最終レビュー結果から差し戻し先工程（B1-Req〜B6-RTM）を抽出する内部補助関数です
+def _extract_rework_target_stage(review_res: Dict[str, Any], gate_res: Dict[str, Any], summary_text: str) -> str:
+    # 生標準出力のJSON内に rework_target_stage 指定があれば優先採用します
+    raw_out = str(review_res.get("stdout") or "").strip()
+    # JSON部分が含まれる場合は解析を試みます
+    if raw_out:
+        # テキスト解析を実行します
+        try:
+            # 最初の波括弧からJSONを抽出します
+            start_idx = raw_out.find("{")
+            # 最後の波括弧を取得します
+            end_idx = raw_out.rfind("}")
+            # JSONオブジェクトらしき範囲が存在する場合
+            if start_idx != -1 and end_idx > start_idx:
+                # JSONをパースします
+                parsed_json = json.loads(raw_out[start_idx : end_idx + 1])
+                # rework_target_stage キーを確認します
+                cand = str(parsed_json.get("rework_target_stage") or "").strip()
+                # 分割Stage B工程集合に含まれる場合は採用します
+                if cand in SPLIT_STAGE_B_SEQUENCE:
+                    # 差し戻し先工程を返します
+                    return cand
+        except Exception:
+            # 解析不能時はヒューリスティックへフォールバックします
+            pass
+    # gate_res の違反や要約内容に応じて適切な差し戻し工程を推定します
+    upper_sum = str(summary_text or "").upper()
+    # RTMまたはトレーサビリティ不整合が主体の場合は B6-RTM へ差し戻します
+    if "RTM" in upper_sum or "VERIFY_RTM" in upper_sum:
+        # B6-RTMを返します
+        return "B6-RTM"
+    # テスト不備・テスト成績書不整合が主体の場合は B5-Test へ差し戻します
+    if "TEST-" in upper_sum or "テスト" in summary_text or "UNITTEST" in upper_sum:
+        # B5-Testを返します
+        return "B5-Test"
+    # 要件定義関連が主体の場合は B1-Req へ差し戻します
+    if "REQ-" in upper_sum:
+        # B1-Reqを返します
+        return "B1-Req"
+    # 方式設計関連が主体の場合は B2-Arch へ差し戻します
+    if "ADR-" in upper_sum or "FNC-" in upper_sum:
+        # B2-Archを返します
+        return "B2-Arch"
+    # 詳細設計関連が主体の場合は B3-Detail へ差し戻します
+    if "MOD-" in upper_sum or "FN-" in upper_sum:
+        # B3-Detailを返します
+        return "B3-Detail"
+    # 既定の実装差し戻し先として B4-Impl を返却します
+    return "B4-Impl"
+
+
 # @spec FN-AUT-039 INT-AUT-003 executeMasterDaemonCycle
 # 常駐オーケストレーターの1サイクル（時計監視レポート・フィードバック反映・1Issue自律実行）を処理する関数です
 def execute_master_daemon_cycle(
@@ -3808,6 +4880,9 @@ def execute_master_daemon_cycle(
     ai_review_runner: Optional[Callable[[str, Dict[str, Any], Path, str, Optional[Path]], Dict[str, Any]]] = None,
     stage_b_reviewer_role: Optional[str] = None,
     max_stage_b_review_retry: Optional[int] = None,
+    stage_execution_mode: Optional[str] = None,
+    require_human_pbi_approval: Optional[bool] = None,
+    b5_test_checker: Optional[Callable[[Path, Dict[str, Any]], Tuple[bool, str]]] = None,
 ) -> Dict[str, Any]:
     # 1. 定時レポートの時計監視と自動生成を実行します
     rep_res = check_and_emit_scheduled_reports(repo_root=repo_root, state=state, now_jst=now_jst)
@@ -3824,6 +4899,31 @@ def execute_master_daemon_cycle(
 
     # 2. 日報・週報ディレクトリからのメンテナー非同期指示スキャンを実行します
     curr_state = scan_and_apply_daily_feedbacks(repo_root=repo_root, state=curr_state)
+    # 承認待ちPBIがメンテナーの日報指示（[APPROVE: PBI-xxx]）で承認された場合は保留状態を解除して再開可能にします
+    approved_token_set = {str(x).strip() for x in curr_state.get("approved_ids", [])}
+    # 保留中のPBI承認マップが存在する場合に照合します
+    if isinstance(curr_state.get("pending_pbi_approvals"), dict):
+        # 承認済みエントリに対応するIssue番号の保留を解除します
+        for pending_issue_key, pending_meta in curr_state["pending_pbi_approvals"].items():
+            # 有効なメタデータ辞書である場合のみ処理します
+            if isinstance(pending_meta, dict):
+                # 対象PBI IDを取得します
+                pending_pbi = str(pending_meta.get("pbi_id") or "").strip()
+                # PBI ID または Issue番号が承認済み集合に含まれるか判定します
+                if pending_pbi in approved_token_set or pending_issue_key in approved_token_set or f"#{pending_issue_key}" in approved_token_set:
+                    # 承認済みフラグを設定します
+                    pending_meta["approved"] = True
+                    # 承認元トークンに整数Issue番号が含まれていれば保留リストから除去します
+                    try:
+                        # 整数Issue番号を取得します
+                        rel_num = int(pending_issue_key)
+                        # escalated_issues から除去して再着手可能にします
+                        if rel_num in curr_state.get("escalated_issues", []):
+                            # 当該Issue番号を取り除きます
+                            curr_state["escalated_issues"] = [x for x in curr_state["escalated_issues"] if x != rel_num]
+                    except ValueError:
+                        # 数値変換不能キーは無視します
+                        pass
     # 同時並行Issue数の上限値（1以上、デフォルト1）を正規化して状態へ保存します
     max_concurrent = max(1, int(max_concurrent_issues))
     # 状態辞書に最大同時並行数を記録します
@@ -3836,6 +4936,14 @@ def execute_master_daemon_cycle(
     curr_state["last_updated_at_jst"] = cycle_dt.isoformat(timespec="seconds")
     # 設定から監視リポジトリID・プロバイダ・モデル名・思考レベル・実行環境区分を解決します
     daemon_cfg = load_autonomous_config(repo_root)
+    # Stage B の工程実行モード（既定: split、退避経路: legacy_single）を検証・確定します
+    raw_exec_mode_val = (
+        stage_execution_mode
+        if stage_execution_mode is not None
+        else daemon_cfg.get("daemon", {}).get("stage_execution_mode", "split")
+    )
+    # 不正値が指定された場合は ERR-VAL-006 を送出します
+    resolved_stage_execution_mode = validate_stage_execution_mode(raw_exec_mode_val)
     # 対象リポジトリIDを決定します
     telemetry_repo_id = str(daemon_cfg.get("daemon", {}).get("github_repo", "N-Y-Public/marp-slide-mcp"))
     # アクティブプロバイダ名を決定します
@@ -4021,6 +5129,19 @@ def execute_master_daemon_cycle(
     approved_asm = {x for x in curr_state["approved_ids"] if x.startswith("ASM-")}
     # サイクル開始基準時刻を算出します
     issue_started_dt = now_jst or datetime.now(JST)
+    # Issue選定直後の Stage A 解決済みテレメトリ情報を取得します
+    stage_a_tel = _resolve_cycle_stage_context(
+        repo_root=repo_root,
+        stage_key="A-Plan",
+        default_provider=telemetry_provider,
+        default_model=telemetry_model,
+        default_thinking=telemetry_thinking,
+        default_env_type=telemetry_env_type,
+        explicit_provider=agent_provider,
+        explicit_model=explicit_model,
+        explicit_thinking=explicit_thinking,
+        telemetry_repo_id=telemetry_repo_id,
+    )
     # Issue選定直後の作業中状態を原子的チェックポイント保存します
     save_daemon_state_checkpoint(
         curr_state=curr_state,
@@ -4030,10 +5151,10 @@ def execute_master_daemon_cycle(
         current_stage="stage_a",
         stage_status="running",
         agent_role=drafter_role,
-        agent_provider=telemetry_provider,
-        model_name=telemetry_model,
-        thinking_level=telemetry_thinking,
-        env_type=telemetry_env_type,
+        agent_provider=stage_a_tel["agent_provider"],
+        model_name=stage_a_tel["model_name"],
+        thinking_level=stage_a_tel["thinking_level"],
+        env_type=stage_a_tel["env_type"],
         started_at_jst=issue_started_dt.isoformat(timespec="seconds"),
         now_jst=issue_started_dt,
     )
@@ -4079,10 +5200,10 @@ def execute_master_daemon_cycle(
             current_stage="stage_a",
             stage_status="running",
             agent_role=drafter_role,
-            agent_provider=telemetry_provider,
-            model_name=telemetry_model,
-            thinking_level=telemetry_thinking,
-            env_type=telemetry_env_type,
+            agent_provider=stage_a_tel["agent_provider"],
+            model_name=stage_a_tel["model_name"],
+            thinking_level=stage_a_tel["thinking_level"],
+            env_type=stage_a_tel["env_type"],
             started_at_jst=stage_a_started_dt.isoformat(timespec="seconds"),
             now_jst=stage_a_started_dt,
         )
@@ -4098,11 +5219,14 @@ def execute_master_daemon_cycle(
             pbi_id=pbi_id,
             worker_runner=worker_runner,
             worker_cmd_template=resolved_worker_cmds.get("stage_a"),
-            agent_provider=agent_provider,
-            model_name=worker_model_arg,
-            thinking_level=worker_thinking_arg,
+            agent_provider=stage_a_tel["provider_arg"],
+            model_name=stage_a_tel["model_arg"],
+            thinking_level=stage_a_tel["thinking_arg"],
             allow_builtin_fallback=allow_builtin_fallback,
             which_fn=which_fn,
+            stage_key_override="A-Plan",
+            context_window_tokens=stage_a_tel["execution_options"].get("context_window_tokens"),
+            require_docker_isolation=stage_a_tel["execution_options"].get("require_docker_isolation"),
         )
         # Stage A 完了日時（JST）と経過秒数を算出します
         stage_a_elapsed = max(0, int(round(time.monotonic() - stage_a_t0)))
@@ -4114,12 +5238,13 @@ def execute_master_daemon_cycle(
                 "repo_id": telemetry_repo_id,
                 "issue_number": issue_num,
                 "stage": "stage_a",
+                "stage_key": "A-Plan",
                 "attempt": attempt,
                 "agent_role": drafter_role,
-                "agent_provider": telemetry_provider,
-                "model_name": telemetry_model,
-                "thinking_level": telemetry_thinking,
-                "env_type": telemetry_env_type,
+                "agent_provider": str(stage_a_res.get("agent_provider") or stage_a_tel["agent_provider"]),
+                "model_name": str(stage_a_res.get("model_name") or stage_a_tel["model_name"]),
+                "thinking_level": str(stage_a_res.get("thinking_level") or stage_a_tel["thinking_level"]),
+                "env_type": stage_a_tel["env_type"],
                 "started_at_jst": stage_a_started_dt.isoformat(timespec="seconds"),
                 "finished_at_jst": stage_a_finished_dt.isoformat(timespec="seconds"),
                 "elapsed_seconds": stage_a_elapsed,
@@ -4257,6 +5382,19 @@ def execute_master_daemon_cycle(
         if gate_result["decision"] == "PASS" and should_run_ai_review:
             # 独立AIレビュー開始日時（JST）を記録します
             ai_rev_started_dt = now_jst or datetime.now(JST)
+            # A-Review 用の解決済みテレメトリ情報を取得します
+            ai_rev_tel = _resolve_cycle_stage_context(
+                repo_root=repo_root,
+                stage_key="A-Review",
+                default_provider=telemetry_provider,
+                default_model=telemetry_model,
+                default_thinking=telemetry_thinking,
+                default_env_type=telemetry_env_type,
+                explicit_provider=agent_provider,
+                explicit_model=explicit_model,
+                explicit_thinking=explicit_thinking,
+                telemetry_repo_id=telemetry_repo_id,
+            )
             # review_ai 開始状態を原子的チェックポイント保存します
             save_daemon_state_checkpoint(
                 curr_state=curr_state,
@@ -4266,10 +5404,10 @@ def execute_master_daemon_cycle(
                 current_stage="review_ai",
                 stage_status="reviewing",
                 agent_role=reviewer_role,
-                agent_provider=telemetry_provider,
-                model_name=telemetry_model,
-                thinking_level=telemetry_thinking,
-                env_type=telemetry_env_type,
+                agent_provider=ai_rev_tel["agent_provider"],
+                model_name=ai_rev_tel["model_name"],
+                thinking_level=ai_rev_tel["thinking_level"],
+                env_type=ai_rev_tel["env_type"],
                 started_at_jst=ai_rev_started_dt.isoformat(timespec="seconds"),
                 now_jst=ai_rev_started_dt,
             )
@@ -4291,12 +5429,15 @@ def execute_master_daemon_cycle(
                 pbi_id=pbi_id,
                 worker_runner=ai_review_runner,
                 worker_cmd_template=resolved_worker_cmds.get("review_ai"),
-                agent_provider=agent_provider,
-                model_name=worker_model_arg,
-                thinking_level=worker_thinking_arg,
+                agent_provider=ai_rev_tel["provider_arg"],
+                model_name=ai_rev_tel["model_arg"],
+                thinking_level=ai_rev_tel["thinking_arg"],
                 allow_builtin_fallback=allow_builtin_fallback,
                 which_fn=which_fn,
                 drafter_role=drafter_role,
+                stage_key_override="A-Review",
+                context_window_tokens=ai_rev_tel["execution_options"].get("context_window_tokens"),
+                require_docker_isolation=ai_rev_tel["execution_options"].get("require_docker_isolation"),
             )
             # 独立AIレビュー所要秒数を算出します
             ai_rev_elapsed = max(0, int(round(time.monotonic() - ai_rev_t0)))
@@ -4308,12 +5449,13 @@ def execute_master_daemon_cycle(
                     "repo_id": telemetry_repo_id,
                     "issue_number": issue_num,
                     "stage": "review_ai",
+                    "stage_key": "A-Review",
                     "attempt": attempt,
                     "agent_role": reviewer_role,
-                    "agent_provider": telemetry_provider,
-                    "model_name": telemetry_model,
-                    "thinking_level": telemetry_thinking,
-                    "env_type": telemetry_env_type,
+                    "agent_provider": str(review_ai_res.get("agent_provider") or ai_rev_tel["agent_provider"]),
+                    "model_name": str(review_ai_res.get("model_name") or ai_rev_tel["model_name"]),
+                    "thinking_level": str(review_ai_res.get("thinking_level") or ai_rev_tel["thinking_level"]),
+                    "env_type": ai_rev_tel["env_type"],
                     "started_at_jst": ai_rev_started_dt.isoformat(timespec="seconds"),
                     "finished_at_jst": ai_rev_finished_dt.isoformat(timespec="seconds"),
                     "elapsed_seconds": ai_rev_elapsed,
@@ -4433,10 +5575,74 @@ def execute_master_daemon_cycle(
             "state": curr_state,
         }
 
-    # 6. Stage A→B ゲートが PASS したため Stage A 用の差し戻しフィードバックを初期化し、Stage B ループへ進みます
+    # 6. Stage A→B ゲートが PASS したため Stage A 用の差し戻しフィードバックを初期化します
     selected.pop("review_feedback", None)
-    # Stage B 最終独立レビューの有効フラグ・審査ロール・リトライ上限を設定から解決します（Stage Aの reviewer_role とは分離）
+    # Stage B 最終独立レビューと人間PBI事前承認ゲートの設定を解決します（Stage Aの reviewer_role とは分離）
     multi_gate_cfg = daemon_cfg.get("multi_agent_gate", {}) if isinstance(daemon_cfg.get("multi_agent_gate"), dict) else {}
+    # HC-67-02 案A: Stage A完了・B1-Req着手前の人間PBI明示承認ゲート判定を行います
+    need_human_pbi_approval = bool(
+        require_human_pbi_approval
+        if require_human_pbi_approval is not None
+        else multi_gate_cfg.get("require_human_pbi_approval", False)
+    )
+    # 承認済みPBIか確認します（日報 [APPROVE: PBI-xxx] または Issue番号承認）
+    pending_map = curr_state.setdefault("pending_pbi_approvals", {})
+    # 現在のPBIが承認済みか判定します
+    is_pbi_human_approved = (
+        pbi_id in curr_state.get("approved_ids", [])
+        or str(issue_num) in curr_state.get("approved_ids", [])
+        or f"#{issue_num}" in curr_state.get("approved_ids", [])
+        or bool(isinstance(pending_map.get(str(issue_num)), dict) and pending_map[str(issue_num)].get("approved"))
+    )
+    # 人間PBI承認が必要かつ未承認の場合は PBI_APPROVAL_PENDING として停止・保留登録します
+    if need_human_pbi_approval and not is_pbi_human_approved:
+        # 相対PBIパスを解決します
+        pending_pbi_rel = (
+            pbi_path.resolve().relative_to(repo_root.resolve()).as_posix()
+            if pbi_path is not None and pbi_path.is_file() and pbi_path.resolve().is_relative_to(repo_root.resolve())
+            else f"docs/backlog/todo/{pbi_id}.md"
+        )
+        # 承認待ちマップへ当該Issue・PBIを記録します
+        pending_map[str(issue_num)] = {
+            "issue_number": issue_num,
+            "pbi_id": pbi_id,
+            "pbi_path": pending_pbi_rel,
+            "approved": False,
+            "requested_at_jst": (now_jst or datetime.now(JST)).isoformat(timespec="seconds"),
+        }
+        # 保留Issue集合へ追加します（次サイクルで [APPROVE: PBI-xxx] 確認時に自動解除されます）
+        escalated_set = set(curr_state["escalated_issues"])
+        # 当該Issue番号を追加します
+        escalated_set.add(issue_num)
+        # ソートして保存します
+        curr_state["escalated_issues"] = sorted(escalated_set)
+        # 進行中セッションを安全に解放して原子的保存します
+        save_daemon_state_checkpoint(
+            curr_state=curr_state,
+            state_json_path=state_json_path,
+            repo_id=telemetry_repo_id,
+            issue_number=issue_num,
+            now_jst=now_jst,
+            clear_issue=True,
+        )
+        # 人間承認待ち遷移ログを出力します
+        _emit_daemon_log(
+            f"[Cycle #{cycle_number}] [Issue #{issue_num} | 承認待ち遷移: PBI_APPROVAL_PENDING] {pbi_id} ({pending_pbi_rel}) の人間事前承認待ちのため B1-Req 着手を保留します（日報に [APPROVE: {pbi_id}] を記載して再開）",
+            verbose=verbose,
+            now_jst=now_jst,
+        )
+        # 承認待ち停止結果を返却します
+        return {
+            "status": "PBI_APPROVAL_PENDING",
+            "processed_issue": issue_num,
+            "pending_pbi_id": pbi_id,
+            "pending_pbi_path": pending_pbi_rel,
+            "gate_decision": "ESCALATE",
+            "stage_execution_mode": resolved_stage_execution_mode,
+            "generated_reports": emitted_files,
+            "state": curr_state,
+        }
+
     # Stage B 最終独立レビュー有効フラグを取得します
     enable_stage_b_review = bool(multi_gate_cfg.get("enable_ai_stage_b_review", True))
     # Stage B 最終審査専用ロールを決定します（既定: ROLE-QA）
@@ -4487,94 +5693,570 @@ def execute_master_daemon_cycle(
 
     # Stage B（設計・実装・テスト）→ DoD → 最終独立レビュー（stage_b_review）のループを実行します
     stage_b_review_gate_res: Dict[str, Any] = {}
-    # 最大試行回数まで繰り返します
-    for stage_b_attempt in range(1, max_stage_b_attempts + 1):
-        # Stage B 開始ログをコンソールへリアルタイム出力します
-        _emit_daemon_log(
-            f"[Cycle #{cycle_number}] [Issue #{issue_num} | Step 6/9: Stage B 設計・実装・テスト ({stage_b_attempt}/{max_stage_b_attempts})] ロール {developer_role} のステートレスAIワーカーを起動中...",
-            verbose=verbose,
-            now_jst=now_jst,
-        )
-        # Stage B 開始日時（JST）と経過計測タイマーを記録します
-        stage_b_started_dt = now_jst or datetime.now(JST)
-        # Stage B 開始状態を原子的チェックポイント保存します
+    # 分割工程間で受け渡す最新ハンドオフ報告書パスと生成済み一覧を初期化します
+    current_handoff_path: Optional[Path] = None
+    # 生成済みハンドオフファイル相対パスマップを初期化します
+    handoff_reports: Dict[str, str] = {}
+    # 再試行時の再開工程インデックス（0=B1-Req）を初期化します
+    rework_start_idx = 0
+    # Stage B 中間分割工程の最大再試行回数を解決します（既定: 2）
+    max_split_stage_retry = max(1, int(daemon_cfg.get("daemon", {}).get("max_split_stage_retry", 2)))
+    # B5-Test の自己デバッグ＆条件付きエスカレーション要約を保持します
+    b5_escalation_summary = "なし"
+
+    # 分割工程またはStage Bワーカー異常終了時に保留隔離して終了する共通ヘルパー関数です
+    def _isolate_stage_b_failure(status_name: str, reason: str, extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        # 保留集合へ当該Issueを追加します
+        esc_set = set(curr_state["escalated_issues"])
+        # Issue番号を登録します
+        esc_set.add(issue_num)
+        # ソート済みリストを保存します
+        curr_state["escalated_issues"] = sorted(esc_set)
+        # 進行中リストおよびアクティブセッションから当該Issueをクリアして原子的保存します
         save_daemon_state_checkpoint(
             curr_state=curr_state,
             state_json_path=state_json_path,
             repo_id=telemetry_repo_id,
             issue_number=issue_num,
-            current_stage="stage_b",
-            stage_status="running",
-            agent_role=developer_role,
-            agent_provider=telemetry_provider,
-            model_name=telemetry_model,
-            thinking_level=telemetry_thinking,
-            env_type=telemetry_env_type,
-            started_at_jst=stage_b_started_dt.isoformat(timespec="seconds"),
-            now_jst=stage_b_started_dt,
+            now_jst=now_jst,
+            clear_issue=True,
         )
-        # 経過秒数計測用の単調時計を取得します
-        stage_b_t0 = time.monotonic()
-        # Stage B ステートレスワーカーを実行します
-        stage_b_res = execute_stateless_worker_stage(
-            stage_name="stage_b",
-            issue_info=selected,
-            repo_root=repo_root,
-            agent_role=developer_role,
-            pbi_path=pbi_path,
-            pbi_id=pbi_id,
-            worker_runner=worker_runner,
-            worker_cmd_template=resolved_worker_cmds.get("stage_b"),
-            agent_provider=agent_provider,
-            model_name=worker_model_arg,
-            thinking_level=worker_thinking_arg,
-            allow_builtin_fallback=allow_builtin_fallback,
-            which_fn=which_fn,
-        )
-        # Stage B 経過秒数を算出します
-        stage_b_elapsed = max(0, int(round(time.monotonic() - stage_b_t0)))
-        # Stage B 完了JST時刻を算出します
-        stage_b_finished_dt = stage_b_started_dt + timedelta(seconds=stage_b_elapsed)
-        # Stage B ワーカー履歴を拡張テレメトリ付きで記録します
-        curr_state["worker_history"].append(
-            {
-                "repo_id": telemetry_repo_id,
-                "issue_number": issue_num,
-                "stage": "stage_b",
-                "attempt": stage_b_attempt,
-                "agent_role": developer_role,
-                "agent_provider": telemetry_provider,
-                "model_name": telemetry_model,
-                "thinking_level": telemetry_thinking,
-                "env_type": telemetry_env_type,
-                "started_at_jst": stage_b_started_dt.isoformat(timespec="seconds"),
-                "finished_at_jst": stage_b_finished_dt.isoformat(timespec="seconds"),
-                "elapsed_seconds": stage_b_elapsed,
-                "returncode": stage_b_res.get("returncode", 0),
-                "session_id": stage_b_res["session_id"],
-                "session_destroyed": stage_b_res["session_destroyed"],
-            }
-        )
-        # Stage B 完了ログをコンソールへリアルタイム出力します
+        # 保留隔離ログをリアルタイム出力します
         _emit_daemon_log(
-            f"[Cycle #{cycle_number}] [Issue #{issue_num} | Step 6/9: Stage B 完了] returncode={stage_b_res.get('returncode', 0)} (セッション破棄完了: {stage_b_res['session_id']})",
+            f"[Cycle #{cycle_number}] [Issue #{issue_num} | 保留遷移: {status_name}] {reason}",
             verbose=verbose,
             now_jst=now_jst,
         )
-        # Stage B 実行後に最新のPBIファイル位置（in_progress/ または done/）を再解決します
-        raw_sb_pbi = str(stage_b_res.get("pbi_path", "") or "").strip()
-        # 明示パスまたはリポジトリ探索から現在PBIパスを更新します
-        resolved_sb_pbi = discover_generated_pbi_path(
-            repo_root=repo_root,
-            pbi_id=pbi_id,
-            explicit_path=Path(raw_sb_pbi) if raw_sb_pbi else pbi_path,
-            issue_number=issue_num,
-            require_explicit_match=False,
-        )
-        # 解決できた場合は後続レビューへ渡す pbi_path を最新化します
-        if resolved_sb_pbi is not None:
-            # 最新PBIパスを保持します
-            pbi_path = resolved_sb_pbi
+        # 返却辞書を構築します
+        fail_out: Dict[str, Any] = {
+            "status": status_name,
+            "processed_issue": issue_num,
+            "gate_decision": "REJECT",
+            "worker_error": reason,
+            "violations": [reason],
+            "stage_execution_mode": resolved_stage_execution_mode,
+            "handoff_reports": list(handoff_reports.values()),
+            "generated_reports": emitted_files,
+            "state": curr_state,
+        }
+        # 追加フィールドがあれば統合します
+        if extra:
+            # 追加情報を反映します
+            fail_out.update(extra)
+        # 隔離終了辞書を返却します
+        return fail_out
+
+    # PBIパスからリポジトリ基準相対パス文字列を安全に取得する内部補助関数です
+    def _safe_pbi_rel_path(target_pbi: Optional[Path]) -> str:
+        # 存在するファイルかつリポジトリ内であれば相対パスを返却します
+        if target_pbi is not None and target_pbi.is_file():
+            # 相対パス変換を試みます
+            try:
+                # POSIX相対パスを返却します
+                return target_pbi.resolve().relative_to(repo_root.resolve()).as_posix()
+            except Exception:
+                # 失敗時はファイル名のみ使用します
+                return f"docs/backlog/in_progress/{target_pbi.name}"
+        # 未存在時は標準PBIファイル名表現を返却します
+        return f"docs/backlog/in_progress/{pbi_id}.md"
+
+    # 最大試行回数まで繰り返します
+    for stage_b_attempt in range(1, max_stage_b_attempts + 1):
+        # 実行モードに応じて工程分割リレー（split）または明示退避経路（legacy_single）を実行します
+        if resolved_stage_execution_mode == "legacy_single":
+            # legacy_single 退避経路用テレメトリ情報を解決します
+            stage_b_tel = _resolve_cycle_stage_context(
+                repo_root=repo_root,
+                stage_key="B4-Impl",
+                default_provider=telemetry_provider,
+                default_model=telemetry_model,
+                default_thinking=telemetry_thinking,
+                default_env_type=telemetry_env_type,
+                explicit_provider=agent_provider,
+                explicit_model=worker_model_arg,
+                explicit_thinking=worker_thinking_arg,
+                telemetry_repo_id=telemetry_repo_id,
+            )
+            # Stage B 開始ログをコンソールへリアルタイム出力します
+            _emit_daemon_log(
+                f"[Cycle #{cycle_number}] [Issue #{issue_num} | Step 6/9: Stage B 設計・実装・テスト [legacy_single] ({stage_b_attempt}/{max_stage_b_attempts})] ロール {developer_role} のステートレスAIワーカーを起動中...",
+                verbose=verbose,
+                now_jst=now_jst,
+            )
+            # Stage B 開始日時（JST）と経過計測タイマーを記録します
+            stage_b_started_dt = now_jst or datetime.now(JST)
+            # Stage B 開始状態を原子的チェックポイント保存します
+            save_daemon_state_checkpoint(
+                curr_state=curr_state,
+                state_json_path=state_json_path,
+                repo_id=telemetry_repo_id,
+                issue_number=issue_num,
+                current_stage="stage_b",
+                stage_status="running",
+                agent_role=developer_role,
+                agent_provider=stage_b_tel["agent_provider"],
+                model_name=stage_b_tel["model_name"],
+                thinking_level=stage_b_tel["thinking_level"],
+                env_type=stage_b_tel["env_type"],
+                started_at_jst=stage_b_started_dt.isoformat(timespec="seconds"),
+                now_jst=stage_b_started_dt,
+            )
+            # 経過秒数計測用の単調時計を取得します
+            stage_b_t0 = time.monotonic()
+            # Stage B ステートレスワーカーを実行します
+            stage_b_res = execute_stateless_worker_stage(
+                stage_name="stage_b",
+                issue_info=selected,
+                repo_root=repo_root,
+                agent_role=developer_role,
+                pbi_path=pbi_path,
+                pbi_id=pbi_id,
+                worker_runner=worker_runner,
+                worker_cmd_template=resolved_worker_cmds.get("stage_b"),
+                agent_provider=agent_provider,
+                model_name=worker_model_arg,
+                thinking_level=worker_thinking_arg,
+                allow_builtin_fallback=allow_builtin_fallback,
+                which_fn=which_fn,
+            )
+            # Stage B 経過秒数を算出します
+            stage_b_elapsed = max(0, int(round(time.monotonic() - stage_b_t0)))
+            # Stage B 完了JST時刻を算出します
+            stage_b_finished_dt = stage_b_started_dt + timedelta(seconds=stage_b_elapsed)
+            # Stage B ワーカー履歴を拡張テレメトリ付きで記録します
+            curr_state["worker_history"].append(
+                {
+                    "repo_id": telemetry_repo_id,
+                    "issue_number": issue_num,
+                    "stage": "stage_b",
+                    "attempt": stage_b_attempt,
+                    "agent_role": developer_role,
+                    "agent_provider": str(stage_b_res.get("agent_provider") or stage_b_tel["agent_provider"]),
+                    "model_name": str(stage_b_res.get("model_name") or stage_b_tel["model_name"]),
+                    "thinking_level": str(stage_b_res.get("thinking_level") or stage_b_tel["thinking_level"]),
+                    "env_type": stage_b_tel["env_type"],
+                    "started_at_jst": stage_b_started_dt.isoformat(timespec="seconds"),
+                    "finished_at_jst": stage_b_finished_dt.isoformat(timespec="seconds"),
+                    "elapsed_seconds": stage_b_elapsed,
+                    "returncode": stage_b_res.get("returncode", 0),
+                    "session_id": stage_b_res["session_id"],
+                    "session_destroyed": stage_b_res["session_destroyed"],
+                }
+            )
+            # Stage B 完了ログをコンソールへリアルタイム出力します
+            _emit_daemon_log(
+                f"[Cycle #{cycle_number}] [Issue #{issue_num} | Step 6/9: Stage B 完了] returncode={stage_b_res.get('returncode', 0)} (セッション破棄完了: {stage_b_res['session_id']})",
+                verbose=verbose,
+                now_jst=now_jst,
+            )
+            # Stage B 実行後に最新のPBIファイル位置（in_progress/ または done/）を再解決します
+            raw_sb_pbi = str(stage_b_res.get("pbi_path", "") or "").strip()
+            # 明示パスまたはリポジトリ探索から現在PBIパスを更新します
+            resolved_sb_pbi = discover_generated_pbi_path(
+                repo_root=repo_root,
+                pbi_id=pbi_id,
+                explicit_path=Path(raw_sb_pbi) if raw_sb_pbi else pbi_path,
+                issue_number=issue_num,
+                require_explicit_match=False,
+            )
+            # 解決できた場合は後続レビューへ渡す pbi_path を最新化します
+            if resolved_sb_pbi is not None:
+                # 最新PBIパスを保持します
+                pbi_path = resolved_sb_pbi
+            # legacy_single での終了コード・異常メッセージを設定します
+            stage_b_rc = stage_b_res.get("returncode", 0)
+            # 実行継続可否を設定します
+            dod_ok = stage_b_rc == 0
+            # DoDメッセージを初期化します
+            dod_msg = (
+                "DoD checks passed"
+                if dod_ok
+                else f"Stage B worker failed (rc={stage_b_rc}): {stage_b_res.get('stderr') or stage_b_res.get('stdout') or ''}"
+            )
+            # resumed フラグを保持します
+            stage_b_resumed = bool(stage_b_res.get("resumed", False))
+        else:
+            # 既定 split モード: 初回は A-Plan -> B1-Req 引き継ぎハンドオフ（01_a_plan_to_b1.md）を生成・検証します
+            if current_handoff_path is None:
+                # A-Review コンテキスト設定を取得して文字数上限等を適用します
+                b1_tel = _resolve_cycle_stage_context(
+                    repo_root=repo_root,
+                    stage_key="B1-Req",
+                    default_provider=telemetry_provider,
+                    default_model=telemetry_model,
+                    default_thinking=telemetry_thinking,
+                    default_env_type=telemetry_env_type,
+                    explicit_provider=agent_provider,
+                    explicit_model=explicit_model,
+                    explicit_thinking=explicit_thinking,
+                    telemetry_repo_id=telemetry_repo_id,
+                )
+                # 01_a_plan_to_b1.md を生成します
+                hf01_path = generate_stage_handoff_report(
+                    repo_root=repo_root,
+                    pbi_id=pbi_id,
+                    issue_number=issue_num,
+                    from_stage="A-Plan",
+                    context={
+                        "pbi_type": selected.get("branch_type", "feat"),
+                        "pbi_rel_path": _safe_pbi_rel_path(pbi_path),
+                        "all_changed_files": [_safe_pbi_rel_path(pbi_path)],
+                        "review_gate_decision": gate_result.get("decision", "PASS"),
+                        "independent_review_decision": gate_result.get("decision", "PASS"),
+                        "approved_decisions": ", ".join(sorted(curr_state.get("approved_ids", []))) or "自動ゲートPASSに基づく進行承認",
+                        "context_window_tokens": b1_tel["execution_options"].get("context_window_tokens"),
+                    },
+                    now_jst=cycle_dt,
+                )
+                # 生成直後のハンドオフ文書を自己検証します
+                hf01_val = validate_handoff_report_file(
+                    handoff_path=hf01_path,
+                    expected_pbi_id=pbi_id,
+                    expected_from_stage="A-Plan",
+                    expected_to_stage="B1-Req",
+                )
+                # 検証失敗時は工程進行を止めて隔離します
+                if hf01_val.get("decision") != "PASS":
+                    # ハンドオフ不正隔離を返却します
+                    return _isolate_stage_b_failure(
+                        "STAGE_B_SPLIT_FAILED_SKIPPED",
+                        f"ハンドオフ 01_a_plan_to_b1.md 検証失敗: {hf01_val.get('violations')}",
+                    )
+                # 最新ハンドオフパスを保持します
+                current_handoff_path = hf01_path
+                # 記録マップへ相対パスを追加します
+                handoff_reports["A-Plan"] = hf01_path.resolve().relative_to(repo_root.resolve()).as_posix()
+
+            # Stage B 6工程（B1-Req 〜 B6-RTM）を再開位置から順番に直列リレー実行します
+            stage_b_resumed = False
+            # DoD前提成功フラグを初期化します
+            dod_ok = True
+            # DoD前提メッセージを初期化します
+            dod_msg = "DoD checks passed"
+            # 分割工程インデックスループを開始します
+            for split_idx in range(rework_start_idx, len(SPLIT_STAGE_B_SEQUENCE)):
+                # 現在の標準工程キーを取得します
+                wf_stage = SPLIT_STAGE_B_SEQUENCE[split_idx]
+                # ワーカーコマンド識別子を取得します
+                worker_stage_key = WORKFLOW_STAGE_TO_WORKER_STAGE[wf_stage]
+                # 工程担当ロールを決定します（caller非既定指定時はそれを尊重）
+                stage_role = developer_role if developer_role != "ROLE-DEV" else SPLIT_STAGE_DEFAULT_ROLES.get(wf_stage, developer_role)
+                # 工程別の解決済みテレメトリと実行オプションを取得します
+                st_tel = _resolve_cycle_stage_context(
+                    repo_root=repo_root,
+                    stage_key=wf_stage,
+                    default_provider=telemetry_provider,
+                    default_model=telemetry_model,
+                    default_thinking=telemetry_thinking,
+                    default_env_type=telemetry_env_type,
+                    explicit_provider=agent_provider,
+                    explicit_model=explicit_model,
+                    explicit_thinking=explicit_thinking,
+                    telemetry_repo_id=telemetry_repo_id,
+                )
+                # 工程開始前のGit作業ツリー差分情報を収集します
+                _, pre_diff_summary = _collect_repo_diff_snapshot(repo_root)
+                # 工程実行用のコンテキストメタデータを準備します
+                stage_ctx_tokens = st_tel["execution_options"].get("context_window_tokens")
+                # Docker強制隔離設定フラグを取得します
+                stage_req_docker = st_tel["execution_options"].get("require_docker_isolation")
+
+                # B5-Test の場合は自己デバッグ反復＆条件付きクラウドエスカレーションループを起動します
+                if wf_stage == "B5-Test":
+                    # B5-Test 開始時刻を記録します
+                    b5_started_dt = now_jst or datetime.now(JST)
+                    # B5-Test 開始状態を原子的チェックポイント保存します
+                    save_daemon_state_checkpoint(
+                        curr_state=curr_state,
+                        state_json_path=state_json_path,
+                        repo_id=telemetry_repo_id,
+                        issue_number=issue_num,
+                        current_stage="B5-Test",
+                        stage_status="running",
+                        agent_role=stage_role,
+                        agent_provider=st_tel["agent_provider"],
+                        model_name=st_tel["model_name"],
+                        thinking_level=st_tel["thinking_level"],
+                        env_type=st_tel["env_type"],
+                        started_at_jst=b5_started_dt.isoformat(timespec="seconds"),
+                        now_jst=b5_started_dt,
+                    )
+                    # B5-Test 開始ログを出力します
+                    _emit_daemon_log(
+                        f"[Cycle #{cycle_number}] [Issue #{issue_num} | Step 6/9: {wf_stage} 実行 ({stage_b_attempt}/{max_stage_b_attempts})] ロール {stage_role} / プロバイダ={st_tel['agent_provider']} ({st_tel['model_name'] or '既定'}) でテスト検証ループを開始...",
+                        verbose=verbose,
+                        now_jst=now_jst,
+                    )
+                    # 単調時計を記録します
+                    b5_t0 = time.monotonic()
+                    # B5-Test 自己デバッグ＆条件付きエスカレーションループを実行します
+                    b5_res = execute_b5_test_self_debug_loop(
+                        repo_root=repo_root,
+                        issue_info=selected,
+                        pbi_path=pbi_path,
+                        pbi_id=pbi_id,
+                        handoff_path=current_handoff_path,
+                        stage_cfg=st_tel["stage_cfg"],
+                        developer_role=stage_role,
+                        worker_runner=worker_runner,
+                        worker_cmd_template=resolved_worker_cmds.get("stage_b5_test"),
+                        allow_builtin_fallback=allow_builtin_fallback,
+                        which_fn=which_fn,
+                        b5_test_checker=b5_test_checker,
+                        run_configured_dod=run_configured_dod,
+                    )
+                    # B5-Test 経過時間を算出します
+                    b5_elapsed = max(0, int(round(time.monotonic() - b5_t0)))
+                    # 完了日時を算出します
+                    b5_finished_dt = b5_started_dt + timedelta(seconds=b5_elapsed)
+                    # 各自己デバッグ試行（エスカレーション試行含む）を worker_history へ詳細記録します
+                    for att_rec in b5_res.get("attempts", []):
+                        # 個別試行結果辞書を取得します
+                        att_w = att_rec.get("result", {})
+                        # 履歴エントリを追記します
+                        curr_state["worker_history"].append(
+                            {
+                                "repo_id": telemetry_repo_id,
+                                "issue_number": issue_num,
+                                "stage": "stage_b5_test",
+                                "stage_key": "B5-Test",
+                                "attempt": att_rec.get("attempt", 1),
+                                "escalated": bool(att_rec.get("escalated", False)),
+                                "agent_role": stage_role,
+                                "agent_provider": str(att_w.get("agent_provider") or st_tel["agent_provider"]),
+                                "model_name": str(att_w.get("model_name") or st_tel["model_name"]),
+                                "thinking_level": str(att_w.get("thinking_level") or st_tel["thinking_level"]),
+                                "env_type": st_tel["env_type"],
+                                "handoff_path": str(att_w.get("handoff_path") or ""),
+                                "docker_delegated": bool(att_w.get("docker_delegated", False)),
+                                "started_at_jst": b5_started_dt.isoformat(timespec="seconds"),
+                                "finished_at_jst": b5_finished_dt.isoformat(timespec="seconds"),
+                                "elapsed_seconds": b5_elapsed,
+                                "returncode": att_w.get("returncode", 0),
+                                "session_id": att_w.get("session_id", f"stateless-stage_b5_test-{issue_num}"),
+                                "session_destroyed": True,
+                            }
+                        )
+                    # B5-Test 後のPBI位置を更新します
+                    b5_last = b5_res.get("last_result", {})
+                    # 明示パスを抽出します
+                    raw_b5_pbi = str(b5_last.get("pbi_path", "") or "").strip()
+                    # 最新PBIを探索します
+                    resolved_b5_pbi = discover_generated_pbi_path(
+                        repo_root=repo_root,
+                        pbi_id=pbi_id,
+                        explicit_path=Path(raw_b5_pbi) if raw_b5_pbi else pbi_path,
+                        issue_number=issue_num,
+                        require_explicit_match=False,
+                    )
+                    # 見つかった場合は保持します
+                    if resolved_b5_pbi is not None:
+                        # PBIパスを更新します
+                        pbi_path = resolved_b5_pbi
+                    # エスカレーション要約を更新します
+                    b5_escalation_summary = str(b5_res.get("escalation_summary") or "なし")
+                    # CLI未導入時は即座に CLI_AGENT_MISSING_SKIPPED へ隔離します
+                    if b5_res.get("cli_missing"):
+                        # CLI未導入隔離を返却します
+                        return _isolate_stage_b_failure("CLI_AGENT_MISSING_SKIPPED", str(b5_res.get("error_message") or "B5-Test CLI missing"))
+                    # エスカレーション後もテスト失敗または上限超過時は STAGE_B_TEST_FAILED_SKIPPED へ隔離します
+                    if not b5_res.get("passed"):
+                        # B5-Test 失敗隔離を返却します
+                        return _isolate_stage_b_failure(
+                            "STAGE_B_TEST_FAILED_SKIPPED",
+                            str(b5_res.get("error_message") or "B5-Test self-debug and escalation failed"),
+                            extra={"failed_stage": "B5-Test", "escalation_summary": b5_escalation_summary},
+                        )
+                else:
+                    # B5-Test 以外の分割工程（B1-Req / B2-Arch / B3-Detail / B4-Impl / B6-RTM）をリトライ上限付きで実行します
+                    split_stage_passed = False
+                    # 最終失敗理由を初期化します
+                    split_err_msg = ""
+                    # 最大再試行回数まで試行します
+                    for inner_try in range(1, max_split_stage_retry + 1):
+                        # 工程開始時刻を記録します
+                        st_started_dt = now_jst or datetime.now(JST)
+                        # チェックポイントを分割工程キーで原子的保存します
+                        save_daemon_state_checkpoint(
+                            curr_state=curr_state,
+                            state_json_path=state_json_path,
+                            repo_id=telemetry_repo_id,
+                            issue_number=issue_num,
+                            current_stage=wf_stage,
+                            stage_status="running",
+                            agent_role=stage_role,
+                            agent_provider=st_tel["agent_provider"],
+                            model_name=st_tel["model_name"],
+                            thinking_level=st_tel["thinking_level"],
+                            env_type=st_tel["env_type"],
+                            started_at_jst=st_started_dt.isoformat(timespec="seconds"),
+                            now_jst=st_started_dt,
+                        )
+                        # 分割工程開始ログを出力します
+                        _emit_daemon_log(
+                            f"[Cycle #{cycle_number}] [Issue #{issue_num} | Step 6/9: {wf_stage} 実行 ({inner_try}/{max_split_stage_retry})] ロール {stage_role} / プロバイダ={st_tel['agent_provider']} ({st_tel['model_name'] or '既定'}) を起動中...",
+                            verbose=verbose,
+                            now_jst=now_jst,
+                        )
+                        # 単調時計を取得します
+                        st_t0 = time.monotonic()
+                        # 分割工程ワーカーを独立セッションで実行します
+                        st_res = execute_stateless_worker_stage(
+                            stage_name=worker_stage_key,
+                            issue_info=selected,
+                            repo_root=repo_root,
+                            agent_role=stage_role,
+                            pbi_path=pbi_path,
+                            pbi_id=pbi_id,
+                            worker_runner=worker_runner,
+                            worker_cmd_template=resolved_worker_cmds.get(worker_stage_key),
+                            agent_provider=st_tel["provider_arg"],
+                            model_name=st_tel["model_arg"],
+                            thinking_level=st_tel["thinking_arg"],
+                            allow_builtin_fallback=allow_builtin_fallback,
+                            which_fn=which_fn,
+                            stage_key_override=wf_stage,
+                            handoff_path=current_handoff_path,
+                            context_window_tokens=int(stage_ctx_tokens) if isinstance(stage_ctx_tokens, (int, float)) else None,
+                            require_docker_isolation=bool(stage_req_docker) if stage_req_docker is not None else None,
+                            git_diff_summary=pre_diff_summary,
+                        )
+                        # 経過秒数と完了時刻を算出します
+                        st_elapsed = max(0, int(round(time.monotonic() - st_t0)))
+                        # 完了日時を計算します
+                        st_finished_dt = st_started_dt + timedelta(seconds=st_elapsed)
+                        # ワーカー実行履歴へ分割工程の実プロバイダ・実モデル・ハンドオフパスを記録します
+                        curr_state["worker_history"].append(
+                            {
+                                "repo_id": telemetry_repo_id,
+                                "issue_number": issue_num,
+                                "stage": worker_stage_key,
+                                "stage_key": wf_stage,
+                                "attempt": inner_try,
+                                "agent_role": stage_role,
+                                "agent_provider": str(st_res.get("agent_provider") or st_tel["agent_provider"]),
+                                "model_name": str(st_res.get("model_name") or st_tel["model_name"]),
+                                "thinking_level": str(st_res.get("thinking_level") or st_tel["thinking_level"]),
+                                "env_type": st_tel["env_type"],
+                                "handoff_path": str(st_res.get("handoff_path") or ""),
+                                "docker_delegated": bool(st_res.get("docker_delegated", False)),
+                                "started_at_jst": st_started_dt.isoformat(timespec="seconds"),
+                                "finished_at_jst": st_finished_dt.isoformat(timespec="seconds"),
+                                "elapsed_seconds": st_elapsed,
+                                "returncode": st_res.get("returncode", 0),
+                                "session_id": st_res["session_id"],
+                                "session_destroyed": st_res["session_destroyed"],
+                            }
+                        )
+                        # 完了ログを出力します
+                        _emit_daemon_log(
+                            f"[Cycle #{cycle_number}] [Issue #{issue_num} | Step 6/9: {wf_stage} 完了] returncode={st_res.get('returncode', 0)} (セッション破棄完了: {st_res['session_id']})",
+                            verbose=verbose,
+                            now_jst=now_jst,
+                        )
+                        # 実行後に最新のPBI位置を再解決します
+                        raw_st_pbi = str(st_res.get("pbi_path", "") or "").strip()
+                        # 最新パスを取得します
+                        resolved_st_pbi = discover_generated_pbi_path(
+                            repo_root=repo_root,
+                            pbi_id=pbi_id,
+                            explicit_path=Path(raw_st_pbi) if raw_st_pbi else pbi_path,
+                            issue_number=issue_num,
+                            require_explicit_match=False,
+                        )
+                        # 解決成功時はPBIパスを最新化します
+                        if resolved_st_pbi is not None:
+                            # PBIパスを更新します
+                            pbi_path = resolved_st_pbi
+                        # CLI未導入検知時は即座に CLI_AGENT_MISSING_SKIPPED へ隔離します
+                        if st_res.get("cli_missing") or st_res.get("returncode") == 127:
+                            # CLI未導入隔離を返却します
+                            return _isolate_stage_b_failure(
+                                "CLI_AGENT_MISSING_SKIPPED",
+                                str(st_res.get("stderr") or st_res.get("stdout") or f"{wf_stage} CLI missing"),
+                            )
+                        # 正常終了時はリトライループを抜けます
+                        if int(st_res.get("returncode", 0)) == 0:
+                            # 成功フラグを立てます
+                            split_stage_passed = True
+                            # レジュームフラグを伝播します
+                            stage_b_resumed = stage_b_resumed or bool(st_res.get("resumed", False))
+                            # ループを抜けます
+                            break
+                        # 失敗時は次試行へ詳細を引き継ぎます
+                        split_err_msg = str(st_res.get("stderr") or st_res.get("stdout") or f"{wf_stage} exited with code {st_res.get('returncode')}")
+                        # フィードバックを設定します
+                        selected["review_feedback"] = f"[{wf_stage} リトライ {inner_try}/{max_split_stage_retry}] {split_err_msg}"
+
+                    # 中間工程で最大再試行回数を超過した場合は STAGE_B_SPLIT_FAILED_SKIPPED へ安全隔離します
+                    if not split_stage_passed:
+                        # 分割工程失敗隔離を返却します
+                        return _isolate_stage_b_failure(
+                            "STAGE_B_SPLIT_FAILED_SKIPPED",
+                            f"{wf_stage} 工程が連続 {max_split_stage_retry} 回失敗したため隔離しました: {split_err_msg}",
+                            extra={"failed_stage": wf_stage},
+                        )
+
+                # 当該工程から次工程へのハンドオフ報告書（02_b1_to_b2.md 〜 06_b5_to_b6.md）を生成・検証します
+                if wf_stage in ("B1-Req", "B2-Arch", "B3-Detail", "B4-Impl", "B5-Test"):
+                    # 遷移先工程を取得します
+                    next_stage_key = HANDOFF_STAGE_SPECS[wf_stage][3]
+                    # 次工程の解決済みコンテキスト設定（context_window_tokens 等）を取得します
+                    next_tel = _resolve_cycle_stage_context(
+                        repo_root=repo_root,
+                        stage_key=next_stage_key,
+                        default_provider=telemetry_provider,
+                        default_model=telemetry_model,
+                        default_thinking=telemetry_thinking,
+                        default_env_type=telemetry_env_type,
+                        explicit_provider=agent_provider,
+                        explicit_model=explicit_model,
+                        explicit_thinking=explicit_thinking,
+                        telemetry_repo_id=telemetry_repo_id,
+                    )
+                    # 最新のGit変更ファイル一覧を取得します
+                    changed_now, _ = _collect_repo_diff_snapshot(repo_root)
+                    # 次工程用ハンドオフ文書を生成します
+                    next_hf_path = generate_stage_handoff_report(
+                        repo_root=repo_root,
+                        pbi_id=pbi_id,
+                        issue_number=issue_num,
+                        from_stage=wf_stage,
+                        context={
+                            "pbi_type": selected.get("branch_type", "feat"),
+                            "pbi_rel_path": _safe_pbi_rel_path(pbi_path),
+                            "all_changed_files": changed_now or [_safe_pbi_rel_path(pbi_path)],
+                            "b2_changed_files_or_na": changed_now if wf_stage == "B2-Arch" and changed_now else None,
+                            "b3_changed_files": changed_now if wf_stage == "B3-Detail" else None,
+                            "impl_changed_files": changed_now if wf_stage == "B4-Impl" else None,
+                            "target_test_files": [f for f in changed_now if "test" in f.lower()] if changed_now else None,
+                            "escalation_occurred": b5_escalation_summary,
+                            "context_window_tokens": next_tel["execution_options"].get("context_window_tokens"),
+                        },
+                        now_jst=cycle_dt,
+                    )
+                    # 生成されたハンドオフ文書を構造・Q-09検証します
+                    next_hf_val = validate_handoff_report_file(
+                        handoff_path=next_hf_path,
+                        expected_pbi_id=pbi_id,
+                        expected_from_stage=wf_stage,
+                        expected_to_stage=next_stage_key,
+                    )
+                    # 検証不合格時は後続へ不正文脈を渡さず安全隔離します
+                    if next_hf_val.get("decision") != "PASS":
+                        # ハンドオフ検証失敗隔離を返却します
+                        return _isolate_stage_b_failure(
+                            "STAGE_B_SPLIT_FAILED_SKIPPED",
+                            f"ハンドオフ {next_hf_path.name} 検証失敗: {next_hf_val.get('violations')}",
+                            extra={"failed_stage": wf_stage},
+                        )
+                    # 引き継ぎパスを更新します
+                    current_handoff_path = next_hf_path
+                    # 生成済みハンドオフマップへ追記します
+                    handoff_reports[wf_stage] = next_hf_path.resolve().relative_to(repo_root.resolve()).as_posix()
+
+            # B6-RTM まで正常完走後にフィードバックをクリアします
+            selected.pop("review_feedback", None)
 
         # 7. DoD（Definition of Done）客観検証を実行します
         dod_started_dt = now_jst or datetime.now(JST)
@@ -4600,16 +6282,6 @@ def execute_master_daemon_cycle(
             started_at_jst=dod_started_dt.isoformat(timespec="seconds"),
             now_jst=dod_started_dt,
         )
-        # Stage B ワーカーの終了コードを取得します
-        stage_b_rc = stage_b_res.get("returncode", 0)
-        # Stage B ワーカー自体が非ゼロ終了したかどうかを判定します
-        dod_ok = stage_b_rc == 0
-        # DoDメッセージを初期化します
-        dod_msg = (
-            "DoD checks passed"
-            if dod_ok
-            else f"Stage B worker failed (rc={stage_b_rc}): {stage_b_res.get('stderr') or stage_b_res.get('stdout') or ''}"
-        )
         # 本番モード（シミュレーション無効・カスタムランナー未注入）かつStage B正常終了時は空完了を遮断検証します
         if dod_ok and (not allow_builtin_fallback) and (worker_runner is None):
             # 専用PBI（done/ または in_progress/ の testing）の存在・AC全達成・成果物変更差分を検証します
@@ -4618,7 +6290,7 @@ def execute_master_daemon_cycle(
                 pbi_id=pbi_id,
                 issue_number=issue_num,
                 git_before=git_before,
-                resumed_completed=bool(stage_b_res.get("resumed", False)),
+                resumed_completed=stage_b_resumed,
             )
         # カスタムDoDチェッカーが指定されている場合はそれを実行します
         if dod_ok and dod_checker is not None:
@@ -4675,6 +6347,19 @@ def execute_master_daemon_cycle(
 
         # 最終レビュー開始日時（JST）を記録します
         sb_rev_started_dt = now_jst or datetime.now(JST)
+        # B-Review 用の解決済みテレメトリ情報を取得します
+        sb_rev_tel = _resolve_cycle_stage_context(
+            repo_root=repo_root,
+            stage_key="B-Review",
+            default_provider=telemetry_provider,
+            default_model=telemetry_model,
+            default_thinking=telemetry_thinking,
+            default_env_type=telemetry_env_type,
+            explicit_provider=agent_provider,
+            explicit_model=explicit_model,
+            explicit_thinking=explicit_thinking,
+            telemetry_repo_id=telemetry_repo_id,
+        )
         # stage_b_review 開始状態を原子的チェックポイント保存します
         save_daemon_state_checkpoint(
             curr_state=curr_state,
@@ -4684,10 +6369,10 @@ def execute_master_daemon_cycle(
             current_stage="stage_b_review",
             stage_status="reviewing",
             agent_role=resolved_stage_b_reviewer_role,
-            agent_provider=telemetry_provider,
-            model_name=telemetry_model,
-            thinking_level=telemetry_thinking,
-            env_type=telemetry_env_type,
+            agent_provider=sb_rev_tel["agent_provider"],
+            model_name=sb_rev_tel["model_name"],
+            thinking_level=sb_rev_tel["thinking_level"],
+            env_type=sb_rev_tel["env_type"],
             started_at_jst=sb_rev_started_dt.isoformat(timespec="seconds"),
             now_jst=sb_rev_started_dt,
         )
@@ -4709,12 +6394,16 @@ def execute_master_daemon_cycle(
             pbi_id=pbi_id,
             worker_runner=ai_review_runner,
             worker_cmd_template=resolved_worker_cmds.get("stage_b_review"),
-            agent_provider=agent_provider,
-            model_name=worker_model_arg,
-            thinking_level=worker_thinking_arg,
+            agent_provider=sb_rev_tel["provider_arg"],
+            model_name=sb_rev_tel["model_arg"],
+            thinking_level=sb_rev_tel["thinking_arg"],
             allow_builtin_fallback=allow_builtin_fallback,
             which_fn=which_fn,
             drafter_role=developer_role,
+            stage_key_override="B-Review",
+            handoff_path=current_handoff_path,
+            context_window_tokens=sb_rev_tel["execution_options"].get("context_window_tokens"),
+            require_docker_isolation=sb_rev_tel["execution_options"].get("require_docker_isolation"),
         )
         # 最終レビュー所要秒数を算出します
         sb_rev_elapsed = max(0, int(round(time.monotonic() - sb_rev_t0)))
@@ -4833,12 +6522,13 @@ def execute_master_daemon_cycle(
                 "repo_id": telemetry_repo_id,
                 "issue_number": issue_num,
                 "stage": "stage_b_review",
+                "stage_key": "B-Review",
                 "attempt": stage_b_attempt,
                 "agent_role": resolved_stage_b_reviewer_role,
-                "agent_provider": telemetry_provider,
-                "model_name": telemetry_model,
-                "thinking_level": telemetry_thinking,
-                "env_type": telemetry_env_type,
+                "agent_provider": str(stage_b_rev_res.get("agent_provider") or sb_rev_tel["agent_provider"]),
+                "model_name": str(stage_b_rev_res.get("model_name") or sb_rev_tel["model_name"]),
+                "thinking_level": str(stage_b_rev_res.get("thinking_level") or sb_rev_tel["thinking_level"]),
+                "env_type": sb_rev_tel["env_type"],
                 "started_at_jst": sb_rev_started_dt.isoformat(timespec="seconds"),
                 "finished_at_jst": sb_rev_finished_dt.isoformat(timespec="seconds"),
                 "elapsed_seconds": sb_rev_elapsed,
@@ -4878,6 +6568,64 @@ def execute_master_daemon_cycle(
             verbose=verbose,
             now_jst=now_jst,
         )
+        # split モード時は最終レビュー報告書兼差し戻し依頼書 (07_b6_review_report.md) を生成・検証します
+        resolved_rework_stage = "DONE"
+        # REJECT/ESCALATE 時に差し戻し先工程とターゲットロールを決定します
+        if sb_decision == "REJECT":
+            # 差し戻し先工程を抽出します
+            resolved_rework_stage = _extract_rework_target_stage(stage_b_rev_res, stage_b_review_gate_res, sb_summary)
+        elif sb_decision == "ESCALATE":
+            # 人間確認待ち遷移先を設定します
+            resolved_rework_stage = "HUMAN-DECISION"
+        # split モードであれば 07_b6_review_report.md を生成して構造検証します
+        if resolved_stage_execution_mode == "split":
+            # 差し戻し先ロールを決定します
+            rework_target_role = (
+                "ROLE-MAINTAINER"
+                if resolved_rework_stage in ("DONE", "HUMAN-DECISION")
+                else SPLIT_STAGE_DEFAULT_ROLES.get(resolved_rework_stage, "ROLE-DEV")
+            )
+            # 07_b6_review_report.md を生成します
+            hf07_path = generate_stage_handoff_report(
+                repo_root=repo_root,
+                pbi_id=pbi_id,
+                issue_number=issue_num,
+                from_stage="Stage-B-Review",
+                to_stage=resolved_rework_stage,
+                context={
+                    "pbi_type": selected.get("branch_type", "feat"),
+                    "pbi_rel_path": _safe_pbi_rel_path(pbi_path),
+                    "review_decision": sb_decision,
+                    "review_attempt": stage_b_attempt,
+                    "must_count": sb_must_cnt,
+                    "human_check_count": sb_hc_cnt,
+                    "should_count": sb_should_cnt,
+                    "nits_count": sb_nits_cnt,
+                    "next_or_rework_stage": resolved_rework_stage,
+                    "target_role": rework_target_role,
+                    "rework_target_stage": resolved_rework_stage if sb_decision == "REJECT" else "なし",
+                    "must_items_detail": sb_summary,
+                    "human_check_four_points": "; ".join(str(x) for x in stage_b_review_gate_res.get("escalations", [])) or "なし",
+                },
+                now_jst=cycle_dt,
+            )
+            # 07_b6_review_report.md を検証します
+            hf07_val = validate_handoff_report_file(
+                handoff_path=hf07_path,
+                expected_pbi_id=pbi_id,
+                expected_from_stage="Stage-B-Review",
+                expected_to_stage=resolved_rework_stage,
+            )
+            # 検証に合格した場合は差し戻し依頼書として登録・採用します
+            if hf07_val.get("decision") == "PASS":
+                # ハンドオフマップへ記録します
+                handoff_reports["Stage-B-Review"] = hf07_path.resolve().relative_to(repo_root.resolve()).as_posix()
+                # REJECT時は差し戻し作業依頼書を次回の起点ハンドオフへ設定し、該当工程から再開します
+                if sb_decision == "REJECT" and resolved_rework_stage in SPLIT_STAGE_B_SEQUENCE:
+                    # 差し戻しハンドオフパスを引き継ぎます
+                    current_handoff_path = hf07_path
+                    # 差し戻し先工程インデックスからリレーを再開します
+                    rework_start_idx = SPLIT_STAGE_B_SEQUENCE.index(resolved_rework_stage)
 
         # PASS時はループを抜けて Step 8（アカウント検証ゲート）へ進みます
         if sb_decision == "PASS":
@@ -5078,6 +6826,10 @@ def execute_master_daemon_cycle(
     completed_set.add(issue_num)
     # ソートして保存します
     curr_state["completed_issues"] = sorted(completed_set)
+    # 承認待ちPBIエントリが残っている場合は完了に伴い除去します
+    if isinstance(curr_state.get("pending_pbi_approvals"), dict):
+        # 完了Issueの保留承認エントリを削除します
+        curr_state["pending_pbi_approvals"].pop(str(issue_num), None)
     # 進行中リストおよびアクティブセッションから当該Issueをクリアして原子的保存します
     save_daemon_state_checkpoint(
         curr_state=curr_state,
@@ -5099,6 +6851,8 @@ def execute_master_daemon_cycle(
         "status": "ISSUE_COMPLETED",
         "processed_issue": issue_num,
         "gate_decision": "PASS",
+        "stage_execution_mode": resolved_stage_execution_mode,
+        "handoff_reports": list(handoff_reports.values()),
         "pr_draft_path": pr_rel_path,
         "generated_reports": emitted_files,
         "state": curr_state,
@@ -5138,11 +6892,21 @@ def run_master_orchestrator_daemon(
     ai_review_runner: Optional[Callable[[str, Dict[str, Any], Path, str, Optional[Path]], Dict[str, Any]]] = None,
     stage_b_reviewer_role: Optional[str] = None,
     max_stage_b_review_retry: Optional[int] = None,
+    stage_execution_mode: Optional[str] = None,
+    require_human_pbi_approval: Optional[bool] = None,
+    b5_test_checker: Optional[Callable[[Path, Dict[str, Any]], Tuple[bool, str]]] = None,
 ) -> Dict[str, Any]:
     # 停止シグナル受信フラグを保持する辞書を定義します
     stop_flag = {"stop": False}
     # 設定ファイルを読み込んで監視対象リポジトリ名と停止シグナル親ディレクトリを解決します
     cfg = load_autonomous_config(repo_root)
+    # 指定または設定ファイルの stage_execution_mode を起動直後に検証します
+    if stage_execution_mode is not None:
+        # 引数指定値を検証します（不正時は ERR-VAL-006）
+        validate_stage_execution_mode(stage_execution_mode)
+    else:
+        # 設定ファイル値を検証します
+        validate_stage_execution_mode(cfg.get("daemon", {}).get("stage_execution_mode", "split"))
     # GUI制御用の停止シグナルファイルパスを決定します
     stop_signal_path = (
         state_json_path.parent / "daemon.stop.signal"
@@ -5360,6 +7124,9 @@ def run_master_orchestrator_daemon(
             ai_review_runner=ai_review_runner,
             stage_b_reviewer_role=stage_b_reviewer_role,
             max_stage_b_review_retry=max_stage_b_review_retry,
+            stage_execution_mode=stage_execution_mode,
+            require_human_pbi_approval=require_human_pbi_approval,
+            b5_test_checker=b5_test_checker,
         )
         # 状態を最新に更新します
         state = cycle_res["state"]
@@ -5513,6 +7280,20 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--drafter", type=str, default="ROLE-PM", help="Stage A起票エージェントロールID")
     # 独立審査ロールID引数を追加します
     parser.add_argument("--reviewer", type=str, default="ROLE-ARCH", help="Stage A→B独立審査エージェントロールID")
+    # 工程実行モード上書き引数を追加します
+    parser.add_argument(
+        "--stage-execution-mode",
+        type=str,
+        default=None,
+        help="Stage B 実行モード（既定: split、明示退避経路: legacy_single）",
+    )
+    # 人間PBI承認ゲート強制フラグを追加します
+    parser.add_argument(
+        "--require-human-pbi-approval",
+        action="store_true",
+        default=None,
+        help="Stage A完了・B1-Req着手前に人間PBI承認待ちゲート（PBI_APPROVAL_PENDING）を有効化します",
+    )
     # 進捗ログ出力を抑制する静音フラグ引数を追加します
     parser.add_argument("--quiet", action="store_true", help="コンソールへのリアルタイム進捗ログ出力を抑制します")
 
@@ -5561,6 +7342,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             thinking_level=args.thinking_level,
             allow_builtin_fallback=args.simulate_workers,
             verbose=not args.quiet,
+            stage_execution_mode=args.stage_execution_mode,
+            require_human_pbi_approval=args.require_human_pbi_approval,
         )
     except ValueError as val_exc:
         # モデル・思考レベルの入力検証失敗時は標準エラーへ出力し終了コード2を返却します

@@ -859,14 +859,51 @@ def _map_stage_to_kanban(current_stage: str, stage_status: str) -> Tuple[str, in
     if current_stage == "dod":
         # 第3列「実装・検証」と進捗率85%を返却します
         return ("implement_verify", 85)
+    # 工程分割の実装・テスト・RTM工程進行中の場合
+    if current_stage in ("B4-Impl", "stage_b4_impl", "B5-Test", "stage_b5_test", "B6-RTM", "stage_b6_rtm"):
+        # 工程に応じた段階的進捗率マップを定義します
+        split_impl_progress = {
+            "B4-Impl": 72,
+            "stage_b4_impl": 72,
+            "B5-Test": 78,
+            "stage_b5_test": 78,
+            "B6-RTM": 82,
+            "stage_b6_rtm": 82,
+        }
+        # 第3列「実装・検証」と該当工程の進捗率を返却します
+        return ("implement_verify", split_impl_progress[current_stage])
     # Stage B（設計・実装・テスト）進行中または検証中の場合
     if current_stage == "stage_b":
         # 第3列「実装・検証」と進捗率70%を返却します
         return ("implement_verify", 70)
+    # 工程分割の要件・方式・詳細設計または人間PBI承認待ちの場合
+    if current_stage in (
+        "PBI_APPROVAL_PENDING",
+        "B1-Req",
+        "stage_b1_req",
+        "B2-Arch",
+        "stage_b2_arch",
+        "B3-Detail",
+        "stage_b3_detail",
+    ):
+        # 設計系工程に応じた段階的進捗率マップを定義します
+        split_design_progress = {
+            "PBI_APPROVAL_PENDING": 50,
+            "B1-Req": 55,
+            "stage_b1_req": 55,
+            "B2-Arch": 60,
+            "stage_b2_arch": 60,
+            "B3-Detail": 65,
+            "stage_b3_detail": 65,
+        }
+        # 第2列「設計・審査」と該当工程の進捗率を返却します
+        return ("design_review", split_design_progress[current_stage])
     # Stage A または 独立ゲート審査中の場合
-    if current_stage in ("stage_a", "review_gate"):
+    if current_stage in ("stage_a", "review_gate", "review_ai"):
+        # 工程に応じた進捗率を決定します
+        sa_pct = 48 if current_stage == "review_ai" else (45 if current_stage == "review_gate" else 25)
         # 第2列「設計・審査」と進捗率を返却します
-        return ("design_review", 45 if current_stage == "review_gate" else 25)
+        return ("design_review", sa_pct)
     # 保留中または失敗状態でStage B以降の履歴がある場合も確認します
     if stage_status == "escalated":
         # 要注意待機として待機列へ配置します

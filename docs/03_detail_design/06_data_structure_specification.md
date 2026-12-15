@@ -2,9 +2,9 @@
 id: DOC-DD-006
 title: データ構造仕様書
 doc_type: detail_design
-version: 1.16.0
+version: 1.17.0
 status: Approved
-date: 2026-12-14
+date: 2026-12-15
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -45,6 +45,7 @@ tags:
 | 1.14.0 | 2026-12-13 | PBI-052 | `DAT-TYP-022-F02` を審査工程別の観点数（6または7）へ拡張し、保留状態名 `STAGE_B_REVIEW_ESCALATED` / `STAGE_B_REVIEW_REJECTED_SKIPPED` を `DAT-TYP-011` へ追記（Approved） |
 | 1.15.0 | 2026-12-13 | PBI-052 | GUIスナップショット `DAT-TYP-012`（`F03`, `F09`）へ保留 `HUMAN-CHECK` 集約を追加し、工程カード `DAT-TYP-013`（`F07`, `F14`〜`F16`）へ `stage_b_review` および最終レビュー状態・サマリーを追加（Approved） |
 | 1.16.0 | 2026-12-14 | PBI-055 | `DAT-TYP-016`（`F06`, `F09`）へ `stage_agents`・`recommended_hybrid_preset`・`standard_workflow_stages` を追記し、工程別エージェント上書き構造体 `DAT-TYP-023 StageAgentOverride` を追加（Approved） |
+| 1.17.0 | 2026-12-15 | PBI-058 | `DAT-TYP-011` へ `pending_pbi_approvals`・`PBI_APPROVAL_PENDING`・`STAGE_B_SPLIT_FAILED_SKIPPED`・`STAGE_B_TEST_FAILED_SKIPPED` を追記し、`DAT-TYP-024 HandoffValidationResult` を追加（Approved） |
 
 # 2 データ構造
 
@@ -234,6 +235,7 @@ tags:
 | `DAT-TYP-011-F06` | 進行中Issue配列 | `in_progress_issues` | `number[]` | 0〜10 | 現在着手中のIssue番号の配列 | `[]` | 任意 |
 | `DAT-TYP-011-F07` | 最大同時並行Issue数 | `max_concurrent_issues` | `number` | 1〜2 | 1以上の整数 | `1` | 必須 |
 | `DAT-TYP-011-F08` | 人間判断待ち項目配列 | `human_check_items` | `object[]` | 0〜500 | `{ id, issue_number, pbi_id, topic, options, recommendation, impact_if_undecided, status }` | `[]` | 任意 |
+| `DAT-TYP-011-F09` | 承認待ちPBI対応表 | `pending_pbi_approvals` | `object` | — | Issue番号文字列をキー・`PBI-NNN` を値とする人間承認待機マップ（`PBI_APPROVAL_PENDING` / `STAGE_B_SPLIT_FAILED_SKIPPED` / `STAGE_B_TEST_FAILED_SKIPPED` 状態遷移連動） | `{}` | 任意 |
 
 ## 2.12 DAT-TYP-012 MultiRepoDashboardOverview
 | 項目 | 内容 |
@@ -485,3 +487,20 @@ tags:
 | `DAT-TYP-023-F03` | モデルID | `model_name` | `string` | 0〜120 | 対象プロバイダ `models[].id` ホワイトリスト適合文字列（危険文字禁止） | プロバイダ既定 | 任意 |
 | `DAT-TYP-023-F04` | 思考レベル | `thinking_level` | `string` | 3〜10 | `'default' \| 'low' \| 'medium' \| 'high' \| 'xhigh' \| 'max'`（モデル許可配列内） | `'default'` | 任意 |
 | `DAT-TYP-023-F05` | 工程別実行オプション | `execution_options` | `object` | — | `context_window_tokens` (`1024..2097152` 整数), `require_docker_isolation` (bool), `endpoint_url` (`http/https` 安全URL), `escalation_agent_provider`, `escalation_model_name`, `escalation_thinking_level`, `escalation_retry_threshold` (`1..10` 整数) | `{}` | 任意 |
+
+## 2.24 DAT-TYP-024 HandoffValidationResult
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | なし |
+| 状態 | Approved |
+| 後継ID | なし |
+| 実装上の宣言位置 | `scripts/autonomous_daemon.py` |
+
+### 2.24.1 フィールド
+| フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `DAT-TYP-024-F01` | 検証判定 | `decision` | `string` | 4 | `'PASS' \| 'FAIL'` | なし | 必須 |
+| `DAT-TYP-024-F02` | 違反一覧 | `violations` | `string[]` | 0〜50 | `[ERR-NOT-002]`, `[ERR-VAL-008]`, `[EXP-PLACEHOLDER]`, `[Q-09-PATH]`, `[Q-09-CHAR]` 等 | `[]` | 必須 |
+| `DAT-TYP-024-F03` | 対象PBI ID | `pbi_id` | `string` | 1〜20 | `PBI-NNN` | `'UNKNOWN'` | 必須 |
+| `DAT-TYP-024-F04` | 引き継ぎ元工程 | `from_stage` | `string` | 0〜20 | 工程キー文字列 | `''` | 必須 |
+| `DAT-TYP-024-F05` | 引き継ぎ先工程 | `to_stage` | `string` | 0〜20 | 工程キー文字列 | `''` | 必須 |

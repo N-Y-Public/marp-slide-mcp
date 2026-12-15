@@ -212,6 +212,20 @@ docs/backlog/todo/PBI-001_sample.md について、ipa-pbi-orchestrator スキ�
 | **6.5 Stage B 最終独立レビューゲート** | 手動: 独立セッション（既定 `ROLE-QA`）<br>24H365D: `stage_b_review` ワーカー（`stage_b_reviewer_role`、既定 `ROLE-QA`） | レビュー結果（`tpl_94` 7観点・4区分）・`docs/backlog/done/PBI-xxx_*.md` | ・Stage A→B（`ROLE-ARCH`）とは別ロール設定の独立セッションで7観点・根拠表必須・4区分審査を実施し、`PASS` 後に初めて `done/` 移動（`status: "done"`）＆`detach`（`MUST` は `max_stage_b_review_retry`=2回まで差し戻し・超過時は引き渡しまたは `STAGE_B_REVIEW_REJECTED_SKIPPED` 隔離、`HUMAN-CHECK` は完了報告明示または `STAGE_B_REVIEW_ESCALATED` 日報計上、`SHOULD` は今回修正または切り出し明記） |
 | **7. PR作成・`main`マージ** | 手動: Worktreeデタッチ → 人間PR/マージ<br>24H365D: `verify_github_identity_gate` → PRドラフト生成（**PRまでがAI上限**） | `docs/reports/pr_drafts/PR_*.md` / GitHub PR | ・事前アカウント検証ゲート（`N-Y-Public` / `330902043`）通過<br>・**最終的な `main` ブランチへのマージ判断は人間が実施** |
 
+### 5.5 工程分割ハイブリッドリレー運用（クラウドLLM・ローカルLLM併用）
+
+24H365D自律デーモン（`scripts/autonomous_daemon.py` / `scripts/autonomous_dev_loop.py run-daemon`）は、既定モード `daemon.stage_execution_mode: "split"` により Stage B を単一ワーカーではなく **`B1-Req` → `B2-Arch` → `B3-Detail` → `B4-Impl` → `B5-Test` → `B6-RTM`** の6工程独立セッションとしてリレー実行します（明示的に `--stage-execution-mode legacy_single` または設定ファイル指定時のみ旧単一 `stage_b` 退避経路を使用可能）。
+
+1. **推奨ハイブリッド分担設定の適用**:
+   - 監視GUI（`SCR-011`）の「推奨ハイブリッドプリセット適用」または `scripts/autonomous_config.json` の `repositories[].stage_agents` により、上流（`A-Plan`, `B1-Req`, `B2-Arch`）をクラウドLLM（例: `antigravity` / `gemini-4-neon`）、PBI審査・下流・最終審査（`A-Review`, `B3-Detail`, `B4-Impl`, `B5-Test`, `B6-RTM`, `B-Review`）をローカルLLM（例: `hermes` / `ternary-bonsai-2.5-27b`）へ割り当てます。
+2. **成果報告・作業依頼書の自動受け渡しと検証**:
+   - 各工程境界でオーケストレーターが `docs/reports/handoff/PBI-xxx/` 配下へ `01_a_plan_to_b1.md`〜`07_b6_review_report.md` を自動生成し、必須Frontmatter・4セクション・未置換プレースホルダ0件・Q-09検証を通過したパスを環境変数 `AUTONOMOUS_HANDOFF_PATH` および `{handoff_path}` で次工程へ渡します。
+   - `multi_agent_gate.require_human_pbi_approval: true`（既定 `false`）または `--require-human-pbi-approval` 指定時は、`A-Review` 通過後に `PBI_APPROVAL_PENDING` として一時待機し、日報・GUIで `[APPROVE: PBI-xxx]` を指示すると次サイクルから `B1-Req` を再開します。
+3. **`B5-Test` ローカル自己デバッグ反復とクラウドLLMエスカレーション**:
+   - `B5-Test` でビルド・テスト検証が失敗した場合、設定された `escalation_retry_threshold`（既定 `3` 回、`1`〜`10`）まではローカルLLMのみで失敗詳細を引き継いで反復修正し、連続失敗が上限に達した時点でのみ `escalation_agent_provider` / `escalation_model_name` へ自動エスカレーションして記録を残します。
+4. **二層Docker隔離と `B-Review` 差し戻し再リレー**:
+   - `B4-Impl` / `B5-Test` 等の `require_docker_isolation: true` 工程では、AIワーカー呼出はホストCLI/HTTP・ビルドとテスト検証コマンドは `docker compose run --rm app` 隔離で実行されます。`B6-RTM`・`dod` 後の `B-Review`（`stage_b_review`）で `REJECT` が出た場合は `07_b6_review_report.md` を生成し、指定された差し戻し先工程（`B4-Impl` / `B5-Test` / `B6-RTM` 等）から再リレーします。
+
 ---
 
 ## 6. 検証結果エビデンス（導入・拡張時実行記録）

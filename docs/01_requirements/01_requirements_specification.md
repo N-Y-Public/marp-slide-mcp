@@ -2,9 +2,9 @@
 id: DOC-REQ-001
 title: 要件定義書
 doc_type: requirements
-version: 1.33.0
+version: 1.34.0
 status: Approved
-date: 2026-12-14
+date: 2026-12-15
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -64,6 +64,7 @@ tags:
 | 1.31.0 | 2026-12-13 | PBI-053 | Stage BのV字モデル設計図書・テスト仕様書同時編集（`[B1-Req]`=総合、`[B2-Arch]`=結合、`[B3-Detail]`=単体、`[B5-Test]`=実装・実行・成績書）および `chore: N/A` 境界条件要件（REQ-FNC-009-AC10, REQ-FNC-013-AC19）の追加（Approved） |
 | 1.32.0 | 2026-12-14 | PBI-054 | Stage A・Stage B工程別独立エージェント実行仕様、各工程間「成果報告・作業依頼書」テンプレート群（`tpl_87`〜`tpl_93`）、および `docs/reports/handoff/PBI-xxx/`（`.gitignore` 対象）運用・検証要件（REQ-FNC-009-AC11）の追加（Approved） |
 | 1.33.0 | 2026-12-14 | PBI-055 | Stage A・Stage B工程別エージェント選択（`stage_agents`）・ローカルLLMハーネス（`hermes`/`pi` CLIおよび `llama-server` OpenAI互換HTTP直接呼び出し）・推奨ハイブリッドプリセット・GUI動的設定要件（REQ-FNC-013-AC20, REQ-FNC-014-AC15）の追加（Approved） |
+| 1.34.0 | 2026-12-15 | PBI-058 | 工程分割ハイブリッドリレー実行パイプライン・成果報告/作業依頼書自動受け渡し検証・B5自己デバッグ反復＆条件付きクラウドエスカレーション・二層Docker隔離整合要件（REQ-FNC-013-AC21, REQ-FNC-013-AC22, REQ-FNC-014-AC16）の追加（Approved） |
 
 # 2 業務要件
 
@@ -349,6 +350,8 @@ tags:
 | `REQ-FNC-013-AC18` | `scripts/autonomous_config.json`・`get_default_agent_providers()`・`load_autonomous_config()` に `multi_agent_gate.enable_ai_stage_b_review`・`max_stage_b_review_retry`（既定2）・`stage_b_reviewer_role`（既定 `ROLE-QA`、Stage A→B の `reviewer_role` とは別設定）と全4プロバイダの `worker_commands.stage_b_review`（`{issue_title}` 非埋込）が同期定義された環境 | 24H365Dデーモンで DoD（Step 7）合格後・事前アカウント検証ゲート（Step 8）前に Stage B 最終独立レビュー（`stage_b_review`）を実行 | `MUST` 指摘または `ERR-VAL-008` 時は `review_feedback` を引き継いで `stage_b` 再実行・`ERR-VAL-005` 再検査・DoD 再実行・再審査を `max_stage_b_review_retry` 回まで行い、超過時は `STAGE_B_REVIEW_REJECTED_SKIPPED`、`HUMAN-CHECK` 時は `STAGE_B_REVIEW_ESCALATED`（`human_check_items` 保存）、`cli_missing`/`returncode=127` 時は `CLI_AGENT_MISSING_SKIPPED` へ隔離し、`PASS` 時のみ PBI を `in_progress/` から `done/`（`status: "done"`）へ移動して `ISSUE_COMPLETED` とし、既存互換構成も破壊しないこと |
 | `REQ-FNC-013-AC19` | `scripts/autonomous_config.json` および `scripts/autonomous_daemon.py`（`get_default_agent_providers()`）の全4プロバイダ（`antigravity`, `claude-code`, `github-copilot`, `local-llm`） | `worker_commands.stage_b` のコマンドテンプレート解決を実行 | 全4プロバイダの `stage_b` プロンプトに V字モデル同時編集指示（`[B1-Req]`=要件+総合、`[B2-Arch]`=方式+結合、`[B3-Detail]`=詳細+単体、`[B5-Test]`=テスト実装・実行・成績書）が含まれ、JSON定義とPython定義が完全同期していること |
 | `REQ-FNC-013-AC20` | `scripts/autonomous_config.json` と `get_default_agent_providers()` に `hermes`・`pi`（CLI型）および `llama-server`（`execution_mode: "http"` OpenAI互換 `/v1/chat/completions` 直接呼出型）のローカルLLMプロバイダ・推奨ハイブリッドプリセット・リポジトリ別 `stage_agents`（9工程：`A-Plan`, `A-Review`, `B1-Req`, `B2-Arch`, `B3-Detail`, `B4-Impl`, `B5-Test`, `B6-RTM`, `B-Review`）が定義された状態 | 工程別エージェント解決・`execution_mode: "http"` ワーカー実行・`validate_stage_agents_config` バリデーション・既存 `stage_agents` 未定義設定の後方互換解決を実行 | 定義済み工程は個別プロバイダ・モデル・思考レベル・`execution_options`（`context_window_tokens` `1024..2097152`, `require_docker_isolation` bool, `endpoint_url` `http/https`, `escalation_*`, `escalation_retry_threshold` `1..10`）を返し、未定義工程はリポジトリ既定値へフォールバックし、未知工程キー・未許可値・危険文字・境界/型違反時は `[ERR-VAL-006]` を送出し、`llama-server` 指定時は設定URLの OpenAI互換 `/v1/chat/completions` へ直接HTTP送信して応答を取得できること |
+| `REQ-FNC-013-AC21` | `stage_execution_mode` が既定 `"split"`（または明示指定 `"legacy_single"`）、工程別 `stage_agents`、および `multi_agent_gate.require_human_pbi_approval`（既定 `false`）が構成された状態 | `execute_master_daemon_cycle` を実行 | 既定 `"split"` 時は `A-Plan` → `review_gate` → `A-Review`（`require_human_pbi_approval: true` 時は `[APPROVE: PBI-xxx]` 受領まで `PBI_APPROVAL_PENDING` 待機）を経て `B1-Req` → `B2-Arch` → `B3-Detail` → `B4-Impl` → `B5-Test` → `B6-RTM` が各工程の選択エージェント（プロバイダ・モデル・思考レベル・`execution_options`）で独立セッション順次リレー実行され、工程境界ごとに `docs/reports/handoff/{PBI_ID}/` 配下のハンドオフ文書（`01_a_plan_to_b1.md`〜`07_b6_review_report.md`）が自動生成・構造/Q-09検証後に次工程へ引き渡され、明示 `"legacy_single"` 指定時は単一 `stage_b` 退避経路が動作し、CLI未導入時は `CLI_AGENT_MISSING_SKIPPED` へ隔離されること |
+| `REQ-FNC-013-AC22` | `B5-Test` にローカルLLM設定およびクラウドLLMエスカレーション先（連続失敗閾値 `N`：`1`〜`10`、既定 `3`）・`require_docker_isolation: true` が設定され、`B6-RTM` 後に `dod` および `B-Review` が実行される状態 | `B5-Test` 自己デバッグ反復・二層Docker隔離検証実行・`B-Review` 独立審査を実行 | `B5-Test` では失敗 `1..N-1` 回目までローカルLLMのみで失敗フィードバック引継再試行し、連続 `N` 回失敗到達時のみクラウドLLMエスカレーション先へ自動移行して結果を `worker_history` と `06_b5_to_b6.md` へ記録し（エスカレーション後も失敗・未設定上限時は `escalated_issues` 隔離）、`require_docker_isolation: true` 工程の検証コマンドは `docker compose run --rm app` 経由で実行され、`B-Review` `REJECT` 時は `07_b6_review_report.md` の指定差し戻し先工程から再リレーし `PASS` 後のみ `done/` 移動・PRドラフト生成へ進むこと |
 
 ## 3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能
 | 項目 | 内容 |
@@ -377,6 +380,7 @@ tags:
 | `REQ-FNC-014-AC13` | 監視GUIサーバー（`autonomous_gui_server.py`）およびフロントエンドSPA（`gui/app.js`）が稼働し、GitHub上のClosed Issue・関連Open/Merged PRとローカル `daemon_state.json` の `completed_issues`・`escalated_issues`・`pr_drafts/` が存在する状態 | オンライン（Closed Issue複数件または0件）・API通信障害または `--no-github-fetch` オフライン・単一/マルチリポジトリ切替の各条件で `build_dashboard_snapshot`・`GET /api/v1/overview`・`buildMinimalCardHtml` を実行 | オンライン時はTTLキャッシュ付きで取得したGitHub Closed Issue（PR要素除外・降順上位 `done_lane_max_items` 件）を一次データソースとして実タイトル・実状態・関連Open/Merged PRを「完了・PR」レーンへ反映し（ローカル残骸 `completed_issues` 補完・`pr_drafts` 誤分類・過去 `escalated_issues` 上書きを抑止、オンライン0件時もローカルへ誤フォールバックしない）、オフライン/障害時のみローカル `completed_issues` へ安全フォールバックし、KPI水増しとフロント完了カード「待機中」誤表示を防ぎつつQ-09（ホストパス・トークン非露出）を満たすこと |
 | `REQ-FNC-014-AC14` | 監視GUI（`scripts/autonomous_gui_server.py`）に `stage_b_review` 実行中および `STAGE_B_REVIEW_*` 状態を含む `daemon_state.json` が与えられた環境 | 工程表示・要判断表示・隔離表示を取得 | `stage_b_review` が独立工程として識別表示され、`STAGE_B_REVIEW_ESCALATED` が要判断、`STAGE_B_REVIEW_REJECTED_SKIPPED` が隔離として表示されること |
 | `REQ-FNC-014-AC15` | `GET /api/v1/config`、`PUT /api/v1/config/repositories`、および運用設定画面 `SCR-011-C02` が構成された監視GUI環境 | 動的カタログ（`agent_providers_catalog`：`hermes`, `pi`, `llama-server` 等含む）の参照、工程別 `stage_agents` の編集、推奨ハイブリッドプリセット（`HC-55-02` 案A：`A-Plan=medium`, `B2-Arch=high`）適用、および正常/不正設定の保存リクエストを実行 | 正常時は `stage_agents` 検証後に保存・再読込保持され、リポジトリ既定値互換を損なわず、`SCR-011-C02` がカタログ全プロバイダと工程別設定UIを描画し、不正工程キー・型/境界値違反・不正 `endpoint_url` 送信時は HTTP `400`（`ERR-VAL-006`）で保存を拒否すること |
+| `REQ-FNC-014-AC16` | 工程分割リレーの各段階（`B1-Req`〜`B6-RTM`, `PBI_APPROVAL_PENDING`）のテレメトリ（工程別実使用プロバイダ/モデル/思考レベルおよびDocker隔離検証証跡）を保持する `daemon_state.json` と `sandbox_monitor` が稼働する環境 | `_map_stage_to_kanban`、`build_dashboard_snapshot`、および `inspect_worker_environment` を実行 | 分割各工程（`B1-Req`〜`B6-RTM`）および `PBI_APPROVAL_PENDING` が適切なカンバン列・進捗率へ写像されて実使用エージェント/モデル情報が維持され、二層Docker隔離ポリシー下での正規ホストCLI＋Docker委譲検証セッションが `ERR-ENV-005` 誤隔離を起こさず Worktree・危険コマンド・アカウント検証の境界監視は継続すること |
 
 ## 3.15 REQ-FNC-015 監視GUIデスクトップアプリ風ワンクリック起動およびGUIからのデーモン起動・終了制御機能
 | 項目 | 内容 |
