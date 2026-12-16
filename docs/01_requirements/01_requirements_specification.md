@@ -2,9 +2,9 @@
 id: DOC-REQ-001
 title: 要件定義書
 doc_type: requirements
-version: 1.36.0
+version: 1.37.0
 status: Approved
-date: 2026-12-16
+date: 2026-12-17
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -67,6 +67,7 @@ tags:
 | 1.34.0 | 2026-12-15 | PBI-058 | 工程分割ハイブリッドリレー実行パイプライン・成果報告/作業依頼書自動受け渡し検証・B5自己デバッグ反復＆条件付きクラウドエスカレーション・二層Docker隔離整合要件（REQ-FNC-013-AC21, REQ-FNC-013-AC22, REQ-FNC-014-AC16）の追加（Approved） |
 | 1.35.0 | 2026-12-16 | PBI-056 | GUIサーバー初期設定（`load_gui_config` 等）における旧ハードコード既定モデル名 `"Gemini 3.8"` の廃止と現行プロバイダカタログ既定モデル動的解決・安全フォールバック要件（REQ-FNC-014-AC17）の追加（Approved） |
 | 1.36.0 | 2026-12-16 | PBI-060 | 24H365Dデーモンのローカル完結Stacked Branch連鎖管理・`local_stack[]` 台帳永続化・失敗時非昇格隔離ロールバック要件（REQ-FNC-013-AC23, REQ-FNC-013-AC24）の追加およびREQ-NFR-005拡充（Approved） |
+| 1.37.0 | 2026-12-17 | PBI-061 | Issue完了コメントテンプレート要素拡充・オーナー専用最下層スタックローカルSquashマージ＆main公開・上位自動Restack要件（REQ-FNC-013-AC25〜AC27）の追加およびREQ-NFR-005拡充（Approved） |
 
 # 2 業務要件
 
@@ -356,6 +357,9 @@ tags:
 | `REQ-FNC-013-AC22` | `B5-Test` にローカルLLM設定およびクラウドLLMエスカレーション先（連続失敗閾値 `N`：`1`〜`10`、既定 `3`）・`require_docker_isolation: true` が設定され、`B6-RTM` 後に `dod` および `B-Review` が実行される状態 | `B5-Test` 自己デバッグ反復・二層Docker隔離検証実行・`B-Review` 独立審査を実行 | `B5-Test` では失敗 `1..N-1` 回目までローカルLLMのみで失敗フィードバック引継再試行し、連続 `N` 回失敗到達時のみクラウドLLMエスカレーション先へ自動移行して結果を `worker_history` と `06_b5_to_b6.md` へ記録し（エスカレーション後も失敗・未設定上限時は `escalated_issues` 隔離）、`require_docker_isolation: true` 工程の検証コマンドは `docker compose run --rm app` 経由で実行され、`B-Review` `REJECT` 時は `07_b6_review_report.md` の指定差し戻し先工程から再リレーし `PASS` 後のみ `done/` 移動・PRドラフト生成へ進むこと |
 | `REQ-FNC-013-AC23` | `daemon.branch_strategy`（既定 `"local_stacked"`、退避互換 `"current_branch"`）、`daemon.sync_origin_main`（既定 `true`）、および `max_concurrent_issues` が設定された環境 | 設定検証およびデーモンサイクルを実行 | `branch_strategy == "local_stacked"` 時は `max_concurrent_issues == 1` のみ許可し超過時および未知 `branch_strategy` 指定時は `[ERR-VAL-006]` で拒否すること。またデーモン自律実行の全工程を通じてリモート `origin` への `git push` および GitHub API による PR 作成を一切行わず、`daemon_state.json` の `local_stack[]`（全12フィールド：`stack_index`, `issue_number`, `pbi_id`, `head_branch`, `base_branch`, `base_sha`, `head_sha`, `status` [`ready_to_publish` \| `waiting_parent` \| `needs_review` \| `conflict`], `stage_b_review_summary`, `human_checks`, `pr_draft_path`, `created_at_jst`）および `stack_head_branch` を正規化・永続化すること |
 | `REQ-FNC-013-AC24` | `branch_strategy == "local_stacked"` が有効な Git 管理リポジトリ（`.git` 存在時）または非Git一時ディレクトリ（`.git` 不在時） | 複数Issueの連続実行（正常完了・途中失敗/`ESCALATE` 隔離・異常系）を実行 | `.git` 存在時は、スタック空なら最新 `main`（`sync_origin_main: true` 時は `git fetch origin main` ＋ fast-forward 試行・失敗時ローカル `main` へ安全フォールバック）、スタック存在時は直前正常スタック先端ブランチ `stack_head_branch` から `{type}/antigravity-2.0/issue-{num}/{slug}` を作成し、7区分コミットおよび完了時 `done/` 移動コミット後に `head_sha` を確定して `local_stack[]` へ昇格追記すること（先頭かつ `human_checks` 0件は `ready_to_publish`、2件目以降は `waiting_parent`、`human_checks` あり完了時は `needs_review`、競合検知時は `conflict`）。Stage A/B 失敗・`ESCALATE`・Step 8-9 異常時は失敗ブランチをローカル残置隔離して直前正常スタック先端へチェックアウト復帰（未コミット変更クリーン化）して昇格させず、次Issueを正常先端から積むこと。`.git` 不在の一時ディレクトリでは実 Git ブランチ操作を安全スキップし既存テスト互換を維持すること |
+| `REQ-FNC-013-AC25` | `docs/templates/tpl_95_issue_completion_comment.md`・`generate_issue_completion_comment_file`・`validate_document_file`（`issue-comment`）が定義された環境 | 既存5引数または公開情報（公開ブランチ・公開コミットSHA・実施内容/変更概要・検証件数・Stage B最終独立レビュー判定/4区分件数・`SHOULD`切り出し有無・Q-09保証）付きで完了コメントを生成し `validate-doc --doc-type issue-comment` を実行 | 既存の先頭 `## 1. 解説`（管理職向け平易4項目）を保持したまま全6章（`## 2. 関連成果物・公開情報`〜`## 6. セキュリティ・プライバシー確認事項`）が出力され、既存5引数呼出でも安全な既定値により未置換 `{{...}}` プレースホルダが0件となり、`validate-doc`（`is_template=False` 時は全章の未置換 `{{...}}` 検査を含み既存 `daily-report` の `【未記入】` 互換は維持）を終了コード `0` で通過すること |
+| `REQ-FNC-013-AC26` | `local_stack[]` にエントリが積まれ、`verify_github_identity_gate`・トークン確認・`noreply` メール確認・公開前差分/コメントスキャンが構成されたリポジトリオーナー環境 | 最下層スタック公開（`publish-stack`）および `needs_review` 解消（`resolve-stack-review`）を実行 | `stack_index == 0` かつ `base_branch == "main"` かつ `status == "ready_to_publish"` 以外の公開要求（上位層・`waiting_parent`・`needs_review`・`conflict`・空スタック・作業ツリー汚染・認証/トークン/Q-09違反）を迂回フラグなしで拒否すること（`needs_review` は `resolve-stack-review` で未解消 `human_checks` を `resolved_human_checks` 履歴へ分離し `status` を `"ready_to_publish"` へ遷移させた後のみ公開許可）。公開成功時は `[Squash]{性質記号}: ...`＋`Closes #{issue}` の単一コミットで `git push origin main` し、完了コメント投稿と Issue クローズ保証の後に公開済みローカル `b1` 削除と台帳先頭除去を行うこと（`merge --squash` 競合時は `reset --hard`＋`conflict` 記録、`push` 失敗時は公開前SHAへロールバック、`push` 後API失敗時は二重公開を防止） |
+| `REQ-FNC-013-AC27` | 公開後または途中削除・差し戻し対象を含む `local_stack[]`（`b2`, `b3` 等）が存在する環境、および `.githooks/commit-msg`・統制文書群 | 上位自動連鎖リベース（`restack-stack` / 公開後自動実行）、途中ブランチ破棄再スタック（`drop-stack-branch`）、および `.githooks/commit-msg` 検証を実行 | 競合なし時は `git rebase --onto` により残存ブランチが新親基準へ連鎖追従して `stack_index`/`base_branch`/`base_sha`/`head_sha`/`status`/`stack_head_branch` が更新され、コンフリクト時は即座に `git rebase --abort` で原状復帰して `status: "conflict"` を記録し後続を停止すること。`drop-stack-branch` 時は対象ブランチを既定で `escalated_stack_branches` へ隔離退避（`--delete-branch` 時のみ削除）して後続を親へ再接続し、`.githooks/commit-msg` は7区分と `[Squash]` を許可（不正書式・不正 `N/A` は拒否）し、`AGENTS.md == GEMINI.md` および `ipa-process-gate.md <= 24,000` バイトが維持されること |
 
 ## 3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能
 | 項目 | 内容 |
@@ -476,7 +480,7 @@ tags:
 | 状態 | Approved |
 | 後継ID | なし |
 | 大分類 | セキュリティ |
-| 要求レベル | 個人実名、ホスト固有絶対パス、秘密鍵の混入0件、Gitフック遮断、MCPサーバー入力（`fileId`・`filenamePrefix`・`markdownPath`）の識別子検証・許可ディレクトリ境界包含・シンボリックリンク脱出防御とエラー応答へのホスト絶対パス非露出、および24H365D自律開発デーモン稼働中のリモート `origin` への `git push`・GitHub PR 自動作成の全面遮断による試行錯誤履歴非公開化 |
+| 要求レベル | 個人実名、ホスト固有絶対パス、秘密鍵の混入0件、Gitフック遮断、MCPサーバー入力（`fileId`・`filenamePrefix`・`markdownPath`）の識別子検証・許可ディレクトリ境界包含・シンボリックリンク脱出防御とエラー応答へのホスト絶対パス非露出、24H365D自律開発デーモン稼働中のリモート `origin` への `git push`・GitHub PR 自動作成の全面遮断による試行錯誤履歴非公開化、およびメンテナー起動のローカル Squash ＆ `main` 直接公開におけるリポジトリオーナー限定アカウント検証（`verify_github_identity_gate`、外部コラボレーターはPR経由のみ許可）・`noreply` メール確認・差分/完了コメント公開前安全スキャン |
 | 検証基準 | 静的スキャンおよびGitフック検証 |
 
 ## 4.6 REQ-NFR-006 システム環境・互換性

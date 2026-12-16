@@ -820,6 +820,14 @@ def validate_document_file(
         if HANGUL_PATTERN.search(raw_line):
             # ハングル混入違反を追加します
             violations.append(f"[Q-09-CHAR] {idx}行目に韓国語（ハングル文字）が混入しています。")
+        # 実 Issue 完了コメントの場合は全章（## 2. 以降含む）で未置換 {{...}} プレースホルダを検査します
+        if doc_type == "issue-comment" and not is_template:
+            # 未置換の波括弧プレースホルダを検索します
+            for m_unfilled in re.finditer(r"\{\{[A-Z0-9_]+\}\}", raw_line):
+                # 未置換プレースホルダ残存違反を追加します
+                violations.append(
+                    f"[EXP-PLACEHOLDER] Issue完了コメントの {idx} 行目に未置換プレースホルダ '{m_unfilled.group(0)}' が残存しています。"
+                )
     # 重複メッセージを出現順で除去します
     deduped = list(dict.fromkeys(violations))
     # 構造化された検証結果を返却します
@@ -1475,6 +1483,54 @@ def main(argv: Optional[List[str]] = None) -> int:
     # ひな型検査モードフラグ引数を追加します
     p_vdoc.add_argument("--template", action="store_true", help="ひな型（テンプレート）として構造のみ検査します")
 
+    # 7. publish-stack サブコマンド（オーナー専用最下層スタックローカルSquash公開）を定義します
+    p_pub = subparsers.add_parser("publish-stack", help="リポジトリオーナー専用で最下層スタックをローカルSquashマージしmainへ公開します")
+    # リポジトリルートパス引数を追加します
+    p_pub.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[1], help="リポジトリルートパス")
+    # 状態JSONファイルパス引数を追加します
+    p_pub.add_argument("--state-json", type=Path, default=None, help="デーモン状態JSONファイルパス")
+    # 公開前のorigin/main同期を無効化するフラグを追加します
+    p_pub.add_argument("--no-sync-origin-main", action="store_true", help="公開前の origin/main fast-forward 同期を無効化します")
+
+    # 8. restack-stack サブコマンド（上位スタック連鎖リベース）を定義します
+    p_rst = subparsers.add_parser("restack-stack", help="残存する上位スタックブランチを新しい基準ブランチへ順次リベース追従します")
+    # リポジトリルートパス引数を追加します
+    p_rst.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[1], help="リポジトリルートパス")
+    # 状態JSONファイルパス引数を追加します
+    p_rst.add_argument("--state-json", type=Path, default=None, help="デーモン状態JSONファイルパス")
+    # 新しい親基準ブランチ名引数を追加します
+    p_rst.add_argument("--base-branch", type=str, default="main", help="先頭ブランチの新しい基準親ブランチ名 (既定: main)")
+    # 旧親基準SHA引数を追加します
+    p_rst.add_argument("--old-base-sha", type=str, default="", help="リベース前の旧親コミットSHA (任意)")
+
+    # 9. drop-stack-branch サブコマンド（途中ブランチ破棄・再スタック）を定義します
+    p_drp = subparsers.add_parser("drop-stack-branch", help="指定スタックブランチを除外隔離（または削除）して後続ブランチを再スタックします")
+    # リポジトリルートパス引数を追加します
+    p_drp.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[1], help="リポジトリルートパス")
+    # 状態JSONファイルパス引数を追加します
+    p_drp.add_argument("--state-json", type=Path, default=None, help="デーモン状態JSONファイルパス")
+    # 対象Issue番号引数を追加します
+    p_drp.add_argument("--issue", type=int, default=None, help="除外対象のIssue番号")
+    # 対象ブランチ名引数を追加します
+    p_drp.add_argument("--branch", type=str, default=None, help="除外対象のローカルブランチ名")
+    # ローカルブランチを削除するオプションを追加します
+    p_drp.add_argument("--delete-branch", action="store_true", help="除外したローカルブランチを git branch -D で削除します")
+    # 隔離理由メモ引数を追加します
+    p_drp.add_argument("--reason", type=str, default="Dropped by maintainer", help="隔離記録へ残す理由文字列")
+
+    # 10. resolve-stack-review サブコマンド（needs_review状態分離解消）を定義します
+    p_res = subparsers.add_parser("resolve-stack-review", help="needs_review エントリのHUMAN-CHECKを解消済み履歴へ分離し公開可能状態へ遷移させます")
+    # リポジトリルートパス引数を追加します
+    p_res.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[1], help="リポジトリルートパス")
+    # 状態JSONファイルパス引数を追加します
+    p_res.add_argument("--state-json", type=Path, default=None, help="デーモン状態JSONファイルパス")
+    # 対象Issue番号引数を追加します
+    p_res.add_argument("--issue", type=int, default=None, help="解消対象のIssue番号")
+    # 対象ブランチ名引数を追加します
+    p_res.add_argument("--branch", type=str, default=None, help="解消対象のローカルブランチ名")
+    # 解消メモ引数を追加します
+    p_res.add_argument("--note", type=str, default="Reviewed and resolved by maintainer", help="解消履歴へ記録する確認メモ")
+
     # 引数を解析します
     args = parser.parse_args(argv)
 
@@ -1594,6 +1650,99 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(json.dumps(vdoc_res, ensure_ascii=False, indent=2))
         # PASSなら0、FAILなら1を返します
         return 0 if vdoc_res["decision"] == "PASS" else 1
+
+    # スタック公開・Restack・Drop・解消サブコマンドの共通処理です
+    if args.command in ("publish-stack", "restack-stack", "drop-stack-branch", "resolve-stack-review"):
+        # デーモンモジュールから状態管理および公開・Restack関数群を遅延インポートします
+        from autonomous_daemon import (
+            _atomic_write_json,
+            drop_and_restack_branch,
+            load_autonomous_config,
+            normalize_daemon_state,
+            publish_bottom_stack_branch,
+            resolve_configured_repo_path,
+            resolve_stacked_branch_human_checks,
+            restack_upper_stack_branches,
+        )
+        # リポジトリルートを正規化解決します
+        repo_root = args.repo_root.resolve()
+        # 状態ファイルパスを明示指定または設定ファイルから解決します
+        if args.state_json is not None:
+            # 明示指定された状態ファイルパスを使用します
+            state_path = args.state_json
+        else:
+            # 自律設定ファイルを読み込みます
+            cfg = load_autonomous_config(repo_root)
+            # リポジトリルート配下へ状態ファイルパスを安全解決します
+            state_path = resolve_configured_repo_path(
+                repo_root,
+                cfg.get("daemon", {}).get("state_file_path"),
+                "docs/reports/daemon_state.json",
+            )
+        # 既存状態ファイルを読み込み正規化します
+        raw_state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.is_file() else {}
+        # 正規化済み状態辞書を構築します
+        curr_state = normalize_daemon_state(raw_state)
+        # 実行中の検証・境界例外を捕捉して終了コード2で通知します
+        try:
+            # 最下層スタック公開コマンドの分岐です
+            if args.command == "publish-stack":
+                # 最下層スタックのSquash公開と上位Restackを実行します
+                cmd_res = publish_bottom_stack_branch(
+                    repo_root=repo_root,
+                    state=curr_state,
+                    state_json_path=state_path,
+                    sync_origin_main=not args.no_sync_origin_main,
+                )
+            # 上位スタック連鎖リベースコマンドの分岐です
+            elif args.command == "restack-stack":
+                # 残存上位スタックの連鎖リベースを実行します
+                cmd_res = restack_upper_stack_branches(
+                    repo_root=repo_root,
+                    state=curr_state,
+                    new_root_base_branch=args.base_branch,
+                    initial_old_base_sha=args.old_base_sha,
+                    state_json_path=state_path,
+                )
+            # 途中ブランチ除外・再スタックコマンドの分岐です
+            elif args.command == "drop-stack-branch":
+                # 指定ブランチの除外隔離（または削除）と後続再スタックを実行します
+                cmd_res = drop_and_restack_branch(
+                    repo_root=repo_root,
+                    state=curr_state,
+                    issue_number=args.issue,
+                    head_branch=args.branch,
+                    delete_branch=args.delete_branch,
+                    reason=args.reason,
+                    state_json_path=state_path,
+                )
+            # needs_review 状態分離解消コマンドの分岐です
+            else:
+                # 未解消HUMAN-CHECKを履歴分離し状態遷移を実行します
+                cmd_res = resolve_stacked_branch_human_checks(
+                    state=curr_state,
+                    issue_number=args.issue,
+                    head_branch=args.branch,
+                    resolution_note=args.note,
+                )
+                # 解消後の状態を状態ファイルへ原子的に保存します
+                _atomic_write_json(state_path, curr_state)
+        except ValueError as stack_exc:
+            # 検証・環境境界エラーを標準エラー出力へ表示します
+            print(str(stack_exc), file=sys.stderr, flush=True)
+            # 検証エラー終了コード2を返却します
+            return 2
+        # 実行結果辞書をJSON形式で標準出力へ表示します
+        print(json.dumps(cmd_res, ensure_ascii=False, indent=2))
+        # コンフリクト発生時は終了コード1、それ以外は0を返却します
+        if isinstance(cmd_res, dict) and (
+            cmd_res.get("status") == "CONFLICT"
+            or (isinstance(cmd_res.get("restack_result"), dict) and cmd_res["restack_result"].get("status") == "CONFLICT")
+        ):
+            # コンフリクト検知終了コード1を返却します
+            return 1
+        # 正常終了コード0を返却します
+        return 0
 
     # 未知コマンド時は終了コード1を返します
     return 1

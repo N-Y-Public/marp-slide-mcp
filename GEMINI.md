@@ -112,7 +112,7 @@ flowchart LR
 > **生成AI運用時の7区分コミットタイミング・メッセージ規格 (`.githooks/commit-msg`)**:
 > - **タイミング**: Stage A→B ゲート到達時（`[A-Plan]`）および Stage B 各フェーズ完了時（`[B1-Req]`, `[B2-Arch]`, `[B3-Detail]`, `[B4-Impl]`, `[B5-Test]`, `[B6-RTM]`）に、1フェーズにつき1コミットを実行する。Stage A レビュー指摘の反映時は `git commit --amend` を行わず追加の `[A-Plan]docs: ...` コミットを作成する。
 > - **書式**: 1行目件名を `[{タイミング記号}]{性質記号}: {コミット概要日本語}` とする（性質記号: `feat` / `fix` / `docs` / `refactor` / `test` / `chore`、`]` 直後の空白・スコープ表記なし）。変更がないタイミングでは `[{タイミング記号}]chore: N/A {変更がない理由の説明}` として `git commit --allow-empty` で空コミットを作成する。
-> - **機械検証と2層分離**: `.githooks/commit-msg` が規約適合を検査する（`Merge ` / `Revert ` は自動通過、外部コントリビューターの手動作業時は `SKIP_COMMIT_MSG_CHECK=1` で回避可能、生成AI運用時は回避禁止）。
+> - **機械検証と2層分離**: `.githooks/commit-msg` が規約適合およびリポジトリオーナー専用の `main` 公開用 `[Squash]{性質記号}: ...` を検査する（外部コラボレーターは PR 経由マージのみ許可、`Merge ` / `Revert ` は自動通過、外部コントリビューターの手動作業時は `SKIP_COMMIT_MSG_CHECK=1` で回避可能、生成AI運用時は回避禁止）。
 >
 > **工程別独立エージェント実行とハンドオフ文書プロトコル (`tpl_87`〜`tpl_93`)**:
 > - Stage A（`A-Plan`/PBI独立レビュー）および Stage B 各工程（`B1-Req`, `B2-Arch`, `B3-Detail`, `B4-Impl`, `B5-Test`, `B6-RTM`/最終独立レビュー）は、工程ごとに独立したエージェントセッション（クラウドLLM・ローカルLLM混在可）で分割実行できる仕様とする。

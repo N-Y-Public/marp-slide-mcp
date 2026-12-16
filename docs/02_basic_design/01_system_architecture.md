@@ -2,9 +2,9 @@
 id: DOC-BD-001
 title: システム方式設計書
 doc_type: basic_design
-version: 1.13.0
+version: 1.14.0
 status: Approved
-date: 2026-12-16
+date: 2026-12-17
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -44,6 +44,7 @@ tags:
 | 1.11.0 | 2026-12-14 | PBI-054 | 工程別独立エージェント実行・7種専用「成果報告・作業依頼書」テンプレートおよび `.gitignore` 対象配置方式（ADR-012）の追加（Approved） |
 | 1.12.0 | 2026-12-15 | PBI-058 | 工程分割ハイブリッドリレー・二層Docker隔離・条件付きクラウドエスカレーション方式（ADR-013）の追加（Approved） |
 | 1.13.0 | 2026-12-16 | PBI-060 | ローカル完結Stacked Branch連鎖管理・`local_stack[]` 台帳永続化・非昇格隔離ロールバック方式（ADR-014）の追加（Approved） |
+| 1.14.0 | 2026-12-17 | PBI-061 | オーナー専用最下層スタックローカルSquashマージ＆`main`公開・拡充完了コメント自動投稿・上位自動Restack方式（ADR-015）の追加（Approved） |
 
 # 2 システム構成
 
@@ -293,3 +294,14 @@ flowchart TB
 | 判断 | 確定方針（HC-60-01〜04, SHOULD-1/3）に基づき以下を採用する。（1）`daemon.branch_strategy` 既定値を `"local_stacked"`（退避互換値 `"current_branch"`）とし、`"local_stacked"` 有効時は `max_concurrent_issues == 1` を必須制約として強制する。（2）デーモン自律実行中のリモート `origin` への `git push` および GitHub PR 作成を全面禁止し、ローカル Git と PR ドラフト生成のみで完結させる。（3）`.git` 管理下では、スタック空時は `main`（`daemon.sync_origin_main` 既定 `true` 時は `git fetch origin main` ＋ fast-forward 同期試行・失敗時ローカル `main` へ安全フォールバック）、スタック存在時は直前正常スタック先端 `stack_head_branch` から規約準拠ブランチをローカル作成する（`.git` 非存在のテストディレクトリでは実 Git 操作を安全スキップし互換維持）。（4）`finalize_pbi_to_done()` 後に `[B6-RTM]docs: ...` でローカルコミットして作業ツリーをクリーン化した上で `head_sha` を確定し、`daemon_state.json` の `local_stack[]`（12フィールド、`status`: 先頭かつ `human_checks` 0件=`ready_to_publish` / 2件目以降=`waiting_parent` / `human_checks` あり=`needs_review` / 競合=`conflict`）へ昇格記録する。（5）Stage A/B 失敗・`ESCALATE`・Step 8-9 異常時は失敗ブランチを調査用へローカル残置隔離（未コミット変更をクリーン化）し、`local_stack[]` 先端へ昇格させず直前正常先端へチェックアウト復帰する。Python 標準ライブラリと既存 `git` CLI のみで実装し新規外部パッケージは導入しない |
 | 代替案 | GitHub 上に Stacked PRs を自動 Push する案（試行錯誤コミットのパブリック公開リスクがあるため却下）、および失敗ブランチを `git branch -D` で完全削除する案（翌朝の失敗原因追跡性を保つため不採用） |
 | 影響 | 複数Issue連続積上げ時の設計書・RTM衝突と未精査履歴の外部露出をゼロ化し、翌朝のメンテナー確認と安全な公開判断を実現できる |
+
+## 3.15 ADR-015 オーナー専用最下層スタックローカルSquash公開・拡充完了コメント自動投稿・上位自動Restack方式
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `REQ-FNC-013` `REQ-NFR-005` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 背景 | ADR-014 によりローカルへ積み上がった `local_stack[]` を試行錯誤履歴なしに `main` へ順次公開し、実施内容・検証証跡・独立レビュー結果が分かりやすく拡充された完了コメントを Issue へ自動投稿して残余スタックを追従させる必要があった |
+| 判断 | 確定方針（HC-61-01〜03, SHOULD-1〜3）に基づき以下を採用する。（1）24H365D自律サイクル中の `git push` 全面遮断を維持したまま、メンテナー起動の公開コマンド/エンジンを分離し、GitHub REST API (`GET /user`) ＋ `verify_github_identity_gate` によるオーナー限定認証（外部コラボレーターはPR経由のみ）と公開前差分/コメント/コミッタメール安全スキャン通過時のみ公開を許可する。（2）`local_stack[]` 先頭（`stack_index == 0`, `base_branch == "main"`, `status == "ready_to_publish"`）のみを公開対象とし、`needs_review` の直接公開は迂回不可で拒否する（過去 `HUMAN-CHECK` 実績は `resolved_human_checks` / `human_check_items[].status="resolved"` へ分離記録し、`resolve-stack-review` または自動判定で `status` を `"ready_to_publish"` へ遷移後のみ公開）。（3）`git merge --squash`（競合時 `reset --hard`＋`conflict` 更新）→ `[Squash]{性質記号}: ...`＋`Closes #xx` 単一コミット → `git push origin main`（失敗時公開前SHAへロールバック・成功後API失敗時は公開済みSHA記録で二重公開防止）→ `tpl_95_issue_completion_comment.md`（6章拡充版・`validate-doc` 全章検査合格済み）自動投稿＆クローズ保証 → `b1` 削除と残存 `b2`, `b3` 順次 `git rebase --onto`（競合時 `git rebase --abort`＋`conflict` 停止）を実行し、途中ブランチ `drop-stack-branch` 再接続も提供する。（4）`.githooks/commit-msg` に `[Squash]` を追加許可する。Python標準ライブラリと既存 `git` CLI のみで実装し新規外部パッケージは導入しない |
+| 代替案 | GitHub 上にPRをPushしてから Squash Merge API を呼ぶ案（Push 時点で試行錯誤コミットが外部へ露出するため却下）、および `needs_review` をフラグで素通り公開する案（未解決状態のまま公開される矛盾を防ぐため却下） |
+| 影響 | 試行錯誤の外部露出ゼロ・公開順序誤り防止・分かりやすい完了コメント自動投稿・競合時安全原状復帰を両立した公開運用を実現できる |

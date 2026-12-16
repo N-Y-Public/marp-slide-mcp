@@ -2,9 +2,9 @@
 id: DOC-RTM-001
 title: 要件追跡マトリクス
 doc_type: traceability
-version: 1.36.0
+version: 1.37.0
 status: Approved
-date: 2026-12-16
+date: 2026-12-17
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -66,6 +66,7 @@ tags:
 | 1.34.0 | 2026-12-16 | PBI-056 | GUIサーバー初期設定の旧デフォルトモデル表記整理（`PBI-056`, `REQ-FNC-014`, `MOD-AUT-002`, `FN-AUT-042`, `FN-AUT-110`, `TEST-UT-036`, `TEST-ST-044`）の追跡行追加 |
 | 1.35.0 | 2026-12-16 | PBI-059 | Docker＋Git worktree到達不能環境における `TEST-ST-025` フォールバック解消（`PBI-059`, `REQ-FNC-013`, `MOD-AUT-001`, `TEST-UT-037`, `TEST-ST-025`）の追跡行追加 |
 | 1.36.0 | 2026-12-16 | PBI-060 | ローカル完結Stacked Branch連鎖管理・スタック台帳構築（`PBI-060`, `REQ-FNC-013`, `REQ-NFR-005`, `MOD-AUT-001`, `FN-AUT-167`〜`171`, `TEST-UT-038`/`039`, `TEST-IT-032`, `TEST-ST-045`）の追跡行追加 |
+| 1.37.0 | 2026-12-17 | PBI-061 | 最下層スタックローカルSquashマージ・main公開・Issue完了コメント拡充（tpl_95）・自動Restack・`[Squash]`フック対応（`PBI-061`, `REQ-FNC-013`, `REQ-NFR-005`, `MOD-AUT-001`, `MOD-SKL-001`, `FN-AUT-015`/`146`/`147`/`172`〜`175`, `TEST-UT-040`/`041`, `TEST-IT-033`/`034`, `TEST-ST-046`/`047`）の追跡行追加 |
 
 # 2 追跡表
 
@@ -193,16 +194,18 @@ tags:
 | [[PBI-056_cleanup_legacy_default_model_gemini38\|PBI-056]] | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014]] | [[02_functional_specification#2.14 FNC-014 24H365D自律開発運用GUI監視・レポート返答・環境隔離監視機能\|FNC-014]] | [[03_external_interface_specification#2.18 EXT-AUT-004 realtime_events_and_config_api\|EXT-AUT-004]] | [[07_screen_specification#3.11 SCR-011 マルチリポジトリ・並行度・運用設定ドロワー\|SCR-011]] | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | [[03_program_specification#2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー\|PRG-AUT-004]] | [[03_program_specification#2.10.5 FN-AUT-042 loadGuiConfig\|FN-AUT-042]]<br>[[03_program_specification#2.10.22 FN-AUT-110 evaluateSessionsWithAutoQuarantine\|FN-AUT-110]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-036]]<br>[[01_test_specification#2.3 総合テスト\|TEST-ST-044]] | [[02_test_report#3.1 結果表\|TRS-UT-036-R01]]<br>[[02_test_report#3.1 結果表\|TRS-ST-044-R01]] |
 | [[PBI-059_fix_docker_worktree_git_ls_files_exit_128\|PBI-059]] | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013]] | [[02_functional_specification#2.13 FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン機能\|FNC-013]] | [[03_external_interface_specification#2.13 EXT-CLI-005 autonomous_daemon\|EXT-CLI-005]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | [[03_program_specification#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン\|PRG-AUT-003]] | [[03_program_specification#2.9.3 FN-AUT-007 runMasterOrchestratorDaemon\|FN-AUT-007]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-037]]<br>[[01_test_specification#2.3 総合テスト\|TEST-ST-025]] | [[02_test_report#3.1 結果表\|TRS-UT-037-R01]]<br>[[02_test_report#3.1 結果表\|TRS-ST-025-R02]] |
 | [[PBI-060_local_stacked_branch_management\|PBI-060]] | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013]]<br>[[01_requirements_specification#4.5 REQ-NFR-005 セキュリティ・プライバシー\|REQ-NFR-005]] | [[02_functional_specification#2.13 FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン機能\|FNC-013]] | [[03_external_interface_specification#2.13 EXT-CLI-005 autonomous_daemon\|EXT-CLI-005]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | [[03_program_specification#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン\|PRG-AUT-003]] | [[03_program_specification#2.9.3 FN-AUT-007 runMasterOrchestratorDaemon\|FN-AUT-007]]<br>[[03_program_specification#2.9.6 FN-AUT-022 normalizeDaemonState\|FN-AUT-022]]<br>[[03_program_specification#2.9.8 FN-AUT-024 loadAutonomousConfig\|FN-AUT-024]]<br>[[03_program_specification#2.9.23 FN-AUT-039 executeMasterDaemonCycle\|FN-AUT-039]]<br>[[03_program_specification#2.9.47 FN-AUT-167 validateBranchStrategyAndConcurrency\|FN-AUT-167]]<br>[[03_program_specification#2.9.48 FN-AUT-168 prepareLocalStackedBranch\|FN-AUT-168]]<br>[[03_program_specification#2.9.49 FN-AUT-169 commitFinalizedPbiChanges\|FN-AUT-169]]<br>[[03_program_specification#2.9.50 FN-AUT-170 promoteStackedBranchToLedger\|FN-AUT-170]]<br>[[03_program_specification#2.9.51 FN-AUT-171 isolateAndRollbackStackedBranch\|FN-AUT-171]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-038]]<br>[[01_test_specification#2.1 単体テスト\|TEST-UT-039]]<br>[[01_test_specification#2.2 結合テスト\|TEST-IT-032]]<br>[[01_test_specification#2.3 総合テスト\|TEST-ST-045]] | [[02_test_report#3.1 結果表\|TRS-UT-038-R01]]<br>[[02_test_report#3.1 結果表\|TRS-UT-039-R01]]<br>[[02_test_report#3.1 結果表\|TRS-IT-032-R01]]<br>[[02_test_report#3.1 結果表\|TRS-ST-045-R01]] |
+| [[PBI-061_local_squash_merge_publish_and_restack\|PBI-061]] | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013]]<br>[[01_requirements_specification#4.5 REQ-NFR-005 セキュリティ・プライバシー\|REQ-NFR-005]] | [[02_functional_specification#2.11 FNC-011 24H365D自律開発統制・日報週報生成機能\|FNC-011]]<br>[[02_functional_specification#2.13 FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン機能\|FNC-013]] | [[03_external_interface_specification#2.11 EXT-CLI-003 autonomous_dev_loop\|EXT-CLI-003]]<br>[[03_external_interface_specification#2.13 EXT-CLI-005 autonomous_daemon\|EXT-CLI-005]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | [[03_program_specification#2.7 PRG-AUT-001 自律開発オーケストレーター\|PRG-AUT-001]]<br>[[03_program_specification#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン\|PRG-AUT-003]] | [[03_program_specification#2.7.6 FN-AUT-015 autonomousDevLoopMain\|FN-AUT-015]]<br>[[03_program_specification#2.7.8 FN-AUT-146 validateDocumentFile\|FN-AUT-146]]<br>[[03_program_specification#2.9.6 FN-AUT-022 normalizeDaemonState\|FN-AUT-022]]<br>[[03_program_specification#2.9.23 FN-AUT-039 executeMasterDaemonCycle\|FN-AUT-039]]<br>[[03_program_specification#2.9.35 FN-AUT-147 generateIssueCompletionCommentFile\|FN-AUT-147]]<br>[[03_program_specification#2.9.50 FN-AUT-170 promoteStackedBranchToLedger\|FN-AUT-170]]<br>[[03_program_specification#2.9.52 FN-AUT-172 resolveStackedBranchHumanChecks\|FN-AUT-172]]<br>[[03_program_specification#2.9.53 FN-AUT-173 publishBottomStackBranch\|FN-AUT-173]]<br>[[03_program_specification#2.9.54 FN-AUT-174 restackUpperStackBranches\|FN-AUT-174]]<br>[[03_program_specification#2.9.55 FN-AUT-175 dropAndRestackBranch\|FN-AUT-175]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-040]]<br>[[01_test_specification#2.1 単体テスト\|TEST-UT-041]]<br>[[01_test_specification#2.2 結合テスト\|TEST-IT-033]]<br>[[01_test_specification#2.2 結合テスト\|TEST-IT-034]]<br>[[01_test_specification#2.3 総合テスト\|TEST-ST-046]]<br>[[01_test_specification#2.3 総合テスト\|TEST-ST-047]] | [[02_test_report#3.1 結果表\|TRS-UT-040-R01]]<br>[[02_test_report#3.1 結果表\|TRS-UT-041-R01]]<br>[[02_test_report#3.1 結果表\|TRS-IT-033-R01]]<br>[[02_test_report#3.1 結果表\|TRS-IT-034-R01]]<br>[[02_test_report#3.1 結果表\|TRS-ST-046-R01]]<br>[[02_test_report#3.1 結果表\|TRS-ST-047-R01]] |
+| [[PBI-061_local_squash_merge_publish_and_restack\|PBI-061]] | [[01_requirements_specification#4.5 REQ-NFR-005 セキュリティ・プライバシー\|REQ-NFR-005]] | [[02_functional_specification#2.9 FNC-009 業界標準GitHub運用・エージェント支援機能\|FNC-009]] | [[03_external_interface_specification#2.9 EXT-CLI-001 marp_cli_pdf\|EXT-CLI-001]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.6 MOD-SKL-001 GitHub運用支援スキル体系\|MOD-SKL-001]] | [[03_program_specification#2.5 PRG-SKL-001 GitHub運用支援スキル\|PRG-SKL-001]] | [[03_program_specification#2.1.1 FN-SRV-001 resolveChromiumPath\|FN-SRV-001]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-041]]<br>[[01_test_specification#2.3 総合テスト\|TEST-ST-046]] | [[02_test_report#3.1 結果表\|TRS-UT-041-R01]]<br>[[02_test_report#3.1 結果表\|TRS-ST-046-R01]] |
 
 ## 2.2 集計
 | 追跡指標 | 対象総数 | 追跡完了数 | 断絶数 |
 | :--- | :--- | :--- | :--- |
-| PBI追跡 | 53 | 53 | 0 |
+| PBI追跡 | 54 | 54 | 0 |
 | 機能要件追跡 | 16 | 16 | 0 |
 | 非機能要件追跡 | 9 | 9 | 0 |
 | モジュール追跡 | 9 | 9 | 0 |
 | プログラム追跡 | 15 | 15 | 0 |
-| 関数追跡（順方向・逆方向） | 246 | 246 | 0 |
-| 内部I/F追跡（有効246件＋廃止1件） | 247 | 247 | 0 |
-| 実装関数逆方向追跡（タグ付与済宣言関数） | 248 | 248 | 0 |
-| テストケース追跡 | 116 | 116 | 0 |
+| 関数追跡（順方向・逆方向） | 250 | 250 | 0 |
+| 内部I/F追跡（有効250件＋廃止1件） | 251 | 251 | 0 |
+| 実装関数逆方向追跡（タグ付与済宣言関数） | 256 | 256 | 0 |
+| テストケース追跡 | 122 | 122 | 0 |

@@ -2,9 +2,9 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.35.0
+version: 1.36.0
 status: Approved
-date: 2026-12-16
+date: 2026-12-17
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -67,6 +67,7 @@ tags:
 | 1.33.0 | 2026-12-15 | PBI-058 | `PRG-AUT-003` へ `FN-AUT-162`〜`FN-AUT-166` を追加し、`FN-AUT-006`/`022`/`023`/`039`（工程分割リレー・ハンドオフ自動受け渡し・`B5-Test` 自己デバッグエスカレーション・任意人間PBI承認・`legacy_single` 退避）、`PRG-AUT-004`（`FN-AUT-047` 分割工程写像）、`PRG-AUT-005`（`FN-AUT-011` 二層Docker委譲整合）を更新（Approved） |
 | 1.34.0 | 2026-12-16 | PBI-056 | `PRG-AUT-004`（`FN-AUT-042` `loadGuiConfig`, `FN-AUT-110` `evaluateSessionsWithAutoQuarantine`）の旧ハードコード既定モデル名 `"Gemini 3.8"` 廃止と現行プロバイダカタログ動的解決・`None`/未知プロバイダ時安全フォールバック仕様を更新（Approved） |
 | 1.35.0 | 2026-12-16 | PBI-060 | `PRG-AUT-003` へ `FN-AUT-167`〜`FN-AUT-171`（ローカル完結Stacked Branch制約検証・自動分岐・`done/` コミット確定・スタック台帳昇格・失敗時残置隔離ロールバック）を追加し、`FN-AUT-007`/`022`/`024`/`039` の連携仕様を更新（Approved） |
+| 1.36.0 | 2026-12-17 | PBI-061 | `PRG-SKL-001`（`[Squash]` フック追加・オーナー専用ポリシー）、`PRG-AUT-001`（`FN-AUT-015` サブコマンド拡張、`FN-AUT-146` `issue-comment` 全章 `{{...}}` 検証）、および `PRG-AUT-003`（`FN-AUT-147` 6章拡充、`FN-AUT-172`〜`FN-AUT-175` 状態分離解消・オーナー専用Squash公開・自動Restack・Drop再スタック追加、`FN-AUT-039`/`170` 連携更新）を反映（Approved） |
 
 # 2 プログラム
 
@@ -1677,7 +1678,7 @@ tags:
 
 #### 2.5.1.6 コミットタイミング・コミットメッセージ規格およびフック検証論理
 1. 生成AIによる作業用ブランチへのコミットタイミングを `[A-Plan]`（Stage A→Bゲート到達時）、`[B1-Req]`（要件定義差分完了時）、`[B2-Arch]`（方式設計差分完了時）、`[B3-Detail]`（詳細設計差分完了時）、`[B4-Impl]`（実装・ビルド検証完了時）、`[B5-Test]`（テスト作成・実行完了時）、`[B6-RTM]`（RTM更新・完了時）の7区分とし、1フェーズにつき1コミットを実行する。
-2. コミットメッセージ1行目件名の正規表現を `^\[(A-Plan|B1-Req|B2-Arch|B3-Detail|B4-Impl|B5-Test|B6-RTM)\](feat|fix|docs|refactor|test|chore): (.+)$` と定義する（`]` 直後に空白を置かず、スコープ表記を省略する。2行目以降のBodyおよびFooterは許容する）。
+2. コミットメッセージ1行目件名の正規表現を `^\[(A-Plan|B1-Req|B2-Arch|B3-Detail|B4-Impl|B5-Test|B6-RTM|Squash)\](feat|fix|docs|refactor|test|chore): (.+)$` と定義する（`]` 直後に空白を置かず、スコープ表記を省略する。2行目以降のBodyおよびFooterは許容する）。なお `[Squash]` はリポジトリオーナー専用の `main` 公開用単一 Squash コミット規格とし、外部コラボレーターは PR 経由のマージのみ許可する。
 3. 変更が存在しないタイミングでは性質記号を `chore` に固定し、概要を `N/A {変更がない理由の説明}`（`^N/A[[:space:]]+[^[:space:]]`）として `git commit --allow-empty` で空コミットを作成する。
 4. `.githooks/commit-msg` は、`SKIP_COMMIT_MSG_CHECK=1`（外部コントリビューター向け回避手段）または `Merge ` / `Revert ` で始まる1行目を終了コード `0` で通過させ、上記正規表現および `N/A` 検証を満たさないメッセージを非ゼロ終了コード（`1`）で拒否する。
 5. Stage Aレビュー指摘反映時は履歴改変（`git commit --amend`）を行わず追加の `[A-Plan]docs: ...` コミットを作成し、Stage A停止中はWorktreeをデタッチせず `[B6-RTM]` コミット後に `git checkout --detach` を実行する。24H365D自律デーモンワーカーのプロンプトテンプレートにも同一の7区分コミット規約を組み込む。
@@ -2418,7 +2419,7 @@ tags:
 | `FN-AUT-015-OUT01` | 実行結果 | 返却値（`int` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.7.6.3 処理論理
-1. 入力パラメータ（`argv`）を受け取り、`select-issue`・`review-gate`・`apply-feedback`・`validate-doc`・`run-daemon`・`serve-gui` のサブコマンドをディスパッチする。`validate-doc` では `--doc-type`・`--file`・`--template` を受け取り `validateDocumentFile`（`FN-AUT-146`）を実行してJSON結果を出力する。`run-daemon` サブコマンドにおいて `--state-json` が省略された場合は `load_autonomous_config(repo_root)` から `daemon.state_file_path` を取得し、`resolve_configured_repo_path`（`FN-AUT-111`）で安全解決した状態ファイルパスを渡す。
+1. 入力パラメータ（`argv`）を受け取り、`select-issue`・`review-gate`・`apply-feedback`・`validate-doc`・`run-daemon`・`serve-gui`・`publish-stack`・`restack-stack`・`drop-stack-branch`・`resolve-stack-review` のサブコマンドをディスパッチする。`validate-doc` では `--doc-type`・`--file`・`--template` を受け取り `validateDocumentFile`（`FN-AUT-146`）を実行してJSON結果を出力する。`publish-stack` / `restack-stack` / `drop-stack-branch` / `resolve-stack-review` は状態ファイルを読み書きして `FN-AUT-172`〜`FN-AUT-175` を呼び出し、検証違反時は終了コード `2`（`ERR-VAL-006` / `ERR-ENV-005`）、成功時は JSON 結果を返して終了コード `0` を返す。`run-daemon` サブコマンドにおいて `--state-json` が省略された場合は `load_autonomous_config(repo_root)` から `daemon.state_file_path` を取得し、`resolve_configured_repo_path`（`FN-AUT-111`）で安全解決した状態ファイルパスを渡す。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.83 INT-AUT-009 autonomousDevLoopMain|INT-AUT-009]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.7.6.4 異常系
@@ -2478,7 +2479,7 @@ tags:
 
 #### 2.7.8.3 処理論理
 1. `doc_type` の妥当性と `file_path` の実在を確認し、存在時はUTF-8で本文を読み込む。
-2. `validatePlainExplanationSection`（`FN-AUT-145`）および全文Q-09（ホスト絶対パス・ハングル文字）検査を実行し、違反0件なら `decision="PASS"`、1件以上なら `decision="FAIL"` として [[02_internal_interface_specification#2.223 INT-AUT-146 validateDocumentFile|INT-AUT-146]] に沿って返却する。
+2. `validatePlainExplanationSection`（`FN-AUT-145`）および全文Q-09（ホスト絶対パス・ハングル文字）検査を実行する。さらに `doc_type == "issue-comment"` かつ `is_template == False` の場合は、本文全体（`## 1. 解説` 以外の `## 2.`〜`## 6.` を含む、コードブロック・HTMLコメントを除外しない単純な実出力）に残存する未置換 `{{[A-Z0-9_]+}}` プレースホルダも `[EXP-PLACEHOLDER]` として検出する（既存の `daily-report` に含まれる `【未記入】` 互換は維持する）。違反0件なら `decision="PASS"`、1件以上なら `decision="FAIL"` として [[02_internal_interface_specification#2.223 INT-AUT-146 validateDocumentFile|INT-AUT-146]] に沿って返却する。
 
 #### 2.7.8.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -3732,7 +3733,7 @@ tags:
 
 #### 2.9.35.3 処理論理
 1. `resolve_configured_repo_path`（`FN-AUT-111`）で `docs/templates/tpl_95_issue_completion_comment.md` と `daemon.pr_drafts_dir`（既定 `docs/reports/pr_drafts`）を安全解決する。
-2. 対象PBIファイルに `## 0. 解説` の4項目が存在する場合はその平易文を抽出し、存在しない場合は管理職向け平易日本語デフォルトを構築してテンプレートへ埋め込み、`ISSUE_COMMENT_issue_{issue_num}_{pbi_id}.md` をUTF-8で出力して [[02_internal_interface_specification#2.224 INT-AUT-147 generateIssueCompletionCommentFile|INT-AUT-147]] に沿って返却する。
+2. 対象PBIファイルに `## 0. 解説` の4項目が存在する場合はその平易文を抽出し、存在しない場合は管理職向け平易日本語デフォルトを構築する。さらに拡充6章テンプレート（`## 2. 関連成果物・公開情報`〜`## 6. セキュリティ・プライバシー確認事項`）向けに、任意引数（`published_commit_sha`, `target_branch`, `change_summary`, `changed_areas`, `build_status`, `test_summary`, `rtm_summary`, `stage_b_review_decision`, `stage_b_review_counts`, `should_followups`, `q09_compliance_note`）が渡された場合はその実測値・要約を採用し、未指定時はPBI本文または安全な後方互換デフォルト値で補完して全プレースホルダを置換し（未置換 `{{...}}` 0件保証）、`ISSUE_COMMENT_issue_{issue_num}_{pbi_id}.md` をUTF-8で出力して [[02_internal_interface_specification#2.224 INT-AUT-147 generateIssueCompletionCommentFile|INT-AUT-147]] に沿って返却する。
 
 #### 2.9.35.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -4150,6 +4151,118 @@ tags:
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | クリーン化または復帰チェックアウト失敗時 | `ERR-ENV-005` | 隔離ログを記録した上で安全停止または例外通知する |
+
+### 2.9.52 FN-AUT-172 resolveStackedBranchHumanChecks
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.52.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-172-IN01` | state / issue_number / head_branch / resolution_note / now_jst | 状態辞書、対象Issue番号またはブランチ名、解消メモ、基準JST日時 | 必須 | [[06_data_structure_specification#2.25 DAT-TYP-025 LocalStackEntry|DAT-TYP-025]] |
+
+#### 2.9.52.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-172-OUT01` | 更新済みスタックエントリ | `resolved_human_checks` へ退避し `status` を遷移させた辞書 | 必須 | [[06_data_structure_specification#2.25 DAT-TYP-025 LocalStackEntry|DAT-TYP-025]] |
+
+#### 2.9.52.3 処理論理
+1. `local_stack[]` から一致エントリを特定し、`status == 'conflict'` は `ERR-VAL-006` で拒否する。
+2. 未解消 `human_checks` を `resolved_human_checks` 配列（`resolved_at_jst`, `resolution_note` 付与）へ退避して `human_checks = []` とし、`state['human_check_items']` の一致項目も `status = 'resolved'` へ更新する。
+3. 当該エントリの現在 `status` を `stack_index == 0` なら `'ready_to_publish'`、それ以外は `'waiting_parent'` へ正式遷移させ、[[02_internal_interface_specification#2.249 INT-AUT-172 resolveStackedBranchHumanChecks|INT-AUT-172]] に沿って返却する。
+
+#### 2.9.52.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 対象エントリ不在または `conflict` 状態時 | `ERR-VAL-006` | `ValueError('[ERR-VAL-006] ...')` を送出する |
+
+### 2.9.53 FN-AUT-173 publishBottomStackBranch
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.53.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-173-IN01` | repo_root / state / state_json_path / sync_origin_main / git_runner / urlopen_fn / identity_fetcher / github_token / now_jst | リポジトリルート、状態辞書、保存先パス、本流同期フラグ、注入モック関数群、トークン、JST日時 | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+
+#### 2.9.53.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-173-OUT01` | 公開結果辞書 | `published_issue`, `published_sha`, `comment_posted`, `issue_closed`, `restack_result`, `deleted_branch`, `api_comment_pending` | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011-F13]] |
+
+#### 2.9.53.3 処理論理
+1. 順序・状態ガード: `local_stack[]` 非空、`stack_index == 0`、`base_branch == 'main'`、`status == 'ready_to_publish'` を検証する（`needs_review` / `waiting_parent` / `conflict` 等は迂回不可で `ERR-VAL-006` 拒否）。作業ツリーに定時レポート以外の未コミット差分があれば `ERR-ENV-005` 拒否。
+2. オーナー限定安全ゲート: GitHubトークン存在確認、`GET /user`（または `identity_fetcher`）＋ `verifyGithubIdentityGate` 照合（外部コラボレーターや別アカウントは `ERR-ENV-005` / `IDENTITY-GATE-ABORT` 拒否）、`git config user.email` の `noreply` 確認、対象ブランチ差分（`git diff main...<head_branch>` の `+` 行）およびコミットメッセージ・完了コメント案のホスト絶対パス（誤検知を抑えたユーザーパス形式）・PII・秘密情報（`TOKEN_MASK_RE`/秘密鍵ヘッダ）・ハングル検査を実行する。
+3. ローカル Squash Merge: `main` へチェックアウトし `pre_publish_main_sha` を記録。`sync_origin_main=True` かつ `origin` 存在時は `git fetch origin main` ＋ `git merge --ff-only origin/main` を実行（非FF時は `ERR-ENV-005`）。`git merge --squash <b1.head_branch>` を実行し、競合時は `git reset --hard HEAD` でクリーン化して `b1['status'] = 'conflict'` を保存後 `ERR-ENV-005` を送出。性質記号（`head_branch` 先頭種別から `feat`/`fix`/`docs`/`refactor`/`test`/`chore` 導出）を用い `[Squash]{性質記号}: {summary} (#{issue_num})`＋本文 `Closes #{issue_num}` でコミットして `published_sha` を取得する。
+4. `git push origin main` と失敗保護: 公開専用ランナー経由で `git push origin main` を実行し（24H365D自律サイクル用 `_run_local_git_cmd` の遮断は不変）、失敗時は `git reset --hard <pre_publish_main_sha>` でローカル `main` を原状復帰して `ERR-ENV-005` を送出する。
+5. 完了コメント投稿・クローズ保証・Restack・`b1` 削除: Push 成功後、`published_sha` 等を反映した `generateIssueCompletionCommentFile`（`FN-AUT-147`）出力を `validateDocumentFile`（`FN-AUT-146`）で検証し、`POST /issues/{num}/comments` で投稿、さらに `GET /issues/{num}` が未クローズなら `PATCH /issues/{num}`（`state="closed"`）を実行する。API失敗時も `published_sha` を `published_stack_history` へ記録し `b1` を `local_stack[]` から除去して二重公開を防止する。続いて `restackUpperStackBranches`（`FN-AUT-174`）で残存上位を新 `main` 上へ再配置し、Restack が競合しなかった場合のみ `git branch -D <b1.head_branch>` で公開済み `b1` を削除し `daemon_state.json` を原子的保存して [[02_internal_interface_specification#2.250 INT-AUT-173 publishBottomStackBranch|INT-AUT-173]] に沿って返却する。
+
+#### 2.9.53.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| スタック空・先頭以外・`status != 'ready_to_publish'` 時 | `ERR-VAL-006` | `ValueError` を送出し、`push`・API呼出 0 回で拒否する |
+| 認証/トークン/メール/安全スキャン違反・`merge --squash` 競合・`push` 失敗時 | `ERR-ENV-005` | 必要に応じ `git reset --hard` ロールバック後に `ValueError` を送出する |
+
+### 2.9.54 FN-AUT-174 restackUpperStackBranches
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.54.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-174-IN01` | repo_root / state / new_root_base_branch / initial_old_base_sha / start_index / git_runner | リポジトリルート、状態辞書、新基準親ブランチ、旧親SHA、開始インデックス、Git実行関数 | 必須 | [[06_data_structure_specification#2.25 DAT-TYP-025 LocalStackEntry|DAT-TYP-025]] |
+
+#### 2.9.54.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-174-OUT01` | Restack結果辞書 | `status`, `rebased_branches`, `conflict_branch`, `stack_head_branch` | 必須 | [[06_data_structure_specification#2.25 DAT-TYP-025 LocalStackEntry|DAT-TYP-025]] |
+
+#### 2.9.54.3 処理論理
+1. `start_index` から末尾までの残存エントリを順に走査し、`git rebase --onto <current_parent_branch> <old_parent_sha> <entry.head_branch>` を実行する。
+2. 成功時はエントリの `stack_index`, `base_branch`, `base_sha`, `head_sha`, `status`（未解消 `human_checks` 残存時は `'needs_review'`、それ以外は `stack_index == 0` なら `'ready_to_publish'`・以降は `'waiting_parent'`）を更新し、次段へ連鎖する。
+3. コンフリクト検知時は即座に `git rebase --abort` を実行して原状復帰し、該当エントリの `status` を `'conflict'` に設定して以降のリベースを打ち切り、安全ブランチへチェックアウトして `status='CONFLICT'` を返却する。最後に `stack_head_branch` を再計算して [[02_internal_interface_specification#2.251 INT-AUT-174 restackUpperStackBranches|INT-AUT-174]] に沿って返す。
+
+#### 2.9.54.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 作業ツリー汚染・親ブランチ不在時 | `ERR-ENV-005` | `ValueError` を送出する |
+| `git rebase --onto` コンフリクト発生時 | `ERR-ENV-005` | `git rebase --abort` 後に `status='conflict'` 記録および `CONFLICT` 結果を返却する |
+
+### 2.9.55 FN-AUT-175 dropAndRestackBranch
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.55.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-175-IN01` | repo_root / state / issue_number / head_branch / delete_branch / reason / state_json_path / git_runner | リポジトリルート、状態辞書、対象Issueまたはブランチ名、削除フラグ、理由、状態保存先、Git実行関数 | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+
+#### 2.9.55.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-175-OUT01` | Drop・再スタック結果辞書 | `dropped_entry`, `deleted_branch`, `restack_result`, `stack_head_branch` | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+
+#### 2.9.55.3 処理論理
+1. `local_stack[]` から対象エントリを検索して取り除き（不在時は `ERR-VAL-006`）、既定では `escalated_stack_branches` へ隔離履歴として追記する。
+2. 取り除いた位置 `idx` の直前親ブランチ（`idx == 0` なら `main`、それ以外は `local_stack[idx - 1].head_branch`）と除去エントリの `head_sha` を基点に `restackUpperStackBranches`（`FN-AUT-174`）を呼び出して後続を再連鎖し、末尾削除時は `stack_head_branch` を新末尾（空なら `""`）へ更新する。`delete_branch=True` かつ競合なしで完了した場合のみ `git branch -D` でローカルブランチを削除し、原子的保存後に [[02_internal_interface_specification#2.252 INT-AUT-175 dropAndRestackBranch|INT-AUT-175]] に沿って返す。
+
+#### 2.9.55.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 対象エントリ不在時 | `ERR-VAL-006` | `ValueError` を送出する |
+| 作業ツリー汚染・親ブランチチェックアウト失敗時 | `ERR-ENV-005` | `ValueError` を送出する |
 
 ## 2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー
 | 項目 | 内容 |

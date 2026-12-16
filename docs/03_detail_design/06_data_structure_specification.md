@@ -2,9 +2,9 @@
 id: DOC-DD-006
 title: データ構造仕様書
 doc_type: detail_design
-version: 1.18.0
+version: 1.19.0
 status: Approved
-date: 2026-12-16
+date: 2026-12-17
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -47,6 +47,7 @@ tags:
 | 1.16.0 | 2026-12-14 | PBI-055 | `DAT-TYP-016`（`F06`, `F09`）へ `stage_agents`・`recommended_hybrid_preset`・`standard_workflow_stages` を追記し、工程別エージェント上書き構造体 `DAT-TYP-023 StageAgentOverride` を追加（Approved） |
 | 1.17.0 | 2026-12-15 | PBI-058 | `DAT-TYP-011` へ `pending_pbi_approvals`・`PBI_APPROVAL_PENDING`・`STAGE_B_SPLIT_FAILED_SKIPPED`・`STAGE_B_TEST_FAILED_SKIPPED` を追記し、`DAT-TYP-024 HandoffValidationResult` を追加（Approved） |
 | 1.18.0 | 2026-12-16 | PBI-060 | `DAT-TYP-011` へ `local_stack`・`stack_head_branch`・`escalated_stack_branches`（`DAT-TYP-011-F10`〜`F12`）および `STACK_BRANCH_FAILED_SKIPPED` 状態を追記し、`DAT-TYP-025 LocalStackEntry` を追加（Approved） |
+| 1.19.0 | 2026-12-17 | PBI-061 | `DAT-TYP-011` へ `published_stack_history`（`DAT-TYP-011-F13`）を追記し、`DAT-TYP-025` へ解消済み過去実績 `resolved_human_checks`（`DAT-TYP-025-F13`）を追加（Approved） |
 
 # 2 データ構造
 
@@ -240,6 +241,7 @@ tags:
 | `DAT-TYP-011-F10` | ローカルスタック台帳配列 | `local_stack` | `LocalStackEntry[]` | 0〜500 | `DAT-TYP-025` 形式のStacked Branch管理エントリ配列 | `[]` | 必須 |
 | `DAT-TYP-011-F11` | 直前正常スタック先端ブランチ | `stack_head_branch` | `string` | 0〜200 | 最後に正常昇格したブランチ名（空時は `""`） | `""` | 必須 |
 | `DAT-TYP-011-F12` | 隔離済みスタックブランチ履歴 | `escalated_stack_branches` | `object[]` | 0〜500 | `{ issue_number, head_branch, base_branch, reason, isolated_at_jst }` オブジェクト配列 | `[]` | 必須 |
+| `DAT-TYP-011-F13` | 公開済みスタック履歴配列 | `published_stack_history` | `object[]` | 0〜500 | `{ issue_number, pbi_id, head_branch, published_sha, comment_posted, issue_closed, api_comment_pending, published_at_jst }` オブジェクト配列 | `[]` | 必須 |
 
 ## 2.12 DAT-TYP-012 MultiRepoDashboardOverview
 | 項目 | 内容 |
@@ -532,3 +534,4 @@ tags:
 | `DAT-TYP-025-F10` | 人間判断項目一覧 | `human_checks` | `object[]` | 0〜100 | 当該Issueに紐づく `HUMAN-CHECK` 項目辞書配列 | `[]` | 必須 |
 | `DAT-TYP-025-F11` | PRドラフト相対パス | `pr_draft_path` | `string` | 1〜255 | リポジトリ相対パス | なし | 必須 |
 | `DAT-TYP-025-F12` | 登録JST時刻 | `created_at_jst` | `string` | 19〜25 | ISO8601 JST文字列 | なし | 必須 |
+| `DAT-TYP-025-F13` | 解消済み人間判断履歴配列 | `resolved_human_checks` | `object[]` | 0〜100 | 過去に `HUMAN-CHECK` 解消された履歴配列（`status` の現在値とは分離保持） | `[]` | 任意 |

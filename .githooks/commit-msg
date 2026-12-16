@@ -38,19 +38,19 @@ if [[ "$SUBJECT" == Merge\ * || "$SUBJECT" == Revert\ * ]]; then
 # 条件分岐を終了します
 fi
 
-# 7区分タイミング記号と6性質記号を検証する正規表現を定義します
-COMMIT_PATTERN='^\[(A-Plan|B1-Req|B2-Arch|B3-Detail|B4-Impl|B5-Test|B6-RTM)\](feat|fix|docs|refactor|test|chore): (.+)$'
+# 7区分タイミング記号と公開用Squash記号および6性質記号を検証する正規表現を定義します
+COMMIT_PATTERN='^\[(A-Plan|B1-Req|B2-Arch|B3-Detail|B4-Impl|B5-Test|B6-RTM|Squash)\](feat|fix|docs|refactor|test|chore): (.+)$'
 
 # 1行目件名が正規表現に一致しない場合はエラー案内を表示して拒否します
 if [[ ! "$SUBJECT" =~ $COMMIT_PATTERN ]]; then
     # 規格違反見出しを標準エラー出力へ表示します
-    echo "❌ [Commit-Msg Error] コミットメッセージが7区分規約に一致しません。" >&2
+    echo "❌ [Commit-Msg Error] コミットメッセージが7区分または公開Squash規約に一致しません。" >&2
     # 入力された1行目を表示します
     echo "   入力件名: $SUBJECT" >&2
     # 期待フォーマットを表示します
     echo "   期待書式: [{タイミング記号}]{性質記号}: {コミット概要日本語}" >&2
     # タイミング記号一覧を表示します
-    echo "   タイミング記号: A-Plan | B1-Req | B2-Arch | B3-Detail | B4-Impl | B5-Test | B6-RTM" >&2
+    echo "   タイミング記号: A-Plan | B1-Req | B2-Arch | B3-Detail | B4-Impl | B5-Test | B6-RTM | Squash (公開オーナー専用)" >&2
     # 性質記号一覧を表示します
     echo "   性質記号: feat | fix | docs | refactor | test | chore" >&2
     # 通常例を表示します

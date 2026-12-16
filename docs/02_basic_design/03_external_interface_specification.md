@@ -2,9 +2,9 @@
 id: DOC-BD-003
 title: 外部I/F仕様書
 doc_type: basic_design
-version: 1.15.0
+version: 1.16.0
 status: Approved
-date: 2026-12-16
+date: 2026-12-17
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -47,6 +47,7 @@ tags:
 | 1.13.0 | 2026-12-14 | PBI-055 | EXT-AUT-004 へ工程別 `stage_agents`（9工程・`execution_options`・`endpoint_url`・`escalation_*`）および推奨ハイブリッドプリセット配信を追記し、`ERR-VAL-006` 発生条件へ未知工程キー・境界値・型・URL検証違反を明記（Approved） |
 | 1.14.0 | 2026-12-15 | PBI-058 | EXT-CLI-003 / EXT-CLI-005 へ工程分割リレーモード指定（`--stage-execution-mode`: `split` 既定 / `legacy_single` 退避）・任意人間PBI承認ゲート設定・ハンドオフパス連携を追記し、`ERR-VAL-006` 発生条件へ不正 `stage_execution_mode` を追加（Approved） |
 | 1.15.0 | 2026-12-16 | PBI-060 | EXT-CLI-005 へローカル完結Stacked Branch設定（`branch_strategy` / `sync_origin_main`）・`local_stack[]` 出力・push/PR全面遮断を追記し、`ERR-VAL-006` / `ERR-ENV-005` 発生条件を更新（Approved） |
+| 1.16.0 | 2026-12-17 | PBI-061 | EXT-CLI-003 へオーナー専用最下層スタック公開・Restack・Drop/Rework・`needs_review` 解消コマンド（`publish-stack`, `restack-stack`, `drop-stack-branch`, `resolve-stack-review`）と `validate-doc` 全章検査を追記し、`ERR-VAL-005`/`006`・`ERR-ENV-005` 発生条件を更新（Approved） |
 
 # 2 外部インターフェース
 
@@ -253,20 +254,21 @@ tags:
 | 上位ID | `FNC-011` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | Issue優先度選定、Stage A→B独立エージェントゲート審査、5種ドキュメント（PBI・PR本文・Issue完了コメント・日報・週報）の平易解説章単体検証（`validate-doc`）、およびメンテナーフィードバック反映を実行する |
+| 目的 | Issue優先度選定、Stage A→B独立エージェントゲート審査、5種ドキュメント（PBI・PR本文・Issue完了コメント・日報・週報）の平易解説章単体検証（`validate-doc`、実 `issue-comment` は全章未置換 `{{...}}` 含む）、メンテナーフィードバック反映、およびオーナー専用の最下層スタックローカルSquash公開・Restack・Drop/Rework・`needs_review` 解消を実行する |
 | 前提条件 | Dockerコンテナ内のPython 3実行環境および自律開発設定ファイルが存在すること |
 
 ### 2.11.1 入力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `EXT-CLI-003-IN01` | 実行サブコマンド | 実行する制御コマンド（`select-issue`, `review-gate`, `apply-feedback`, `validate-doc`, `run-daemon`, `serve-gui`） | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile|DAT-FIL-005]] |
+| `EXT-CLI-003-IN01` | 実行サブコマンド | 実行する制御コマンド（`select-issue`, `review-gate`, `apply-feedback`, `validate-doc`, `run-daemon`, `serve-gui`, `publish-stack`, `restack-stack`, `drop-stack-branch`, `resolve-stack-review`） | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile|DAT-FIL-005]] |
 | `EXT-CLI-003-IN02` | 審査エージェント識別子 | Stage A起票エージェントおよびStage A→B審査エージェントの識別子 | 任意 | [[06_data_structure_specification#2.8 DAT-TYP-008 StageGateReviewResult|DAT-TYP-008]] |
 | `EXT-CLI-003-IN03` | 文書検証対象指定 | `validate-doc` 実行時の対象種別（`--doc-type`: `pbi` / `pr` / `issue-comment` / `daily-report` / `weekly-report`）、対象ファイルパス（`--file`）、およびテンプレート検査フラグ（`--template`） | 任意 | [[05_file_format_specification#2.1 DAT-FIL-001 MarpMarkdownFile|DAT-FIL-001]] |
+| `EXT-CLI-003-IN04` | スタック公開・Restack対象指定 | `publish-stack` / `restack-stack` / `drop-stack-branch` / `resolve-stack-review` 実行時のリポジトリルート（`--repo-root`）、状態ファイルパス（`--state-json`）、対象Issue/ブランチ指定（`--issue` / `--branch`）、基準指定（`--base-branch` / `--old-base-sha`）、理由/解消メモ（`--reason` / `--note`）、および削除・同期オプション（`--delete-branch`、`--no-sync-origin-main`） | 任意 | [[06_data_structure_specification#2.25 DAT-TYP-025 LocalStackEntry|DAT-TYP-025]] |
 
 ### 2.11.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `EXT-CLI-003-OUT01` | オーケストレーション結果 | 選定されたIssue情報、Stage A→Bゲート判定結果、5種文書解説章検証結果JSON、またはフィードバック反映結果JSON | 必須 | [[06_data_structure_specification#2.8 DAT-TYP-008 StageGateReviewResult|DAT-TYP-008]] |
+| `EXT-CLI-003-OUT01` | オーケストレーション結果 | 選定されたIssue情報、Stage A→Bゲート判定結果、5種文書解説章検証結果JSON、フィードバック反映結果JSON、またはスタック公開・Restack・Drop・解消結果JSON | 必須 | [[06_data_structure_specification#2.8 DAT-TYP-008 StageGateReviewResult|DAT-TYP-008]] |
 
 ## 2.12 EXT-CLI-004 generate_reports
 | 項目 | 内容 |
@@ -471,9 +473,9 @@ tags:
 | `ERR-NOT-002` | リソース不在エラー | 指定されたファイルIDまたはスライドが存在しない | 対象ファイルが見つかりません | 全MCPツール |
 | `ERR-RNG-003` | 範囲外エラー | ページ番号がスライド総数を超過または2未満 | ページ番号が範囲外です | `insert_slide`, `update_slide`, `delete_slide` |
 | `ERR-ENV-004` | 環境実行エラー | Chromiumバイナリの探索失敗 | ブラウザ実行環境が見つかりません | `export_to_pdf`, `EXT-CLI-002` |
-| `ERR-VAL-005` | 自己承認・ゲート審査違反エラー | Stage A起票エージェントとStage A→B審査エージェントが同一、PBI審査基準不適合、または5種ドキュメントの解説章・4項目欠落・空欄・未置換プレースホルダ・低水準実装詳細混入（`[EXP-*]`） | 独立レビュアーによるゲート審査または文書解説章検査の要件を満たしていません | `EXT-CLI-003` |
-| `ERR-VAL-006` | GUIアクセス・入力検証違反エラー | 認証トークン不一致、不許可Origin/CSRF検出、不正クエリ値、レポートID・設定パスへのトラバーサル試行、不正な `stage_execution_mode` / `branch_strategy` 指定、`branch_strategy == "local_stacked"` 時の `max_concurrent_issues > 1` 指定、または工程別 `stage_agents` 設定の未知工程キー・未登録プロバイダ・未許可モデル/思考レベル・危険文字・不正 `endpoint_url`・範囲外/型不正オプション | アクセスが拒否されました（認証または入力値が不正です） | `EXT-AUT-001`〜`EXT-AUT-006`, `EXT-CLI-003`, `EXT-CLI-005` |
-| `ERR-ENV-005` | 実行環境境界逸脱・脱獄検知エラー | Worktree外パス参照、Docker隔離不整合、危険コマンド検知、アカウント検証ゲート違反、またはローカルスタック分岐・ロールバック時のGit異常・作業ツリー未コミット汚染・親子間マージ競合 | 実行環境の境界逸脱を検知したためワーカーを停止・隔離しました | `EXT-CLI-005`, `EXT-AUT-003` |
+| `ERR-VAL-005` | 自己承認・ゲート審査違反エラー | Stage A起票エージェントとStage A→B審査エージェントが同一、PBI審査基準不適合、または5種ドキュメントの解説章・4項目欠落・空欄・未置換プレースホルダ（実 `issue-comment` では全章 `{{...}}` 対象）・低水準実装詳細混入（`[EXP-*]`） | 独立レビュアーによるゲート審査または文書解説章検査の要件を満たしていません | `EXT-CLI-003` |
+| `ERR-VAL-006` | GUIアクセス・入力検証違反エラー | 認証トークン不一致、不許可Origin/CSRF検出、不正クエリ値、レポートID・設定パスへのトラバーサル試行、不正な `stage_execution_mode` / `branch_strategy` 指定、`branch_strategy == "local_stacked"` 時の `max_concurrent_issues > 1` 指定、最下層以外・空スタック・`ready_to_publish` 以外（`needs_review`/`waiting_parent`/`conflict`）への公開要求・対象不在、または工程別 `stage_agents` 設定の未知工程キー・未登録プロバイダ・未許可モデル/思考レベル・危険文字・不正 `endpoint_url`・範囲外/型不正オプション | アクセスが拒否されました（認証または入力値が不正です） | `EXT-AUT-001`〜`EXT-AUT-006`, `EXT-CLI-003`, `EXT-CLI-005` |
+| `ERR-ENV-005` | 実行環境境界逸脱・脱獄検知エラー | Worktree外パス参照、Docker隔離不整合、危険コマンド検知、アカウント検証ゲート違反（`IDENTITY-GATE-ABORT`）・GitHubトークン不在・`noreply`メール未設定・差分/コメントQ-09/秘密情報検知、またはローカルスタック分岐・公開・Restack・ロールバック時のGit異常（`sync_origin_main` 非FF・`merge --squash` 競合・`push` 失敗・`rebase --onto` 競合・作業ツリー未コミット汚染） | 実行環境の境界逸脱を検知したため処理を停止・隔離しました | `EXT-CLI-003`, `EXT-CLI-005`, `EXT-AUT-003` |
 | `ERR-VAL-007` | デーモン二重起動・状態競合エラー | デーモン稼働中または停止処理中に `POST /api/v1/daemon/start` で重複起動が要求された場合、またはデーモン稼働中に確認フラグなしで `POST /api/v1/server/shutdown`・`POST /api/v1/server/restart` が要求された場合 | デーモンが既に稼働中のため操作が競合しました（確認フラグが必要です） | `EXT-AUT-005` |
 | `ERR-VAL-008` | AI独立レビュー出力不正・根拠欠落エラー | 独立AIレビュアー出力のJSON解析失敗、Stage A→B 6観点のいずれかの欠落、確認根拠の定型句のみ（具体ファイル・箇所根拠なし）、`HUMAN-CHECK` 4点セット欠落、`review_phase="stage_b_final"` での7観点のいずれかの欠落、または `review_ai` / `stage_b_review` ワーカー非ゼロ終了 | 独立AIレビューの出力形式または確認根拠が審査要件を満たさないためゲート審査を差し戻しました | `EXT-CLI-003`, `EXT-CLI-005` |
 | `ERR-SYS-999` | 上記以外（未定義エラー） | 上記のいずれにも該当しない想定外の例外 | 内部エラーが発生しました | 全I/F |

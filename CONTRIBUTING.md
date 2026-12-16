@@ -113,7 +113,7 @@ Google Antigravity 2.0 で「Worktree」を選択して新しいセッション�
   - 例: `[B2-Arch]chore: N/A 変更対象外のため方式設計の更新なし`
 - **Git フックの有効化と外部コントリビューターへの配慮（2層分離）**:
   - 開発環境では `git config core.hooksPath .githooks` により `.githooks/pre-commit` および `.githooks/commit-msg` を有効化します。
-  - 外部コントリビューター（人間）が手動コミットを行う場合は生成AI向けタイミング記号を強制しません。フック有効環境で手動コミットする場合は `SKIP_COMMIT_MSG_CHECK=1` を指定して回避できます（生成AI運用時は回避禁止）。`Merge ` / `Revert ` コミットは自動通過します。
+  - 外部コントリビューター（人間）が手動コミットを行う場合は生成AI向けタイミング記号を強制しません。フック有効環境で手動コミットする場合は `SKIP_COMMIT_MSG_CHECK=1` を指定して回避できます（生成AI運用時は回避禁止）。`Merge ` / `Revert ` コミットは自動通過します。なお `[Squash]{性質記号}: ...` によるローカル Squash マージおよび `main` への直接公開はリポジトリオーナー（メンテナー）専用であり、外部コラボレーターは Pull Request 経由でのマージのみ許可されます。
 
 ---
 

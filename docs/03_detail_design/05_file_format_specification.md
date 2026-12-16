@@ -2,9 +2,9 @@
 id: DOC-DD-005
 title: ファイル形式仕様書
 doc_type: detail_design
-version: 1.15.0
+version: 1.16.0
 status: Approved
-date: 2026-12-16
+date: 2026-12-17
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -43,6 +43,7 @@ tags:
 | 1.13.0 | 2026-12-14 | PBI-055 | `DAT-FIL-005-F04` へローカルLLMプロバイダ（`hermes`, `pi`, `llama-server`）・`execution_mode`（`cli`/`http`）・`endpoint_url`・`endpoint_env_var`・`api_type` を追加し、`DAT-FIL-005-F06` へ工程別 `stage_agents`（9工程上書き・`execution_options`）仕様を追記（Approved） |
 | 1.14.0 | 2026-12-15 | PBI-058 | `DAT-FIL-005-F03` へ `require_human_pbi_approval`、`DAT-FIL-005-F04` へ `stage_execution_mode`（既定 `'split'`）・分割工程 `worker_commands`（`stage_b1_req`〜`stage_b6_rtm`）を追記（Approved） |
 | 1.15.0 | 2026-12-16 | PBI-060 | `DAT-FIL-005-F04` へ `branch_strategy`（既定 `'local_stacked'`）・`sync_origin_main`（既定 `true`）、`DAT-FIL-007` へ `local_stack`・`stack_head_branch`・`escalated_stack_branches`（`DAT-FIL-007-F07`〜`F09`）を追記（Approved） |
+| 1.16.0 | 2026-12-17 | PBI-061 | `DAT-FIL-007` へ `published_stack_history`（`DAT-FIL-007-F10`）および `human_check_items[].status='resolved'` を追記し、`tpl_95_issue_completion_comment.md` 6章拡張仕様（`DAT-FIL-013`）を追加（Approved） |
 
 # 2 ファイル形式
 
@@ -245,10 +246,11 @@ generated_by: "report-generator-agent"
 | `DAT-FIL-007-F03` | 拡張ワーカー実行履歴配列 | `worker_history` | `object[]` | 0〜5000 | 工程（`stage_b_review` を含む）、ロール、プロバイダ、モデル名、`thinking_level`、開始・終了時刻、所要秒数、環境区分、終了コード履歴、および `stage_b_review` 要素の審査結果サマリー（`review_decision`, `must_count`, `human_check_count`, `should_count`, `nits_count`, `review_summary`） | `[]` | 必須 |
 | `DAT-FIL-007-F04` | レポート返答履歴辞書 | `report_replies` | `object` | — | レポートIDをキーとする返答ステータス・最終返答時刻・コメント要約配列 | `{}` | 任意 |
 | `DAT-FIL-007-F05` | 実行環境隔離監査イベント配列 | `sandbox_events` | `object[]` | 0〜1000 | セッションID、検知種別、健全性ステータス、マスク済み相対証跡ログ、隔離有無 | `[]` | 任意 |
-| `DAT-FIL-007-F06` | 人間判断待ち項目配列 | `human_check_items` | `object[]` | 0〜500 | `id`（`HC-{issue}-{seq}`）, `issue_number`, `pbi_id`, `topic`, `options`, `recommendation`, `impact_if_undecided`, `status`（`pending`/`approved`/`rejected`） | `[]` | 任意 |
-| `DAT-FIL-007-F07` | ローカルスタック台帳配列 | `local_stack` | `LocalStackEntry[]` | 0〜500 | `DAT-TYP-025` 形式の全12フィールド配列 | `[]` | 必須 |
+| `DAT-FIL-007-F06` | 人間判断待ち項目配列 | `human_check_items` | `object[]` | 0〜500 | `id`（`HC-{issue}-{seq}`）, `issue_number`, `pbi_id`, `topic`, `options`, `recommendation`, `impact_if_undecided`, `status`（`pending`/`approved`/`rejected`/`resolved`）, `resolved_at_jst` | `[]` | 任意 |
+| `DAT-FIL-007-F07` | ローカルスタック台帳配列 | `local_stack` | `LocalStackEntry[]` | 0〜500 | `DAT-TYP-025` 形式の全13フィールド配列 | `[]` | 必須 |
 | `DAT-FIL-007-F08` | 直前正常スタック先端ブランチ | `stack_head_branch` | `string` | 0〜200 | 最後に正常昇格したブランチ名 | `""` | 必須 |
-| `DAT-FIL-007-F09` | 隔離済みスタックブランチ履歴 | `escalated_stack_branches` | `object[]` | 0〜500 | 失敗・保留により非昇格隔離されたブランチ情報配列 | `[]` | 必須 |
+| `DAT-FIL-007-F09` | 隔離済みスタックブランチ履歴 | `escalated_stack_branches` | `object[]` | 0〜500 | 失敗・保留・Dropにより非昇格隔離されたブランチ情報配列 | `[]` | 必須 |
+| `DAT-FIL-007-F10` | 公開済みスタック履歴配列 | `published_stack_history` | `object[]` | 0〜500 | `{ issue_number, pbi_id, head_branch, published_sha, comment_posted, issue_closed, api_comment_pending, published_at_jst }` 配列 | `[]` | 必須 |
 
 ### 2.7.2 記述例
 ```json
@@ -440,4 +442,63 @@ target_role: "ROLE-DEV"
 status: "ready"
 created_at_jst: "2026-12-14T08:00:00+09:00"
 ---
+```
+
+## 2.13 DAT-FIL-013 IssueCompletionCommentMarkdownFile
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | なし |
+| 状態 | Approved |
+| 後継ID | なし |
+| 拡張子 | `.md` |
+| 文字コード | UTF-8 |
+| 改行コード | LF |
+| 構文 | 6章Markdown形式（`docs/templates/tpl_95_issue_completion_comment.md` 準拠、配置先 `docs/reports/pr_drafts/ISSUE_COMMENT_issue_<N>_<PBI>.md`、`.gitignore` 対象） |
+
+### 2.13.1 キーまたは列
+| フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `DAT-FIL-013-F01` | 解説章（4項目） | `section_1_explanation` | `string` | 1〜8000 | `## 1. 解説` 配下の `背景`・`作業内容`・`未対応時の影響・実害`・`実施による効果`（平易日本語） | なし | 必須 |
+| `DAT-FIL-013-F02` | 関連成果物・公開情報 | `section_2_artifacts` | `string` | 1〜2000 | 関連Issue `#<N>`、関連PBI、関連PR、公開ブランチ、`published_commit_sha` | なし | 必須 |
+| `DAT-FIL-013-F03` | 実施内容・変更概要 | `section_3_changes` | `string` | 1〜4000 | `change_summary` および `changed_areas` | なし | 必須 |
+| `DAT-FIL-013-F04` | 検証結果・エビデンスサマリー | `section_4_verification` | `string` | 1〜2000 | `build_status`、`test_summary`、`rtm_summary` | なし | 必須 |
+| `DAT-FIL-013-F05` | Stage B最終独立レビュー・後続事項 | `section_5_review` | `string` | 1〜2000 | `stage_b_review_decision`、`stage_b_review_counts`、`should_followups` | なし | 必須 |
+| `DAT-FIL-013-F06` | セキュリティ・プライバシー確認事項 | `section_6_q09` | `string` | 1〜1000 | `q09_compliance_note`（ホスト固有絶対パス・PII・秘密情報0件確認） | なし | 必須 |
+| `DAT-FIL-013-F07` | 未置換プレースホルダ禁止 | `unfilled_placeholders` | `string` | 0 | 実コメント生成時に `{{[A-Z0-9_]+}}` が全章で0件であること（`FN-AUT-146` 検査） | なし | 必須 |
+
+### 2.13.2 記述例
+```markdown
+## 1. 解説
+### 背景
+- 背景説明
+### 作業内容
+- 作業内容説明
+### 未対応時の影響・実害
+- 未対応時影響説明
+### 実施による効果
+- 実施効果説明
+
+## 2. 関連成果物・公開情報
+- 関連 Issue: #59
+- 関連 PBI: `docs/backlog/done/PBI-061_local_squash_merge_publish_and_restack.md`
+- 関連 PR: 未作成（オーナーローカルSquashによりmainへ直接公開済み）
+- 公開ブランチ: `main`
+- 公開コミットSHA: `1234567890abcdef1234567890abcdef12345678`
+
+## 3. 実施内容・変更概要
+- 変更種別・実施内容サマリー: Issue #59 の機能実装と検証を完了しました。
+- 主な変更対象領域: `scripts/`, `docs/templates/`, `tests/`
+
+## 4. 検証結果・エビデンスサマリー
+- ビルド検証 (`npm run build`): PASS
+- 自動テスト検証 (`unittest`): PASS
+- トレーサビリティ検証 (`verify_rtm.py`): PASS（断絶 0件）
+
+## 5. Stage B 最終独立レビュー・後続事項
+- 最終独立レビュー判定 (`ROLE-QA`): PASS
+- 4区分指摘件数: MUST=0 / HUMAN-CHECK=0 / SHOULD=0 / NITS=0
+- 後続課題・切り出し事項 (`SHOULD`): なし
+
+## 6. セキュリティ・プライバシー確認事項
+- Q-09（ホスト固有絶対パス・PII・秘密情報・ハングル非混入）: 確認済み（違反 0件）
 ```

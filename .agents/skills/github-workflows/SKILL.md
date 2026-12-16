@@ -66,10 +66,11 @@ git config user.email "<id>+<username>@users.noreply.github.com"
 ```
 
 ### 2.4 Pull Request ドラフトおよび Issue 完了コメント生成
-作業完了後、`.github/pull_request_template.md` の全セクション（冒頭 `## 0. 解説` 含む）を満たす PR 文面、および `docs/templates/tpl_95_issue_completion_comment.md`（冒頭 `## 1. 解説` 含む）に準拠した Issue 完了コメントを生成する。
+作業完了後、`.github/pull_request_template.md` の全セクション（冒頭 `## 0. 解説` 含む）を満たす PR 文面、および `docs/templates/tpl_95_issue_completion_comment.md`（全6章：冒頭 `## 1. 解説`・`## 2. 関連成果物・公開情報`［公開ブランチ・公開コミットSHA含む］・`## 3. 実施内容・変更概要`・`## 4. 検証結果・エビデンスサマリー`・`## 5. Stage B 最終独立レビュー・後続事項`［`SHOULD`切り出し有無含む］・`## 6. セキュリティ・プライバシー確認事項`）に準拠した Issue 完了コメントを生成する。
 
 - **管理職向け平易「解説」章の必須記載**: PR 本文（`## 0. 解説`）および Issue 完了コメント（`## 1. 解説`）には、実装作業から離れた技術部門の管理職が承認判断できる平易な日本語で「`### 背景`」「`### 作業内容`」「`### 未対応時の影響・実害`」「`### 実施による効果`」の4項目を記述する（関数名・引数・ソースコードパス・コードブロック等の実装詳細は記載しない）。
-- **投稿前の自動検証**: PR 本文または Issue 完了コメントを GitHub へ投稿する直前に、`docker compose run --rm app python3 scripts/autonomous_dev_loop.py validate-doc --doc-type {pr|issue-comment} --file <path>` を実行して `PASS`（終了コード `0`）を確認する。
+- **投稿前の自動検証**: PR 本文または Issue 完了コメントを GitHub へ投稿する直前に、`docker compose run --rm app python3 scripts/autonomous_dev_loop.py validate-doc --doc-type {pr|issue-comment} --file <path>` を実行して `PASS`（終了コード `0`、実 `issue-comment` では全章の未置換 `{{...}}` 非残存を含む）を確認する。
+- **オーナー専用ローカル Squash 公開および上位自動 Restack**: リポジトリオーナーは `publish-stack` / `restack-stack` / `drop-stack-branch` / `resolve-stack-review` により最下層スタック（`stack_index == 0`, `status == "ready_to_publish"`）のみをローカル Squash Merge ＆ `origin/main` 公開・完了コメント自動投稿・残存上位自動 Restack できる（外部コラボレーターは PR 経由のマージのみ許可）。
 - 関連Issue番号（`Closes #xxx` または `Refs #xxx`）および対応PBIファイルへの相対リンク。
 - 変更概要（変更理由と実装内容の箇条書き）。
 - 実施した検証エビデンス（Docker内ビルド `npm run build`、RTM検査 `verify_rtm.py` の実行結果）。
@@ -121,7 +122,8 @@ AIエージェントはセッション開始時（タスク着手前・PBI起票
 #### 書式・性質記号・変更なし時の扱い
 - **通常時（1行目件名）**: `[{タイミング記号}]{性質記号}: {コミット概要日本語}`
   - **性質記号**: `feat`, `fix`, `docs`, `refactor`, `test`, `chore` の6種別（`]` 直後に空白なし、スコープ省略）。
-  - 例: `[B4-Impl]feat: commit-msgフックおよびガバナンス文書へ7区分コミット規格を実装`
+  - **公開用 Squash 記号**: `[Squash]{性質記号}: {コミット概要日本語} (#{Issue番号})`（**リポジトリオーナーの `main` 公開専用**。外部コラボレーターは PR 経由のマージのみ許可）。
+  - 例: `[B4-Impl]feat: commit-msgフックおよびガバナンス文書へ7区分コミット規格を実装` / `[Squash]feat: ローカルSquash公開エンジンを実装 (#59)`
 - **変更なし時**: `[{タイミング記号}]chore: N/A {変更がない理由の説明}`
   - 性質記号は `chore` とし、`git commit --allow-empty` で空コミットを作成する。
   - 例: `[B2-Arch]chore: N/A バグ修正であり方式設計への変更なし`

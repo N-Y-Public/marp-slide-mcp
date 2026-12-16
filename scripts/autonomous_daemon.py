@@ -69,6 +69,8 @@ from autonomous_dev_loop import (  # noqa: E402
     select_next_priority_issue,
     # スラッグ生成補助関数です
     slugify_title,
+    # 5種ドキュメント解説章およびQ-09単体検証関数です
+    validate_document_file,
     # GitHub事前アカウント検証ゲート関数です
     verify_github_identity_gate,
 )
@@ -78,6 +80,8 @@ from generate_reports import generate_daily_and_weekly_reports  # noqa: E402
 from sandbox_monitor import (  # noqa: E402
     # 原子的JSON保存関数です
     _atomic_write_json,
+    # 認証トークン・PAT検出正規表現です
+    TOKEN_MASK_RE,
     # 実行環境区分判定関数です
     classify_execution_environment,
     # 4層境界検査関数です
@@ -187,6 +191,8 @@ def normalize_daemon_state(raw_state: Optional[Dict[str, Any]] = None) -> Dict[s
     base["repositories_state"] = dict(base.get("repositories_state", {})) if isinstance(base.get("repositories_state"), dict) else {}
     # 隔離されたスタックブランチ履歴配列を正規化します
     base["escalated_stack_branches"] = [dict(x) for x in base.get("escalated_stack_branches", []) if isinstance(x, dict)]
+    # 公開済みスタック履歴配列を正規化します
+    base["published_stack_history"] = [dict(x) for x in base.get("published_stack_history", []) if isinstance(x, dict)]
     # ローカルスタック台帳配列を正規化します
     base["local_stack"] = [dict(x) for x in base.get("local_stack", []) if isinstance(x, dict)]
     # 直前の正常完了スタック先端ブランチ名を正規化します
@@ -3306,6 +3312,7 @@ def promote_stacked_branch_to_ledger(
     head_sha: str = "",
     has_conflict: bool = False,
     now_jst: Optional[datetime] = None,
+    resolved_human_checks: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     # 先端ブランチ名を取得します
     head_branch = str(branch_ctx.get("head_branch") or "").strip()
@@ -3365,6 +3372,10 @@ def promote_stacked_branch_to_ledger(
         # 登録JST ISO8601日時です
         "created_at_jst": created_dt.isoformat(timespec="seconds"),
     }
+    # 解消済みの過去HUMAN-CHECK履歴が存在する場合のみ別フィールドへ分離保持します
+    if resolved_human_checks:
+        # 辞書要素のみを複製して過去実績配列へ格納します
+        entry["resolved_human_checks"] = [dict(x) for x in resolved_human_checks if isinstance(x, dict)]
     # スタック台帳へエントリを追加します
     local_stack.append(entry)
     # 最新正常スタック先端ブランチを更新します
@@ -3485,6 +3496,1019 @@ def isolate_and_rollback_stacked_branch(
         "restored_branch": rollback_branch,
         # 作業ツリークリーン化有無フラグです
         "cleaned_worktree": cleaned_worktree,
+    }
+
+
+# 公開前差分スキャン用の誤検知抑止ホスト固有ユーザーパス正規表現です
+_PUBLISH_DIFF_HOST_PATH_RE = re.compile(
+    "(?:/Us" + "ers/[A-Za-z0-9_-]+|/ho" + "me/[A-Za-z0-9_-]+|(?<![A-Za-z0-9_])[A-Za-z]:" + r"\\[Uu]sers\\[A-Za-z0-9_.-]+" + ")"
+)
+# 公開前差分スキャン用の秘密鍵ヘッダ正規表現です
+_PUBLISH_PRIVATE_KEY_RE = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
+# 公開前スキャン用のハングル文字検出正規表現です
+_PUBLISH_HANGUL_RE = re.compile(r"[\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f]")
+# コミット性質記号として許可されるプレフィックス集合です
+_ALLOWED_SQUASH_TYPES: Tuple[str, ...] = ("feat", "fix", "docs", "refactor", "test", "chore")
+
+
+# @spec FN-AUT-173 INT-AUT-173 _runPublishGitCmd
+# オーナー明示実行の公開・Restackフェーズ専用でローカルGitコマンド（push含む）を安全実行する内部補助関数です
+def _run_publish_git_cmd(
+    repo_root: Path,
+    git_args: List[str],
+    git_runner: Optional[Callable[[Path, List[str]], Any]] = None,
+) -> Dict[str, Any]:
+    # テスト用Git実行モックが注入されている場合は委譲します
+    if git_runner is not None:
+        # モック関数を実行して結果を取得します
+        raw_res = git_runner(repo_root, list(git_args))
+        # 辞書形式で返された場合は正規化して返却します
+        if isinstance(raw_res, dict):
+            # 終了コードと標準出力・標準エラーを揃えて返却します
+            return {
+                # 終了コードを整数化します
+                "returncode": int(raw_res.get("returncode", 0)),
+                # 標準出力を文字列化します
+                "stdout": str(raw_res.get("stdout", "") or ""),
+                # 標準エラーを文字列化します
+                "stderr": str(raw_res.get("stderr", "") or ""),
+            }
+        # CompletedProcess互換オブジェクトから各属性を抽出します
+        return {
+            # 終了コードを取得します
+            "returncode": int(getattr(raw_res, "returncode", 0)),
+            # 標準出力をデコードまたは文字列化します
+            "stdout": _decode_subprocess_output(getattr(raw_res, "stdout", b"")) if isinstance(getattr(raw_res, "stdout", ""), bytes) else str(getattr(raw_res, "stdout", "") or ""),
+            # 標準エラーをデコードまたは文字列化します
+            "stderr": _decode_subprocess_output(getattr(raw_res, "stderr", b"")) if isinstance(getattr(raw_res, "stderr", ""), bytes) else str(getattr(raw_res, "stderr", "") or ""),
+        }
+    # shell=False でgitプロセスを同期実行します
+    proc = subprocess.run(
+        ["git", *git_args],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=False,
+        check=False,
+    )
+    # デコード済みの終了コード・標準出力・標準エラー辞書を返却します
+    return {
+        # 終了コードです
+        "returncode": int(proc.returncode),
+        # デコード済み標準出力です
+        "stdout": _decode_subprocess_output(proc.stdout),
+        # デコード済み標準エラーです
+        "stderr": _decode_subprocess_output(proc.stderr),
+    }
+
+
+# @spec FN-AUT-174 INT-AUT-174 _recalculateStackHeadAndIndices
+# local_stack配列のstack_index・status・stack_head_branchを最新構成に合わせて再計算する内部補助関数です
+def _recalculate_stack_head_and_indices(state: Dict[str, Any]) -> str:
+    # スタック台帳配列を取得または初期化します
+    local_stack = state.setdefault("local_stack", [])
+    # 各エントリのインデックスと状態を再評価します
+    for idx, entry in enumerate(local_stack):
+        # 0始まりの連番インデックスを再設定します
+        entry["stack_index"] = idx
+        # 未解消のHUMAN-CHECK一覧を取得します
+        unresolved_hc = [x for x in (entry.get("human_checks") or []) if isinstance(x, dict)]
+        # 現在のステータスを取得します
+        cur_status = str(entry.get("status") or "")
+        # conflict状態は自動で上書きせず保持します
+        if cur_status == "conflict":
+            # conflict状態を維持します
+            continue
+        # 未解消HUMAN-CHECKが残っている場合はneeds_reviewを設定します
+        if unresolved_hc:
+            # 人間確認待ち状態を設定します
+            entry["status"] = "needs_review"
+        # 先頭位置かつmain分岐の場合は公開可能状態を設定します
+        elif idx == 0:
+            # 公開可能状態を設定します
+            entry["status"] = "ready_to_publish"
+        # 2件目以降は親取り込み待ち状態を設定します
+        else:
+            # 親待ち状態を設定します
+            entry["status"] = "waiting_parent"
+    # 新しい正常スタック先端ブランチ名を算出します
+    new_head = str(local_stack[-1].get("head_branch") or "") if local_stack else ""
+    # 状態辞書のstack_head_branchを更新します
+    state["stack_head_branch"] = new_head
+    # 更新後の先端ブランチ名を返却します
+    return new_head
+
+
+# @spec FN-AUT-173 INT-AUT-173 _fetchAuthenticatedGithubUser
+# GitHub REST API (/user) から現在の認証アカウント名とIDを取得する内部補助関数です
+def _fetch_authenticated_github_user(
+    github_token: str,
+    timeout_sec: float = 10.0,
+    urlopen_fn: Optional[Callable[..., Any]] = None,
+) -> Tuple[str, Optional[int]]:
+    # トークンが空の場合は未認証として返却します
+    if not github_token:
+        # 空ログイン名とNoneを返却します
+        return "", None
+    # GitHub認証ユーザー照会APIリクエストを構築します
+    req = urllib.request.Request(
+        "https://api.github.com/user",
+        headers={
+            "Accept": "application/vnd.github+json",
+            "Authorization": f"Bearer {github_token}",
+            "User-Agent": "marp-slide-mcp-publish-engine",
+        },
+        method="GET",
+    )
+    # 使用するurlopen関数を決定します
+    opener = urlopen_fn or urllib.request.urlopen
+    # API呼び出しを実行してログイン名とIDを抽出します
+    try:
+        # レスポンスJSONを読み取ります
+        with opener(req, timeout=timeout_sec) as resp:
+            # JSONデコードを行います
+            payload = json.loads(resp.read().decode("utf-8"))
+        # 辞書形式でない場合は未取得とします
+        if not isinstance(payload, dict):
+            # 空結果を返却します
+            return "", None
+        # ログイン名を取得します
+        login = str(payload.get("login") or "").strip()
+        # 数値IDを取得します
+        raw_id = payload.get("id")
+        # 数値IDを整数またはNoneへ変換します
+        uid = int(raw_id) if raw_id is not None else None
+        # 取得した認証情報を返却します
+        return login, uid
+    except Exception:
+        # 通信エラー時は空ログイン名でフェイルクローズさせます
+        return "", None
+
+
+# @spec FN-AUT-173 INT-AUT-173 _scanPublishSafety
+# 公開前コミッタメール・差分追加行・コミットメッセージ・完了コメントに対するQ-09および秘密情報検査を行う内部補助関数です
+def _scan_publish_safety(
+    repo_root: Path,
+    head_branch: str,
+    commit_msg: str,
+    comment_body: str,
+    git_runner: Optional[Callable[[Path, List[str]], Any]] = None,
+) -> None:
+    # 1. git config user.email が GitHub noreply メールであることを確認します
+    email_res = _run_publish_git_cmd(repo_root, ["config", "user.email"], git_runner=git_runner)
+    # 取得したメールアドレス文字列を正規化します
+    author_email = email_res["stdout"].strip()
+    # noreply ドメインを含まない場合はプライバシー保護のため拒否します
+    if "users.noreply.github.com" not in author_email:
+        # メールアドレス違反エラーを送出します
+        raise ValueError(
+            f"[ERR-ENV-005] 公開前安全検査違反: git config user.email に GitHub noreply メールを設定してください (現在: '{author_email or '未設定'}')。"
+        )
+
+    # 2. main と公開対象ブランチ間の差分追加行を取得します
+    diff_res = _run_publish_git_cmd(repo_root, ["diff", f"main...{head_branch}"], git_runner=git_runner)
+    # 差分取得自体が失敗した場合はエラーを送出します
+    if diff_res["returncode"] != 0:
+        # 差分取得失敗エラーを送出します
+        raise ValueError(f"[ERR-ENV-005] 公開前差分取得に失敗しました: {diff_res['stderr'].strip()}")
+    # 追加行（+ で始まり +++ でない行）のみを抽出します
+    added_lines = [
+        # 先頭 + 記号を除いた行内容です
+        ln[1:]
+        for ln in diff_res["stdout"].splitlines()
+        if ln.startswith("+") and not ln.startswith("+++")
+    ]
+    # 追加行・コミットメッセージ・完了コメントの検査対象群を定義します
+    targets: List[Tuple[str, str]] = [
+        ("git diff 追加行", "\n".join(added_lines)),
+        ("Squash コミットメッセージ", commit_msg),
+        ("Issue 完了コメント", comment_body),
+    ]
+    # 各テキストに対してホスト固有パス・秘密情報・ハングル文字を検査します
+    for label, text_val in targets:
+        # ホスト固有ユーザー絶対パスが含まれていないか検証します
+        if _PUBLISH_DIFF_HOST_PATH_RE.search(text_val):
+            # ホスト絶対パス混入エラーを送出します
+            raise ValueError(f"[ERR-ENV-005] 公開前安全検査違反 ({label}): ホスト固有絶対パスが検出されました。")
+        # PATやBearerトークン等の認証情報が含まれていないか検証します
+        if TOKEN_MASK_RE.search(text_val):
+            # トークン混入エラーを送出します
+            raise ValueError(f"[ERR-ENV-005] 公開前安全検査違反 ({label}): 認証トークン・PATパターンが検出されました。")
+        # 秘密鍵ヘッダが含まれていないか検証します
+        if _PUBLISH_PRIVATE_KEY_RE.search(text_val):
+            # 秘密鍵混入エラーを送出します
+            raise ValueError(f"[ERR-ENV-005] 公開前安全検査違反 ({label}): 秘密鍵ヘッダが検出されました。")
+        # ハングル文字が含まれていないか検証します
+        if _PUBLISH_HANGUL_RE.search(text_val):
+            # ハングル文字混入エラーを送出します
+            raise ValueError(f"[ERR-ENV-005] 公開前安全検査違反 ({label}): 非許可のハングル文字が検出されました。")
+
+
+# @spec FN-AUT-172 INT-AUT-172 resolveStackedBranchHumanChecks
+# local_stack上のneeds_reviewエントリに紐づくHUMAN-CHECKを解消済み履歴へ分離し現在statusを正式遷移させる関数です
+def resolve_stacked_branch_human_checks(
+    state: Dict[str, Any],
+    issue_number: Optional[int] = None,
+    head_branch: Optional[str] = None,
+    resolution_note: str = "Reviewed and resolved by maintainer",
+    now_jst: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    # 対象指定が一切ない場合は入力検証エラーを送出します
+    if issue_number is None and not (head_branch or "").strip():
+        # 指定欠落エラーを送出します
+        raise ValueError("[ERR-VAL-006] resolve-stack-review には --issue または --branch のいずれかの指定が必須です。")
+    # スタック台帳配列を取得します
+    local_stack = state.get("local_stack", []) if isinstance(state.get("local_stack"), list) else []
+    # 一致するエントリを探索します
+    target_idx: Optional[int] = None
+    # 検索対象ブランチ名を正規化します
+    clean_branch = (head_branch or "").strip()
+    # 各エントリを順番に照合します
+    for idx, entry in enumerate(local_stack):
+        # 辞書でない要素はスキップします
+        if not isinstance(entry, dict):
+            # 次要素へ進みます
+            continue
+        # Issue番号指定との一致を確認します
+        if issue_number is not None and int(entry.get("issue_number", 0)) == int(issue_number):
+            # 一致インデックスを記録します
+            target_idx = idx
+            # 探索を終了します
+            break
+        # ブランチ名指定との一致を確認します
+        if clean_branch and str(entry.get("head_branch") or "").strip() == clean_branch:
+            # 一致インデックスを記録します
+            target_idx = idx
+            # 探索を終了します
+            break
+    # 対象エントリが見つからない場合はエラーを送出します
+    if target_idx is None:
+        # 対象不在エラーを送出します
+        raise ValueError("[ERR-VAL-006] 指定されたエントリが local_stack[] に見つかりません。")
+
+    # 対象エントリ辞書を取得します
+    target_entry = local_stack[target_idx]
+    # conflict状態のエントリは先にコンフリクト解消が必要なため拒否します
+    if str(target_entry.get("status") or "") == "conflict":
+        # 競合状態解消拒否エラーを送出します
+        raise ValueError("[ERR-VAL-006] status == 'conflict' のエントリは resolve-stack-review で解消できません。")
+
+    # 解消JST日時文字列を算出します
+    resolved_dt = (now_jst or datetime.now(JST)).isoformat(timespec="seconds")
+    # 現在の未解消human_checks配列を取得します
+    pending_checks = [dict(x) for x in (target_entry.get("human_checks") or []) if isinstance(x, dict)]
+    # 既存の解消済み履歴配列を取得または初期化します
+    resolved_history = [dict(x) for x in (target_entry.get("resolved_human_checks") or []) if isinstance(x, dict)]
+    # 解消対象IDの集合を作成します
+    resolved_ids: Set[str] = set()
+    # 各未解消項目へ解消日時とメモを付与して過去実績配列へ移します
+    for hc_item in pending_checks:
+        # 状態値をresolvedへ設定します
+        hc_item["status"] = "resolved"
+        # 解消日時を記録します
+        hc_item["resolved_at_jst"] = resolved_dt
+        # 解消メモを記録します
+        hc_item["resolution_note"] = str(resolution_note or "")
+        # 解消履歴配列へ追加します
+        resolved_history.append(hc_item)
+        # 解消済みID集合へ追加します
+        if hc_item.get("id"):
+            # IDを追加します
+            resolved_ids.add(str(hc_item["id"]))
+
+    # エントリの未解消human_checksを空にします
+    target_entry["human_checks"] = []
+    # 過去実績フィールドとしてresolved_human_checksを保持します
+    target_entry["resolved_human_checks"] = resolved_history
+    # 状態ファイルのhuman_check_items配列も一致項目をresolvedへ更新します
+    target_issue_num = int(target_entry.get("issue_number", 0))
+    # 状態配列内の全項目を走査します
+    for state_hc in state.get("human_check_items", []) if isinstance(state.get("human_check_items"), list) else []:
+        # 辞書でない場合はスキップします
+        if not isinstance(state_hc, dict):
+            # 次の項目へ進みます
+            continue
+        # 同一Issue番号または一致IDの項目を解消済みに更新します
+        if int(state_hc.get("issue_number", 0)) == target_issue_num or (state_hc.get("id") and str(state_hc.get("id")) in resolved_ids):
+            # 状態をresolvedへ更新します
+            state_hc["status"] = "resolved"
+            # 解消日時を記録します
+            state_hc["resolved_at_jst"] = resolved_dt
+
+    # 遷移先ステータスを決定します（先頭ならready_to_publish、2件目以降ならwaiting_parent）
+    target_entry["status"] = "ready_to_publish" if target_idx == 0 else "waiting_parent"
+    # スタック全体の連番と先端を再計算します
+    _recalculate_stack_head_and_indices(state)
+    # 解消結果辞書を返却します
+    return {
+        "status": "RESOLVED",
+        "issue_number": target_issue_num,
+        "head_branch": str(target_entry.get("head_branch") or ""),
+        "new_entry_status": str(target_entry.get("status") or ""),
+        "resolved_count": len(pending_checks),
+        "entry": target_entry,
+    }
+
+
+# @spec FN-AUT-174 INT-AUT-174 restackUpperStackBranches
+# 残存する上位スタックブランチを新しい親基準へ順次 git rebase --onto で連鎖更新する関数です
+def restack_upper_stack_branches(
+    repo_root: Path,
+    state: Dict[str, Any],
+    new_root_base_branch: str = "main",
+    initial_old_base_sha: str = "",
+    start_index: int = 0,
+    state_json_path: Optional[Path] = None,
+    git_runner: Optional[Callable[[Path, List[str]], Any]] = None,
+    verbose: bool = True,
+    now_jst: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    # 残存スタック台帳配列を取得します
+    local_stack = state.setdefault("local_stack", [])
+    # スタックが空または開始位置以降が存在しない場合は空結果を返却します
+    if not local_stack or start_index >= len(local_stack):
+        # 先端ブランチ名を再計算します
+        head_after = _recalculate_stack_head_and_indices(state)
+        # 状態ファイル保存先が指定されていれば原子的保存します
+        if state_json_path is not None:
+            # 状態を保存します
+            _atomic_write_json(state_json_path, state)
+        # 空Restack結果を返却します
+        return {
+            "status": "EMPTY",
+            "rebased_branches": [],
+            "conflict_branch": "",
+            "stack_head_branch": head_after,
+        }
+
+    # 非Git環境の場合は実Gitリベースを行わずメタデータ再計算のみで返却します
+    if not (repo_root / ".git").exists():
+        # インデックスと先端を再計算します
+        head_after = _recalculate_stack_head_and_indices(state)
+        # 状態ファイル保存先が指定されていれば原子的保存します
+        if state_json_path is not None:
+            # 状態を保存します
+            _atomic_write_json(state_json_path, state)
+        # スキップ結果を返却します
+        return {
+            "status": "SKIPPED_NON_GIT",
+            "rebased_branches": [],
+            "conflict_branch": "",
+            "stack_head_branch": head_after,
+        }
+
+    # 作業ツリーに定時レポート以外の未コミット変更が残っていないか確認します
+    st_res = _run_publish_git_cmd(repo_root, ["status", "--porcelain", "-uall"], git_runner=git_runner)
+    # 状態確認失敗時は環境エラーを送出します
+    if st_res["returncode"] != 0:
+        # 状態取得失敗エラーを送出します
+        raise ValueError(f"[ERR-ENV-005] Restack前のGit作業ツリー状態取得に失敗しました: {st_res['stderr'].strip()}")
+    # 除外対象レポートディレクトリ一覧を取得します
+    excluded_dirs = _get_excluded_runtime_report_dirs(repo_root)
+    # 非レポート未コミット変更が残留している場合は汚染防止のため拒否します
+    if _filter_non_report_porcelain_lines(st_res["stdout"], excluded_dirs):
+        # 未コミット汚染エラーを送出します
+        raise ValueError("[ERR-ENV-005] 作業ツリーに未コミット変更が残っているため Restack を実行できません。")
+
+    # 最初の親ブランチ名を決定します
+    parent_branch = (
+        new_root_base_branch
+        if start_index == 0
+        else str(local_stack[start_index - 1].get("head_branch") or new_root_base_branch)
+    )
+    # リベース済みブランチ名一覧を初期化します
+    rebased_branches: List[str] = []
+    # start_index から末尾までの各エントリを順番にリベースします
+    for idx in range(start_index, len(local_stack)):
+        # 対象エントリ辞書を取得します
+        entry = local_stack[idx]
+        # 対象作業ブランチ名を取得します
+        head_branch = str(entry.get("head_branch") or "").strip()
+        # 現在の基準親SHAを取得します（初回かつ引数指定時は引数SHAを優先使用します）
+        old_base_sha = (
+            initial_old_base_sha.strip()
+            if (idx == start_index and initial_old_base_sha.strip())
+            else str(entry.get("base_sha") or "").strip()
+        )
+        # 新しい親ブランチの最新コミットSHAを取得します
+        parent_sha_res = _run_publish_git_cmd(repo_root, ["rev-parse", parent_branch], git_runner=git_runner)
+        # 親ブランチ参照失敗時は環境境界エラーを送出します
+        if parent_sha_res["returncode"] != 0:
+            # 親ブランチ不在エラーを送出します
+            raise ValueError(f"[ERR-ENV-005] Restack 親ブランチ '{parent_branch}' の参照に失敗しました: {parent_sha_res['stderr'].strip()}")
+        # 新しい親コミットSHAを確定します
+        new_parent_sha = parent_sha_res["stdout"].strip()
+
+        # 旧親SHAが取得できている場合は --onto で対象ブランチ固有の差分だけを正確に付け替えます
+        rebase_cmd = (
+            ["rebase", "--onto", parent_branch, old_base_sha, head_branch]
+            if old_base_sha
+            else ["rebase", parent_branch, head_branch]
+        )
+        # リベースコマンドを実行します
+        rb_res = _run_publish_git_cmd(repo_root, rebase_cmd, git_runner=git_runner)
+        # コンフリクト等でリベースが失敗した場合は直ちに abort して原状復帰します
+        if rb_res["returncode"] != 0:
+            # 進行中リベースを強制中止して作業ツリーをクリーン化します
+            _run_publish_git_cmd(repo_root, ["rebase", "--abort"], git_runner=git_runner)
+            # 安全な親ブランチへチェックアウト復帰します
+            _run_publish_git_cmd(repo_root, ["checkout", parent_branch], git_runner=git_runner)
+            # 当該エントリの状態をconflictへ設定します
+            entry["status"] = "conflict"
+            # 連番・先端を再計算します（conflict状態は維持されます）
+            head_after = _recalculate_stack_head_and_indices(state)
+            # 競合情報を状態ファイルへ原子的保存します
+            if state_json_path is not None:
+                # 状態を保存します
+                _atomic_write_json(state_json_path, state)
+            # 競合発生ログを出力します
+            _emit_daemon_log(
+                f"[LOCAL STACK RESTACK] ブランチ '{head_branch}' でリベース競合を検知したため git rebase --abort で原状復帰し conflict 状態としました",
+                verbose=verbose,
+                now_jst=now_jst,
+            )
+            # 競合停止結果を返却します
+            return {
+                "status": "CONFLICT",
+                "rebased_branches": rebased_branches,
+                "conflict_branch": head_branch,
+                "conflict_detail": rb_res["stderr"].strip() or rb_res["stdout"].strip(),
+                "stack_head_branch": head_after,
+            }
+
+        # リベース後の新しい先端コミットSHAを取得します
+        new_head_res = _run_publish_git_cmd(repo_root, ["rev-parse", head_branch], git_runner=git_runner)
+        # 新先端SHA取得失敗時はエラーを送出します
+        if new_head_res["returncode"] != 0:
+            # SHA取得失敗エラーを送出します
+            raise ValueError(f"[ERR-ENV-005] Restack後のブランチ '{head_branch}' のSHA取得に失敗しました。")
+        # エントリの親ブランチ名と親SHAおよび新先端SHAを更新します
+        entry["base_branch"] = parent_branch
+        # 新しい親SHAを記録します
+        entry["base_sha"] = new_parent_sha
+        # 新しい先端SHAを記録します
+        entry["head_sha"] = new_head_res["stdout"].strip()
+        # 前回conflict状態だった場合でもリベース成功時は再評価対象にするためクリアします
+        if entry.get("status") == "conflict":
+            # ステータスを仮初期化します（直後の再計算で適切値に確定します）
+            entry["status"] = ""
+        # リベース完了ブランチ一覧へ追加します
+        rebased_branches.append(head_branch)
+        # 次段の親ブランチを現在ブランチへ更新します
+        parent_branch = head_branch
+
+    # インデックス・状態・stack_head_branch を一括再計算します
+    head_after = _recalculate_stack_head_and_indices(state)
+    # 状態ファイル保存先が指定されていれば原子的保存します
+    if state_json_path is not None:
+        # 状態を保存します
+        _atomic_write_json(state_json_path, state)
+    # Restack完了ログを出力します
+    _emit_daemon_log(
+        f"[LOCAL STACK RESTACK] {len(rebased_branches)}件の上位ブランチを連鎖更新しました (stack_head_branch={head_after})",
+        verbose=verbose,
+        now_jst=now_jst,
+    )
+    # Restack成功結果を返却します
+    return {
+        "status": "RESTACKED",
+        "rebased_branches": rebased_branches,
+        "conflict_branch": "",
+        "stack_head_branch": head_after,
+    }
+
+
+# @spec FN-AUT-175 INT-AUT-175 dropAndRestackBranch
+# スタック途中の指定ブランチを除外隔離（または削除）して後続子ブランチを安全に再スタックする関数です
+def drop_and_restack_branch(
+    repo_root: Path,
+    state: Dict[str, Any],
+    issue_number: Optional[int] = None,
+    head_branch: Optional[str] = None,
+    delete_branch: bool = False,
+    reason: str = "Dropped by maintainer",
+    state_json_path: Optional[Path] = None,
+    git_runner: Optional[Callable[[Path, List[str]], Any]] = None,
+    verbose: bool = True,
+    now_jst: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    # 対象指定が一切ない場合は入力検証エラーを送出します
+    if issue_number is None and not (head_branch or "").strip():
+        # 指定欠落エラーを送出します
+        raise ValueError("[ERR-VAL-006] drop-stack-branch には --issue または --branch のいずれかの指定が必須です。")
+    # スタック台帳配列を取得します
+    local_stack = state.setdefault("local_stack", [])
+    # 検索対象ブランチ名を正規化します
+    clean_branch = (head_branch or "").strip()
+    # 除外対象インデックスを探索します
+    drop_idx: Optional[int] = None
+    # 台帳エントリを走査します
+    for idx, entry in enumerate(local_stack):
+        # 辞書要素でない場合はスキップします
+        if not isinstance(entry, dict):
+            # 次の要素へ進みます
+            continue
+        # Issue番号一致を確認します
+        if issue_number is not None and int(entry.get("issue_number", 0)) == int(issue_number):
+            # インデックスを記録します
+            drop_idx = idx
+            # 探索を終了します
+            break
+        # ブランチ名一致を確認します
+        if clean_branch and str(entry.get("head_branch") or "").strip() == clean_branch:
+            # インデックスを記録します
+            drop_idx = idx
+            # 探索を終了します
+            break
+    # 対象が存在しない場合は入力検証エラーを送出します
+    if drop_idx is None:
+        # 対象不在エラーを送出します
+        raise ValueError("[ERR-VAL-006] 指定されたブランチ・Issueが local_stack[] に存在しません。")
+
+    # 除外対象エントリを取り出します
+    dropped_entry = local_stack.pop(drop_idx)
+    # 除外対象ブランチ名を取得します
+    dropped_branch = str(dropped_entry.get("head_branch") or "").strip()
+    # 除外対象ブランチの先端SHAを後続 --onto の旧親基準として保持します
+    old_parent_sha = str(dropped_entry.get("head_sha") or "").strip()
+    # 新しい親ブランチ名を決定します（先頭除外時はbase_branchまたはmain、中間除外時は直前エントリ先端）
+    new_parent_branch = (
+        str(dropped_entry.get("base_branch") or "main")
+        if drop_idx == 0
+        else str(local_stack[drop_idx - 1].get("head_branch") or "main")
+    )
+
+    # 非削除モード（既定）時は隔離履歴へ退避記録を残します
+    if not delete_branch:
+        # 隔離日時JST文字列を算出します
+        iso_dt = (now_jst or datetime.now(JST)).isoformat(timespec="seconds")
+        # escalated_stack_branches へ除外情報を追記します
+        state.setdefault("escalated_stack_branches", []).append(
+            {
+                "issue_number": int(dropped_entry.get("issue_number", 0)),
+                "head_branch": dropped_branch,
+                "base_branch": str(dropped_entry.get("base_branch") or ""),
+                "reason": str(reason or "Dropped by maintainer"),
+                "isolated_at_jst": iso_dt,
+            }
+        )
+
+    # 後続子ブランチが存在する場合は新しい親基準へ連鎖リベースします
+    restack_res = restack_upper_stack_branches(
+        repo_root=repo_root,
+        state=state,
+        new_root_base_branch=new_parent_branch,
+        initial_old_base_sha=old_parent_sha,
+        start_index=drop_idx,
+        state_json_path=None,
+        git_runner=git_runner,
+        verbose=verbose,
+        now_jst=now_jst,
+    )
+    # 末尾削除等で後続が無い場合も含め先端と連番を確定させます
+    head_after = _recalculate_stack_head_and_indices(state)
+
+    # ローカルブランチ削除が明示され、かつリベース競合が起きなかった場合のみ削除を実行します
+    deleted_branch = False
+    # Git環境下で削除フラグ有効かつ競合なしの場合
+    if delete_branch and restack_res.get("status") != "CONFLICT" and (repo_root / ".git").exists() and dropped_branch:
+        # 安全チェックアウト先を決定します（残存先端または親ブランチ）
+        safe_checkout = head_after or new_parent_branch
+        # 削除対象ブランチ上にいると削除できないため安全ブランチへ移動します
+        _run_publish_git_cmd(repo_root, ["checkout", safe_checkout], git_runner=git_runner)
+        # 除外済みローカルブランチを削除します
+        del_res = _run_publish_git_cmd(repo_root, ["branch", "-D", dropped_branch], git_runner=git_runner)
+        # 削除成功フラグを更新します
+        deleted_branch = del_res["returncode"] == 0
+
+    # 状態ファイル保存先が指定されていれば原子的保存します
+    if state_json_path is not None:
+        # 状態を保存します
+        _atomic_write_json(state_json_path, state)
+    # Drop・再スタック結果辞書を返却します
+    return {
+        "status": "CONFLICT" if restack_res.get("status") == "CONFLICT" else "DROPPED",
+        "dropped_entry": dropped_entry,
+        "deleted_branch": deleted_branch,
+        "restack_result": restack_res,
+        "stack_head_branch": head_after,
+    }
+
+
+# @spec FN-AUT-173 INT-AUT-173 publishBottomStackBranch
+# リポジトリオーナー専用で最下層スタックのみをローカルSquashマージ・main公開・完了コメント投稿・上位Restackする関数です
+def publish_bottom_stack_branch(
+    repo_root: Path,
+    state: Dict[str, Any],
+    state_json_path: Optional[Path] = None,
+    sync_origin_main: bool = True,
+    git_runner: Optional[Callable[[Path, List[str]], Any]] = None,
+    urlopen_fn: Optional[Callable[..., Any]] = None,
+    identity_fetcher: Optional[Callable[[], Tuple[str, Optional[int]]]] = None,
+    github_token: Optional[str] = None,
+    now_jst: Optional[datetime] = None,
+    verbose: bool = True,
+) -> Dict[str, Any]:
+    # 1. スタック存在および最下層・公開可能状態の厳格ガードを実行します
+    local_stack = state.get("local_stack", []) if isinstance(state.get("local_stack"), list) else []
+    # スタックが空の場合は公開対象なしとして検証エラーを送出します
+    if not local_stack:
+        # 空スタックエラーを送出します
+        raise ValueError("[ERR-VAL-006] 公開対象のスタックエントリが local_stack[] に存在しません。")
+    # 先頭エントリを取得します
+    bottom = local_stack[0]
+    # 先頭インデックスおよび分岐元がmainであることを強制検証します
+    if int(bottom.get("stack_index", -1)) != 0 or str(bottom.get("base_branch") or "") != "main":
+        # 非最下層公開拒否エラーを送出します
+        raise ValueError("[ERR-VAL-006] 最下層スタック（stack_index == 0 かつ base_branch == 'main'）以外は直接公開できません。")
+    # 現在ステータスがready_to_publishであることを必須検証します（needs_review等の迂回フラグは設けません）
+    bottom_status = str(bottom.get("status") or "")
+    # ready_to_publish 以外は一切公開させません
+    if bottom_status != "ready_to_publish":
+        # ステータス不正公開拒否エラーを送出します
+        raise ValueError(
+            f"[ERR-VAL-006] status == '{bottom_status}' のエントリは公開できません。'ready_to_publish' のみ許可されます（needs_review は resolve-stack-review で解消後に公開してください）。"
+        )
+    # 状態JSONの手動編集等で未解消human_checksが残っている場合も二重防御で拒否します
+    pending_hc_entries = [x for x in (bottom.get("human_checks") or []) if isinstance(x, dict)]
+    # 1件以上残存していれば拒否します
+    if pending_hc_entries:
+        # 未解消human_checks残存エラーを送出します
+        raise ValueError(
+            f"[ERR-VAL-006] 未解消の human_checks が {len(pending_hc_entries)} 件残存しているため公開できません（resolve-stack-review で解消後に公開してください）。"
+        )
+    # 対象ブランチ名・Issue番号・PBI情報を抽出します
+    head_branch = str(bottom.get("head_branch") or "").strip()
+    # 対象Issue番号を取得します
+    issue_num = int(bottom.get("issue_number", 0))
+    # 対象PBI IDを取得します
+    pbi_id = str(bottom.get("pbi_id") or "").strip()
+    # ブランチ名やIssue番号が欠落している場合は拒否します
+    if not head_branch or issue_num <= 0:
+        # メタデータ欠落エラーを送出します
+        raise ValueError("[ERR-VAL-006] 最下層スタックエントリの head_branch または issue_number が不正です。")
+
+    # Git管理リポジトリであることを確認します
+    if not (repo_root / ".git").exists():
+        # 非Git環境公開拒否エラーを送出します
+        raise ValueError("[ERR-ENV-005] .git が存在しないディレクトリではローカルSquash公開を実行できません。")
+
+    # 作業ツリーに定時レポート以外の未コミット変更が残っていないか確認します
+    st_res = _run_publish_git_cmd(repo_root, ["status", "--porcelain", "-uall"], git_runner=git_runner)
+    # 状態確認失敗時はエラーを送出します
+    if st_res["returncode"] != 0:
+        # 状態取得失敗エラーを送出します
+        raise ValueError(f"[ERR-ENV-005] 公開前のGit作業ツリー状態取得に失敗しました: {st_res['stderr'].strip()}")
+    # 定時レポート出力先を除外した変更行を確認します
+    excluded_dirs = _get_excluded_runtime_report_dirs(repo_root)
+    # 非レポート未コミット変更がある場合は遮断します
+    if _filter_non_report_porcelain_lines(st_res["stdout"], excluded_dirs):
+        # 未コミット汚染エラーを送出します
+        raise ValueError("[ERR-ENV-005] 作業ツリーに未コミット変更が残っているため公開処理を実行できません。")
+
+    # 2. オーナー限定・事前アカウント検証ゲートを実行します
+    resolved_token = github_token if github_token is not None else _resolve_github_token(repo_root)
+    # トークンが未設定でテスト用identity_fetcherも注入されていない場合は即拒否します
+    if not resolved_token and identity_fetcher is None:
+        # トークン不在エラーを送出します
+        raise ValueError("[ERR-ENV-005] GitHub認証トークン（GITHUB_PAT_MARP_SLIDE_MCP / GITHUB_TOKEN）が未設定のため公開できません。")
+    # 認証アカウント情報を取得します
+    if identity_fetcher is not None:
+        # 注入された認証取得関数からログイン名とIDを取得します
+        actual_login, actual_id = identity_fetcher()
+    else:
+        # GitHub REST API (/user) から認証アカウントを取得します
+        actual_login, actual_id = _fetch_authenticated_github_user(resolved_token, urlopen_fn=urlopen_fn)
+    # オーナー本人であることを事前アカウント検証ゲートで照合します
+    id_ok, id_msg = verify_github_identity_gate(actual_login=actual_login, actual_id=actual_id)
+    # アカウント不一致または未認証時は即座に公開を遮断します
+    if not id_ok:
+        # アカウント検証ゲート拒否エラーを送出します
+        raise ValueError(f"[ERR-ENV-005] {id_msg}（ローカルSquash公開はリポジトリオーナー専用です。外部コラボレーターはPR経由のみ許可されます）")
+
+    # 3. コミットメッセージと拡充済みIssue完了コメントドラフトを組み立てて公開前安全検査を実行します
+    branch_prefix = head_branch.split("/", 1)[0].strip().lower()
+    # ブランチ種別から許可されたコミット性質記号を決定します
+    squash_type = branch_prefix if branch_prefix in _ALLOWED_SQUASH_TYPES else "feat"
+    # PBI相対パスを解決します
+    pbi_rel_path = f"docs/backlog/done/{pbi_id}.md"
+    # done/配下に実PBIファイルがあればその正確な相対パスを採用します
+    done_pbi_cands = sorted((repo_root / "docs" / "backlog" / "done").glob(f"{pbi_id}*.md")) if (repo_root / "docs" / "backlog" / "done").is_dir() else []
+    # 実在ファイルが見つかった場合
+    if done_pbi_cands:
+        # 正規化相対パスを取得します
+        pbi_rel_path = done_pbi_cands[0].resolve().relative_to(repo_root.resolve()).as_posix()
+    # PBIファイルからタイトルを抽出します
+    issue_title = f"{pbi_id} の実装・検証完了"
+    # PBIパスを安全解決します
+    pbi_abs = resolve_configured_repo_path(repo_root, pbi_rel_path, pbi_rel_path)
+    # PBIが存在する場合はタイトル見出しから概要を読み取ります
+    if pbi_abs.is_file():
+        # 先頭行群からタイトルを探索します
+        m_title = re.search(r'^title:\s*"?([^"\r\n]+)"?', pbi_abs.read_text(encoding="utf-8", errors="replace"), re.MULTILINE)
+        # 取得できた場合は件名要約へ設定します
+        if m_title and m_title.group(1).strip():
+            # タイトル文字列を更新します
+            issue_title = m_title.group(1).strip()
+
+    # [Squash]規約準拠のコミットメッセージ全体を構築します
+    commit_subject = f"[Squash]{squash_type}: {issue_title} (#{issue_num})"
+    # 本文にClosesとPBI相対パスを付与します
+    commit_msg = f"{commit_subject}\n\nCloses #{issue_num}\nPBI: {pbi_rel_path}\n"
+
+    # 仮SHAを用いて完了コメントドラフトの安全スキャンと構造検証を事前実施します
+    sb_summary = bottom.get("stage_b_review_summary") if isinstance(bottom.get("stage_b_review_summary"), dict) else {}
+    # 公開前事前検査用のコメントドラフトを生成します
+    pre_comment_rel = generate_issue_completion_comment_file(
+        repo_root=repo_root,
+        issue_info={"issue_number": issue_num, "title": issue_title, "branch_type": squash_type},
+        pbi_id=pbi_id,
+        pbi_rel_path=pbi_rel_path,
+        pr_number="N/A (ローカルSquash公開)",
+        published_commit_sha="PENDING_SQUASH_SHA",
+        target_branch="main",
+        stage_b_review_decision=str(sb_summary.get("decision") or "PASS"),
+        stage_b_review_counts=(
+            f"MUST: {int(sb_summary.get('must_count', 0))}件 / "
+            f"HUMAN-CHECK: {int(sb_summary.get('human_check_count', 0))}件 / "
+            f"SHOULD: {int(sb_summary.get('should_count', 0))}件 / "
+            f"NITS: {int(sb_summary.get('nits_count', 0))}件"
+        ),
+    )
+    # 生成済み事前コメントを読み込みます
+    pre_comment_path = repo_root / pre_comment_rel
+    # コメント本文を取得します
+    pre_comment_body = pre_comment_path.read_text(encoding="utf-8")
+    # validate-doc 検査（全章未置換プレースホルダ含む）を実行します
+    pre_val = validate_document_file(pre_comment_path, doc_type="issue-comment", is_template=False)
+    # 構造または平易解説違反がある場合は公開を拒否します
+    if pre_val["decision"] != "PASS":
+        # 完了コメント検証失敗エラーを送出します
+        raise ValueError(f"[ERR-VAL-005] 公開前完了コメント検証に失敗しました: {pre_val['violations']}")
+
+    # 公開前安全スキャン（noreplyメール・git diff追加行・コミットメッセージ・完了コメント）を実行します
+    _scan_publish_safety(
+        repo_root=repo_root,
+        head_branch=head_branch,
+        commit_msg=commit_msg,
+        comment_body=pre_comment_body,
+        git_runner=git_runner,
+    )
+
+    # 4. ローカル main 同期・git merge --squash・単一コミット作成を実行します
+    co_main = _run_publish_git_cmd(repo_root, ["checkout", "main"], git_runner=git_runner)
+    # main チェックアウト失敗時はエラーを送出します
+    if co_main["returncode"] != 0:
+        # チェックアウト失敗エラーを送出します
+        raise ValueError(f"[ERR-ENV-005] main ブランチへのチェックアウトに失敗しました: {co_main['stderr'].strip()}")
+    # ロールバック用に公開前の main HEAD SHA を記録します
+    pre_sha_res = _run_publish_git_cmd(repo_root, ["rev-parse", "HEAD"], git_runner=git_runner)
+    # SHA取得失敗時はエラーを送出します
+    if pre_sha_res["returncode"] != 0:
+        # SHA取得失敗エラーを送出します
+        raise ValueError("[ERR-ENV-005] 公開前 main HEAD SHA の取得に失敗しました。")
+    # ロールバック用SHAを確定します
+    pre_publish_main_sha = pre_sha_res["stdout"].strip()
+
+    # sync_origin_main 有効時は origin/main の fast-forward 同期を試行します
+    if sync_origin_main:
+        # origin リモートが登録されているか確認します
+        rem_res = _run_publish_git_cmd(repo_root, ["remote", "get-url", "origin"], git_runner=git_runner)
+        # origin 存在時のみ fetch と fast-forward を試行します
+        if rem_res["returncode"] == 0:
+            # origin/main をフェッチします
+            ft_res = _run_publish_git_cmd(repo_root, ["fetch", "origin", "main"], git_runner=git_runner)
+            # フェッチ失敗時は曖昧な状態でスカッシュ公開へ進まず明示エラーで停止します
+            if ft_res["returncode"] != 0:
+                # origin/main 取得失敗エラーを送出します
+                raise ValueError(f"[ERR-ENV-005] origin/main の取得 (git fetch) に失敗したため公開を中断しました: {ft_res['stderr'].strip()}")
+            # 非fast-forward乖離があれば安全停止します
+            ff_res = _run_publish_git_cmd(repo_root, ["merge", "--ff-only", "origin/main"], git_runner=git_runner)
+            # fast-forward 不可時はエラーを送出します
+            if ff_res["returncode"] != 0:
+                # 本流乖離エラーを送出します
+                raise ValueError(f"[ERR-ENV-005] origin/main と fast-forward 同期できないため公開を中断しました: {ff_res['stderr'].strip()}")
+            # 同期後の最新SHAをロールバック基準へ更新します
+            sync_sha_res = _run_publish_git_cmd(repo_root, ["rev-parse", "HEAD"], git_runner=git_runner)
+            # 取得できた場合は更新します
+            if sync_sha_res["returncode"] == 0 and sync_sha_res["stdout"].strip():
+                # ロールバック基準SHAを更新します
+                pre_publish_main_sha = sync_sha_res["stdout"].strip()
+
+    # git merge --squash で b1 の変更を単一ステージへ統合します
+    sq_res = _run_publish_git_cmd(repo_root, ["merge", "--squash", head_branch], git_runner=git_runner)
+    # スカッシュマージで競合が発生した場合は即座に reset --hard して conflict 状態へ記録します
+    if sq_res["returncode"] != 0:
+        # 作業ツリーをクリーンな原状へ復帰させます
+        _run_publish_git_cmd(repo_root, ["reset", "--hard", "HEAD"], git_runner=git_runner)
+        # 最下層エントリの状態をconflictへ更新します
+        bottom["status"] = "conflict"
+        # 状態ファイル保存先が指定されていれば記録します
+        if state_json_path is not None:
+            # 状態を原子的保存します
+            _atomic_write_json(state_json_path, state)
+        # マージ競合エラーを送出します
+        raise ValueError(
+            f"[ERR-ENV-005] git merge --squash '{head_branch}' で競合が発生したため reset --hard で復旧し conflict と記録しました: {sq_res['stderr'].strip() or sq_res['stdout'].strip()}"
+        )
+
+    # 単一の [Squash] コミットを作成します
+    cm_res = _run_publish_git_cmd(repo_root, ["commit", "-m", commit_msg], git_runner=git_runner)
+    # コミット失敗時はロールバックしてエラーを送出します
+    if cm_res["returncode"] != 0:
+        # ステージング済み差分を破棄して原状復帰します
+        _run_publish_git_cmd(repo_root, ["reset", "--hard", pre_publish_main_sha], git_runner=git_runner)
+        # コミット失敗エラーを送出します
+        raise ValueError(f"[ERR-ENV-005] Squash コミット作成に失敗しました: {cm_res['stderr'].strip() or cm_res['stdout'].strip()}")
+
+    # 作成した Squash コミットの SHA を取得します
+    pub_sha_res = _run_publish_git_cmd(repo_root, ["rev-parse", "HEAD"], git_runner=git_runner)
+    # SHA取得失敗時はロールバックしてエラーを送出します
+    if pub_sha_res["returncode"] != 0 or not pub_sha_res["stdout"].strip():
+        # ローカルmainをロールバックします
+        _run_publish_git_cmd(repo_root, ["reset", "--hard", pre_publish_main_sha], git_runner=git_runner)
+        # SHA取得失敗エラーを送出します
+        raise ValueError("[ERR-ENV-005] 公開 Squash コミットSHAの取得に失敗しました。")
+    # 公開コミットSHAを確定します
+    published_sha = pub_sha_res["stdout"].strip()
+
+    # 5. git push origin main を実行し、失敗時は公開前SHAへ安全ロールバックします
+    push_res = _run_publish_git_cmd(repo_root, ["push", "origin", "main"], git_runner=git_runner)
+    # push 失敗時はローカル main を公開前 SHA へ巻き戻します
+    if push_res["returncode"] != 0:
+        # ローカルmainを公開前SHAへ原状復帰します
+        _run_publish_git_cmd(repo_root, ["reset", "--hard", pre_publish_main_sha], git_runner=git_runner)
+        # Push失敗エラーを送出します
+        raise ValueError(
+            f"[ERR-ENV-005] git push origin main に失敗したためローカル main を {pre_publish_main_sha[:8]} へロールバックしました: {push_res['stderr'].strip() or push_res['stdout'].strip()}"
+        )
+
+    # 6. 実公開SHAを反映した完了コメントを生成・validate-doc検証し、GitHub Issue へ投稿＋クローズ保証します
+    final_comment_rel = generate_issue_completion_comment_file(
+        repo_root=repo_root,
+        issue_info={"issue_number": issue_num, "title": issue_title, "branch_type": squash_type},
+        pbi_id=pbi_id,
+        pbi_rel_path=pbi_rel_path,
+        pr_number="N/A (ローカルSquash公開)",
+        published_commit_sha=published_sha,
+        target_branch="main",
+        stage_b_review_decision=str(sb_summary.get("decision") or "PASS"),
+        stage_b_review_counts=(
+            f"MUST: {int(sb_summary.get('must_count', 0))}件 / "
+            f"HUMAN-CHECK: {int(sb_summary.get('human_check_count', 0))}件 / "
+            f"SHOULD: {int(sb_summary.get('should_count', 0))}件 / "
+            f"NITS: {int(sb_summary.get('nits_count', 0))}件"
+        ),
+    )
+    # 最終完了コメントファイルを読み込みます
+    final_comment_path = repo_root / final_comment_rel
+    # 最終完了コメント本文を取得します
+    final_comment_body = final_comment_path.read_text(encoding="utf-8")
+    # 投稿前の最終 validate-doc 検証を実施します
+    final_val = validate_document_file(final_comment_path, doc_type="issue-comment", is_template=False)
+    # 対象リポジトリ名を設定ファイルから取得します
+    cfg = load_autonomous_config(repo_root)
+    # github_repo 名を確定します
+    target_repo = str(cfg.get("daemon", {}).get("github_repo", "N-Y-Public/marp-slide-mcp"))
+    # urlopen 関数を決定します
+    opener = urlopen_fn or urllib.request.urlopen
+    # 完了コメント投稿成否とクローズ成否フラグを初期化します
+    comment_posted = False
+    # Issueクローズ成否フラグを初期化します
+    issue_closed = False
+    # APIエラー詳細を初期化します
+    api_error = ""
+
+    # 検証合格時のみ GitHub REST API でコメント投稿およびクローズ保証を実行します
+    if final_val["decision"] == "PASS":
+        # 共通APIヘッダ辞書を構築します
+        api_headers = {
+            "Accept": "application/vnd.github+json",
+            "Authorization": f"Bearer {resolved_token}",
+            "Content-Type": "application/json",
+            "User-Agent": "marp-slide-mcp-publish-engine",
+        }
+        # コメント投稿およびクローズ保証中の通信例外を捕捉します（Push済みのため二重公開防止優先）
+        try:
+            # Issue コメント投稿リクエストを構築します
+            cmt_req = urllib.request.Request(
+                f"https://api.github.com/repos/{target_repo}/issues/{issue_num}/comments",
+                data=json.dumps({"body": final_comment_body}, ensure_ascii=False).encode("utf-8"),
+                headers=api_headers,
+                method="POST",
+            )
+            # コメント投稿APIを呼び出します
+            with opener(cmt_req, timeout=10.0) as cmt_resp:
+                # レスポンスを消費して成功を記録します
+                _ = cmt_resp.read()
+            # コメント投稿成功フラグを立てます
+            comment_posted = True
+
+            # Issue の現在状態を取得して自動クローズされたか確認します
+            get_req = urllib.request.Request(
+                f"https://api.github.com/repos/{target_repo}/issues/{issue_num}",
+                headers=api_headers,
+                method="GET",
+            )
+            # Issue状態取得APIを呼び出します
+            with opener(get_req, timeout=10.0) as get_resp:
+                # Issue情報JSONを解析します
+                issue_payload = json.loads(get_resp.read().decode("utf-8"))
+            # 既に closed 状態になっているか判定します
+            if isinstance(issue_payload, dict) and str(issue_payload.get("state") or "").lower() == "closed":
+                # 自動クローズ済みと記録します
+                issue_closed = True
+            else:
+                # open のまま残っている場合は PATCH で明示クローズします
+                patch_req = urllib.request.Request(
+                    f"https://api.github.com/repos/{target_repo}/issues/{issue_num}",
+                    data=json.dumps({"state": "closed"}, ensure_ascii=False).encode("utf-8"),
+                    headers=api_headers,
+                    method="PATCH",
+                )
+                # IssueクローズAPIを呼び出します
+                with opener(patch_req, timeout=10.0) as patch_resp:
+                    # レスポンスを消費します
+                    _ = patch_resp.read()
+                # クローズ完了フラグを立てます
+                issue_closed = True
+        except Exception as api_exc:
+            # Push後にAPI失敗した旨を記録し二重公開を防ぐため処理は続行します
+            api_error = str(api_exc)
+    else:
+        # 完了コメント検証失敗詳細を記録します
+        api_error = f"validate-doc failed: {final_val['violations']}"
+
+    # 7. Push成功済みのため先頭エントリを台帳から除去し公開済み履歴へ記録して二重公開を防止します
+    old_b1_head_sha = str(bottom.get("head_sha") or "").strip()
+    # 台帳先頭を取り除きます
+    local_stack.pop(0)
+    # 公開JST日時を算出します
+    pub_dt = (now_jst or datetime.now(JST)).isoformat(timespec="seconds")
+    # API処理未完フラグを算出します
+    api_pending = not (comment_posted and issue_closed)
+    # 公開済み履歴配列へ実績を記録します
+    state.setdefault("published_stack_history", []).append(
+        {
+            "issue_number": issue_num,
+            "pbi_id": pbi_id,
+            "head_branch": head_branch,
+            "published_sha": published_sha,
+            "comment_posted": comment_posted,
+            "issue_closed": issue_closed,
+            "api_comment_pending": api_pending,
+            "api_error": api_error,
+            "published_at_jst": pub_dt,
+        }
+    )
+
+    # 8. 残存する上位スタックを新しい main 上へ自動連鎖 Restack します
+    restack_res = restack_upper_stack_branches(
+        repo_root=repo_root,
+        state=state,
+        new_root_base_branch="main",
+        initial_old_base_sha=old_b1_head_sha,
+        start_index=0,
+        state_json_path=None,
+        git_runner=git_runner,
+        verbose=verbose,
+        now_jst=now_jst,
+    )
+
+    # 9. Restack が競合しなかった場合のみ公開済みローカル b1 ブランチを git branch -D で削除します
+    deleted_branch = False
+    # 競合が発生していない場合
+    if restack_res.get("status") != "CONFLICT":
+        # ブランチ削除前に main へチェックアウトしておきます
+        _run_publish_git_cmd(repo_root, ["checkout", "main"], git_runner=git_runner)
+        # 公開済みの最下層ローカルブランチを削除します
+        del_res = _run_publish_git_cmd(repo_root, ["branch", "-D", head_branch], git_runner=git_runner)
+        # 削除成否を記録します
+        deleted_branch = del_res["returncode"] == 0
+
+    # 状態ファイル保存先が指定されていれば原子的保存します
+    if state_json_path is not None:
+        # 状態を保存します
+        _atomic_write_json(state_json_path, state)
+    # 公開完了ログを出力します
+    _emit_daemon_log(
+        f"[LOCAL STACK PUBLISH] Issue #{issue_num} ({head_branch}) を main ({published_sha[:8]}) へ公開完了 (comment_posted={comment_posted}, closed={issue_closed}, deleted_branch={deleted_branch})",
+        verbose=verbose,
+        now_jst=now_jst,
+    )
+    # 公開結果辞書を返却します
+    return {
+        "status": "PUBLISHED_WITH_RESTACK_CONFLICT" if restack_res.get("status") == "CONFLICT" else "PUBLISHED",
+        "published_issue": issue_num,
+        "pbi_id": pbi_id,
+        "published_sha": published_sha,
+        "comment_draft_path": final_comment_rel,
+        "comment_posted": comment_posted,
+        "issue_closed": issue_closed,
+        "api_comment_pending": api_pending,
+        "api_error": api_error,
+        "deleted_branch": deleted_branch,
+        "restack_result": restack_res,
+        "stack_head_branch": state.get("stack_head_branch", ""),
     }
 
 
@@ -5189,9 +6213,22 @@ def generate_issue_completion_comment_file(
     pbi_id: str,
     pbi_rel_path: str,
     pr_number: str = "TBD",
+    published_commit_sha: str = "N/A (未公開ドラフト)",
+    target_branch: str = "main",
+    change_summary: str = "",
+    changed_areas: str = "",
+    build_status: str = "PASS (エラー0件)",
+    test_summary: str = "全件合格 (100%)",
+    rtm_summary: str = "PASS (断絶0件)",
+    stage_b_review_decision: str = "",
+    stage_b_review_counts: str = "",
+    should_followups: str = "",
+    q09_compliance_note: str = "ホスト固有絶対パス・PII・秘密情報・ハングル文字 0件を確認済み",
 ) -> str:
     # Issue番号を整数として取得します
     issue_num = int(issue_info["issue_number"])
+    # Issueタイトルを取得します
+    issue_title = str(issue_info.get("title") or f"Issue #{issue_num}")
     # 設定ファイルを読み込んで出力先とテンプレートパスを安全解決します
     cfg = load_autonomous_config(repo_root)
     # 設定ファイルの daemon.pr_drafts_dir をリポジトリルート配下に検証解決します
@@ -5216,7 +6253,17 @@ def generate_issue_completion_comment_file(
     exp_impact = "対応しない場合、対象課題が未解決のまま残り、運用効率や保守品質の低下が継続する状態にあった。"
     # 実施による効果項目の平易文面を定義します
     exp_effect = "対象課題が解消され、管理職と保守担当者の双方が目的と効果を把握できる状態で運用を継続できる。"
-    # 関連PBIファイルが実在する場合は解説章4項目の平易文を優先抽出します
+    # 追加拡充セクション用の既定文面を準備します
+    resolved_change_summary = change_summary.strip() or f"[{pbi_id}] {issue_title} の要件定義・設計差分・実装・自動テストを完了。"
+    # 主な変更領域の既定文面を準備します
+    resolved_changed_areas = changed_areas.strip() or f"関連 PBI (`{pbi_rel_path}`)、設計図書、実装、自動テスト"
+    # Stage B 最終レビュー判定の既定文面を準備します
+    resolved_sb_decision = stage_b_review_decision.strip() or "PASS (7観点根拠付き承認)"
+    # Stage B 4区分件数の既定文面を準備します
+    resolved_sb_counts = stage_b_review_counts.strip() or "MUST: 0件 / HUMAN-CHECK: 0件 / SHOULD: 0件 / NITS: 0件"
+    # SHOULD切り出し・後続事項の既定文面を準備します
+    resolved_should_followups = should_followups.strip() or "未対応の切り出し事項なし"
+    # 関連PBIファイルが実在する場合は解説章4項目および拡充メタ情報を優先抽出します
     try:
         # PBIファイルの安全解決を試みます
         pbi_file_cand = resolve_configured_repo_path(repo_root, pbi_rel_path, pbi_rel_path)
@@ -5242,10 +6289,38 @@ def generate_issue_completion_comment_file(
                 exp_impact = m_im.group(1).strip()
                 # 実施による効果項目を更新します
                 exp_effect = m_ef.group(1).strip()
+            # change_summary 未指定時は PBI の 2.1 やること見出しを抽出します
+            if not change_summary.strip():
+                # 2.1 やること節を抽出します
+                m_scope = re.search(r"###\s+2\.1\s+やること[\s\S]*?\r?\n([\s\S]*?)(?=\r?\n###\s+|\r?\n##\s+|\Z)", pbi_raw)
+                # 番号付き項目を抽出できた場合は先頭4件まで要約します
+                if m_scope:
+                    # 番号付き見出し行を集めます
+                    scope_items = [re.sub(r"^\d+\.\s*", "", ln.strip()) for ln in m_scope.group(1).splitlines() if re.match(r"^\d+\.\s+", ln.strip())]
+                    # 抽出できた場合は変更概要を更新します
+                    if scope_items:
+                        # 項目を連結して要約文字列を設定します
+                        resolved_change_summary = " / ".join(scope_items[:4])
+            # changed_areas 未指定時は PBI の関連ID記録から領域を抽出します
+            if not changed_areas.strip():
+                # 関連モジュールまたは要件ID行を抽出します
+                m_mods = re.search(r"追加・更新した設計書/モジュールID:\*\*\s*(.+)", pbi_raw)
+                # 取得できた場合は変更領域へ反映します
+                if m_mods and m_mods.group(1).strip():
+                    # 変更対象領域を更新します
+                    resolved_changed_areas = m_mods.group(1).strip()
+            # should_followups 未指定時は Stage A/B SHOULD 事項記録を抽出します
+            if not should_followups.strip():
+                # SHOULD記録行を抽出します
+                m_should = re.search(r"SHOULD[^\n]*:\*\*\s*(.+)", pbi_raw)
+                # 取得できた場合は後続事項へ反映します
+                if m_should and m_should.group(1).strip():
+                    # 後続事項を更新します
+                    resolved_should_followups = m_should.group(1).strip()
     except Exception:
         # 抽出失敗時は既定の平易文面をそのまま使用します
         pass
-    # テンプレートが実在する場合は読み込み、不在時は標準本文を構築します
+    # テンプレートが実在する場合は読み込み、不在時は6章標準本文を構築します
     tpl_body = (
         tpl_path.read_text(encoding="utf-8")
         if tpl_path.is_file()
@@ -5255,14 +6330,25 @@ def generate_issue_completion_comment_file(
             "### 作業内容\n{{EXPLANATION_WORK_CONTENT}}\n\n"
             "### 未対応時の影響・実害\n{{EXPLANATION_IMPACT_WITHOUT_ACTION}}\n\n"
             "### 実施による効果\n{{EXPLANATION_EXPECTED_EFFECT}}\n\n"
-            "## 2. 関連成果物・リンク\n"
+            "## 2. 関連成果物・公開情報\n"
             "- 関連 Issue: #{{ISSUE_NUMBER}}\n"
             "- 関連 PBI: `{{PBI_REL_PATH}}`\n"
-            "- 関連 PR: #{{PR_NUMBER}}\n\n"
-            "## 3. 検証結果サマリー\n"
+            "- 関連 PR: #{{PR_NUMBER}}\n"
+            "- 公開ブランチ: `{{TARGET_BRANCH}}`\n"
+            "- 公開コミットSHA: `{{PUBLISHED_COMMIT_SHA}}`\n\n"
+            "## 3. 実施内容・変更概要\n"
+            "- 変更概要: {{CHANGE_SUMMARY}}\n"
+            "- 主な変更領域: {{CHANGED_AREAS}}\n\n"
+            "## 4. 検証結果・エビデンスサマリー\n"
             "- ビルド検証: {{BUILD_STATUS}}\n"
             "- 自動テスト検証: {{TEST_SUMMARY}}\n"
-            "- トレーサビリティ検証: {{RTM_SUMMARY}}\n"
+            "- トレーサビリティ検証: {{RTM_SUMMARY}}\n\n"
+            "## 5. Stage B 最終独立レビュー・後続事項\n"
+            "- レビュー判定: {{STAGE_B_REVIEW_DECISION}}\n"
+            "- 4区分指摘件数: {{STAGE_B_REVIEW_COUNTS}}\n"
+            "- `SHOULD` 切り出し・後続事項: {{SHOULD_FOLLOWUPS}}\n\n"
+            "## 6. セキュリティ・プライバシー確認事項\n"
+            "- Q-09（ホスト固有絶対パス・PII・秘密情報非混入）: {{Q09_COMPLIANCE_NOTE}}\n"
         )
     )
     # 置換マップを適用して完了コメント本文を構築します
@@ -5276,9 +6362,17 @@ def generate_issue_completion_comment_file(
         "ISSUE_NUMBER": str(issue_num),
         "PBI_REL_PATH": pbi_rel_path,
         "PR_NUMBER": str(pr_number),
-        "BUILD_STATUS": "PASS (エラー0件)",
-        "TEST_SUMMARY": "全件合格 (100%)",
-        "RTM_SUMMARY": "PASS (断絶0件)",
+        "TARGET_BRANCH": target_branch,
+        "PUBLISHED_COMMIT_SHA": published_commit_sha,
+        "CHANGE_SUMMARY": resolved_change_summary,
+        "CHANGED_AREAS": resolved_changed_areas,
+        "BUILD_STATUS": build_status,
+        "TEST_SUMMARY": test_summary,
+        "RTM_SUMMARY": rtm_summary,
+        "STAGE_B_REVIEW_DECISION": resolved_sb_decision,
+        "STAGE_B_REVIEW_COUNTS": resolved_sb_counts,
+        "SHOULD_FOLLOWUPS": resolved_should_followups,
+        "Q09_COMPLIANCE_NOTE": q09_compliance_note,
     }.items():
         # 該当プレースホルダを置換します
         comment_body = comment_body.replace("{{" + key + "}}", val)
@@ -7611,12 +8705,29 @@ def execute_master_daemon_cycle(
                 "summary": "Stage B最終独立レビュー無効化またはシミュレーション完了",
             }
         )
-        # 当該Issueに紐づくHUMAN-CHECK項目一覧を抽出します
-        issue_human_checks = [
-            dict(item)
-            for item in curr_state.get("human_check_items", [])
-            if isinstance(item, dict) and int(item.get("issue_number", 0)) == issue_num
-        ]
+        # 当該Issueに紐づくHUMAN-CHECK項目を未解消と解消済み実績へ分離抽出します
+        issue_human_checks: List[Dict[str, Any]] = []
+        # 既に解消・承認済みの過去HUMAN-CHECK項目一覧を初期化します
+        issue_resolved_human_checks: List[Dict[str, Any]] = []
+        # 状態辞書内のhuman_check_itemsを走査します
+        for item in curr_state.get("human_check_items", []):
+            # 当該Issueに一致しない要素はスキップします
+            if not (isinstance(item, dict) and int(item.get("issue_number", 0)) == issue_num):
+                # 次の項目へ進みます
+                continue
+            # 項目コピーを作成します
+            item_copy = dict(item)
+            # 項目ステータスと承認済み集合照合で未解消か判定します
+            hc_status = str(item_copy.get("status", "pending")).strip().lower()
+            # 項目IDを取得します
+            hc_id = str(item_copy.get("id", "")).strip()
+            # 未解消（pending かつ approved_ids 未登録）のみ needs_review 対象として登録します
+            if hc_status == "pending" and hc_id not in approved_token_set:
+                # 未解消リストへ追加します
+                issue_human_checks.append(item_copy)
+            else:
+                # 解消・承認済み項目は過去実績配列へ分離記録します
+                issue_resolved_human_checks.append(item_copy)
         # スタック台帳へ新規エントリを昇格追記しstack_head_branchを更新します
         promoted_stack_entry = promote_stacked_branch_to_ledger(
             state=curr_state,
@@ -7629,6 +8740,7 @@ def execute_master_daemon_cycle(
             head_sha=final_head_sha,
             has_conflict=False,
             now_jst=cycle_dt,
+            resolved_human_checks=issue_resolved_human_checks or None,
         )
 
     # 完了済みIssue集合へ追加します

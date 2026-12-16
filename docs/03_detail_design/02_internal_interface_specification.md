@@ -2,9 +2,9 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.25.0
+version: 1.26.0
 status: Approved
-date: 2026-12-16
+date: 2026-12-17
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -55,6 +55,7 @@ tags:
 | 1.23.0 | 2026-12-14 | PBI-055 | `INT-AUT-051`・`INT-AUT-118` へ工程別 `stage_agents` 検証および `execution_mode`/`endpoint_url` カタログ配信仕様を反映し、工程別設定検証・解決・プリセット・HTTPチャット実行・GUI UI構築・補助I/F（`INT-AUT-153`〜`INT-AUT-161`）を追加（Approved） |
 | 1.24.0 | 2026-12-15 | PBI-058 | 工程分割実行モード検証・ハンドオフ生成/検証・`B5-Test` 自己デバッグ＆条件付きエスカレーション・二層Docker隔離コマンド解決I/F（`INT-AUT-162`〜`INT-AUT-166`）を追加（Approved） |
 | 1.25.0 | 2026-12-16 | PBI-060 | ローカル完結Stacked Branch制約検証・自動分岐・`done/` コミット確定・スタック台帳昇格・残置隔離ロールバックI/F（`INT-AUT-167`〜`INT-AUT-171`）を追加（Approved） |
+| 1.26.0 | 2026-12-17 | PBI-061 | `needs_review` 状態分離解消（`INT-AUT-172`）、オーナー専用最下層ローカルSquash公開＆Issue完了コメント投稿・クローズ保証（`INT-AUT-173`）、上位自動Restack（`INT-AUT-174`）、および途中Drop/Rework再スタック（`INT-AUT-175`）を追加（Approved） |
 
 # 2 内部インターフェース
 
@@ -5837,7 +5838,7 @@ tags:
 | 上位ID | `MOD-AUT-001` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | 指定ファイルパスを読み込み、5種ドキュメントの平易「解説」章検査と全文Q-09検査を実行して構造化判定結果を返す |
+| 目的 | 指定ファイルパスを読み込み、5種ドキュメントの平易「解説」章検査・実コメント（`issue-comment` 非テンプレート時）全章の未置換 `{{...}}` プレースホルダ禁止検査・全文Q-09検査を実行して構造化判定結果を返す |
 | 提供元 | `MOD-AUT-001` (`scripts/autonomous_dev_loop.py`) |
 | 利用元 | `MOD-AUT-001` |
 
@@ -5865,7 +5866,7 @@ tags:
 | 上位ID | `MOD-AUT-001` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | Issue完了コメントテンプレート（`docs/templates/tpl_95_issue_completion_comment.md`）に準拠した `## 1. 解説` 4項目付きIssue完了コメントドラフトMarkdownを生成する |
+| 目的 | Issue完了コメントテンプレート（`docs/templates/tpl_95_issue_completion_comment.md`）に準拠した6章構成（`## 1. 解説` 4項目＋公開情報・変更概要・検証結果・Stage B最終独立レビュー・Q-09確認）のIssue完了コメントMarkdownを生成する（既存4〜5引数呼出との後方互換維持） |
 | 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
 | 利用元 | `MOD-AUT-001` |
 
@@ -5876,6 +5877,7 @@ tags:
 | `INT-AUT-147-IN02` | issue_infoパラメータ | 対象Issue情報辞書 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 | `INT-AUT-147-IN03` | pbi_idパラメータ | 対象PBI識別子 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 | `INT-AUT-147-IN04` | pbi_rel_pathパラメータ | 関連PBI相対パス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-147-IN05` | issue_body_hint / 公開詳細11任意引数 | Issue本文ヒント、`published_commit_sha`、`pr_number`、`target_branch`、`change_summary`、`changed_areas`、`build_status`、`test_summary`、`rtm_summary`、`stage_b_review_decision`、`stage_b_review_counts`、`should_followups`、`q09_compliance_note` | 任意 | [[05_file_format_specification#2.13 DAT-FIL-013 IssueCompletionCommentMarkdownFile|DAT-FIL-013]] |
 
 ### 2.224.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
@@ -6501,3 +6503,106 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | 退避・クリーン化または直前正常先端への復帰チェックアウトに失敗した場合 | `ERR-ENV-005` |
+
+## 2.249 INT-AUT-172 resolveStackedBranchHumanChecks
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `local_stack[]` 上の `needs_review` エントリに紐づく未解消 `human_checks` を過去実績 `resolved_human_checks` へ分離退避し、状態配列 `human_check_items` を `resolved` へ更新した上で現在 `status` を `ready_to_publish`（先頭時）または `waiting_parent`（2件目以降）へ正式遷移させる |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` (`scripts/autonomous_dev_loop.py`) |
+
+### 2.249.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-172-IN01` | state / issue_number / head_branch / resolution_note / now_jst | 状態辞書、対象Issue番号またはブランチ名、解消メモ、基準JST日時 | 必須 | [[06_data_structure_specification#2.25 DAT-TYP-025 LocalStackEntry|DAT-TYP-025]] |
+
+### 2.249.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-172-OUT01` | 解消済みエントリ結果 | 更新済み `LocalStackEntry` と遷移後 `status` を含む辞書 | 必須 | [[06_data_structure_specification#2.25 DAT-TYP-025 LocalStackEntry|DAT-TYP-025]] |
+
+### 2.249.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 対象エントリ不在時または対象が `conflict` 状態時 | `ERR-VAL-006` |
+
+## 2.250 INT-AUT-173 publishBottomStackBranch
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | リポジトリオーナー専用に `local_stack[0]`（`stack_index == 0`, `base_branch == 'main'`, `status == 'ready_to_publish'`）を事前安全ゲート（オーナーアカウント認証・トークン・`noreply`・差分/コメントスキャン）通過後にローカル Squash Merge＋`git push origin main` し、拡充済み完了コメント投稿・クローズ保証・上位Restack・`b1` 削除を実行する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` (`scripts/autonomous_dev_loop.py`) |
+
+### 2.250.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-173-IN01` | repo_root / state / state_json_path | リポジトリルート、状態辞書、状態JSON保存先パス | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+| `INT-AUT-173-IN02` | sync_origin_main / git_runner / urlopen_fn / identity_fetcher / github_token / now_jst | 本流同期フラグ、テスト注入用 Git/HTTP/認証取得関数、トークン、基準JST日時 | 任意 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile|DAT-FIL-005-F04]] |
+
+### 2.250.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-173-OUT01` | 公開・Restack結果辞書 | `published_issue`, `published_sha`, `comment_posted`, `issue_closed`, `restack_result`, `deleted_branch`, `api_comment_pending` | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011-F13]] |
+
+### 2.250.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| スタック空・先頭以外・`status != 'ready_to_publish'` 時 | `ERR-VAL-006` |
+| オーナー検証失敗・トークン不在・`noreply`未設定・秘密情報/絶対パス検知・`merge --squash` 競合・`push` 失敗・`sync_origin_main` 非FF時 | `ERR-ENV-005` |
+
+## 2.251 INT-AUT-174 restackUpperStackBranches
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 残存する上位スタック（`b2`, `b3`...）を新しい親ブランチ基準へ順次 `git rebase --onto` で連鎖更新し、`local_stack[]` と `stack_head_branch` を再計算する（競合時は即 `git rebase --abort`＋`status='conflict'` 記録・停止） |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` (`scripts/autonomous_dev_loop.py`) |
+
+### 2.251.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-174-IN01` | repo_root / state / new_root_base_branch / initial_old_base_sha / start_index / git_runner | リポジトリルート、状態辞書、新基準親ブランチ、旧親SHA、開始インデックス、Git実行注入関数 | 必須 | [[06_data_structure_specification#2.25 DAT-TYP-025 LocalStackEntry|DAT-TYP-025]] |
+
+### 2.251.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-174-OUT01` | Restack結果辞書 | `status`（`RESTACKED`/`EMPTY`/`CONFLICT`）、`rebased_branches`、`conflict_branch`、`stack_head_branch` | 必須 | [[06_data_structure_specification#2.25 DAT-TYP-025 LocalStackEntry|DAT-TYP-025]] |
+
+### 2.251.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| リベース対象外パラメータまたは作業ツリー汚染時 | `ERR-ENV-005` |
+
+## 2.252 INT-AUT-175 dropAndRestackBranch
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `local_stack[]` 上の指定ブランチを除外して既定で `escalated_stack_branches` へ隔離退避（`delete_branch=True` 時のみ削除）し、後続子ブランチを親基準へ安全に再スタックして末尾削除時を含め `stack_head_branch` を再計算する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` (`scripts/autonomous_dev_loop.py`) |
+
+### 2.252.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-175-IN01` | repo_root / state / issue_number / head_branch / delete_branch / reason / state_json_path / git_runner | リポジトリルート、状態辞書、対象Issueまたはブランチ名、ローカル削除フラグ、理由、保存先、Git実行注入関数 | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+
+### 2.252.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-175-OUT01` | Drop・再スタック結果辞書 | `dropped_entry`, `deleted_branch`, `restack_result`, `stack_head_branch` | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+
+### 2.252.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 対象エントリ不在時 | `ERR-VAL-006` |
+| 作業ツリー汚染または Git 状態取得失敗時 | `ERR-ENV-005` |
