@@ -2,7 +2,7 @@
 id: DOC-RTM-001
 title: 要件追跡マトリクス
 doc_type: traceability
-version: 1.34.0
+version: 1.36.0
 status: Approved
 date: 2026-12-16
 author: N-Y-Public
@@ -65,6 +65,7 @@ tags:
 | 1.33.0 | 2026-12-15 | PBI-058 | 工程分割ハイブリッドワークフロー構築（`PBI-058`, `REQ-FNC-013`, `REQ-FNC-014`, `MOD-AUT-001`, `MOD-AUT-002`, `FN-AUT-162`〜`166`, `TEST-UT-034`/`035`, `TEST-IT-030`/`031`, `TEST-ST-042`/`043`）の追跡行追加 |
 | 1.34.0 | 2026-12-16 | PBI-056 | GUIサーバー初期設定の旧デフォルトモデル表記整理（`PBI-056`, `REQ-FNC-014`, `MOD-AUT-002`, `FN-AUT-042`, `FN-AUT-110`, `TEST-UT-036`, `TEST-ST-044`）の追跡行追加 |
 | 1.35.0 | 2026-12-16 | PBI-059 | Docker＋Git worktree到達不能環境における `TEST-ST-025` フォールバック解消（`PBI-059`, `REQ-FNC-013`, `MOD-AUT-001`, `TEST-UT-037`, `TEST-ST-025`）の追跡行追加 |
+| 1.36.0 | 2026-12-16 | PBI-060 | ローカル完結Stacked Branch連鎖管理・スタック台帳構築（`PBI-060`, `REQ-FNC-013`, `REQ-NFR-005`, `MOD-AUT-001`, `FN-AUT-167`〜`171`, `TEST-UT-038`/`039`, `TEST-IT-032`, `TEST-ST-045`）の追跡行追加 |
 
 # 2 追跡表
 
@@ -191,6 +192,7 @@ tags:
 | [[PBI-058_hybrid_split_stage_workflow\|PBI-058]] | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014]] | [[02_functional_specification#2.14 FNC-014 24H365D自律開発運用GUI監視・レポート返答・環境隔離監視機能\|FNC-014]] | [[03_external_interface_specification#2.15 EXT-AUT-001 get_ops_overview_api\|EXT-AUT-001]]<br>[[03_external_interface_specification#2.17 EXT-AUT-003 environment_sandbox_api\|EXT-AUT-003]] | [[07_screen_specification#3.8 SCR-008 フルHD常時監視コックピット（計器盤カンバン）\|SCR-008]]<br>[[07_screen_specification#3.10 SCR-010 実行環境・隔離および脱獄監視詳細ドロワー\|SCR-010]] | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | [[03_program_specification#2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー\|PRG-AUT-004]]<br>[[03_program_specification#2.11 PRG-AUT-005 エージェント実行環境・脱獄境界監視モジュール\|PRG-AUT-005]] | [[03_program_specification#2.10.10 FN-AUT-047 mapStageToKanban\|FN-AUT-047]]<br>[[03_program_specification#2.11.1 FN-AUT-011 inspectWorkerEnvironment\|FN-AUT-011]] | [[01_test_specification#2.2 結合テスト\|TEST-IT-031]]<br>[[01_test_specification#2.3 総合テスト\|TEST-ST-042]] | [[02_test_report#3.1 結果表\|TRS-IT-031-R01]]<br>[[02_test_report#3.1 結果表\|TRS-ST-042-R01]] |
 | [[PBI-056_cleanup_legacy_default_model_gemini38\|PBI-056]] | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014]] | [[02_functional_specification#2.14 FNC-014 24H365D自律開発運用GUI監視・レポート返答・環境隔離監視機能\|FNC-014]] | [[03_external_interface_specification#2.18 EXT-AUT-004 realtime_events_and_config_api\|EXT-AUT-004]] | [[07_screen_specification#3.11 SCR-011 マルチリポジトリ・並行度・運用設定ドロワー\|SCR-011]] | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | [[03_program_specification#2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー\|PRG-AUT-004]] | [[03_program_specification#2.10.5 FN-AUT-042 loadGuiConfig\|FN-AUT-042]]<br>[[03_program_specification#2.10.22 FN-AUT-110 evaluateSessionsWithAutoQuarantine\|FN-AUT-110]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-036]]<br>[[01_test_specification#2.3 総合テスト\|TEST-ST-044]] | [[02_test_report#3.1 結果表\|TRS-UT-036-R01]]<br>[[02_test_report#3.1 結果表\|TRS-ST-044-R01]] |
 | [[PBI-059_fix_docker_worktree_git_ls_files_exit_128\|PBI-059]] | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013]] | [[02_functional_specification#2.13 FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン機能\|FNC-013]] | [[03_external_interface_specification#2.13 EXT-CLI-005 autonomous_daemon\|EXT-CLI-005]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | [[03_program_specification#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン\|PRG-AUT-003]] | [[03_program_specification#2.9.3 FN-AUT-007 runMasterOrchestratorDaemon\|FN-AUT-007]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-037]]<br>[[01_test_specification#2.3 総合テスト\|TEST-ST-025]] | [[02_test_report#3.1 結果表\|TRS-UT-037-R01]]<br>[[02_test_report#3.1 結果表\|TRS-ST-025-R02]] |
+| [[PBI-060_local_stacked_branch_management\|PBI-060]] | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013]]<br>[[01_requirements_specification#4.5 REQ-NFR-005 セキュリティ・プライバシー\|REQ-NFR-005]] | [[02_functional_specification#2.13 FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン機能\|FNC-013]] | [[03_external_interface_specification#2.13 EXT-CLI-005 autonomous_daemon\|EXT-CLI-005]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | [[03_program_specification#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン\|PRG-AUT-003]] | [[03_program_specification#2.9.3 FN-AUT-007 runMasterOrchestratorDaemon\|FN-AUT-007]]<br>[[03_program_specification#2.9.6 FN-AUT-022 normalizeDaemonState\|FN-AUT-022]]<br>[[03_program_specification#2.9.8 FN-AUT-024 loadAutonomousConfig\|FN-AUT-024]]<br>[[03_program_specification#2.9.23 FN-AUT-039 executeMasterDaemonCycle\|FN-AUT-039]]<br>[[03_program_specification#2.9.47 FN-AUT-167 validateBranchStrategyAndConcurrency\|FN-AUT-167]]<br>[[03_program_specification#2.9.48 FN-AUT-168 prepareLocalStackedBranch\|FN-AUT-168]]<br>[[03_program_specification#2.9.49 FN-AUT-169 commitFinalizedPbiChanges\|FN-AUT-169]]<br>[[03_program_specification#2.9.50 FN-AUT-170 promoteStackedBranchToLedger\|FN-AUT-170]]<br>[[03_program_specification#2.9.51 FN-AUT-171 isolateAndRollbackStackedBranch\|FN-AUT-171]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-038]]<br>[[01_test_specification#2.1 単体テスト\|TEST-UT-039]]<br>[[01_test_specification#2.2 結合テスト\|TEST-IT-032]]<br>[[01_test_specification#2.3 総合テスト\|TEST-ST-045]] | [[02_test_report#3.1 結果表\|TRS-UT-038-R01]]<br>[[02_test_report#3.1 結果表\|TRS-UT-039-R01]]<br>[[02_test_report#3.1 結果表\|TRS-IT-032-R01]]<br>[[02_test_report#3.1 結果表\|TRS-ST-045-R01]] |
 
 ## 2.2 集計
 | 追跡指標 | 対象総数 | 追跡完了数 | 断絶数 |
@@ -200,7 +202,7 @@ tags:
 | 非機能要件追跡 | 9 | 9 | 0 |
 | モジュール追跡 | 9 | 9 | 0 |
 | プログラム追跡 | 15 | 15 | 0 |
-| 関数追跡（順方向・逆方向） | 241 | 241 | 0 |
-| 内部I/F追跡（有効241件＋廃止1件） | 242 | 242 | 0 |
-| 実装関数逆方向追跡（タグ付与済宣言関数） | 239 | 239 | 0 |
-| テストケース追跡 | 112 | 112 | 0 |
+| 関数追跡（順方向・逆方向） | 246 | 246 | 0 |
+| 内部I/F追跡（有効246件＋廃止1件） | 247 | 247 | 0 |
+| 実装関数逆方向追跡（タグ付与済宣言関数） | 248 | 248 | 0 |
+| テストケース追跡 | 116 | 116 | 0 |

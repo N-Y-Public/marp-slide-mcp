@@ -2,9 +2,9 @@
 id: DOC-DD-006
 title: データ構造仕様書
 doc_type: detail_design
-version: 1.17.0
+version: 1.18.0
 status: Approved
-date: 2026-12-15
+date: 2026-12-16
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -46,6 +46,7 @@ tags:
 | 1.15.0 | 2026-12-13 | PBI-052 | GUIスナップショット `DAT-TYP-012`（`F03`, `F09`）へ保留 `HUMAN-CHECK` 集約を追加し、工程カード `DAT-TYP-013`（`F07`, `F14`〜`F16`）へ `stage_b_review` および最終レビュー状態・サマリーを追加（Approved） |
 | 1.16.0 | 2026-12-14 | PBI-055 | `DAT-TYP-016`（`F06`, `F09`）へ `stage_agents`・`recommended_hybrid_preset`・`standard_workflow_stages` を追記し、工程別エージェント上書き構造体 `DAT-TYP-023 StageAgentOverride` を追加（Approved） |
 | 1.17.0 | 2026-12-15 | PBI-058 | `DAT-TYP-011` へ `pending_pbi_approvals`・`PBI_APPROVAL_PENDING`・`STAGE_B_SPLIT_FAILED_SKIPPED`・`STAGE_B_TEST_FAILED_SKIPPED` を追記し、`DAT-TYP-024 HandoffValidationResult` を追加（Approved） |
+| 1.18.0 | 2026-12-16 | PBI-060 | `DAT-TYP-011` へ `local_stack`・`stack_head_branch`・`escalated_stack_branches`（`DAT-TYP-011-F10`〜`F12`）および `STACK_BRANCH_FAILED_SKIPPED` 状態を追記し、`DAT-TYP-025 LocalStackEntry` を追加（Approved） |
 
 # 2 データ構造
 
@@ -235,7 +236,10 @@ tags:
 | `DAT-TYP-011-F06` | 進行中Issue配列 | `in_progress_issues` | `number[]` | 0〜10 | 現在着手中のIssue番号の配列 | `[]` | 任意 |
 | `DAT-TYP-011-F07` | 最大同時並行Issue数 | `max_concurrent_issues` | `number` | 1〜2 | 1以上の整数 | `1` | 必須 |
 | `DAT-TYP-011-F08` | 人間判断待ち項目配列 | `human_check_items` | `object[]` | 0〜500 | `{ id, issue_number, pbi_id, topic, options, recommendation, impact_if_undecided, status }` | `[]` | 任意 |
-| `DAT-TYP-011-F09` | 承認待ちPBI対応表 | `pending_pbi_approvals` | `object` | — | Issue番号文字列をキー・`PBI-NNN` を値とする人間承認待機マップ（`PBI_APPROVAL_PENDING` / `STAGE_B_SPLIT_FAILED_SKIPPED` / `STAGE_B_TEST_FAILED_SKIPPED` 状態遷移連動） | `{}` | 任意 |
+| `DAT-TYP-011-F09` | 承認待ちPBI対応表 | `pending_pbi_approvals` | `object` | — | Issue番号文字列をキー・`PBI-NNN` を値とする人間承認待機マップ（`PBI_APPROVAL_PENDING` / `STAGE_B_SPLIT_FAILED_SKIPPED` / `STAGE_B_TEST_FAILED_SKIPPED` / `STACK_BRANCH_FAILED_SKIPPED` 状態遷移連動） | `{}` | 任意 |
+| `DAT-TYP-011-F10` | ローカルスタック台帳配列 | `local_stack` | `LocalStackEntry[]` | 0〜500 | `DAT-TYP-025` 形式のStacked Branch管理エントリ配列 | `[]` | 必須 |
+| `DAT-TYP-011-F11` | 直前正常スタック先端ブランチ | `stack_head_branch` | `string` | 0〜200 | 最後に正常昇格したブランチ名（空時は `""`） | `""` | 必須 |
+| `DAT-TYP-011-F12` | 隔離済みスタックブランチ履歴 | `escalated_stack_branches` | `object[]` | 0〜500 | `{ issue_number, head_branch, base_branch, reason, isolated_at_jst }` オブジェクト配列 | `[]` | 必須 |
 
 ## 2.12 DAT-TYP-012 MultiRepoDashboardOverview
 | 項目 | 内容 |
@@ -504,3 +508,27 @@ tags:
 | `DAT-TYP-024-F03` | 対象PBI ID | `pbi_id` | `string` | 1〜20 | `PBI-NNN` | `'UNKNOWN'` | 必須 |
 | `DAT-TYP-024-F04` | 引き継ぎ元工程 | `from_stage` | `string` | 0〜20 | 工程キー文字列 | `''` | 必須 |
 | `DAT-TYP-024-F05` | 引き継ぎ先工程 | `to_stage` | `string` | 0〜20 | 工程キー文字列 | `''` | 必須 |
+
+## 2.25 DAT-TYP-025 LocalStackEntry
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | なし |
+| 状態 | Approved |
+| 後継ID | なし |
+| 実装上の宣言位置 | `scripts/autonomous_daemon.py` |
+
+### 2.25.1 フィールド
+| フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `DAT-TYP-025-F01` | スタック索引番号 | `stack_index` | `number` | 1〜4 | 0以上の整数連番 | なし | 必須 |
+| `DAT-TYP-025-F02` | 対象Issue番号 | `issue_number` | `number` | 1〜8 | 正の整数 | なし | 必須 |
+| `DAT-TYP-025-F03` | 対象PBI ID | `pbi_id` | `string` | 7〜10 | `^PBI-\d{3,}$` | なし | 必須 |
+| `DAT-TYP-025-F04` | 先端ブランチ名 | `head_branch` | `string` | 1〜200 | 規約準拠ブランチ名（`{type}/antigravity-2.0/issue-{num}/{slug}` 等） | なし | 必須 |
+| `DAT-TYP-025-F05` | 分岐元ブランチ名 | `base_branch` | `string` | 1〜200 | `main` または親スタック `head_branch` | なし | 必須 |
+| `DAT-TYP-025-F06` | 分岐元コミットSHA | `base_sha` | `string` | 0〜40 | 40桁16進SHA（`.git` 不在スキップ時は `""`） | `""` | 必須 |
+| `DAT-TYP-025-F07` | 完了時先端コミットSHA | `head_sha` | `string` | 0〜40 | 40桁16進SHA（`.git` 不在スキップ時は `""`） | `""` | 必須 |
+| `DAT-TYP-025-F08` | スタック状態 | `status` | `string` | 8〜16 | `'ready_to_publish' \| 'waiting_parent' \| 'needs_review' \| 'conflict'` | `'ready_to_publish'` | 必須 |
+| `DAT-TYP-025-F09` | Stage B最終レビュー要約 | `stage_b_review_summary` | `object` | — | `{ decision, must_count, human_check_count, should_count, nits_count, summary }` | `{}` | 必須 |
+| `DAT-TYP-025-F10` | 人間判断項目一覧 | `human_checks` | `object[]` | 0〜100 | 当該Issueに紐づく `HUMAN-CHECK` 項目辞書配列 | `[]` | 必須 |
+| `DAT-TYP-025-F11` | PRドラフト相対パス | `pr_draft_path` | `string` | 1〜255 | リポジトリ相対パス | なし | 必須 |
+| `DAT-TYP-025-F12` | 登録JST時刻 | `created_at_jst` | `string` | 19〜25 | ISO8601 JST文字列 | なし | 必須 |

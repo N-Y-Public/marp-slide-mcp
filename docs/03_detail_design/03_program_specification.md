@@ -2,9 +2,9 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.33.0
+version: 1.35.0
 status: Approved
-date: 2026-12-15
+date: 2026-12-16
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -66,6 +66,7 @@ tags:
 | 1.32.0 | 2026-12-14 | PBI-055 | `PRG-AUT-003` へ `FN-AUT-153`〜`FN-AUT-156`, `FN-AUT-158`（9工程 `stage_agents` 検証・解決・プリセット・`llama-server` HTTP直接呼び出し・安全URL検証）を追加し、`PRG-AUT-004`（`FN-AUT-053`）および `PRG-AUT-006`（`FN-AUT-157`, `FN-AUT-159`〜`FN-AUT-161`）へ工程別検証保存・動的プロバイダUI論理を追記（Approved） |
 | 1.33.0 | 2026-12-15 | PBI-058 | `PRG-AUT-003` へ `FN-AUT-162`〜`FN-AUT-166` を追加し、`FN-AUT-006`/`022`/`023`/`039`（工程分割リレー・ハンドオフ自動受け渡し・`B5-Test` 自己デバッグエスカレーション・任意人間PBI承認・`legacy_single` 退避）、`PRG-AUT-004`（`FN-AUT-047` 分割工程写像）、`PRG-AUT-005`（`FN-AUT-011` 二層Docker委譲整合）を更新（Approved） |
 | 1.34.0 | 2026-12-16 | PBI-056 | `PRG-AUT-004`（`FN-AUT-042` `loadGuiConfig`, `FN-AUT-110` `evaluateSessionsWithAutoQuarantine`）の旧ハードコード既定モデル名 `"Gemini 3.8"` 廃止と現行プロバイダカタログ動的解決・`None`/未知プロバイダ時安全フォールバック仕様を更新（Approved） |
+| 1.35.0 | 2026-12-16 | PBI-060 | `PRG-AUT-003` へ `FN-AUT-167`〜`FN-AUT-171`（ローカル完結Stacked Branch制約検証・自動分岐・`done/` コミット確定・スタック台帳昇格・失敗時残置隔離ロールバック）を追加し、`FN-AUT-007`/`022`/`024`/`039` の連携仕様を更新（Approved） |
 
 # 2 プログラム
 
@@ -2836,7 +2837,7 @@ tags:
 7b. 審査 `PASS`（または無効化時）かつ `verify_github_identity_gate` 合格後に `finalizePbiToDone`（`FN-AUT-152`）で PBI を `done/` へ移動する。
 8. DoD 合格時は `.github/pull_request_template.md` 準拠のPRドラフトを生成して当該Issueを `completed_issues` に記録し、停止せず次の未対応Issueのサイクルへ遷移する。
 9. `state_json_path` 不在時は例外なく空状態辞書から `normalize_daemon_state({})` で初期化し、初回保存時に親ディレクトリを含めて原子的生成する。また `state_json_path` 未指定時の `stop_signal_path` 解決も `daemon.state_file_path` 設定親ディレクトリ基準で行う。
-10. 起動時の状態読込・正規化直後（`while` ループ開始前）に `recoverStaleActiveSessions`（`FN-AUT-142`, `trigger="startup"`）を呼び出し、終了済みPID・不正PIDの孤立セッションと紐づく `in_progress_issues` を自動回収・原子的保存し、テスト注入用の任意引数 `pid_alive_fn` を各サイクルへも伝播する。
+10. 起動時の状態読込・正規化直後（`while` ループ開始前）に `recoverStaleActiveSessions`（`FN-AUT-142`, `trigger="startup"`）を呼び出し、終了済みPID・不正PIDの孤立セッションと紐づく `in_progress_issues` を自動回収・原子的保存し、テスト注入用の任意引数 `pid_alive_fn` を各サイクルへも伝播する。また起動直後に `validateBranchStrategyAndConcurrency`（`FN-AUT-167`）で `daemon.branch_strategy` と `max_concurrent_issues` の整合を検証する。
 
 #### 2.9.3.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -2917,7 +2918,7 @@ tags:
 | `FN-AUT-022-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.6.3 処理論理
-1. 入力パラメータ（`raw_state`）を受け取り、デーモン状態辞書を初期値（`human_check_items: []`, `pending_pbi_approvals: {}` を含む）付きで正規化する補助関数です。
+1. 入力パラメータ（`raw_state`）を受け取り、デーモン状態辞書を初期値（`human_check_items: []`, `pending_pbi_approvals: {}`, `local_stack: []`, `stack_head_branch: ""`, `escalated_stack_branches: []` を含む）付きで正規化する補助関数です。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.90 INT-AUT-018 normalizeDaemonState|INT-AUT-018]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.9.6.4 異常系
@@ -2969,7 +2970,7 @@ tags:
 | `FN-AUT-024-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.8.3 処理論理
-1. 入力パラメータ（`repo_root`）を受け取り、`scripts/autonomous_config.json` が存在する場合はUTF-8で読み込んでJSONパースした辞書を返却する。ファイル不在時は `get_default_agent_providers()` を用いたフォールバック辞書を構築し、`multi_agent_gate.enable_ai_stage_a_review: True`、`enable_ai_stage_b_review: True`、`max_stage_b_review_retry: 2`、`stage_b_reviewer_role: "ROLE-QA"` およびトップレベル `daemon.worker_commands` を空辞書 `{}`（ユーザーカスタム上書き専用）として生成する。
+1. 入力パラメータ（`repo_root`）を受け取り、`scripts/autonomous_config.json` が存在する場合はUTF-8で読み込んでJSONパースした辞書を返却する。ファイル不在時は `get_default_agent_providers()` を用いたフォールバック辞書を構築し、`multi_agent_gate.enable_ai_stage_a_review: True`、`enable_ai_stage_b_review: True`、`max_stage_b_review_retry: 2`、`stage_b_reviewer_role: "ROLE-QA"`、`daemon.branch_strategy: "local_stacked"`、`daemon.sync_origin_main: True`、およびトップレベル `daemon.worker_commands` を空辞書 `{}`（ユーザーカスタム上書き専用）として生成する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.92 INT-AUT-020 loadAutonomousConfig|INT-AUT-020]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.9.8.4 異常系
@@ -3394,8 +3395,8 @@ tags:
 | `FN-AUT-039-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.23.3 処理論理
-1. 入力パラメータ（`repo_root`, `issues`, `state`, `now_jst`, `drafter_role`, `reviewer_role`, `developer_role`, `max_stage_a_retry`, `max_concurrent_issues`, `actual_github_login`, `actual_github_id`, `worker_runner`, `worker_commands`, `agent_provider`, `model_name`, `thinking_level`, `allow_builtin_fallback`, `which_fn`, `dod_checker`, `run_configured_dod`, `verbose`, `cycle_number`, `state_json_path`, `pid_alive_fn`, `ai_review_runner`, `stage_b_reviewer_role`, `max_stage_b_review_retry`, `stage_execution_mode`, `b5_test_checker`）を受け取り、`validateStageExecutionMode`（`FN-AUT-162`）で実行モード（既定 `"split"`、明示指定時のみ退避 `"legacy_single"`）を決定する。サイクル開始時に `[APPROVE: PBI-xxx]` による承認済み待機Issue（`pending_pbi_approvals`）の解除および `recoverStaleActiveSessions` を実行する。
-2. Stage A（`A-Plan` → `review_gate` → `A-Review`）通過後、`multi_agent_gate.require_human_pbi_approval` が `True` かつ未承認時は `PBI_APPROVAL_PENDING` として保留遷移する。承認後または既定 `False` 時は `generateStageHandoffReport` / `validateHandoffReportFile` で `01_a_plan_to_b1.md` を生成・検証し、`"split"` モードでは `B1-Req` → `B2-Arch` → `B3-Detail` → `B4-Impl` → `B5-Test`（`FN-AUT-165` 自己デバッグ＆条件付きクラウドエスカレーション）→ `B6-RTM` の6工程を各工程の解決エージェント設定とハンドオフ文書引き継ぎで順次リレー実行し（中間工程失敗時はリトライ上限後に `STAGE_B_SPLIT_FAILED_SKIPPED` 隔離）、`dod`（`FN-AUT-166` Docker隔離）後に `B-Review` を実行して `07_b6_review_report.md` を出力し、`REJECT` 時は指定差し戻し先工程から再リレー、`PASS` 時のみ `finalizePbiToDone` と PR ドラフト生成を行う。各チェックポイントと `worker_history` には各工程実使用のプロバイダ・モデル・思考レベルを記録する。
+1. 入力パラメータ（`repo_root`, `issues`, `state`, ..., `branch_strategy`, `sync_origin_main`, `git_runner`）を受け取り、`validateBranchStrategyAndConcurrency`（`FN-AUT-167`）および `validateStageExecutionMode`（`FN-AUT-162`）で実行モードとブランチ戦略・並行上限整合を検証する。サイクル開始時に `[APPROVE: PBI-xxx]` による承認済み待機Issue（`pending_pbi_approvals`）の解除および `recoverStaleActiveSessions` を実行する。Issue 選定直後に `prepareLocalStackedBranch`（`FN-AUT-168`）を呼び出し、`.git` 管理下かつ `"local_stacked"` 時は空なら `main`（`sync_origin_main` 安全フォールバック付き）・非空なら直前正常先端 `stack_head_branch` から規約準拠ブランチをローカル作成・チェックアウトする（分岐失敗時は `STACK_BRANCH_FAILED_SKIPPED` 隔離）。
+2. Stage A（`A-Plan` → `review_gate` → `A-Review`）通過後、`multi_agent_gate.require_human_pbi_approval` が `True` かつ未承認時は `PBI_APPROVAL_PENDING` として保留遷移する。承認後または既定 `False` 時は `generateStageHandoffReport` / `validateHandoffReportFile` で `01_a_plan_to_b1.md` を生成・検証し、`"split"` モードでは `B1-Req` → `B2-Arch` → `B3-Detail` → `B4-Impl` → `B5-Test`（`FN-AUT-165` 自己デバッグ＆条件付きクラウドエスカレーション）→ `B6-RTM` の6工程を各工程の解決エージェント設定とハンドオフ文書引き継ぎで順次リレー実行し（中間工程失敗時はリトライ上限後に `STAGE_B_SPLIT_FAILED_SKIPPED` 隔離）、`dod`（`FN-AUT-166` Docker隔離）後に `B-Review` を実行して `07_b6_review_report.md` を出力し、`REJECT` 時は指定差し戻し先工程から再リレー、`PASS` 時のみ `finalizePbiToDone`・`commitFinalizedPbiChanges`（`FN-AUT-169`）・PR ドラフト生成・`promoteStackedBranchToLedger`（`FN-AUT-170`）を実行して `local_stack[]` と `stack_head_branch` を更新する。なお Stage A/B・`PBI_APPROVAL_PENDING`・DoD・`B-Review`・Step 8 `IDENTITY_GATE_ABORTED`・Step 9 `finalize_pbi_to_done` 例外を含む全非完走経路で `isolateAndRollbackStackedBranch`（`FN-AUT-171`）を実行し、失敗ブランチをローカル残置隔離した上で直前正常スタック先端へ作業ツリーを復帰させ、デーモン稼働中のリモート `origin` への `git push` および GitHub PR 作成は一切行わない。各チェックポイントと `worker_history` には各工程実使用のプロバイダ・モデル・思考レベルを記録する。
 3. 処理結果を内部インターフェース [[02_internal_interface_specification#2.9 INT-AUT-003 executeMasterDaemonCycle|INT-AUT-003]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.9.23.4 異常系
@@ -4023,6 +4024,132 @@ tags:
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | Docker非利用環境で非コンテナpython3指定時 | `ERR-ENV-004` | Windows Storeスタブ回避のため `sys.executable` へフォールバック（`docker_delegated=False`）する |
+
+### 2.9.47 FN-AUT-167 validateBranchStrategyAndConcurrency
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.47.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-167-IN01` | branch_strategy / max_concurrent_issues | ブランチ戦略文字列（省略時 `'local_stacked'`）および並行Issue上限整数 | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile|DAT-FIL-005-F04]] |
+
+#### 2.9.47.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-167-OUT01` | 正規化戦略名 | `'local_stacked'` または `'current_branch'` | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile|DAT-FIL-005-F04]] |
+
+#### 2.9.47.3 処理論理
+1. `branch_strategy` を正規化し、許可集合 `('local_stacked', 'current_branch')` に含まれること、および `'local_stacked'` 時に `max_concurrent_issues == 1` であることを検証して [[02_internal_interface_specification#2.244 INT-AUT-167 validateBranchStrategyAndConcurrency|INT-AUT-167]] に従って返却する。
+
+#### 2.9.47.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 未定義 `branch_strategy` 指定時、または `'local_stacked'` 時 `max_concurrent_issues > 1` 指定時 | `ERR-VAL-006` | `ValueError('[ERR-VAL-006] ...')` を送出する |
+
+### 2.9.48 FN-AUT-168 prepareLocalStackedBranch
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.48.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-168-IN01` | repo_root / state / issue_info / branch_strategy / sync_origin_main | リポジトリルート、状態辞書、選定済みIssue辞書、ブランチ戦略、`origin/main` 同期フラグ | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+
+#### 2.9.48.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-168-OUT01` | ブランチコンテキスト辞書 | `active`, `head_branch`, `base_branch`, `base_sha`, `rollback_branch`, `rollback_sha`, `sync_warning` | 必須 | [[06_data_structure_specification#2.25 DAT-TYP-025 LocalStackEntry|DAT-TYP-025]] |
+
+#### 2.9.48.3 処理論理
+1. `.git` 非存在または `branch_strategy == 'current_branch'` の場合は実 Git 操作を行わず `active: False` を返す。
+2. `.git` 存在かつ `'local_stacked'` の場合、`git status --porcelain` で未コミット追跡変更がないことを確認し、`state['local_stack']` 非空時は `stack_head_branch`（または末尾 `head_branch`）を分岐元とし、空時は `main`（`sync_origin_main=True` 時のみ `git fetch origin main` ＋ `git merge --ff-only origin/main` を安全フォールバック付きで試行し `git push` は一切行わない）へチェックアウトして `base_sha` を取得し、規約準拠ブランチ名（既存重複時は一意サフィックス付与）を `git checkout -b` でローカル作成して [[02_internal_interface_specification#2.245 INT-AUT-168 prepareLocalStackedBranch|INT-AUT-168]] に従って返却する。
+
+#### 2.9.48.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 未コミット汚染検知時または Git 分岐コマンド失敗時 | `ERR-ENV-005` | 異常理由を通知しサイクル側で安全隔離する |
+
+### 2.9.49 FN-AUT-169 commitFinalizedPbiChanges
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.49.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-169-IN01` | repo_root / pbi_id / issue_number / branch_ctx | リポジトリルート、PBI ID、Issue番号、ブランチコンテキスト辞書 | 必須 | [[06_data_structure_specification#2.25 DAT-TYP-025 LocalStackEntry|DAT-TYP-025]] |
+
+#### 2.9.49.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-169-OUT01` | 確定コミットSHA | 40桁 `HEAD` コミットSHA（非Gitまたは非アクティブ時は `""`） | 必須 | [[06_data_structure_specification#2.25 DAT-TYP-025 LocalStackEntry|DAT-TYP-025-F07]] |
+
+#### 2.9.49.3 処理論理
+1. `branch_ctx.get('active')` かつ `.git` 存在時、`git status --porcelain -- docs/backlog` で `finalize_pbi_to_done` による未コミット変更があれば `git add -A -- docs/backlog` と `git commit -m "[B6-RTM]docs: {pbi_id}をdoneへ移動しIssue #{issue_number}を完了確定"` を実行して作業ツリーをクリーン化し、`git rev-parse HEAD` で確定 SHA を取得して [[02_internal_interface_specification#2.246 INT-AUT-169 commitFinalizedPbiChanges|INT-AUT-169]] に従って返却する。
+
+#### 2.9.49.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| `git commit` または `git rev-parse` 失敗時 | `ERR-ENV-005` | 例外を送出し呼び出し元で隔離ロールバックする |
+
+### 2.9.50 FN-AUT-170 promoteStackedBranchToLedger
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.50.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-170-IN01` | state / branch_ctx / issue_number / pbi_id / pr_draft_path / stage_b_review_summary / human_checks / head_sha / has_conflict / now_jst | 状態辞書、ブランチコンテキスト、識別子、PRドラフトパス、審査要約、人間確認事項、確定SHA、競合フラグ、基準JST日時 | 必須 | [[06_data_structure_specification#2.25 DAT-TYP-025 LocalStackEntry|DAT-TYP-025]] |
+
+#### 2.9.50.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-170-OUT01` | 登録済みスタックエントリ | `DAT-TYP-025` 形式12フィールド辞書 | 必須 | [[06_data_structure_specification#2.25 DAT-TYP-025 LocalStackEntry|DAT-TYP-025]] |
+
+#### 2.9.50.3 処理論理
+1. 競合フラグ時は `'conflict'`、`human_checks` 非空時は `'needs_review'`、先頭（`stack_index == 0` かつ `base_branch == 'main'`）かつ `human_checks` 空時は `'ready_to_publish'`、2件目以降は `'waiting_parent'` を算出し、全12フィールドの `LocalStackEntry` を `state['local_stack']` へ追記・`state['stack_head_branch'] = head_branch` を更新して [[02_internal_interface_specification#2.247 INT-AUT-170 promoteStackedBranchToLedger|INT-AUT-170]] に従って返却する。
+
+#### 2.9.50.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| `head_branch` 未設定または必須項目欠落時 | `ERR-VAL-006` | `ValueError('[ERR-VAL-006] ...')` を送出する |
+
+### 2.9.51 FN-AUT-171 isolateAndRollbackStackedBranch
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.51.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-171-IN01` | repo_root / state / branch_ctx / issue_number / reason / now_jst | リポジトリルート、状態辞書、ブランチコンテキスト、Issue番号、隔離理由、基準JST日時 | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011-F12]] |
+
+#### 2.9.51.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-171-OUT01` | 隔離結果辞書 | `isolated`, `isolated_branch`, `restored_branch`, `cleaned_worktree` | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011-F12]] |
+
+#### 2.9.51.3 処理論理
+1. `branch_ctx.get('active')` かつ `.git` 存在時、未コミット・未追跡差分が存在すれば `git stash push -u -m ...`（失敗時は `git reset --hard HEAD`＋`git clean -fd`）でクリーン化した上で失敗ブランチ自体はローカルに残置し、直前正常スタック先端 `rollback_branch`（空時は `main`）へ `git checkout` で復帰し、`state['escalated_stack_branches']` へ隔離記録を追記する（`local_stack[]` および `stack_head_branch` は昇格・変更しない）。その後 [[02_internal_interface_specification#2.248 INT-AUT-171 isolateAndRollbackStackedBranch|INT-AUT-171]] に従って返却する。
+
+#### 2.9.51.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| クリーン化または復帰チェックアウト失敗時 | `ERR-ENV-005` | 隔離ログを記録した上で安全停止または例外通知する |
 
 ## 2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー
 | 項目 | 内容 |

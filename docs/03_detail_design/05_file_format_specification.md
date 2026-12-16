@@ -2,9 +2,9 @@
 id: DOC-DD-005
 title: ファイル形式仕様書
 doc_type: detail_design
-version: 1.14.0
+version: 1.15.0
 status: Approved
-date: 2026-12-15
+date: 2026-12-16
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -42,6 +42,7 @@ tags:
 | 1.12.0 | 2026-12-14 | PBI-054 | 工程間「成果報告・作業依頼書」Markdownファイル（`DAT-FIL-012`）のファイル形式仕様を追加（Approved） |
 | 1.13.0 | 2026-12-14 | PBI-055 | `DAT-FIL-005-F04` へローカルLLMプロバイダ（`hermes`, `pi`, `llama-server`）・`execution_mode`（`cli`/`http`）・`endpoint_url`・`endpoint_env_var`・`api_type` を追加し、`DAT-FIL-005-F06` へ工程別 `stage_agents`（9工程上書き・`execution_options`）仕様を追記（Approved） |
 | 1.14.0 | 2026-12-15 | PBI-058 | `DAT-FIL-005-F03` へ `require_human_pbi_approval`、`DAT-FIL-005-F04` へ `stage_execution_mode`（既定 `'split'`）・分割工程 `worker_commands`（`stage_b1_req`〜`stage_b6_rtm`）を追記（Approved） |
+| 1.15.0 | 2026-12-16 | PBI-060 | `DAT-FIL-005-F04` へ `branch_strategy`（既定 `'local_stacked'`）・`sync_origin_main`（既定 `true`）、`DAT-FIL-007` へ `local_stack`・`stack_head_branch`・`escalated_stack_branches`（`DAT-FIL-007-F07`〜`F09`）を追記（Approved） |
 
 # 2 ファイル形式
 
@@ -167,7 +168,7 @@ size: 4:3
 | `DAT-FIL-005-F01` | 日報設定 | `daily_report` | `object` | — | スケジュール配列（`07:30`, `11:50`, `18:00`）とテンプレートパス | なし | 必須 |
 | `DAT-FIL-005-F02` | 週報設定 | `weekly_report` | `object` | — | 曜日（`WED`）、時刻（`16:00`）、テンプレートパス | なし | 必須 |
 | `DAT-FIL-005-F03` | マルチエージェント審査設定 | `multi_agent_gate` | `object` | — | 別エージェント審査強制フラグ、Stage A独立AIレビュー有効フラグ（`enable_ai_stage_a_review`, 既定 `true`）、任意人間PBI承認強制フラグ（`require_human_pbi_approval`, 既定 `false`）、Stage B 最終独立AIレビュー有効フラグ（`enable_ai_stage_b_review`, 既定 `true`）、Stage B 最終再実装リトライ上限（`max_stage_b_review_retry`, 既定 `2`）、Stage B 最終審査ロール（`stage_b_reviewer_role`, 既定 `ROLE-QA`。Stage A→B の `reviewer_role` とは別設定）、および最大リトライ回数 | なし | 必須 |
-| `DAT-FIL-005-F04` | 常駐デーモン設定 | `daemon` | `object` | — | ポーリング間隔秒数、工程実行モード（`stage_execution_mode`: `'split'` 既定 / `'legacy_single'` 明示退避）、状態ファイルパス（`state_file_path`、リポジトリ内相対パスのみ許可）、PRドラフト出力先（`pr_drafts_dir`、リポジトリ内相対パスのみ許可）、CLI/HTTPエージェントプロバイダ定義（`active_agent_provider`, `active_model_name`, `active_thinking_level`, `agent_providers`［`antigravity`, `hermes`, `pi`, `llama-server`, `claude-code`, `github-copilot`, `local-llm`, `custom` 等。各プロバイダの `execution_mode`（`cli`\|`http`）、`endpoint_url`、`endpoint_env_var`、`api_type`、`default_model`, `default_thinking_level`, `model_flag_template`, `thinking_level_flag_template`, `models[]` カタログ、および分割工程 `stage_b1_req`〜`stage_b6_rtm`・`{issue_title}` 非埋込 `review_ai` / `stage_b_review` 含む `worker_commands`］）、ユーザーカスタム上書き専用ワーカーコマンド辞書（`worker_commands`, 既定 `{}`）、DoD検証コマンド配列 | なし | 任意 |
+| `DAT-FIL-005-F04` | 常駐デーモン設定 | `daemon` | `object` | — | ポーリング間隔秒数、工程実行モード（`stage_execution_mode`: `'split'` 既定 / `'legacy_single'` 明示退避）、ブランチ戦略（`branch_strategy`: `'local_stacked'` 既定 / `'current_branch'` 退避）、空スタック時 `origin/main` 同期フラグ（`sync_origin_main`: 既定 `true`）、状態ファイルパス（`state_file_path`、リポジトリ内相対パスのみ許可）、PRドラフト出力先（`pr_drafts_dir`、リポジトリ内相対パスのみ許可）、CLI/HTTPエージェントプロバイダ定義（`active_agent_provider`, `active_model_name`, `active_thinking_level`, `agent_providers`［`antigravity`, `hermes`, `pi`, `llama-server`, `claude-code`, `github-copilot`, `local-llm`, `custom` 等。各プロバイダの `execution_mode`（`cli`\|`http`）、`endpoint_url`、`endpoint_env_var`、`api_type`、`default_model`, `default_thinking_level`, `model_flag_template`, `thinking_level_flag_template`, `models[]` カタログ、および分割工程 `stage_b1_req`〜`stage_b6_rtm`・`{issue_title}` 非埋込 `review_ai` / `stage_b_review` 含む `worker_commands`］）、ユーザーカスタム上書き専用ワーカーコマンド辞書（`worker_commands`, 既定 `{}`）、DoD検証コマンド配列 | なし | 任意 |
 | `DAT-FIL-005-F05` | GUIサーバー設定 | `gui_server` | `object` | — | `bind_host`（既定 `127.0.0.1`）、`port`（既定 `8787`）、`allowed_origins`、`sse_heartbeat_sec` | なし | 任意 |
 | `DAT-FIL-005-F06` | マルチリポジトリ設定配列 | `repositories` | `object[]` | 0〜50 | `repo_id`、`github_repo`、`enabled`、`max_concurrent_issues`、`active_agent_provider`、`model_name`、`thinking_level`（既定 `'default'`）、`env_policy`、および任意の工程別エージェント上書き辞書 `stage_agents`（9工程キー `A-Plan`〜`B-Review`、`agent_provider`, `model_name`, `thinking_level`, `execution_options`）の定義配列 | なし | 任意 |
 | `DAT-FIL-005-F07` | 実行環境隔離監視設定 | `sandbox_monitor` | `object` | — | `auto_quarantine_on_escape`（既定 `true`）、`allow_host_local_mode`、`audit_log_max_lines` | なし | 任意 |
@@ -245,6 +246,9 @@ generated_by: "report-generator-agent"
 | `DAT-FIL-007-F04` | レポート返答履歴辞書 | `report_replies` | `object` | — | レポートIDをキーとする返答ステータス・最終返答時刻・コメント要約配列 | `{}` | 任意 |
 | `DAT-FIL-007-F05` | 実行環境隔離監査イベント配列 | `sandbox_events` | `object[]` | 0〜1000 | セッションID、検知種別、健全性ステータス、マスク済み相対証跡ログ、隔離有無 | `[]` | 任意 |
 | `DAT-FIL-007-F06` | 人間判断待ち項目配列 | `human_check_items` | `object[]` | 0〜500 | `id`（`HC-{issue}-{seq}`）, `issue_number`, `pbi_id`, `topic`, `options`, `recommendation`, `impact_if_undecided`, `status`（`pending`/`approved`/`rejected`） | `[]` | 任意 |
+| `DAT-FIL-007-F07` | ローカルスタック台帳配列 | `local_stack` | `LocalStackEntry[]` | 0〜500 | `DAT-TYP-025` 形式の全12フィールド配列 | `[]` | 必須 |
+| `DAT-FIL-007-F08` | 直前正常スタック先端ブランチ | `stack_head_branch` | `string` | 0〜200 | 最後に正常昇格したブランチ名 | `""` | 必須 |
+| `DAT-FIL-007-F09` | 隔離済みスタックブランチ履歴 | `escalated_stack_branches` | `object[]` | 0〜500 | 失敗・保留により非昇格隔離されたブランチ情報配列 | `[]` | 必須 |
 
 ### 2.7.2 記述例
 ```json

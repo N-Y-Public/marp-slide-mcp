@@ -1796,9 +1796,10 @@ related_test_ids: []
                 "stage_b5_test": f'"{py_exe}" scripts/noop_stage_b_agent.py stage_b5_test {{issue_number}} {{pbi_id}}',
                 "stage_b6_rtm": f'"{py_exe}" scripts/noop_stage_b_agent.py stage_b6_rtm {{issue_number}} {{pbi_id}}',
             }
-            # 旧構成テストのため独立AIレビュー併用は無効化して空完了遮断を検証します
+            # 旧構成テストのため独立AIレビュー併用およびローカルスタック分岐を無効化して空完了遮断を検証します
             cfg.setdefault("multi_agent_gate", {})["enable_ai_stage_a_review"] = False
             cfg["multi_agent_gate"]["enable_ai_stage_b_review"] = False
+            cfg.setdefault("daemon", {})["branch_strategy"] = "current_branch"
             cfg["daemon"]["dod_commands"] = [f'"{py_exe}" -c "import sys; sys.exit(0)"']
             (tmp_root / "scripts" / "autonomous_config.json").write_text(
                 json.dumps(cfg, ensure_ascii=False, indent=2),

@@ -185,6 +185,12 @@ def normalize_daemon_state(raw_state: Optional[Dict[str, Any]] = None) -> Dict[s
     base["report_replies"] = dict(base.get("report_replies", {})) if isinstance(base.get("report_replies"), dict) else {}
     # マルチリポジトリ別進捗状態マップを正規化します
     base["repositories_state"] = dict(base.get("repositories_state", {})) if isinstance(base.get("repositories_state"), dict) else {}
+    # 隔離されたスタックブランチ履歴配列を正規化します
+    base["escalated_stack_branches"] = [dict(x) for x in base.get("escalated_stack_branches", []) if isinstance(x, dict)]
+    # ローカルスタック台帳配列を正規化します
+    base["local_stack"] = [dict(x) for x in base.get("local_stack", []) if isinstance(x, dict)]
+    # 直前の正常完了スタック先端ブランチ名を正規化します
+    base["stack_head_branch"] = str(base.get("stack_head_branch") or "")
     # 最終実行サイクル番号を整数として正規化します
     base["last_cycle_number"] = int(base.get("last_cycle_number", 0))
     # 最終更新JST時刻文字列を保持します
@@ -220,6 +226,8 @@ SPLIT_STAGE_B_SEQUENCE: Tuple[str, ...] = (
 )
 # 工程別実行モードの許可値タプルを定義します（既定: split、明示退避: legacy_single）
 ALLOWED_STAGE_EXECUTION_MODES: Tuple[str, ...] = ("split", "legacy_single")
+# ローカルStacked Branch戦略の許可値タプルを定義します（既定: local_stacked、明示退避: current_branch）
+ALLOWED_BRANCH_STRATEGIES: Tuple[str, ...] = ("local_stacked", "current_branch")
 # 標準9工程キーからワーカーコマンドキーへの対応表を定義します
 WORKFLOW_STAGE_TO_WORKER_STAGE: Dict[str, str] = {
     "A-Plan": "stage_a",
@@ -685,6 +693,10 @@ def load_autonomous_config(repo_root: Path) -> Dict[str, Any]:
             "max_concurrent_issues": 1,
             "poll_interval_seconds": 30,
             "stage_execution_mode": "split",
+            # ローカル完結Stacked Branch戦略の既定値です
+            "branch_strategy": "local_stacked",
+            # 空スタック開始時のorigin/main安全同期フラグです
+            "sync_origin_main": True,
             "state_file_path": "docs/reports/daemon_state.json",
             "pr_drafts_dir": "docs/reports/pr_drafts",
             "active_agent_provider": "antigravity",
@@ -2872,6 +2884,610 @@ def finalize_pbi_to_done(
     return dest_pbi
 
 
+# @spec FN-AUT-167 INT-AUT-167 validateBranchStrategyAndConcurrency
+# ブランチ戦略設定値と並行Issue上限の整合性を検証する関数です
+def validate_branch_strategy_and_concurrency(
+    branch_strategy: Optional[str],
+    max_concurrent_issues: int = 1,
+) -> str:
+    # 未指定時は既定のローカルスタック戦略を採用します
+    if branch_strategy is None:
+        # 既定値として local_stacked を設定します
+        normalized = "local_stacked"
+    # 文字列型でない場合は入力検証違反を送出します
+    elif not isinstance(branch_strategy, str):
+        # 型不正エラーを送出します
+        raise ValueError(f"[ERR-VAL-006] branch_strategy は文字列で指定してください: {type(branch_strategy).__name__}")
+    # 文字列指定時は前後空白を除去して正規化します
+    else:
+        # 前後空白を除いた戦略名を取得します
+        cleaned = branch_strategy.strip()
+        # 空文字の場合は既定値へフォールバックします
+        normalized = cleaned if cleaned else "local_stacked"
+    # 許可されたブランチ戦略集合に含まれるか検査します
+    if normalized not in ALLOWED_BRANCH_STRATEGIES:
+        # 未定義ブランチ戦略エラーを送出します
+        raise ValueError(
+            f"[ERR-VAL-006] 不正な branch_strategy '{normalized}' が指定されました。許可値: {list(ALLOWED_BRANCH_STRATEGIES)}"
+        )
+    # 真偽値など不正な型を排除して並行上限整数を検証します
+    if isinstance(max_concurrent_issues, bool):
+        # 型違反エラーを送出します
+        raise ValueError("[ERR-VAL-006] max_concurrent_issues は整数で指定してください。")
+    # 整数へ変換して値を取得します
+    conc_val = int(max_concurrent_issues)
+    # ローカルスタック有効時は単一スタック直列（1件）のみ許可します
+    if normalized == "local_stacked" and conc_val > 1:
+        # 並行実行禁止制約エラーを送出します
+        raise ValueError(
+            f"[ERR-VAL-006] branch_strategy='local_stacked' の場合、連番・RTM衝突防止のため max_concurrent_issues は 1 のみ許可されます (指定値: {conc_val})。"
+        )
+    # 検証済みブランチ戦略文字列を返却します
+    return normalized
+
+
+# @spec FN-AUT-168 INT-AUT-168 _runLocalGitCmd
+# リモートpushを物理遮断した上でローカルGitコマンドを安全実行する内部補助関数です
+def _run_local_git_cmd(
+    repo_root: Path,
+    git_args: List[str],
+    git_runner: Optional[Callable[[Path, List[str]], Any]] = None,
+) -> Dict[str, Any]:
+    # 24H365D自律実行中のリモートpush実行を絶対遮断します
+    if git_args and str(git_args[0]).strip().lower() == "push":
+        # 境界違反エラーを送出します
+        raise ValueError("[ERR-ENV-005] 自律開発デーモン実行中の git push は全面禁止されています。")
+    # テスト用Git実行モックが注入されている場合は委譲します
+    if git_runner is not None:
+        # モック関数を実行して結果を取得します
+        raw_res = git_runner(repo_root, list(git_args))
+        # 辞書形式で返された場合は正規化して返却します
+        if isinstance(raw_res, dict):
+            # 終了コードと標準出力・エラーを揃えて返却します
+            return {
+                # 終了コードを整数化します
+                "returncode": int(raw_res.get("returncode", 0)),
+                # 標準出力を文字列化します
+                "stdout": str(raw_res.get("stdout", "") or ""),
+                # 標準エラーを文字列化します
+                "stderr": str(raw_res.get("stderr", "") or ""),
+            }
+        # CompletedProcess互換オブジェクトから各属性を抽出します
+        return {
+            # 終了コードを取得します
+            "returncode": int(getattr(raw_res, "returncode", 0)),
+            # 標準出力をデコードまたは文字列化します
+            "stdout": _decode_subprocess_output(getattr(raw_res, "stdout", b"")) if isinstance(getattr(raw_res, "stdout", ""), bytes) else str(getattr(raw_res, "stdout", "") or ""),
+            # 標準エラーをデコードまたは文字列化します
+            "stderr": _decode_subprocess_output(getattr(raw_res, "stderr", b"")) if isinstance(getattr(raw_res, "stderr", ""), bytes) else str(getattr(raw_res, "stderr", "") or ""),
+        }
+    # shell=False でローカルgitプロセスを同期実行します
+    proc = subprocess.run(
+        ["git", *git_args],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=False,
+        check=False,
+    )
+    # デコード済みの終了コード・標準出力・標準エラー辞書を返却します
+    return {
+        # 終了コードです
+        "returncode": int(proc.returncode),
+        # デコード済み標準出力です
+        "stdout": _decode_subprocess_output(proc.stdout),
+        # デコード済み標準エラーです
+        "stderr": _decode_subprocess_output(proc.stderr),
+    }
+
+
+# @spec FN-AUT-168 INT-AUT-168 _resolveDefaultBaseBranch
+# 空スタック時に分岐元となる既定本流ブランチ名（main優先、不在時masterまたは現ブランチ）を解決する内部補助関数です
+def _resolve_default_base_branch(
+    repo_root: Path,
+    git_runner: Optional[Callable[[Path, List[str]], Any]] = None,
+) -> str:
+    # ローカル main ブランチが存在するか参照確認します
+    main_ref = _run_local_git_cmd(repo_root, ["show-ref", "--verify", "--quiet", "refs/heads/main"], git_runner=git_runner)
+    # main が存在する場合は main を採用します
+    if main_ref["returncode"] == 0:
+        # main を返却します
+        return "main"
+    # git init 既定の master ブランチが存在するか参照確認します
+    master_ref = _run_local_git_cmd(repo_root, ["show-ref", "--verify", "--quiet", "refs/heads/master"], git_runner=git_runner)
+    # master が存在する場合は master を採用します
+    if master_ref["returncode"] == 0:
+        # master を返却します
+        return "master"
+    # どちらも未検出時は現在のHEADブランチ名を取得します
+    cur_res = _run_local_git_cmd(repo_root, ["rev-parse", "--abbrev-ref", "HEAD"], git_runner=git_runner)
+    # 有効なブランチ名が取得できた場合は採用します
+    cur_name = cur_res["stdout"].strip()
+    # detached HEAD でない有効ブランチ名なら返却します
+    if cur_res["returncode"] == 0 and cur_name and cur_name != "HEAD":
+        # 現在ブランチ名を返却します
+        return cur_name
+    # いずれも取得できない場合は既定値 main を返却します
+    return "main"
+
+
+# @spec FN-AUT-168 INT-AUT-168 _getExcludedRuntimeReportDirs
+# ランタイム定時レポート（日報・週報）の出力先相対POSIXパス群を解決する内部補助関数です
+def _get_excluded_runtime_report_dirs(repo_root: Path) -> Tuple[str, ...]:
+    # 既定の除外ディレクトリ候補リストを初期化します
+    candidates: List[str] = ["docs/reports/daily", "docs/reports/weekly"]
+    # 設定ファイルが読み込み可能な場合はカスタム出力先も除外対象へ追加します
+    try:
+        # 自律設定辞書を取得します
+        cfg = load_autonomous_config(repo_root)
+        # 日報および週報セクションのoutput_dirを順次解決します
+        for sec_key in ("daily_report", "weekly_report"):
+            # セクション辞書を取得します
+            sec = cfg.get(sec_key, {}) if isinstance(cfg.get(sec_key), dict) else {}
+            # 出力先設定文字列を取得します
+            raw_out = str(sec.get("output_dir") or "").strip()
+            # 空でない場合はリポジトリ内安全解決を試行します
+            if raw_out:
+                # 絶対解決パスから相対POSIXパスを算出します
+                rel_p = resolve_configured_repo_path(repo_root, raw_out, raw_out).resolve().relative_to(repo_root.resolve()).as_posix().strip("/")
+                # 未登録かつ有効な相対パスなら候補へ追加します
+                if rel_p and rel_p not in candidates:
+                    # 除外候補へ追加します
+                    candidates.append(rel_p)
+    except Exception:
+        # 設定読込や境界外パス時は既定候補のみにフォールバックします
+        pass
+    # 不変タプルとして返却します
+    return tuple(candidates)
+
+
+# @spec FN-AUT-168 INT-AUT-168 _filterNonReportPorcelainLines
+# git status --porcelain 出力から定時レポート出力先以外の未コミット変更行だけを抽出する内部補助関数です
+def _filter_non_report_porcelain_lines(porcelain_stdout: str, excluded_dirs: Tuple[str, ...]) -> List[str]:
+    # 非レポート変更行の蓄積リストを初期化します
+    dirty_lines: List[str] = []
+    # 各ステータス行を順番に検査します
+    for raw_line in porcelain_stdout.splitlines():
+        # 空行は読み飛ばします
+        if not raw_line.strip():
+            # 次行へ進みます
+            continue
+        # XY + 空白以降のパス表現を取り出します
+        path_part = raw_line[3:].strip() if len(raw_line) >= 3 else raw_line.strip()
+        # リネーム表記（old -> new）の場合は変更先パス側を参照します
+        if " -> " in path_part:
+            # 矢印右辺のパスを取得します
+            path_part = path_part.split(" -> ")[-1].strip()
+        # 引用符囲みパスは外側のダブルクォートを除去しPOSIX表記へ正規化します
+        norm_path = path_part.strip('"').replace("\\", "/").lstrip("./").rstrip("/")
+        # 除外対象レポートディレクトリ配下または同一パスかを判定します
+        if any(norm_path == ex or norm_path.startswith(f"{ex}/") for ex in excluded_dirs):
+            # ランタイム定時レポートは非汚染対象として除外します
+            continue
+        # 実作業差分として記録します
+        dirty_lines.append(raw_line)
+    # 抽出済み変更行リストを返却します
+    return dirty_lines
+
+
+# @spec FN-AUT-168 INT-AUT-168 prepareLocalStackedBranch
+# ローカルスタック状態に基づき分岐元を決定して規約準拠作業ブランチを作成・チェックアウトする関数です
+def prepare_local_stacked_branch(
+    repo_root: Path,
+    state: Dict[str, Any],
+    issue_info: Dict[str, Any],
+    branch_strategy: Optional[str] = "local_stacked",
+    sync_origin_main: bool = True,
+    git_runner: Optional[Callable[[Path, List[str]], Any]] = None,
+    verbose: bool = True,
+    now_jst: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    # ブランチ戦略と現在設定の並行上限の整合性を検証します
+    resolved_strategy = validate_branch_strategy_and_concurrency(
+        branch_strategy=branch_strategy,
+        max_concurrent_issues=int(state.get("max_concurrent_issues", 1)),
+    )
+    # 非Git環境または退避戦略 current_branch 指定時は実Git分岐を安全スキップします
+    if resolved_strategy == "current_branch" or not (repo_root / ".git").exists():
+        # 非アクティブコンテキストを返却します
+        return {
+            # スタックGit分岐無効フラグです
+            "active": False,
+            # 適用戦略名です
+            "branch_strategy": resolved_strategy,
+            # 作業ブランチ名は空文字とします
+            "head_branch": "",
+            # 分岐元ブランチ名は空文字とします
+            "base_branch": "",
+            # 分岐元SHAは空文字とします
+            "base_sha": "",
+            # ロールバック先ブランチ名は空文字とします
+            "rollback_branch": "",
+            # ロールバック先SHAは空文字とします
+            "rollback_sha": "",
+            # 同期警告メッセージは空文字とします
+            "sync_warning": "",
+        }
+
+    # コミット履歴が存在する有効リポジトリか HEAD を検査します
+    head_check = _run_local_git_cmd(repo_root, ["rev-parse", "--verify", "HEAD"], git_runner=git_runner)
+    # 初期コミット不在の場合は境界エラーを送出します
+    if head_check["returncode"] != 0:
+        # 空リポジトリエラーを送出します
+        raise ValueError("[ERR-ENV-005] 初期コミットが存在しないリポジトリではローカルスタック分岐を作成できません。")
+
+    # 作業ツリーに定時レポート以外の未コミット差分が残留していないか確認します
+    dirty_check = _run_local_git_cmd(repo_root, ["status", "--porcelain", "-uall"], git_runner=git_runner)
+    # 差分検査自体が失敗した場合
+    if dirty_check["returncode"] != 0:
+        # Git状態取得失敗エラーを送出します
+        raise ValueError(f"[ERR-ENV-005] Git作業ツリー状態の取得に失敗しました: {dirty_check['stderr'].strip()}")
+    # ランタイム定時レポート出力先を除外して実作業の未コミット変更有無を判定します
+    excluded_report_dirs = _get_excluded_runtime_report_dirs(repo_root)
+    # レポート以外の未コミット変更が1件でも存在する場合は汚染防止のため遮断します
+    if _filter_non_report_porcelain_lines(dirty_check["stdout"], excluded_report_dirs):
+        # 未コミット汚染エラーを送出します
+        raise ValueError("[ERR-ENV-005] 作業ツリーに未コミット変更が残っているため新規スタックブランチを作成できません。")
+
+    # スタック台帳から既存の正常完了先端を特定します
+    local_stack = state.get("local_stack", []) if isinstance(state.get("local_stack"), list) else []
+    # 直前正常先端ブランチ名候補を取得します
+    candidate_parent = str(
+        state.get("stack_head_branch") or (local_stack[-1].get("head_branch", "") if local_stack and isinstance(local_stack[-1], dict) else "")
+    ).strip()
+    # スタックが存在し直前正常ブランチが参照可能な場合はそのブランチを分岐元にします
+    if local_stack and candidate_parent:
+        # 親ブランチがローカルに存在するか確認します
+        parent_ref = _run_local_git_cmd(repo_root, ["show-ref", "--verify", "--quiet", f"refs/heads/{candidate_parent}"], git_runner=git_runner)
+        # 親ブランチ不在時は破損防止のためエラーとします
+        if parent_ref["returncode"] != 0:
+            # 親スタックブランチ不在エラーを送出します
+            raise ValueError(f"[ERR-ENV-005] 直前の正常スタック先端ブランチ '{candidate_parent}' が見つかりません。")
+        # 親ブランチを分岐元として確定します
+        base_branch = candidate_parent
+    # スタックが空の場合は本流ブランチ（main優先）を分岐元にします
+    else:
+        # 既定の本流ベースブランチ名を解決します
+        base_branch = _resolve_default_base_branch(repo_root, git_runner=git_runner)
+
+    # 分岐元ベースブランチへチェックアウトします
+    co_base = _run_local_git_cmd(repo_root, ["checkout", base_branch], git_runner=git_runner)
+    # チェックアウト失敗時は環境境界エラーを送出します
+    if co_base["returncode"] != 0:
+        # チェックアウト失敗エラーを送出します
+        raise ValueError(f"[ERR-ENV-005] 分岐元ブランチ '{base_branch}' へのチェックアウトに失敗しました: {co_base['stderr'].strip()}")
+
+    # 同期警告メッセージを初期化します
+    sync_warning = ""
+    # スタック空時かつ origin 同期有効時は安全フォールバック付きで fast-forward 同期を試行します
+    if (not local_stack) and sync_origin_main:
+        # origin リモートが登録されているか確認します
+        remote_chk = _run_local_git_cmd(repo_root, ["remote", "get-url", "origin"], git_runner=git_runner)
+        # origin が存在する場合のみ fetch と fast-forward を試行します
+        if remote_chk["returncode"] == 0:
+            # リモート追跡情報をフェッチします（pushは一切行いません）
+            fetch_res = _run_local_git_cmd(repo_root, ["fetch", "origin", base_branch], git_runner=git_runner)
+            # フェッチ成功時は fast-forward のみでローカル本流を更新します
+            if fetch_res["returncode"] == 0:
+                # fast-forward マージを実行します
+                ff_res = _run_local_git_cmd(repo_root, ["merge", "--ff-only", f"origin/{base_branch}"], git_runner=git_runner)
+                # fast-forward 不可時は安全のためローカル本流のまま継続します
+                if ff_res["returncode"] != 0:
+                    # 警告メッセージを設定します
+                    sync_warning = f"origin/{base_branch} への fast-forward 同期を見送り、ローカル {base_branch} を使用します"
+            # フェッチ失敗時（オフライン等）はローカル本流へ安全フォールバックします
+            else:
+                # 警告メッセージを設定します
+                sync_warning = f"origin/{base_branch} の取得に失敗したためローカル {base_branch} へフォールバックします"
+        # origin 不在時は警告を記録してローカル本流を使用します
+        else:
+            # 警告メッセージを設定します
+            sync_warning = f"origin リモート未設定のためローカル {base_branch} を使用します"
+        # 同期警告が発生した場合はログ出力します
+        if sync_warning:
+            # 警告ログをコンソールへ出力します
+            _emit_daemon_log(f"[LOCAL STACK SYNC] {sync_warning}", verbose=verbose, now_jst=now_jst)
+
+    # 確定した分岐元ブランチの最新コミットSHAを取得します
+    base_sha_res = _run_local_git_cmd(repo_root, ["rev-parse", "HEAD"], git_runner=git_runner)
+    # SHA取得失敗時は環境境界エラーを送出します
+    if base_sha_res["returncode"] != 0:
+        # SHA取得エラーを送出します
+        raise ValueError("[ERR-ENV-005] 分岐元ブランチのコミットSHA取得に失敗しました。")
+    # 40桁コミットSHAを確定します
+    base_sha = base_sha_res["stdout"].strip()
+
+    # 対象Issue用の規約準拠ブランチ名候補を取得します
+    issue_num = int(issue_info["issue_number"])
+    # 事前導出済みのブランチ名またはフォールバック名を取得します
+    base_target_branch = str(
+        issue_info.get("compliant_branch_name")
+        or f"{issue_info.get('branch_type', 'feat')}/antigravity-2.0/issue-{issue_num}/autonomous-task-{issue_num}"
+    ).strip()
+    # 同名ブランチが既存（過去の隔離残置ブランチ等）の場合は一意な連番サフィックスを付与します
+    candidate_branch = base_target_branch
+    # 重複探索カウンタを初期化します
+    suffix_idx = 2
+    # 既存ローカルブランチと衝突しない名前が見つかるまで探索します
+    while True:
+        # 候補ブランチの参照有無を確認します
+        ref_chk = _run_local_git_cmd(repo_root, ["show-ref", "--verify", "--quiet", f"refs/heads/{candidate_branch}"], git_runner=git_runner)
+        # 存在しない場合はこの名前を採用します
+        if ref_chk["returncode"] != 0:
+            # 衝突なしのためループを抜けます
+            break
+        # 規約のケバブケース形式を維持した連番サフィックスを付与します
+        candidate_branch = f"{base_target_branch}-r{suffix_idx}"
+        # 連番カウンタを進めます
+        suffix_idx += 1
+
+    # 分岐元ブランチから新規作業ブランチを作成してチェックアウトします
+    co_new = _run_local_git_cmd(repo_root, ["checkout", "-b", candidate_branch, base_branch], git_runner=git_runner)
+    # ブランチ作成失敗時は環境境界エラーを送出します
+    if co_new["returncode"] != 0:
+        # 新規ブランチ作成失敗エラーを送出します
+        raise ValueError(f"[ERR-ENV-005] ローカル作業ブランチ '{candidate_branch}' の作成に失敗しました: {co_new['stderr'].strip()}")
+
+    # 作成したブランチコンテキスト辞書を返却します
+    return {
+        # スタックGit分岐有効フラグです
+        "active": True,
+        # 適用戦略名です
+        "branch_strategy": resolved_strategy,
+        # 作成した作業ブランチ名です
+        "head_branch": candidate_branch,
+        # 分岐元ブランチ名です
+        "base_branch": base_branch,
+        # 分岐元コミットSHAです
+        "base_sha": base_sha,
+        # 失敗時の復帰先ブランチ名です
+        "rollback_branch": base_branch,
+        # 失敗時の復帰先SHAです
+        "rollback_sha": base_sha,
+        # 同期警告文字列です
+        "sync_warning": sync_warning,
+    }
+
+
+# @spec FN-AUT-169 INT-AUT-169 commitFinalizedPbiChanges
+# finalize_pbi_to_done後のdocs/backlog移動差分をローカルコミットし作業ツリーをクリーン化して最新SHAを返す関数です
+def commit_finalized_pbi_changes(
+    repo_root: Path,
+    pbi_id: str,
+    issue_number: int,
+    branch_ctx: Optional[Dict[str, Any]],
+    git_runner: Optional[Callable[[Path, List[str]], Any]] = None,
+) -> str:
+    # 非アクティブまたは非Git環境の場合は空文字を返却します
+    if not branch_ctx or not branch_ctx.get("active") or not (repo_root / ".git").exists():
+        # 空SHAを返却します
+        return ""
+    # docs/backlog 配下に未コミット移動差分が存在するか検査します
+    st_res = _run_local_git_cmd(repo_root, ["status", "--porcelain", "--", "docs/backlog"], git_runner=git_runner)
+    # 状態確認失敗時は境界エラーを送出します
+    if st_res["returncode"] != 0:
+        # 状態確認失敗エラーを送出します
+        raise ValueError(f"[ERR-ENV-005] PBI完了確定前のGit状態取得に失敗しました: {st_res['stderr'].strip()}")
+    # 移動差分が存在する場合は [B6-RTM] 規約メッセージでコミット確定します
+    if st_res["stdout"].strip():
+        # docs/backlog の変更をステージングします
+        add_res = _run_local_git_cmd(repo_root, ["add", "-A", "--", "docs/backlog"], git_runner=git_runner)
+        # ステージング失敗時はエラーを送出します
+        if add_res["returncode"] != 0:
+            # ステージング失敗エラーを送出します
+            raise ValueError(f"[ERR-ENV-005] 完了PBIのgit addに失敗しました: {add_res['stderr'].strip()}")
+        # 7区分規約に適合するコミットメッセージを構築します
+        commit_msg = f"[B6-RTM]docs: {pbi_id}をdoneへ移動しIssue #{int(issue_number)}を完了確定"
+        # ローカルコミットを実行します
+        cm_res = _run_local_git_cmd(repo_root, ["commit", "-m", commit_msg], git_runner=git_runner)
+        # コミット失敗時はエラーを送出します
+        if cm_res["returncode"] != 0:
+            # コミット失敗エラーを送出します
+            raise ValueError(f"[ERR-ENV-005] 完了PBIのローカルコミットに失敗しました: {cm_res['stderr'].strip()}")
+    # 完了確定後の最新HEADコミットSHAを取得します
+    sha_res = _run_local_git_cmd(repo_root, ["rev-parse", "HEAD"], git_runner=git_runner)
+    # SHA取得失敗時はエラーを送出します
+    if sha_res["returncode"] != 0:
+        # SHA取得エラーを送出します
+        raise ValueError("[ERR-ENV-005] 完了確定後のHEADコミットSHA取得に失敗しました。")
+    # 確定コミットSHAを返却します
+    return sha_res["stdout"].strip()
+
+
+# @spec FN-AUT-170 INT-AUT-170 promoteStackedBranchToLedger
+# 正常完了した作業ブランチの12フィールド台帳エントリを生成しlocal_stackとstack_head_branchを更新する関数です
+def promote_stacked_branch_to_ledger(
+    state: Dict[str, Any],
+    branch_ctx: Dict[str, Any],
+    issue_number: int,
+    pbi_id: str,
+    pr_draft_path: str,
+    stage_b_review_summary: Optional[Dict[str, Any]] = None,
+    human_checks: Optional[List[Dict[str, Any]]] = None,
+    head_sha: str = "",
+    has_conflict: bool = False,
+    now_jst: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    # 先端ブランチ名を取得します
+    head_branch = str(branch_ctx.get("head_branch") or "").strip()
+    # 分岐元ブランチ名を取得します
+    base_branch = str(branch_ctx.get("base_branch") or "").strip()
+    # 必須のブランチ名が欠落している場合は検証エラーを送出します
+    if not head_branch or not base_branch:
+        # ブランチ情報欠落エラーを送出します
+        raise ValueError("[ERR-VAL-006] スタック昇格には head_branch および base_branch の指定が必須です。")
+    # 現在のスタック台帳配列を取得または初期化します
+    local_stack = state.setdefault("local_stack", [])
+    # 0始まり連番インデックスを算出します
+    stack_index = len(local_stack)
+    # 紐づくHUMAN-CHECK項目配列を複製して正規化します
+    hc_list = [dict(x) for x in (human_checks or []) if isinstance(x, dict)]
+    # 確定方針 HC-60-03 案A に従って4値ステータスを判定します
+    if has_conflict:
+        # 親子間競合検知時は conflict とします
+        entry_status = "conflict"
+    elif hc_list:
+        # HUMAN-CHECK項目が存在する場合は needs_review とします
+        entry_status = "needs_review"
+    elif stack_index == 0:
+        # 先頭ブランチかつHUMAN-CHECKなしの場合は即公開可能とします
+        entry_status = "ready_to_publish"
+    else:
+        # 2件目以降は親ブランチの取り込み待ちとします
+        entry_status = "waiting_parent"
+    # Stage B 最終レビュー要約辞書を正規化します
+    review_summary = dict(stage_b_review_summary) if isinstance(stage_b_review_summary, dict) else {}
+    # 登録日時JST文字列を算出します
+    created_dt = now_jst or datetime.now(JST)
+    # 12フィールドすべてを含むスタック台帳エントリを構築します
+    entry: Dict[str, Any] = {
+        # 0始まりスタック連番です
+        "stack_index": stack_index,
+        # 対象Issue番号です
+        "issue_number": int(issue_number),
+        # 対象PBI IDです
+        "pbi_id": str(pbi_id),
+        # 作業ブランチ名です
+        "head_branch": head_branch,
+        # 分岐元ブランチ名です
+        "base_branch": base_branch,
+        # 分岐元コミットSHAです
+        "base_sha": str(branch_ctx.get("base_sha") or ""),
+        # 完了確定コミットSHAです
+        "head_sha": str(head_sha or ""),
+        # スタック状態（4値列挙）です
+        "status": entry_status,
+        # Stage B 最終レビュー結果要約です
+        "stage_b_review_summary": review_summary,
+        # 紐づくHUMAN-CHECK項目一覧です
+        "human_checks": hc_list,
+        # PRドラフト相対パスです
+        "pr_draft_path": str(pr_draft_path),
+        # 登録JST ISO8601日時です
+        "created_at_jst": created_dt.isoformat(timespec="seconds"),
+    }
+    # スタック台帳へエントリを追加します
+    local_stack.append(entry)
+    # 最新正常スタック先端ブランチを更新します
+    state["stack_head_branch"] = head_branch
+    # 登録済みエントリを返却します
+    return entry
+
+
+# @spec FN-AUT-171 INT-AUT-171 isolateAndRollbackStackedBranch
+# 失敗・保留時に作業ツリーをクリーン化して失敗ブランチを残置隔離し直前正常先端へ復帰させる関数です
+def isolate_and_rollback_stacked_branch(
+    repo_root: Path,
+    state: Dict[str, Any],
+    branch_ctx: Optional[Dict[str, Any]],
+    issue_number: int,
+    reason: str,
+    git_runner: Optional[Callable[[Path, List[str]], Any]] = None,
+    now_jst: Optional[datetime] = None,
+    verbose: bool = True,
+) -> Dict[str, Any]:
+    # 非アクティブまたは非Git環境の場合は操作せずスキップ結果を返します
+    if not branch_ctx or not branch_ctx.get("active") or not (repo_root / ".git").exists():
+        # スキップ結果辞書を返却します
+        return {
+            # 隔離非実施フラグです
+            "isolated": False,
+            # 隔離ブランチ名は空文字です
+            "isolated_branch": "",
+            # 復帰先ブランチ名は空文字です
+            "restored_branch": "",
+            # クリーン化実施有無はFalseです
+            "cleaned_worktree": False,
+        }
+
+    # 失敗ブランチ名を取得します
+    isolated_branch = str(branch_ctx.get("head_branch") or "").strip()
+    # 復帰先の直前正常スタック先端ブランチ名を解決します
+    rollback_branch = str(
+        branch_ctx.get("rollback_branch")
+        or state.get("stack_head_branch")
+        or _resolve_default_base_branch(repo_root, git_runner=git_runner)
+    ).strip()
+
+    # 未コミット・未追跡ファイル（定時レポートを除く）が作業ツリーに残留しているか確認します
+    excluded_report_dirs = _get_excluded_runtime_report_dirs(repo_root)
+    # 全未追跡ファイルを含めて作業ツリー状態を取得します
+    st_res = _run_local_git_cmd(repo_root, ["status", "--porcelain", "-uall"], git_runner=git_runner)
+    # 作業ツリークリーン化有無フラグを初期化します
+    cleaned_worktree = False
+    # レポート以外の未コミット変更または未追跡ファイルが残っている場合はクリーン化します
+    non_report_dirty = _filter_non_report_porcelain_lines(st_res["stdout"], excluded_report_dirs) if st_res["returncode"] == 0 else []
+    # 実作業差分が存在する場合のみ退避または強制クリーン化を実行します
+    if non_report_dirty:
+        # 定時レポート出力先を除外するpathspec引数を組み立てます
+        exclude_specs = [f":(exclude){ex_dir}" for ex_dir in excluded_report_dirs]
+        # まず将来の調査用に定時レポート以外をスタッシュ退避します
+        stash_res = _run_local_git_cmd(
+            repo_root,
+            ["stash", "push", "-u", "-m", f"quarantine-issue-{int(issue_number)}", "--", ".", *exclude_specs],
+            git_runner=git_runner,
+        )
+        # スタッシュ退避後に定時レポート以外がクリーンになったか再確認します
+        after_stash = _run_local_git_cmd(repo_root, ["status", "--porcelain", "-uall"], git_runner=git_runner)
+        # スタッシュ後の残留差分を抽出します
+        remaining_dirty = _filter_non_report_porcelain_lines(after_stash["stdout"], excluded_report_dirs) if after_stash["returncode"] == 0 else ["status_error"]
+        # スタッシュ失敗または差分残留時は reset と clean（定時レポート除外）で強制クリーン化します
+        if stash_res["returncode"] != 0 or remaining_dirty:
+            # 追跡ファイルの変更を破棄します
+            _run_local_git_cmd(repo_root, ["reset", "--hard", "HEAD"], git_runner=git_runner)
+            # 未追跡ファイル（定時レポート以外）の削除コマンド引数を組み立てます
+            clean_args: List[str] = ["clean", "-fd"]
+            # 各定時レポート出力先をclean対象から除外します
+            for ex_dir in excluded_report_dirs:
+                # 除外指定を追加します
+                clean_args.extend(["-e", ex_dir])
+            # 除外指定付きで未追跡ファイルを削除します
+            _run_local_git_cmd(repo_root, clean_args, git_runner=git_runner)
+        # クリーン化済みフラグを有効化します
+        cleaned_worktree = True
+
+    # 失敗ブランチをローカルに残置したまま直前正常スタック先端へチェックアウト復帰します
+    co_res = _run_local_git_cmd(repo_root, ["checkout", rollback_branch], git_runner=git_runner)
+    # 復帰チェックアウトに失敗した場合は境界エラーを送出します
+    if co_res["returncode"] != 0:
+        # 復帰失敗エラーを送出します
+        raise ValueError(f"[ERR-ENV-005] 正常スタック先端 '{rollback_branch}' への復帰チェックアウトに失敗しました: {co_res['stderr'].strip()}")
+
+    # 隔離日時JST文字列を算出します
+    iso_dt = now_jst or datetime.now(JST)
+    # 隔離履歴配列へ非昇格隔離ブランチ情報を追記します（local_stack / stack_head_branch は変更しません）
+    state.setdefault("escalated_stack_branches", []).append(
+        {
+            # 隔離対象Issue番号です
+            "issue_number": int(issue_number),
+            # ローカル残置した失敗ブランチ名です
+            "head_branch": isolated_branch,
+            # 分岐元だったブランチ名です
+            "base_branch": str(branch_ctx.get("base_branch") or ""),
+            # 隔離理由メッセージです
+            "reason": str(reason or ""),
+            # 隔離実施JST時刻です
+            "isolated_at_jst": iso_dt.isoformat(timespec="seconds"),
+        }
+    )
+    # ロールバック完了ログをコンソールへ出力します
+    _emit_daemon_log(
+        f"[LOCAL STACK ISOLATE] Issue #{int(issue_number)} のブランチ '{isolated_branch}' を昇格せず残置隔離し、正常先端 '{rollback_branch}' へ復帰しました",
+        verbose=verbose,
+        now_jst=now_jst,
+    )
+    # 隔離・復帰結果辞書を返却します
+    return {
+        # 隔離完了フラグです
+        "isolated": True,
+        # 隔離された失敗ブランチ名です
+        "isolated_branch": isolated_branch,
+        # 復帰した正常先端ブランチ名です
+        "restored_branch": rollback_branch,
+        # 作業ツリークリーン化有無フラグです
+        "cleaned_worktree": cleaned_worktree,
+    }
+
+
 # @spec FN-AUT-108 INT-AUT-108 resolveDodEnvType
 # DoDステージがDocker委譲可能な場合に環境区分をlocal-vmへ解決する補助関数です
 def _resolve_dod_env_type(
@@ -4882,7 +5498,14 @@ def execute_master_daemon_cycle(
     max_stage_b_review_retry: Optional[int] = None,
     stage_execution_mode: Optional[str] = None,
     require_human_pbi_approval: Optional[bool] = None,
+    # B5-Test自己デバッグ用テストチェッカー注入関数です
     b5_test_checker: Optional[Callable[[Path, Dict[str, Any]], Tuple[bool, str]]] = None,
+    # ローカルStacked Branch戦略の上書き指定です
+    branch_strategy: Optional[str] = None,
+    # 空スタック開始時のorigin/main同期フラグの上書き指定です
+    sync_origin_main: Optional[bool] = None,
+    # テスト用Git実行モック注入関数です
+    git_runner: Optional[Callable[[Path, List[str]], Any]] = None,
 ) -> Dict[str, Any]:
     # 1. 定時レポートの時計監視と自動生成を実行します
     rep_res = check_and_emit_scheduled_reports(repo_root=repo_root, state=state, now_jst=now_jst)
@@ -4944,6 +5567,25 @@ def execute_master_daemon_cycle(
     )
     # 不正値が指定された場合は ERR-VAL-006 を送出します
     resolved_stage_execution_mode = validate_stage_execution_mode(raw_exec_mode_val)
+    # ローカルStacked Branch戦略を解決します（引数 > 設定ファイル > 既定 local_stacked）
+    raw_branch_strategy_val = (
+        branch_strategy
+        if branch_strategy is not None
+        else daemon_cfg.get("daemon", {}).get("branch_strategy", "local_stacked")
+    )
+    # 設定および引数の最大並行Issue数の大きい方を検査対象として取得します
+    cfg_max_conc = int(daemon_cfg.get("daemon", {}).get("max_concurrent_issues", 1))
+    # ブランチ戦略と並行上限（local_stacked時は1固定）を検証します
+    resolved_branch_strategy = validate_branch_strategy_and_concurrency(
+        branch_strategy=raw_branch_strategy_val,
+        max_concurrent_issues=max(max_concurrent, cfg_max_conc),
+    )
+    # 空スタック時のorigin/main同期有効フラグを解決します（既定: True）
+    resolved_sync_origin_main = bool(
+        sync_origin_main
+        if sync_origin_main is not None
+        else daemon_cfg.get("daemon", {}).get("sync_origin_main", True)
+    )
     # 対象リポジトリIDを決定します
     telemetry_repo_id = str(daemon_cfg.get("daemon", {}).get("github_repo", "N-Y-Public/marp-slide-mcp"))
     # アクティブプロバイダ名を決定します
@@ -5164,6 +5806,74 @@ def execute_master_daemon_cycle(
         verbose=verbose,
         now_jst=now_jst,
     )
+
+    # ローカル完結Stacked Branchの分岐元解決と規約準拠作業ブランチ作成を実行します
+    try:
+        # .git存在時かつlocal_stacked時は直前正常先端（空時はmain）から分岐作成します
+        stack_branch_ctx = prepare_local_stacked_branch(
+            repo_root=repo_root,
+            state=curr_state,
+            issue_info=selected,
+            branch_strategy=resolved_branch_strategy,
+            sync_origin_main=resolved_sync_origin_main,
+            git_runner=git_runner,
+            verbose=verbose,
+            now_jst=cycle_dt,
+        )
+    except ValueError as stack_exc:
+        # 分岐失敗・作業ツリー汚染時は当該Issueを保留隔離し、進行中リストから解放します
+        escalated_set = set(curr_state["escalated_issues"])
+        # 保留集合へIssue番号を追加します
+        escalated_set.add(issue_num)
+        # ソート済み保留リストを保存します
+        curr_state["escalated_issues"] = sorted(escalated_set)
+        # チェックポイントを原子的保存します
+        save_daemon_state_checkpoint(
+            curr_state=curr_state,
+            state_json_path=state_json_path,
+            repo_id=telemetry_repo_id,
+            issue_number=issue_num,
+            now_jst=now_jst,
+            clear_issue=True,
+        )
+        # 分岐失敗ログをコンソールへ出力します
+        _emit_daemon_log(
+            f"[Cycle #{cycle_number}] [Issue #{issue_num} | 保留遷移: STACK_BRANCH_FAILED_SKIPPED] {stack_exc}",
+            verbose=verbose,
+            now_jst=now_jst,
+        )
+        # 分岐失敗隔離結果を返却します
+        return {
+            "status": "STACK_BRANCH_FAILED_SKIPPED",
+            "processed_issue": issue_num,
+            "gate_decision": "REJECT",
+            "violations": [str(stack_exc)],
+            "generated_reports": emitted_files,
+            "state": curr_state,
+        }
+
+    # アクティブなローカルスタックブランチ作成時は分岐先情報をログ出力します
+    if stack_branch_ctx.get("active"):
+        # ブランチ分岐ログをリアルタイム出力します
+        _emit_daemon_log(
+            f"[Cycle #{cycle_number}] [Issue #{issue_num} | ローカルスタック分岐] {stack_branch_ctx['base_branch']} ({stack_branch_ctx['base_sha'][:7]}) -> {stack_branch_ctx['head_branch']}",
+            verbose=verbose,
+            now_jst=now_jst,
+        )
+
+    # 非完走時に作業ツリーをクリーン化して失敗ブランチを残置隔離・正常先端復帰する共通補助関数です
+    def _rollback_active_branch(reason_text: str) -> None:
+        # ローカルスタック隔離ロールバック関数を呼び出します
+        isolate_and_rollback_stacked_branch(
+            repo_root=repo_root,
+            state=curr_state,
+            branch_ctx=stack_branch_ctx,
+            issue_number=issue_num,
+            reason=reason_text,
+            git_runner=git_runner,
+            now_jst=now_jst,
+            verbose=verbose,
+        )
 
     # ワーカーコマンドテンプレート辞書を解決します（引数指定 > 設定ファイル解決）
     resolved_worker_cmds = (
@@ -5506,6 +6216,10 @@ def execute_master_daemon_cycle(
 
     # Stage A ワーカー自体が失敗した場合（CLI未導入・コマンド未設定・非ゼロ終了）は空PRを作らず保留隔離します
     if stage_a_worker_error is not None:
+        # ステータス名を決定します（CLI未導入時は CLI_AGENT_MISSING_SKIPPED、それ以外は STAGE_A_FAILED_SKIPPED）
+        err_status = "CLI_AGENT_MISSING_SKIPPED" if cli_missing_aborted else "STAGE_A_FAILED_SKIPPED"
+        # 作業ブランチを非昇格隔離し正常先端へ復帰させます
+        _rollback_active_branch(f"{err_status}: {stage_a_worker_error}")
         # 保留Issue集合へ追加します
         escalated_set = set(curr_state["escalated_issues"])
         # 当該Issue番号を追加します
@@ -5521,8 +6235,6 @@ def execute_master_daemon_cycle(
             now_jst=now_jst,
             clear_issue=True,
         )
-        # ステータス名を決定します（CLI未導入時は CLI_AGENT_MISSING_SKIPPED、それ以外は STAGE_A_FAILED_SKIPPED）
-        err_status = "CLI_AGENT_MISSING_SKIPPED" if cli_missing_aborted else "STAGE_A_FAILED_SKIPPED"
         # 保留スキップログをコンソールへリアルタイム出力します
         _emit_daemon_log(
             f"[Cycle #{cycle_number}] [Issue #{issue_num} | 保留遷移: {err_status}] Stage A ワーカー実行失敗のため保留リストへ登録し次Issueへ遷移します (理由={stage_a_worker_error})",
@@ -5542,6 +6254,10 @@ def execute_master_daemon_cycle(
 
     # ゲート審査が PASS でない場合（ESCALATE または 最大リトライ超過 REJECT または 自己承認拒絶）は保留記録して次Issueへ遷移します
     if gate_result.get("decision") != "PASS":
+        # ステータス名を決定します
+        status_code = "GATE_ESCALATED" if gate_result.get("decision") == "ESCALATE" else "GATE_REJECTED_SKIPPED"
+        # 作業ブランチを非昇格隔離し正常先端へ復帰させます
+        _rollback_active_branch(f"{status_code}: {gate_result.get('violations', [])}")
         # 保留Issue集合へ追加します
         escalated_set = set(curr_state["escalated_issues"])
         # 当該Issue番号を追加します
@@ -5557,8 +6273,6 @@ def execute_master_daemon_cycle(
             now_jst=now_jst,
             clear_issue=True,
         )
-        # ステータス名を決定します
-        status_code = "GATE_ESCALATED" if gate_result.get("decision") == "ESCALATE" else "GATE_REJECTED_SKIPPED"
         # 保留スキップログをコンソールへリアルタイム出力します
         _emit_daemon_log(
             f"[Cycle #{cycle_number}] [Issue #{issue_num} | 保留遷移: {status_code}] ゲート審査未通過のため保留リストへ登録し次Issueへ遷移します (理由={gate_result.get('violations', [])})",
@@ -5602,6 +6316,8 @@ def execute_master_daemon_cycle(
             if pbi_path is not None and pbi_path.is_file() and pbi_path.resolve().is_relative_to(repo_root.resolve())
             else f"docs/backlog/todo/{pbi_id}.md"
         )
+        # 承認待機中のブランチを非昇格隔離して正常先端へ復帰させます
+        _rollback_active_branch(f"PBI_APPROVAL_PENDING: {pbi_id}")
         # 承認待ちマップへ当該Issue・PBIを記録します
         pending_map[str(issue_num)] = {
             "issue_number": issue_num,
@@ -5706,6 +6422,8 @@ def execute_master_daemon_cycle(
 
     # 分割工程またはStage Bワーカー異常終了時に保留隔離して終了する共通ヘルパー関数です
     def _isolate_stage_b_failure(status_name: str, reason: str, extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        # 作業ブランチを非昇格隔離し正常先端へ復帰させます
+        _rollback_active_branch(f"{status_name}: {reason}")
         # 保留集合へ当該Issueを追加します
         esc_set = set(curr_state["escalated_issues"])
         # Issue番号を登録します
@@ -6310,6 +7028,8 @@ def execute_master_daemon_cycle(
 
         # DoD検証に失敗した場合は保留リストへ記録して次Issueへ遷移します
         if not dod_ok:
+            # 作業ブランチを非昇格隔離し正常先端へ復帰させます
+            _rollback_active_branch(f"DOD_FAILED_SKIPPED: {dod_msg}")
             # 保留集合へ追加します
             escalated_set = set(curr_state["escalated_issues"])
             # Issue番号を追加します
@@ -6445,6 +7165,8 @@ def execute_master_daemon_cycle(
                     "outcome_status": "CLI_AGENT_MISSING_SKIPPED",
                 }
             )
+            # 作業ブランチを非昇格隔離し正常先端へ復帰させます
+            _rollback_active_branch(f"CLI_AGENT_MISSING_SKIPPED: {sb_cli_err}")
             # 保留集合へ追加します
             escalated_set = set(curr_state["escalated_issues"])
             # 当該Issue番号を追加します
@@ -6634,6 +7356,8 @@ def execute_master_daemon_cycle(
 
         # ESCALATE（HUMAN-CHECK 1件以上）時は PBI を done/ へ移動せず STAGE_B_REVIEW_ESCALATED として保留隔離します
         if sb_decision == "ESCALATE":
+            # 作業ブランチを非昇格隔離し正常先端へ復帰させます
+            _rollback_active_branch(f"STAGE_B_REVIEW_ESCALATED: {sb_summary}")
             # 保留集合へ追加します
             escalated_set = set(curr_state["escalated_issues"])
             # 当該Issue番号を追加します
@@ -6680,6 +7404,8 @@ def execute_master_daemon_cycle(
             continue
 
         # リトライ上限を超過した場合は PBI を done/ へ移動せず STAGE_B_REVIEW_REJECTED_SKIPPED として保留隔離します
+        _rollback_active_branch(f"STAGE_B_REVIEW_REJECTED_SKIPPED: {sb_summary}")
+        # 保留集合へ追加します
         escalated_set = set(curr_state["escalated_issues"])
         # 当該Issue番号を追加します
         escalated_set.add(issue_num)
@@ -6723,6 +7449,8 @@ def execute_master_daemon_cycle(
     )
     # アカウント不一致の場合は即座にPR発行を遮断し保留リストへ記録します
     if not id_ok:
+        # 作業ブランチを非昇格隔離し正常先端へ復帰させます
+        _rollback_active_branch(f"IDENTITY_GATE_ABORTED: {id_msg}")
         # 保留集合へ追加します
         escalated_set = set(curr_state["escalated_issues"])
         # Issue番号を追加します
@@ -6760,6 +7488,8 @@ def execute_master_daemon_cycle(
             # PBIパスを完了先へ更新します
             pbi_path = moved_done_pbi
     except ValueError as fin_exc:
+        # 移動失敗時は作業ブランチを非昇格隔離し正常先端へ復帰させます
+        _rollback_active_branch(f"FINALIZE_PBI_FAILED: {fin_exc}")
         # 移動先に同名ファイルが重複している等の異常時は保留リストへ隔離します
         escalated_set = set(curr_state["escalated_issues"])
         # Issue番号を追加します
@@ -6781,6 +7511,44 @@ def execute_master_daemon_cycle(
             "processed_issue": issue_num,
             "gate_decision": "REJECT",
             "violations": [str(fin_exc)],
+            "generated_reports": emitted_files,
+            "state": curr_state,
+        }
+
+    # 完了PBI移動の未コミット差分をローカルコミットして作業ツリーをクリーン化し最新SHAを確定します
+    try:
+        # done/移動差分を[B6-RTM]規約メッセージでローカルコミットします
+        final_head_sha = commit_finalized_pbi_changes(
+            repo_root=repo_root,
+            pbi_id=pbi_id,
+            issue_number=issue_num,
+            branch_ctx=stack_branch_ctx,
+            git_runner=git_runner,
+        )
+    except ValueError as cm_exc:
+        # コミット確定失敗時は非昇格隔離し正常先端へ復帰させます
+        _rollback_active_branch(f"COMMIT_FINALIZED_FAILED: {cm_exc}")
+        # 保留集合へIssueを追加します
+        escalated_set = set(curr_state["escalated_issues"])
+        # Issue番号を登録します
+        escalated_set.add(issue_num)
+        # ソートして保存します
+        curr_state["escalated_issues"] = sorted(escalated_set)
+        # 進行中リストからクリアして原子的保存します
+        save_daemon_state_checkpoint(
+            curr_state=curr_state,
+            state_json_path=state_json_path,
+            repo_id=telemetry_repo_id,
+            issue_number=issue_num,
+            now_jst=now_jst,
+            clear_issue=True,
+        )
+        # コミット確定失敗結果を返却します
+        return {
+            "status": "STACK_BRANCH_FAILED_SKIPPED",
+            "processed_issue": issue_num,
+            "gate_decision": "REJECT",
+            "violations": [str(cm_exc)],
             "generated_reports": emitted_files,
             "state": curr_state,
         }
@@ -6820,6 +7588,49 @@ def execute_master_daemon_cycle(
         # PRパスを記録します
         curr_state["generated_prs"].append(pr_rel_path)
 
+    # ローカルスタックブランチがアクティブな場合は全12フィールドを台帳へ昇格記録します
+    promoted_stack_entry: Optional[Dict[str, Any]] = None
+    # アクティブなスタック作業ブランチが存在する場合
+    if stack_branch_ctx.get("active"):
+        # 当該Issueに対するStage B最終レビュー要約を取得します
+        issue_sb_summaries = [
+            item
+            for item in curr_state.get("stage_b_review_results", [])
+            if isinstance(item, dict) and int(item.get("issue_number", 0)) == issue_num
+        ]
+        # 最新のレビュー要約またはスキップ情報を構築します
+        latest_sb_summary = (
+            dict(issue_sb_summaries[-1])
+            if issue_sb_summaries
+            else {
+                "decision": "PASS" if not should_run_stage_b_review else "SKIPPED",
+                "must_count": 0,
+                "human_check_count": 0,
+                "should_count": 0,
+                "nits_count": 0,
+                "summary": "Stage B最終独立レビュー無効化またはシミュレーション完了",
+            }
+        )
+        # 当該Issueに紐づくHUMAN-CHECK項目一覧を抽出します
+        issue_human_checks = [
+            dict(item)
+            for item in curr_state.get("human_check_items", [])
+            if isinstance(item, dict) and int(item.get("issue_number", 0)) == issue_num
+        ]
+        # スタック台帳へ新規エントリを昇格追記しstack_head_branchを更新します
+        promoted_stack_entry = promote_stacked_branch_to_ledger(
+            state=curr_state,
+            branch_ctx=stack_branch_ctx,
+            issue_number=issue_num,
+            pbi_id=pbi_id,
+            pr_draft_path=pr_rel_path,
+            stage_b_review_summary=latest_sb_summary,
+            human_checks=issue_human_checks,
+            head_sha=final_head_sha,
+            has_conflict=False,
+            now_jst=cycle_dt,
+        )
+
     # 完了済みIssue集合へ追加します
     completed_set = set(curr_state["completed_issues"])
     # 当該Issue番号を追加します
@@ -6854,6 +7665,10 @@ def execute_master_daemon_cycle(
         "stage_execution_mode": resolved_stage_execution_mode,
         "handoff_reports": list(handoff_reports.values()),
         "pr_draft_path": pr_rel_path,
+        # 最新の正常完了スタック先端ブランチ名です
+        "stack_head_branch": curr_state.get("stack_head_branch", ""),
+        # 今回昇格記録されたスタック台帳エントリです
+        "local_stack_entry": promoted_stack_entry,
         "generated_reports": emitted_files,
         "state": curr_state,
     }
@@ -6894,7 +7709,14 @@ def run_master_orchestrator_daemon(
     max_stage_b_review_retry: Optional[int] = None,
     stage_execution_mode: Optional[str] = None,
     require_human_pbi_approval: Optional[bool] = None,
+    # B5-Test自己デバッグ用テストチェッカー注入関数です
     b5_test_checker: Optional[Callable[[Path, Dict[str, Any]], Tuple[bool, str]]] = None,
+    # ローカルStacked Branch戦略の上書き指定です
+    branch_strategy: Optional[str] = None,
+    # 空スタック開始時のorigin/main同期フラグの上書き指定です
+    sync_origin_main: Optional[bool] = None,
+    # テスト用Git実行モック注入関数です
+    git_runner: Optional[Callable[[Path, List[str]], Any]] = None,
 ) -> Dict[str, Any]:
     # 停止シグナル受信フラグを保持する辞書を定義します
     stop_flag = {"stop": False}
@@ -6907,6 +7729,19 @@ def run_master_orchestrator_daemon(
     else:
         # 設定ファイル値を検証します
         validate_stage_execution_mode(cfg.get("daemon", {}).get("stage_execution_mode", "split"))
+    # 指定または設定ファイルのブランチ戦略を解決します
+    eff_branch_strategy = (
+        branch_strategy
+        if branch_strategy is not None
+        else cfg.get("daemon", {}).get("branch_strategy", "local_stacked")
+    )
+    # 引数および設定ファイルの並行上限の大きい方を取得します
+    eff_max_conc = max(int(max_concurrent_issues), int(cfg.get("daemon", {}).get("max_concurrent_issues", 1)))
+    # ブランチ戦略と並行上限の整合を起動直後に検証します（違反時は ERR-VAL-006）
+    validate_branch_strategy_and_concurrency(
+        branch_strategy=eff_branch_strategy,
+        max_concurrent_issues=eff_max_conc,
+    )
     # GUI制御用の停止シグナルファイルパスを決定します
     stop_signal_path = (
         state_json_path.parent / "daemon.stop.signal"
@@ -7127,6 +7962,12 @@ def run_master_orchestrator_daemon(
             stage_execution_mode=stage_execution_mode,
             require_human_pbi_approval=require_human_pbi_approval,
             b5_test_checker=b5_test_checker,
+            # ブランチ戦略をサイクル実行へ伝播します
+            branch_strategy=branch_strategy,
+            # origin/main同期フラグをサイクル実行へ伝播します
+            sync_origin_main=sync_origin_main,
+            # Git実行モック関数をサイクル実行へ伝播します
+            git_runner=git_runner,
         )
         # 状態を最新に更新します
         state = cycle_res["state"]
@@ -7200,6 +8041,10 @@ def run_master_orchestrator_daemon(
         "generated_prs": state["generated_prs"],
         # 同時並行Issue数の上限値です
         "max_concurrent_issues": state["max_concurrent_issues"],
+        # ローカルスタック台帳配列です
+        "local_stack": state["local_stack"],
+        # 最新正常完了スタック先端ブランチ名です
+        "stack_head_branch": state["stack_head_branch"],
         # 各サイクルのログです
         "cycle_logs": cycle_logs,
         # 最終状態辞書です
@@ -7294,6 +8139,19 @@ def main(argv: Optional[List[str]] = None) -> int:
         default=None,
         help="Stage A完了・B1-Req着手前に人間PBI承認待ちゲート（PBI_APPROVAL_PENDING）を有効化します",
     )
+    # ローカルStacked Branch戦略指定引数を追加します
+    parser.add_argument(
+        "--branch-strategy",
+        type=str,
+        default=None,
+        help="ローカルブランチ管理戦略（既定: local_stacked、明示退避経路: current_branch）",
+    )
+    # 空スタック開始時のorigin/main同期を無効化するフラグを追加します
+    parser.add_argument(
+        "--no-sync-origin-main",
+        action="store_true",
+        help="空スタック時の origin/main 自動同期（git fetch + fast-forward）を無効化します",
+    )
     # 進捗ログ出力を抑制する静音フラグ引数を追加します
     parser.add_argument("--quiet", action="store_true", help="コンソールへのリアルタイム進捗ログ出力を抑制します")
 
@@ -7344,6 +8202,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             verbose=not args.quiet,
             stage_execution_mode=args.stage_execution_mode,
             require_human_pbi_approval=args.require_human_pbi_approval,
+            # CLI指定のブランチ戦略を渡します
+            branch_strategy=args.branch_strategy,
+            # --no-sync-origin-main 指定時は False、未指定時は設定参照のため None を渡します
+            sync_origin_main=False if args.no_sync_origin_main else None,
         )
     except ValueError as val_exc:
         # モデル・思考レベルの入力検証失敗時は標準エラーへ出力し終了コード2を返却します

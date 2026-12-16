@@ -57,6 +57,8 @@
     "max_concurrent_issues": 1,
     "poll_interval_seconds": 30,
     "stage_execution_mode": "split",
+    "branch_strategy": "local_stacked",
+    "sync_origin_main": true,
     "state_file_path": "docs/reports/daemon_state.json",
     "pr_drafts_dir": "docs/reports/pr_drafts",
     "active_agent_provider": "antigravity",

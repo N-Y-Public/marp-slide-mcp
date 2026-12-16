@@ -2,9 +2,9 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.24.0
+version: 1.25.0
 status: Approved
-date: 2026-12-15
+date: 2026-12-16
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -54,6 +54,7 @@ tags:
 | 1.22.0 | 2026-12-13 | PBI-052 | `INT-AUT-004`・`INT-AUT-045`・`INT-AUT-069`・`INT-AUT-072` へ Stage B 最終独立レビュー工程（`stage_b_review` / `STAGE_B_REVIEW_*`）および保留 `HUMAN-CHECK` 集約（`pending_human_checks`）の表示・写像仕様を追加（Approved） |
 | 1.23.0 | 2026-12-14 | PBI-055 | `INT-AUT-051`・`INT-AUT-118` へ工程別 `stage_agents` 検証および `execution_mode`/`endpoint_url` カタログ配信仕様を反映し、工程別設定検証・解決・プリセット・HTTPチャット実行・GUI UI構築・補助I/F（`INT-AUT-153`〜`INT-AUT-161`）を追加（Approved） |
 | 1.24.0 | 2026-12-15 | PBI-058 | 工程分割実行モード検証・ハンドオフ生成/検証・`B5-Test` 自己デバッグ＆条件付きエスカレーション・二層Docker隔離コマンド解決I/F（`INT-AUT-162`〜`INT-AUT-166`）を追加（Approved） |
+| 1.25.0 | 2026-12-16 | PBI-060 | ローカル完結Stacked Branch制約検証・自動分岐・`done/` コミット確定・スタック台帳昇格・残置隔離ロールバックI/F（`INT-AUT-167`〜`INT-AUT-171`）を追加（Approved） |
 
 # 2 内部インターフェース
 
@@ -6373,3 +6374,130 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | `force_docker=True` 下で `docker` または Compose 定義が必須検証不可の場合（環境外ではフォールバックまたは失敗通知） | `ERR-ENV-005` |
+
+## 2.244 INT-AUT-167 validateBranchStrategyAndConcurrency
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `daemon.branch_strategy`（`'local_stacked'` 既定 / `'current_branch'` 退避）と `max_concurrent_issues` の整合性を検証する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.244.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-167-IN01` | branch_strategy / max_concurrent_issues | ブランチ戦略文字列（省略時 `'local_stacked'`）および最大並行Issue数整数 | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile|DAT-FIL-005-F04]] |
+
+### 2.244.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-167-OUT01` | 正規化戦略名 | 検証済み `'local_stacked'` または `'current_branch'` | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile|DAT-FIL-005-F04]] |
+
+### 2.244.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 未定義 `branch_strategy` 指定時、または `'local_stacked'` かつ `max_concurrent_issues > 1` 指定時 | `ERR-VAL-006` |
+
+## 2.245 INT-AUT-168 prepareLocalStackedBranch
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `.git` 管理下かつ `'local_stacked'` 時に空スタックなら `main`（`sync_origin_main` 安全フォールバック同期付き）、非空時は直前正常先端 `stack_head_branch` から規約準拠ブランチをローカル作成・チェックアウトする（`.git` 不在時は安全スキップ） |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.245.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-168-IN01` | repo_root / state / issue_info | リポジトリルート、現在状態辞書、選定済みIssue辞書（`compliant_branch_name` 含む） | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+| `INT-AUT-168-IN02` | branch_strategy / sync_origin_main / git_runner | ブランチ戦略、空時 `origin/main` 同期フラグ、および任意 Git 実行注入関数 | 任意 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile|DAT-FIL-005-F04]] |
+
+### 2.245.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-168-OUT01` | ブランチコンテキスト辞書 | `active`, `head_branch`, `base_branch`, `base_sha`, `rollback_branch`, `rollback_sha`, `sync_warning` | 必須 | [[06_data_structure_specification#2.25 DAT-TYP-025 LocalStackEntry|DAT-TYP-025]] |
+
+### 2.245.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 作業ツリーに未コミット追跡変更が残留している場合、またはブランチ作成・チェックアウトに失敗した場合 | `ERR-ENV-005` |
+
+## 2.246 INT-AUT-169 commitFinalizedPbiChanges
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `finalize_pbi_to_done()` 後の `docs/backlog/` 移動差分を `[B6-RTM]docs: ...` でローカルコミットし、作業ツリーをクリーン化して確定 `head_sha` を返す |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.246.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-169-IN01` | repo_root / pbi_id / issue_number / branch_ctx | リポジトリルート、PBI ID、Issue番号、およびアクティブブランチコンテキスト辞書 | 必須 | [[06_data_structure_specification#2.25 DAT-TYP-025 LocalStackEntry|DAT-TYP-025]] |
+
+### 2.246.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-169-OUT01` | 確定コミットSHA | `HEAD` の40桁コミットSHA（非Gitまたは非アクティブ時は `""`） | 必須 | [[06_data_structure_specification#2.25 DAT-TYP-025 LocalStackEntry|DAT-TYP-025-F07]] |
+
+### 2.246.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| `git add` / `git commit` / `git rev-parse` が非ゼロ終了した場合 | `ERR-ENV-005` |
+
+## 2.247 INT-AUT-170 promoteStackedBranchToLedger
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 正常完了した作業ブランチの12フィールドエントリを `DAT-TYP-025` 形式で生成し、`local_stack[]` 追記と `stack_head_branch` 昇格を行う |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.247.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-170-IN01` | state / branch_ctx / issue_number / pbi_id / pr_draft_path | 状態辞書、ブランチコンテキスト、Issue・PBI識別子、PRドラフト相対パス | 必須 | [[06_data_structure_specification#2.25 DAT-TYP-025 LocalStackEntry|DAT-TYP-025]] |
+| `INT-AUT-170-IN02` | stage_b_review_summary / human_checks / head_sha / has_conflict / now_jst | Stage B最終レビュー要約、人間確認事項配列、確定SHA、競合フラグ、基準JST日時 | 任意 | [[06_data_structure_specification#2.25 DAT-TYP-025 LocalStackEntry|DAT-TYP-025]] |
+
+### 2.247.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-170-OUT01` | 登録済みスタックエントリ | `DAT-TYP-025` 準拠の12フィールド辞書（`status` 決定済み） | 必須 | [[06_data_structure_specification#2.25 DAT-TYP-025 LocalStackEntry|DAT-TYP-025]] |
+
+### 2.247.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 必須コンテキスト項目（`head_branch` 等）欠落時 | `ERR-VAL-006` |
+
+## 2.248 INT-AUT-171 isolateAndRollbackStackedBranch
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 失敗・保留（`ESCALATE`・`PBI_APPROVAL_PENDING`・DoD/Step 8-9異常含む）時に作業ツリー未コミット変更をクリーン化して失敗ブランチをローカル残置隔離し、`local_stack[]` へ昇格させず直前正常スタック先端へチェックアウト復帰する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.248.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-171-IN01` | repo_root / state / branch_ctx / issue_number / reason | リポジトリルート、状態辞書、ブランチコンテキスト、Issue番号、隔離理由文字列 | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011-F12]] |
+
+### 2.248.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-171-OUT01` | 隔離結果辞書 | `isolated`, `isolated_branch`, `restored_branch`, `cleaned_worktree` | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011-F12]] |
+
+### 2.248.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 退避・クリーン化または直前正常先端への復帰チェックアウトに失敗した場合 | `ERR-ENV-005` |

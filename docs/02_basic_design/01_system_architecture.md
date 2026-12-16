@@ -2,9 +2,9 @@
 id: DOC-BD-001
 title: システム方式設計書
 doc_type: basic_design
-version: 1.12.0
+version: 1.13.0
 status: Approved
-date: 2026-12-15
+date: 2026-12-16
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -43,6 +43,7 @@ tags:
 | 1.10.0 | 2026-12-08 | PBI-047 | 複数Worktree環境向けDocker Compose組み込みbridgeネットワーク統一方式（ADR-011）の追加（Approved） |
 | 1.11.0 | 2026-12-14 | PBI-054 | 工程別独立エージェント実行・7種専用「成果報告・作業依頼書」テンプレートおよび `.gitignore` 対象配置方式（ADR-012）の追加（Approved） |
 | 1.12.0 | 2026-12-15 | PBI-058 | 工程分割ハイブリッドリレー・二層Docker隔離・条件付きクラウドエスカレーション方式（ADR-013）の追加（Approved） |
+| 1.13.0 | 2026-12-16 | PBI-060 | ローカル完結Stacked Branch連鎖管理・`local_stack[]` 台帳永続化・非昇格隔離ロールバック方式（ADR-014）の追加（Approved） |
 
 # 2 システム構成
 
@@ -280,4 +281,15 @@ flowchart TB
 | 背景 | 工程別独立実行仕様（ADR-012）と工程別エージェント選択基盤（PBI-055）の統合にあたり、24H365Dオーケストレーターの標準実行方式、Docker未収録の外部CLI（`hermes`/`agy`/`pi`）に対する `require_docker_isolation` 担保方法、および `B5-Test` 自己デバッグ失敗時のクラウドLLMエスカレーション制御を確立する必要があった |
 | 判断 | 確定方針（HC-67-01〜03）に基づき、以下を採用する。（1）`stage_execution_mode` の標準既定を `"split"`（`A-Plan` → `review_gate` → `A-Review` → `B1-Req`〜`B6-RTM` → `dod` → `B-Review` の工程分割リレー）とし、設定またはCLIで明示指定された場合のみ退避互換経路 `"legacy_single"` を維持する。（2）オーケストレーター主導で `docs/reports/handoff/{PBI_ID}/` 配下の成果報告・作業依頼書（`01_a_plan_to_b1.md`〜`07_b6_review_report.md`）を展開・構造/Q-09検証して次工程へ引き渡す。（3）`multi_agent_gate.require_human_pbi_approval`（既定 `false`、`true` 時は `A-Review` 後 `PBI_APPROVAL_PENDING` 待機）を導入する。（4）`B4-Impl`/`B5-Test` の `require_docker_isolation: true` に対して「AIワーカー呼出（ホストCLI/HTTP）とビルド・テスト検証コマンド（`docker compose run --rm app` 強制隔離）の二層分離」を採用し、コンテナ委譲証跡と `sandbox_monitor` の整合判定を実装する。（5）`B5-Test` で連続失敗が `escalation_retry_threshold`（既定 `3`）に到達した場合のみ設定済みクラウドLLMエスカレーション先へ自動移行する。Python標準ライブラリのみで実現可能であり新規外部パッケージは導入しない |
 | 代替案 | Python既定を `"legacy_single"` に留める案（新規ハイブリッドパイプラインが標準稼働しないため却下）、`.devcontainer/Dockerfile` へ全外部CLIを同梱する案（保守負荷とホスト専用CLI制約のため不採用）、および `B5-Test` 失敗初回からクラウドLLMへ切り替える案（クォータ節約目的を損なうため却下） |
-| 影響 | 既存テストを含めた完全な `split` 標準移行、ホスト外部CLIとDocker隔離検証の両立、およびクラウドクォータ消費の最小化を実現できる |
+| 影響 | 既存のテストを含めた完全な `split` 標準移行、ホスト外部CLIとDocker隔離検証の両立、およびクラウドクォータ消費の最小化を実現できる |
+
+## 3.14 ADR-014 ローカル完結Stacked Branch連鎖管理・スタック台帳永続化・非昇格隔離ロールバック方式
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `REQ-FNC-013` `REQ-NFR-005` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 背景 | 24H365D自律開発デーモンが複数Issueを連続処理する際、`main` から並列に独立ブランチを切ると Living Documentation（PBI連番・`REQ-*`/`MOD-*`/`TEST-*`・RTM・テスト成績書）が確実に衝突し、また開発途中の試行錯誤コミットをGitHubへPushするとパブリックリポジトリ履歴に永続露出するリスクがあった |
+| 判断 | 確定方針（HC-60-01〜04, SHOULD-1/3）に基づき以下を採用する。（1）`daemon.branch_strategy` 既定値を `"local_stacked"`（退避互換値 `"current_branch"`）とし、`"local_stacked"` 有効時は `max_concurrent_issues == 1` を必須制約として強制する。（2）デーモン自律実行中のリモート `origin` への `git push` および GitHub PR 作成を全面禁止し、ローカル Git と PR ドラフト生成のみで完結させる。（3）`.git` 管理下では、スタック空時は `main`（`daemon.sync_origin_main` 既定 `true` 時は `git fetch origin main` ＋ fast-forward 同期試行・失敗時ローカル `main` へ安全フォールバック）、スタック存在時は直前正常スタック先端 `stack_head_branch` から規約準拠ブランチをローカル作成する（`.git` 非存在のテストディレクトリでは実 Git 操作を安全スキップし互換維持）。（4）`finalize_pbi_to_done()` 後に `[B6-RTM]docs: ...` でローカルコミットして作業ツリーをクリーン化した上で `head_sha` を確定し、`daemon_state.json` の `local_stack[]`（12フィールド、`status`: 先頭かつ `human_checks` 0件=`ready_to_publish` / 2件目以降=`waiting_parent` / `human_checks` あり=`needs_review` / 競合=`conflict`）へ昇格記録する。（5）Stage A/B 失敗・`ESCALATE`・Step 8-9 異常時は失敗ブランチを調査用へローカル残置隔離（未コミット変更をクリーン化）し、`local_stack[]` 先端へ昇格させず直前正常先端へチェックアウト復帰する。Python 標準ライブラリと既存 `git` CLI のみで実装し新規外部パッケージは導入しない |
+| 代替案 | GitHub 上に Stacked PRs を自動 Push する案（試行錯誤コミットのパブリック公開リスクがあるため却下）、および失敗ブランチを `git branch -D` で完全削除する案（翌朝の失敗原因追跡性を保つため不採用） |
+| 影響 | 複数Issue連続積上げ時の設計書・RTM衝突と未精査履歴の外部露出をゼロ化し、翌朝のメンテナー確認と安全な公開判断を実現できる |
