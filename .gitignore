@@ -1,3 +1,6 @@
+# obsidian vault
+.obsidian/
+
 # Dependencies
 node_modules/
 .pnp
