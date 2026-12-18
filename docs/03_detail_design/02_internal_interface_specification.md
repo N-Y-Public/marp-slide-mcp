@@ -2,9 +2,9 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.26.0
+version: 1.27.0
 status: Approved
-date: 2026-12-17
+date: 2026-12-18
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -56,6 +56,7 @@ tags:
 | 1.24.0 | 2026-12-15 | PBI-058 | 工程分割実行モード検証・ハンドオフ生成/検証・`B5-Test` 自己デバッグ＆条件付きエスカレーション・二層Docker隔離コマンド解決I/F（`INT-AUT-162`〜`INT-AUT-166`）を追加（Approved） |
 | 1.25.0 | 2026-12-16 | PBI-060 | ローカル完結Stacked Branch制約検証・自動分岐・`done/` コミット確定・スタック台帳昇格・残置隔離ロールバックI/F（`INT-AUT-167`〜`INT-AUT-171`）を追加（Approved） |
 | 1.26.0 | 2026-12-17 | PBI-061 | `needs_review` 状態分離解消（`INT-AUT-172`）、オーナー専用最下層ローカルSquash公開＆Issue完了コメント投稿・クローズ保証（`INT-AUT-173`）、上位自動Restack（`INT-AUT-174`）、および途中Drop/Rework再スタック（`INT-AUT-175`）を追加（Approved） |
+| 1.27.0 | 2026-12-18 | PBI-062 | 日報ローカルスタック順一覧生成（`INT-AUT-176`）および非同期スタック操作ディレクティブ冪等実行（`INT-AUT-177`）を追加し、`INT-AUT-002`/`003`/`011`/`018`/`046`/`172` を更新（Approved） |
 
 # 2 内部インターフェース
 
@@ -242,7 +243,7 @@ tags:
 | 上位ID | `MOD-AUT-001` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | テンプレートから `## 0. 解説` 4項目および保留中 `human_check_items` エスカレーション行（`state_dict` または `daemon.state_file_path` 連携）を含む日報（07:30/11:50/18:00）および週報（毎週水曜16:00）を生成する |
+| 目的 | テンプレートから `## 0. 解説` 4項目、保留中 `HUMAN-CHECK` 統合一覧（`human_check_items` と `local_stack[].human_checks` の `id` 重複排除・`approved_ids` 除外）、およびローカルスタック順一覧（`local_stack[]`＋`git diff --numstat` 連携、`### 3.3`）を含む日報（07:30/11:50/18:00）および週報（毎週水曜16:00）をQ-09サニタイズ付きで生成する |
 | 提供元 | `MOD-AUT-001` (`scripts/generate_reports.py`) |
 | 利用元 | `MOD-AUT-001` |
 
@@ -269,7 +270,7 @@ tags:
 | 上位ID | `MOD-AUT-001` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | 常駐オーケストレーターの1サイクル（定時レポート判定・日報フィードバックスキャン・工程別ステートレスAIワーカー呼び出し・静的およびAI併用独立ゲート審査・DoD検証・PR生成・次Issue遷移）を実行する |
+| 目的 | 常駐オーケストレーターの1サイクル（定時レポート判定・日報フィードバックスキャン＋非同期スタック指示冪等実行・工程別ステートレスAIワーカー呼び出し・静的およびAI併用独立ゲート審査・DoD検証・PR生成・次Issue遷移）を実行する |
 | 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
 | 利用元 | `MOD-AUT-001` (`scripts/autonomous_dev_loop.py`) |
 
@@ -2129,7 +2130,7 @@ tags:
 | 上位ID | `MOD-AUT-001` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | 日報やコメントに記述されたメンテナーの非同期指示からHTMLコメント・コードフェンス・Markdown引用行・インラインコードおよびプレースホルダIDを除外した上で実指示のみを解析して状態辞書へ反映する |
+| 目的 | 日報やコメントに記述されたメンテナーの非同期指示からHTMLコメント・コードフェンス・Markdown引用行・インラインコードおよびプレースホルダID（`HC-xx-01` 等含む）を除外した上で、`[APPROVE]`・`[REJECT]`・`[PRIORITY]`・`[RESTACK]`・`[DROP]`・`[RESOLVE]` の実指示のみを解析して状態辞書（任意 `source_id` 粒度情報含む）へ反映する |
 | 提供元 | `MOD-AUT-001` (`scripts/autonomous_dev_loop.py`) |
 | 利用元 | `MOD-AUT-001` |
 
@@ -2363,7 +2364,7 @@ tags:
 | 上位ID | `MOD-AUT-001` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | デーモン状態辞書を初期値付きで正規化する補助関数です |
+| 目的 | デーモン状態辞書を初期値（`local_stack`, `processed_stack_directives`, `pending_stack_directives`, `restack_requests`, `drop_stack_targets`, `resolved_hc_ids` 等を含む）付きで正規化する補助関数です |
 | 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
 | 利用元 | `MOD-AUT-001` |
 
@@ -3119,7 +3120,7 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | レポートMarkdownファイルのFrontmatter簡易解析を行い、HTMLコメント・コードフェンス・Markdown引用行を除外した実本文基準で未解決エスカレーション件数（確定仮定ID `ASM-\d{3}` 含む）および返答状態を抽出する |
+| 目的 | レポートMarkdownファイルのFrontmatter簡易解析を行い、HTMLコメント・コードフェンス・Markdown引用行を除外した実本文基準（拡張日報 `### 3.3` 空時 `acknowledged` 互換含む）で未解決エスカレーション件数（確定仮定ID `ASM-\d{3}` 含む）および返答状態を抽出する |
 | 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
 | 利用元 | `MOD-AUT-002` |
 
@@ -6510,7 +6511,7 @@ tags:
 | 上位ID | `MOD-AUT-001` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | `local_stack[]` 上の `needs_review` エントリに紐づく未解消 `human_checks` を過去実績 `resolved_human_checks` へ分離退避し、状態配列 `human_check_items` を `resolved` へ更新した上で現在 `status` を `ready_to_publish`（先頭時）または `waiting_parent`（2件目以降）へ正式遷移させる |
+| 目的 | `local_stack[]` 上の `needs_review` エントリに紐づく未解消 `human_checks`（任意 `hc_ids` 指定時は該当IDのみ、未指定時は全件）を過去実績 `resolved_human_checks` へ分離退避し、状態配列 `human_check_items` の一致項目を `resolved` へ更新した上で、未解消 `human_checks` が0件となった場合のみ現在 `status` を `ready_to_publish`（先頭時）または `waiting_parent`（2件目以降）へ正式遷移させる |
 | 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
 | 利用元 | `MOD-AUT-001` (`scripts/autonomous_dev_loop.py`) |
 
@@ -6606,3 +6607,53 @@ tags:
 | :--- | :--- |
 | 対象エントリ不在時 | `ERR-VAL-006` |
 | 作業ツリー汚染または Git 状態取得失敗時 | `ERR-ENV-005` |
+
+## 2.253 INT-AUT-176 buildLocalStackDailyRows
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `daemon_state.json` の `local_stack[]` 各エントリから層順・Issue番号・PBI ID・ブランチ関係（`base ← head`）・`git diff --numstat` 差分規模・DoD結果・Stage B独立レビュー要約・4値公開可否ラベルを構築し、Q-09サニタイズと表保護付きの日報8列表文字列を生成する（循環インポート回避のため `autonomous_daemon.py` 非参照） |
+| 提供元 | `MOD-AUT-001` (`scripts/generate_reports.py`) |
+| 利用元 | `MOD-AUT-001` (`scripts/generate_reports.py`) |
+
+### 2.253.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-176-IN01` | repo_root / resolved_state / diff_runner | リポジトリルート、正規化または読込済み状態辞書、任意のテスト注入用差分取得関数 | 必須 | [[06_data_structure_specification#2.25 DAT-TYP-025 LocalStackEntry|DAT-TYP-025]] |
+
+### 2.253.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-176-OUT01` | ローカルスタック一覧Markdown表行 | `LOCAL_STACK_ROWS` へ埋め込むMarkdownテーブル行文字列 | 必須 | [[05_file_format_specification#2.6 DAT-FIL-006 AutonomousReportMarkdownFile|DAT-FIL-006-F05]] |
+
+### 2.253.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| `.git` 不在・SHA/ブランチ未存在・`git diff` 失敗時（例外送出せず `"取得不可"` へ安全フォールバック） | `ERR-ENV-005` |
+
+## 2.254 INT-AUT-177 applyPendingStackDirectives
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 日報・週報スキャンで抽出された未処理の非同期スタック指示（`[APPROVE: HC-xxx]` / `[RESOLVE: ...]` / `[DROP: #xx]` / `[RESTACK]`）をレポート単位＋指示指紋粒度の `processed_stack_directives` で1回限り冪等実行し、`HC` 個別解消・安全既定 `delete_branch=False` 隔離退避・再スタック連携を行う |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+
+### 2.254.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-177-IN01` | repo_root / state / git_runner / now_jst / verbose | リポジトリルート、状態辞書、Git実行注入関数、基準JST日時、ログ出力フラグ | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011-F14]] |
+
+### 2.254.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-177-OUT01` | 指示適用結果辞書 | `applied_directives`, `skipped_duplicates`, `errors` を含む実行サマリー辞書 | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011-F14]] |
+
+### 2.254.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 対象不在またはリベース競合時（サイクル停止せず警告記録・`conflict` 保存へフォールバック） | `ERR-VAL-006` |

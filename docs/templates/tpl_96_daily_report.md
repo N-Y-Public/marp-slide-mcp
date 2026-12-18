@@ -50,6 +50,13 @@ generated_by: "report-generator-agent"
 | :--- | :--- | :--- | :--- | :--- |
 {{IN_PROGRESS_TASK_ROWS}}
 
+### 3.3 ローカル公開待機スタック一覧 (Local Stack Queue)
+> 下から順番（`Layer 1` → `Layer 2` → ...）に Squash 公開するローカル積み上げブランチの一覧です。最下層が `READY TO SQUASH` の場合のみ公開可能です。
+
+| 層順 | Issue番号 | PBI ID | ブランチ関係 (`base ← head`) | 変更規模 | DoD結果 | Stage B独立レビュー結果 | 公開可否 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+{{LOCAL_STACK_ROWS}}
+
 ## 4. 次回ループの着手予定キュー (Upcoming Queue)
 {{UPCOMING_QUEUE_LINES}}
 
@@ -58,4 +65,7 @@ generated_by: "report-generator-agent"
 <!-- 例: [APPROVE: PBI-019] Stage B移行および提案仕様を承認する -->
 <!-- 例: [REJECT: PBI-019] AC-2の条件を再定義せよ -->
 <!-- 例: [PRIORITY: #22, #25] Issue #22を最優先で着手せよ -->
+<!-- 例: [RESOLVE: HC-56-01] HUMAN-CHECK項目HC-56-01を解消する -->
+<!-- 例: [DROP: #xx] 指定Issueのスタックブランチを隔離退避し後続を再スタックする -->
+<!-- 例: [RESTACK] 残存スタックブランチを最新main基準へ再スタックする -->
 - **メンテナー指示:** {{MAINTAINER_FEEDBACK}}

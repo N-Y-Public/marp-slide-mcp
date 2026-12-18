@@ -2,9 +2,9 @@
 id: DOC-TST-002
 title: テスト成績書
 doc_type: test
-version: 1.36.0
+version: 1.37.0
 status: Approved
-date: 2026-12-17
+date: 2026-12-18
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -65,14 +65,15 @@ tags:
 | 1.34.0 | 2026-12-16 | PBI-059 | Docker＋Git worktree到達不能環境におけるTEST-ST-025のフォールバック解消・TEST-UT-037実行結果（TRS-UT-037-R01, TRS-ST-025-R02）追加、および実行環境注記の解消反映 |
 | 1.35.0 | 2026-12-16 | PBI-060 | ローカル完結Stacked Branch連鎖管理・スタック台帳12項目・全失敗/遮断時隔離ロールバック・push物理遮断の単体/結合/総合テスト結果（TRS-UT-038-R01, TRS-UT-039-R01, TRS-IT-032-R01, TRS-ST-045-R01）追加 |
 | 1.36.0 | 2026-12-17 | PBI-061 | Issue完了コメント拡充（tpl_95）・最下層スタックローカルSquashマージ公開・自動Restack・`[Squash]`フック対応の単体/結合/総合テスト結果（TRS-UT-040-R01, TRS-UT-041-R01, TRS-IT-033-R01, TRS-IT-034-R01, TRS-ST-046-R01, TRS-ST-047-R01）追加 |
+| 1.37.0 | 2026-12-18 | PBI-062 | 日報ローカルスタック順一覧・`git diff --numstat`・`HUMAN-CHECK` 統合重複排除・非同期スタック指示冪等連携・GUI判定互換の単体/結合/総合テスト結果（TRS-UT-042-R01, TRS-UT-043-R01, TRS-IT-035-R01, TRS-IT-036-R01, TRS-ST-048-R01, TRS-ST-049-R01）追加 |
 
 # 2 数値サマリー
 
 ## 2.1 サマリー表
 | 指標 | 計画値 | 実測値 | 判定 |
 | :--- | :--- | :--- | :--- |
-| 総テストケース数 | 122 | 122 | 合格（PASS） |
-| 合格件数 | 122 | 122 | 合格（PASS） |
+| 総テストケース数 | 128 | 128 | 合格（PASS） |
+| 合格件数 | 128 | 128 | 合格（PASS） |
 | 不合格件数 | 0 | 0 | 合格（PASS） |
 | トレーサビリティ断絶件数 | 0 | 0 | 合格（PASS） |
 
@@ -125,6 +126,8 @@ tags:
 | `TRS-UT-039-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-039]] | 2026-12-16 | PASS | `commit_finalized_pbi_changes` の `[B6-RTM]docs:` ローカルコミットと作業ツリークリーン化、`promote_stacked_branch_to_ledger` の12項目台帳登録および4値状態遷移（`ready_to_publish`, `needs_review`, `waiting_parent`, `conflict`）、ならびに `isolate_and_rollback_stacked_branch` 非昇格隔離復帰検証正常終了 | なし |
 | `TRS-UT-040-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-040]] | 2026-12-17 | PASS | `tpl_95` 6章構成の `validate-doc --template` 合格、実コメント生成の5引数後方互換および全追加要素出力・未置換 `{{...}}` 全章検査、`resolve_stacked_branch_human_checks` の `resolved_human_checks` 分離履歴保持と `needs_review`→`ready_to_publish` 遷移、ならびに最下層限定・`needs_review` 拒否・オーナー検証・Q-09安全スキャン各ガード検証正常終了 | なし |
 | `TRS-UT-041-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-041]] | 2026-12-17 | PASS | `.githooks/commit-msg` の `[Squash]{feat\|fix\|docs\|refactor\|test\|chore}: ...` 受理および不正形式/`N/A` 拒否、`restack_upper_stack_branches` の空/非スタック安全応答、ならびに `drop_and_restack_branch` の末尾削除時 `stack_head_branch` 再計算・範囲外 `[ERR-VAL-006]` 拒否・既定 `escalated_stack_branches` 隔離保存検証正常終了 | なし |
+| `TRS-UT-042-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-042]] | 2026-12-18 | PASS | `build_local_stack_daily_rows` の空スタック中立行（GUI誤検知語0件）・4値公開可否ラベル・`diff_runner`（バイナリ行/失敗フォールバック `取得不可`）・`dod_summary` 既定 `PASS`・`stage_b_review_summary` 欠損 `未実施 / -`・Q-09サニタイズ＆表保護、セクション2の `HC` 重複/承認除外、および空スタック拡張日報のGUI `acknowledged`（`escalation_count=0`）判定正常終了 | なし |
+| `TRS-UT-043-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-043]] | 2026-12-18 | PASS | `apply_maintainer_feedback` の `tpl_96` 誤抽出0件・`[RESTACK]`/`[DROP]`/`[RESOLVE]`/`[APPROVE: HC-xxx]` 抽出・`HC-xx-01` 除外、`DIRECTIVE_TAG_RE` 引数なし `[RESTACK]` 捕捉、`normalize_daemon_state` 新設キー正規化、`resolve_stacked_branch_human_checks` 個別 `hc_ids` 部分→全解消遷移、および `apply_pending_stack_directives` 冪等/別日再実行/不在時安全記録正常終了 | なし |
 | `TRS-IT-001-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-001]] | 2026-11-04 | PASS | MCPツール連携正常終了 | なし |
 | `TRS-IT-002-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-002]] | 2026-11-04 | PASS | エラーコード全網羅・プロセス正常維持 | なし |
 | `TRS-IT-003-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-003]] | 2026-11-04 | PASS | Issueテンプレート構文検証正常終了 | なし |
@@ -159,6 +162,8 @@ tags:
 | `TRS-IT-032-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-032]] | 2026-12-16 | PASS | `execute_master_daemon_cycle` 5連続サイクルによる `#200`（`main` 基点完了）→ `#201`（Stage A失敗・日報保持ロールバック）→ `#202`（Stage BレビューESCALATE隔離）→ `#203`（`IDENTITY_GATE_ABORTED` 隔離）→ `#204`（`#200` 先端からの連鎖 `waiting_parent` 完了）結合検証正常終了 | なし |
 | `TRS-IT-033-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-033]] | 2026-12-17 | PASS | `publish_bottom_stack_branch` 結合検証（2段スタック最下層 `[Squash]feat:` 単一コミット・`git push origin main`・6章完了コメント投稿・Issueクローズ・`b1` 削除・`b2` の `base_branch="main"`/`ready_to_publish` 更新、`merge --squash` 競合時 `conflict` ロールバック、`push` 失敗時 `main` 原状復帰、`push` 後API失敗時二重公開防止記録）正常終了 | なし |
 | `TRS-IT-034-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-034]] | 2026-12-17 | PASS | 3段スタック `git rebase --onto` コンフリクト時 `git rebase --abort` 原状復帰と後続停止、中間ブランチ `drop_and_restack_branch` 隔離＋再接続、`autonomous_dev_loop.py` CLI 4サブコマンド（`resolve-stack-review`, `publish-stack`, `restack-stack`, `drop-stack-branch`）JSON契約および誤終了コード拒否検証正常終了 | なし |
+| `TRS-IT-035-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-035]] | 2026-12-18 | PASS | 実Git一時リポジトリ2段スタックの `git diff --numstat`（`1 files (+3 / -0)`, `1 files (+2 / -0)`）・`READY TO SQUASH`/`NEEDS REVIEW`・`HC-102-01` 計上・`validate-doc` 合格・`append_report_reply_and_sync_state`（`[RESOLVE]`/`[DROP]`/`[RESTACK]`）状態同期正常終了 | なし |
+| `TRS-IT-036-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-036]] | 2026-12-18 | PASS | 連続4サイクルでの `[APPROVE: HC-201-01]` 部分解消（`needs_review` 維持）→ `[RESOLVE: HC-201-02] [DROP: #202]` 全解消（`ready_to_publish` 遷移＋`delete_branch=False` 隔離退避＋`#203` 再スタック）→ 同一日報再スキャン冪等スキップ → 別日（12/19）日報 `[RESTACK]` 再実行正常終了 | なし |
 | `TRS-ST-001-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-001]] | 2026-11-04 | PASS | TypeScriptビルドおよびPDF出力正常終了 | なし |
 | `TRS-ST-002-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-002]] | 2026-11-04 | PASS | PPTX変換正常終了（60秒以内） | なし |
 | `TRS-ST-003-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-003]] | 2026-11-04 | PASS | コメント規約・PII・RTM断絶0件 | なし |
@@ -207,6 +212,8 @@ tags:
 | `TRS-ST-045-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-045]] | 2026-12-16 | PASS | `cf007ce` 時点の `npm run build` 成功、`python3 -m unittest discover -s tests -p "test_*.py"` 全156件合格（`Ran 156 tests in 225.763s, OK`、`test_local_stacked_branch.py` 5件および `test_autonomous_dev_system.py` 33件含む）、`verify_rtm.py` 0断絶、無効 `origin` 下3連続サイクル連鎖・`git push` 0件・CLI `--max-concurrent-issues 2` 終了コード `2` 拒否・Q-09違反0件検証正常終了 | なし |
 | `TRS-ST-046-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-046]] | 2026-12-17 | PASS | 3段ローカルスタック公開E2E（`needs_review` 状態の直接公開拒否→`resolve-stack-review` による `resolved_human_checks` 分離保持＆`ready_to_publish` 遷移→`b1`/`b2` 連続公開・`b3` 自動Restack・GitHub Issue完了コメント取得＆クローズ確認・公開後ローカル旧ブランチ非残存）、および `AGENTS.md == GEMINI.md`・`ipa-process-gate.md` <= 24,000B 同期検証正常終了 | なし |
 | `TRS-ST-047-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-047]] | 2026-12-17 | PASS | `npm run build` 成功（rc=0）、`python3 -m unittest discover -s tests -p "test_*.py"` 全161件合格（`Ran 161 tests in 313.063s, OK`）、`verify_rtm.py` 0断絶（37図書・`256/256` 実装逆方向一致）、および Q-09（ホスト絶対パス・PII・ハングル文字）違反0件検証正常終了 | なし |
+| `TRS-ST-048-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-048]] | 2026-12-18 | PASS | 3通りの別プロセスインポート順序で `generate_reports` / `autonomous_daemon` / `autonomous_gui_server` 循環インポート0件、および `test_daily_report_local_stack` 全8テスト（`Ran 8 tests in 0.851s, OK`）合格検証正常終了 | なし |
+| `TRS-ST-049-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-049]] | 2026-12-18 | PASS | `PBI-062` 全変更・新規作成6ファイルのQ-09（ホスト絶対パス・秘密トークン・ハングル文字）静的走査違反0件、Dockerコンテナ内 `npm run build` (Exit 0)・`unittest discover` (`Ran 169 tests in 223.869s`, `OK`)・`verify_rtm.py` (`RESULT: PASS`, 断絶0件) 全件合格 | なし |
 
 # 4 不具合記録
 

@@ -2,9 +2,9 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.36.0
+version: 1.37.0
 status: Approved
-date: 2026-12-17
+date: 2026-12-18
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -68,6 +68,7 @@ tags:
 | 1.34.0 | 2026-12-16 | PBI-056 | `PRG-AUT-004`（`FN-AUT-042` `loadGuiConfig`, `FN-AUT-110` `evaluateSessionsWithAutoQuarantine`）の旧ハードコード既定モデル名 `"Gemini 3.8"` 廃止と現行プロバイダカタログ動的解決・`None`/未知プロバイダ時安全フォールバック仕様を更新（Approved） |
 | 1.35.0 | 2026-12-16 | PBI-060 | `PRG-AUT-003` へ `FN-AUT-167`〜`FN-AUT-171`（ローカル完結Stacked Branch制約検証・自動分岐・`done/` コミット確定・スタック台帳昇格・失敗時残置隔離ロールバック）を追加し、`FN-AUT-007`/`022`/`024`/`039` の連携仕様を更新（Approved） |
 | 1.36.0 | 2026-12-17 | PBI-061 | `PRG-SKL-001`（`[Squash]` フック追加・オーナー専用ポリシー）、`PRG-AUT-001`（`FN-AUT-015` サブコマンド拡張、`FN-AUT-146` `issue-comment` 全章 `{{...}}` 検証）、および `PRG-AUT-003`（`FN-AUT-147` 6章拡充、`FN-AUT-172`〜`FN-AUT-175` 状態分離解消・オーナー専用Squash公開・自動Restack・Drop再スタック追加、`FN-AUT-039`/`170` 連携更新）を反映（Approved） |
+| 1.37.0 | 2026-12-18 | PBI-062 | `PRG-AUT-002` へ `FN-AUT-176`（`buildLocalStackDailyRows`）追加および `FN-AUT-004` の `HUMAN-CHECK` 統合・Q-09サニタイズ更新、`PRG-AUT-001`（`FN-AUT-003` `[RESTACK]`/`[DROP]`/`[RESOLVE]` 拡張・`HC-xx-01` プレースホルダ除外）、`PRG-AUT-003` へ `FN-AUT-177`（`applyPendingStackDirectives`）追加および `FN-AUT-022`/`036`/`039`/`172` 更新、`PRG-AUT-004`（`FN-AUT-048`/`DIRECTIVE_TAG_RE` 互換維持）を反映（Approved） |
 
 # 2 プログラム
 
@@ -2336,8 +2337,8 @@ tags:
 
 #### 2.7.3.3 処理論理
 1. 入力テキストからフェンスコードブロック（`` ```...``` ``）および複数行を含むHTMLコメント（`<!-- ... -->`）を除去し、さらに閉じタグ欠落コメント行（行頭 `<!--`）とMarkdown引用説明行（行頭 `>`）を行単位で除外した上でインラインコードスパン（`` `...` ``）を除去する。
-2. 前処理済みテキストから `[APPROVE: <ID>]`、`[REJECT: <ID>]`、`[PRIORITY: <Issueリスト>]` ディレクティブを正規表現で抽出する。
-3. `[APPROVE: ...]`・`[REJECT: ...]` で抽出した各IDトークンのうち、プレースホルダ書式（大文字小文字不問で `^[A-Za-z]+-[xXnN]{2,}$` または `^#?[xX]{2,}$` に一致する `ASM-xxx`・`PBI-xxx`・`ISSUE-xxx`・`#xx`）を除外し、有効な確定IDのみを状態辞書へマージして返却する。
+2. 前処理済みテキストから `[APPROVE: <ID>]`、`[REJECT: <ID>]`、`[PRIORITY: <Issueリスト>]`、さらに `[RESTACK]`（または `[RESTACK: #xx]`）、`[DROP: <Issueまたはブランチリスト>]`、`[RESOLVE: <HC_IDリスト>]` ディレクティブを正規表現で抽出する。
+3. `[APPROVE: ...]`・`[REJECT: ...]`・`[DROP: ...]`・`[RESOLVE: ...]` で抽出した各IDトークンのうち、プレースホルダ書式（`HC-xx-01` のような連番付きプレースホルダや `^[A-Za-z]+-[xXnN]{2,}(?:-\d+)?$`・`^#?[xX]{2,}$`）を除外し、有効な確定IDのみを状態辞書（`approved_ids`, `rejected_ids`, `priority_order`, `restack_requests`, `drop_stack_targets`, `resolved_hc_ids`, および任意 `source_id` 付きの `pending_stack_directives`）へ重複なく反映して返却する。
 
 #### 2.7.3.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -2626,7 +2627,7 @@ tags:
 
 #### 2.8.1.3 処理論理
 1. 設定ファイル（`scripts/autonomous_config.json`）から日報スケジュール（`07:30`, `11:50`, `18:00` JST）および週報スケジュール（`WED` `16:00` JST）を読み込む。
-2. 日報生成時は `daily_report.template_path`（既定 `docs/templates/tpl_96_daily_report.md`）および `daily_report.output_dir`（既定 `docs/reports/daily`）を `resolveConfiguredRepoPath`（`FN-AUT-111`）で安全解決して読み込み、`custom_context` に `escalation_rows` が未指定の場合は `state_dict`（未指定時は `daemon.state_file_path` を `FN-AUT-111` で安全解決して読込、ファイル不在時は空状態フォールバック）から `status == "pending"` の `human_check_items`（および `escalated_issues`）を抽出して日報セクション2の6列表（状態列 `"要判断（承認待ち）"`）へ出力する。併せて `## 0. 解説` 4項目・バックログ状態・Stage A→B独立審査結果・品質ゲート実測値を埋め込んで `<output_dir>/YYYY-MM-DD_{morning|midday|evening}.md` に出力し、`generated_files` へ `repo_root.resolve()` 基準の相対POSIXパスを格納する。
+2. 日報生成時は `daily_report.template_path`（既定 `docs/templates/tpl_96_daily_report.md`）および `daily_report.output_dir`（既定 `docs/reports/daily`）を `resolveConfiguredRepoPath`（`FN-AUT-111`）で安全解決して読み込み、`custom_context` に `escalation_rows` が未指定の場合は `state_dict`（未指定時は `daemon.state_file_path` を `FN-AUT-111` で安全解決して読込、ファイル不在時は空状態フォールバック）から `human_check_items`（`status == "pending"`）および `local_stack[].human_checks[]` の未解消項目を `id` 基準で統合重複排除・`approved_ids` 除外した上でQ-09サニタイズと表保護（`|`→`/`・改行除去）を行い、日報セクション2の6列表（状態列 `"要判断（承認待ち）"`）へ出力する。さらに `buildLocalStackDailyRows`（`FN-AUT-176`）を呼び出して `LOCAL_STACK_ROWS` を生成し、`## 0. 解説` 4項目・バックログ状態・Stage A→B独立審査結果・品質ゲート実測値とともに `<output_dir>/YYYY-MM-DD_{morning|midday|evening}.md` に出力し、`generated_files` へ `repo_root.resolve()` 基準の相対POSIXパスを格納する。
 3. 指定日時が水曜日 `16:00`（または明示的な週報生成指定時）の場合は、日報に加えて `weekly_report.template_path`（既定 `docs/templates/tpl_97_weekly_report.md`）および `weekly_report.output_dir`（既定 `docs/reports/weekly`）を `FN-AUT-111` で安全解決して読み込み、`## 0. 解説` 4項目の平易文を含めてプロジェクトとりまとめ（上司層）向けに構造化して `<output_dir>/YYYY-Wnn_weekly_report.md` に出力し、`generated_files` へは `repo_root.resolve()` 基準の相対POSIXパスを格納する。
 
 #### 2.8.1.4 異常系
@@ -2741,6 +2742,33 @@ tags:
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | レポート生成失敗時 | `ERR-SYS-999` | 例外送出または異常ステータス返却により呼び出し元へ通知する |
+
+### 2.8.6 FN-AUT-176 buildLocalStackDailyRows
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.8 PRG-AUT-002 日報・週報テンプレート生成ツール|PRG-AUT-002]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.8.6.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-176-IN01` | repo_root / resolved_state / diff_runner | リポジトリルート、状態辞書、任意のテスト注入用差分計測関数 | 必須 | [[06_data_structure_specification#2.25 DAT-TYP-025 LocalStackEntry|DAT-TYP-025]] |
+
+#### 2.8.6.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-176-OUT01` | ローカルスタック一覧行文字列 | `LOCAL_STACK_ROWS` 用8列表Markdown文字列 | 必須 | [[05_file_format_specification#2.6 DAT-FIL-006 AutonomousReportMarkdownFile|DAT-FIL-006-F05]] |
+
+#### 2.8.6.3 処理論理
+1. 循環インポート防止のため `autonomous_daemon.py` はインポートせず、`sandbox_monitor.mask_sensitive_text()` と標準ライブラリ `subprocess.run(..., shell=False)` を用いる。
+2. `resolved_state['local_stack']` が空の場合は中立行 `| なし | - | - | 待機中スタックなし | - | - | - | 公開待機なし |`（GUI検知語非含有）を返却する。
+3. 各エントリを層順（`Layer {idx+1}`）で走査し、`base ← head`、`git diff --numstat <base_ref>..<head_ref>` 集計（例: `3 files (+45 / -12)`。事前 `diff_stat` 優先、`.git` 不在・参照不能時は `"取得不可"`）、`dod_summary`（未指定時 `"PASS"`）、`stage_b_review_summary`（欠損/空時は `"未実施 / -"`）、および4値公開可否ラベル（`READY TO SQUASH` / `WAITING (Layer 1 反映待ち)` / `NEEDS REVIEW (要確認解消待ち)` / `CONFLICT (競合解消待ち)`）を組み立て、全動的セルへQ-09サニタイズと `|`→`/`・改行除去を適用して [[02_internal_interface_specification#2.253 INT-AUT-176 buildLocalStackDailyRows|INT-AUT-176]] に沿って返す。
+
+#### 2.8.6.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| `.git` 不在・参照不能SHA・`git diff` 失敗時 | `ERR-ENV-005` | 例外を送出せず `"取得不可"` へ安全フォールバックして日報生成を継続する |
 ## 2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン
 | 項目 | 内容 |
 | :--- | :--- |
@@ -2919,7 +2947,7 @@ tags:
 | `FN-AUT-022-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.6.3 処理論理
-1. 入力パラメータ（`raw_state`）を受け取り、デーモン状態辞書を初期値（`human_check_items: []`, `pending_pbi_approvals: {}`, `local_stack: []`, `stack_head_branch: ""`, `escalated_stack_branches: []` を含む）付きで正規化する補助関数です。
+1. 入力パラメータ（`raw_state`）を受け取り、デーモン状態辞書を初期値（`human_check_items: []`, `pending_pbi_approvals: {}`, `local_stack: []`, `stack_head_branch: ""`, `escalated_stack_branches: []`, `published_stack_history: []`, `processed_stack_directives: []`, `pending_stack_directives: []`, `restack_requests: []`, `drop_stack_targets: []`, `resolved_hc_ids: []` を含む）付きで正規化する補助関数です。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.90 INT-AUT-018 normalizeDaemonState|INT-AUT-018]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.9.6.4 異常系
@@ -3301,7 +3329,7 @@ tags:
 | `FN-AUT-036-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.20.3 処理論理
-1. 入力パラメータ（`repo_root`, `state`）を受け取り、`load_autonomous_config(repo_root)` から `daily_report.output_dir`（既定 `docs/reports/daily`）および `weekly_report.output_dir`（既定 `docs/reports/weekly`）を取得し、`resolveConfiguredRepoPath`（`FN-AUT-111`）で安全解決したディレクトリ配下のメンテナー指示コメントを定期スキャンして状態へ反映する。
+1. 入力パラメータ（`repo_root`, `state`）を受け取り、`load_autonomous_config(repo_root)` から `daily_report.output_dir`（既定 `docs/reports/daily`）および `weekly_report.output_dir`（既定 `docs/reports/weekly`）を取得し、`resolveConfiguredRepoPath`（`FN-AUT-111`）で安全解決したディレクトリ配下のメンテナー指示コメントを各レポートファイル識別子（`source_id`）付きで `apply_maintainer_feedback` へ渡して定期スキャンし状態へ反映する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.105 INT-AUT-032 scanAndApplyDailyFeedbacks|INT-AUT-032]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.9.20.4 異常系
@@ -3396,7 +3424,7 @@ tags:
 | `FN-AUT-039-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.23.3 処理論理
-1. 入力パラメータ（`repo_root`, `issues`, `state`, ..., `branch_strategy`, `sync_origin_main`, `git_runner`）を受け取り、`validateBranchStrategyAndConcurrency`（`FN-AUT-167`）および `validateStageExecutionMode`（`FN-AUT-162`）で実行モードとブランチ戦略・並行上限整合を検証する。サイクル開始時に `[APPROVE: PBI-xxx]` による承認済み待機Issue（`pending_pbi_approvals`）の解除および `recoverStaleActiveSessions` を実行する。Issue 選定直後に `prepareLocalStackedBranch`（`FN-AUT-168`）を呼び出し、`.git` 管理下かつ `"local_stacked"` 時は空なら `main`（`sync_origin_main` 安全フォールバック付き）・非空なら直前正常先端 `stack_head_branch` から規約準拠ブランチをローカル作成・チェックアウトする（分岐失敗時は `STACK_BRANCH_FAILED_SKIPPED` 隔離）。
+1. 入力パラメータ（`repo_root`, `issues`, `state`, ..., `branch_strategy`, `sync_origin_main`, `git_runner`）を受け取り、`validateBranchStrategyAndConcurrency`（`FN-AUT-167`）および `validateStageExecutionMode`（`FN-AUT-162`）で実行モードとブランチ戦略・並行上限整合を検証する。サイクル開始時に `scanAndApplyDailyFeedbacks` 直後で `applyPendingStackDirectives`（`FN-AUT-177`）を実行して未処理の `[APPROVE: HC-xxx]` / `[RESOLVE: ...]` / `[DROP: #xx]` / `[RESTACK]` を冪等適用し、`[APPROVE: PBI-xxx]` による承認済み待機Issue（`pending_pbi_approvals`）の解除および `recoverStaleActiveSessions` を実行する。Issue 選定直後に `prepareLocalStackedBranch`（`FN-AUT-168`）を呼び出し、`.git` 管理下かつ `"local_stacked"` 時は空なら `main`（`sync_origin_main` 安全フォールバック付き）・非空なら直前正常先端 `stack_head_branch` から規約準拠ブランチをローカル作成・チェックアウトする（分岐失敗時は `STACK_BRANCH_FAILED_SKIPPED` 隔離）。
 2. Stage A（`A-Plan` → `review_gate` → `A-Review`）通過後、`multi_agent_gate.require_human_pbi_approval` が `True` かつ未承認時は `PBI_APPROVAL_PENDING` として保留遷移する。承認後または既定 `False` 時は `generateStageHandoffReport` / `validateHandoffReportFile` で `01_a_plan_to_b1.md` を生成・検証し、`"split"` モードでは `B1-Req` → `B2-Arch` → `B3-Detail` → `B4-Impl` → `B5-Test`（`FN-AUT-165` 自己デバッグ＆条件付きクラウドエスカレーション）→ `B6-RTM` の6工程を各工程の解決エージェント設定とハンドオフ文書引き継ぎで順次リレー実行し（中間工程失敗時はリトライ上限後に `STAGE_B_SPLIT_FAILED_SKIPPED` 隔離）、`dod`（`FN-AUT-166` Docker隔離）後に `B-Review` を実行して `07_b6_review_report.md` を出力し、`REJECT` 時は指定差し戻し先工程から再リレー、`PASS` 時のみ `finalizePbiToDone`・`commitFinalizedPbiChanges`（`FN-AUT-169`）・PR ドラフト生成・`promoteStackedBranchToLedger`（`FN-AUT-170`）を実行して `local_stack[]` と `stack_head_branch` を更新する。なお Stage A/B・`PBI_APPROVAL_PENDING`・DoD・`B-Review`・Step 8 `IDENTITY_GATE_ABORTED`・Step 9 `finalize_pbi_to_done` 例外を含む全非完走経路で `isolateAndRollbackStackedBranch`（`FN-AUT-171`）を実行し、失敗ブランチをローカル残置隔離した上で直前正常スタック先端へ作業ツリーを復帰させ、デーモン稼働中のリモート `origin` への `git push` および GitHub PR 作成は一切行わない。各チェックポイントと `worker_history` には各工程実使用のプロバイダ・モデル・思考レベルを記録する。
 3. 処理結果を内部インターフェース [[02_internal_interface_specification#2.9 INT-AUT-003 executeMasterDaemonCycle|INT-AUT-003]] の仕様に沿って呼び出し元へ返却する。
 
@@ -4171,8 +4199,8 @@ tags:
 
 #### 2.9.52.3 処理論理
 1. `local_stack[]` から一致エントリを特定し、`status == 'conflict'` は `ERR-VAL-006` で拒否する。
-2. 未解消 `human_checks` を `resolved_human_checks` 配列（`resolved_at_jst`, `resolution_note` 付与）へ退避して `human_checks = []` とし、`state['human_check_items']` の一致項目も `status = 'resolved'` へ更新する。
-3. 当該エントリの現在 `status` を `stack_index == 0` なら `'ready_to_publish'`、それ以外は `'waiting_parent'` へ正式遷移させ、[[02_internal_interface_specification#2.249 INT-AUT-172 resolveStackedBranchHumanChecks|INT-AUT-172]] に沿って返却する。
+2. 任意 `hc_ids` が指定された場合は一致する `hc_id` のみを `resolved_human_checks` 配列（`resolved_at_jst`, `resolution_note` 付与）へ移し残余を `human_checks` へ保持する（未指定時は全件退避して `human_checks = []`）。併せて `state['human_check_items']` の該当項目を `status = 'resolved'` へ更新する。
+3. 未解消 `human_checks` が 0 件となった場合のみ当該エントリの現在 `status` を `stack_index == 0` なら `'ready_to_publish'`、それ以外は `'waiting_parent'` へ正式遷移させ（未解消項目が残る場合は `'needs_review'` を維持）、[[02_internal_interface_specification#2.249 INT-AUT-172 resolveStackedBranchHumanChecks|INT-AUT-172]] に沿って返却する。
 
 #### 2.9.52.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -4263,6 +4291,34 @@ tags:
 | :--- | :--- | :--- |
 | 対象エントリ不在時 | `ERR-VAL-006` | `ValueError` を送出する |
 | 作業ツリー汚染・親ブランチチェックアウト失敗時 | `ERR-ENV-005` | `ValueError` を送出する |
+
+### 2.9.56 FN-AUT-177 applyPendingStackDirectives
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.56.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-177-IN01` | repo_root / state / git_runner / now_jst / verbose | リポジトリルート、状態辞書、Git実行関数、基準JST日時、ログ出力フラグ | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011-F14]] |
+
+#### 2.9.56.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-177-OUT01` | 適用結果辞書 | `applied_directives`, `skipped_duplicates`, `errors` を含む結果辞書 | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011-F14]] |
+
+#### 2.9.56.3 処理論理
+1. `state['pending_stack_directives']`（各要素 `{ directive_key, kind, target, source_id }`）および `approved_ids` に基づき、`state['processed_stack_directives']` に含まれる指紋（レポート単位＋指示種別＋対象＋発生順）はスキップして1回限り冪等実行する。
+2. `[APPROVE: HC-xxx]` および `[RESOLVE: <HC_ID>]` は `local_stack[]` 上の一致 `hc_id` を保持するエントリに対して `resolveStackedBranchHumanChecks(..., hc_ids={hc_id})` を呼び出して個別解消する。
+3. `[DROP: #xx / branch]` は安全側既定値 `delete_branch=False` で `dropAndRestackBranch` を呼び出し、`escalated_stack_branches` への隔離退避と後続ブランチの再スタックを実行する。
+4. `[RESTACK]`（および `[RESTACK: #xx]`）は `restackUpperStackBranches` を呼び出して `main` 基準（または指定対象以降）の再スタックを実行する。対象不在・コンフリクト・Git失敗時は例外停止せず警告ログと `errors` / `escalated_issues` / `conflict` 状態へ安全フォールバック記録し、実行済みキーを `processed_stack_directives` へ確定して [[02_internal_interface_specification#2.254 INT-AUT-177 applyPendingStackDirectives|INT-AUT-177]] に沿って返す。
+
+#### 2.9.56.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 対象Issue/ブランチ不在またはリベース競合時 | `ERR-VAL-006` | デーモンを異常終了させず警告記録・`conflict` 保存の上で処理済み指紋を記録する |
 
 ## 2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー
 | 項目 | 内容 |
@@ -4580,7 +4636,7 @@ tags:
 1. 入力パラメータ（`file_path`, `repo_root`, `report_type`, `state`）を受け取り、レポートMarkdownファイルのFrontmatterおよびファイル名から `report_id`・`date_or_week`・`slot_label` を解決する。
 2. エスカレーション判定前に本文からコードフェンスブロック（`` ```...``` ``）、複数行を含むHTMLコメント（`<!-- ... -->`）、閉じタグ欠落コメント行（行頭 `<!--`）、およびMarkdown引用説明行（行頭 `>`）を除外した実本文を生成する（テーブルセル内のバッククォート付き確定仮定ID `` `ASM-001` `` は保持する）。
 3. 実本文に対して `ESCALATE`・`承認待ち`・`要判断`・`\bASM-\d{3}\b` の出現件数を算出し、「保留事項なし」のみかつ確定仮定ID・要判断語・承認待ち・`ESCALATE` 不在時は0件へ補正する。
-4. 返答状態は、GUI返答または手動記入あり時は `replied`、未返答かつ実本文にエスカレーションまたは確定仮定ID（`\bASM-\d{3}\b`）が1件以上存在する場合は `pending_decision`、0件の場合は `acknowledged` へ分類し、`file_rel_path` は `file_path.resolve().relative_to(repo_root.resolve()).as_posix()` で正規化算出して [[02_internal_interface_specification#2.118 INT-AUT-046 parseReportFile|INT-AUT-046]] の仕様に沿ってサニタイズ済み辞書を返却する。
+4. 返答状態は、GUI返答または手動記入あり時は `replied`、未返答かつ実本文にエスカレーションまたは確定仮定ID（`\bASM-\d{3}\b`）が1件以上存在する場合は `pending_decision`、0件の場合は `acknowledged` へ分類し（拡張日報 `### 3.3` の空スタック時中立行で誤って `pending_decision` にしない）、`file_rel_path` は `file_path.resolve().relative_to(repo_root.resolve()).as_posix()` で正規化算出して [[02_internal_interface_specification#2.118 INT-AUT-046 parseReportFile|INT-AUT-046]] の仕様に沿ってサニタイズ済み辞書を返却する。また `DIRECTIVE_TAG_RE` は `[APPROVE: ...]`, `[REJECT: ...]`, `[PRIORITY: ...]`, 引数なし `[RESTACK]` を含む `[RESTACK...]`, `[DROP: ...]`, `[RESOLVE: ...]` を捕捉し、GUI返答同期時に状態へ即時反映する。
 
 #### 2.10.11.4 異常系
 | 条件 | エラーコード | 動作 |

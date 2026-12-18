@@ -197,6 +197,22 @@ def normalize_daemon_state(raw_state: Optional[Dict[str, Any]] = None) -> Dict[s
     base["local_stack"] = [dict(x) for x in base.get("local_stack", []) if isinstance(x, dict)]
     # 直前の正常完了スタック先端ブランチ名を正規化します
     base["stack_head_branch"] = str(base.get("stack_head_branch") or "")
+    # 重複実行防止済みスタック指示配列を正規化します
+    base["processed_stack_directives"] = sorted(
+        {str(x).strip() for x in base.get("processed_stack_directives", []) if str(x).strip()}
+    )
+    # 未処理スタック指示キュー配列を正規化します
+    base["pending_stack_directives"] = [
+        dict(x) for x in base.get("pending_stack_directives", []) if isinstance(x, dict)
+    ]
+    # 再スタック要求ターゲット配列を正規化します
+    base["restack_requests"] = [str(x).strip() for x in base.get("restack_requests", []) if str(x).strip()]
+    # スタック除外対象配列を正規化します
+    base["drop_stack_targets"] = [str(x).strip() for x in base.get("drop_stack_targets", []) if str(x).strip()]
+    # 解消済みHUMAN-CHECK ID配列を正規化します
+    base["resolved_hc_ids"] = sorted(
+        {str(x).strip() for x in base.get("resolved_hc_ids", []) if str(x).strip()}
+    )
     # 最終実行サイクル番号を整数として正規化します
     base["last_cycle_number"] = int(base.get("last_cycle_number", 0))
     # 最終更新JST時刻文字列を保持します
@@ -3704,13 +3720,14 @@ def _scan_publish_safety(
 
 
 # @spec FN-AUT-172 INT-AUT-172 resolveStackedBranchHumanChecks
-# local_stack上のneeds_reviewエントリに紐づくHUMAN-CHECKを解消済み履歴へ分離し現在statusを正式遷移させる関数です
+# local_stack上のneeds_reviewエントリに紐づくHUMAN-CHECK（任意hc_ids個別指定可）を解消済み履歴へ分離し現在statusを正式遷移させる関数です
 def resolve_stacked_branch_human_checks(
     state: Dict[str, Any],
     issue_number: Optional[int] = None,
     head_branch: Optional[str] = None,
     resolution_note: str = "Reviewed and resolved by maintainer",
     now_jst: Optional[datetime] = None,
+    hc_ids: Optional[Set[str]] = None,
 ) -> Dict[str, Any]:
     # 対象指定が一切ない場合は入力検証エラーを送出します
     if issue_number is None and not (head_branch or "").strip():
@@ -3758,25 +3775,44 @@ def resolve_stacked_branch_human_checks(
     pending_checks = [dict(x) for x in (target_entry.get("human_checks") or []) if isinstance(x, dict)]
     # 既存の解消済み履歴配列を取得または初期化します
     resolved_history = [dict(x) for x in (target_entry.get("resolved_human_checks") or []) if isinstance(x, dict)]
+    # 個別指定フィルタ集合を正規化します（Noneまたは空時は全件対象とします）
+    hc_filter: Optional[Set[str]] = (
+        {str(x).strip() for x in hc_ids if str(x).strip()}
+        if hc_ids is not None
+        else None
+    )
+    # 残存する未解消項目リストを初期化します
+    remaining_checks: List[Dict[str, Any]] = []
+    # 今回解消された項目数をカウントします
+    resolved_now_count = 0
     # 解消対象IDの集合を作成します
     resolved_ids: Set[str] = set()
-    # 各未解消項目へ解消日時とメモを付与して過去実績配列へ移します
+    # 各未解消項目をフィルタ条件に応じて解消履歴または残存リストへ振り分けます
     for hc_item in pending_checks:
-        # 状態値をresolvedへ設定します
-        hc_item["status"] = "resolved"
-        # 解消日時を記録します
-        hc_item["resolved_at_jst"] = resolved_dt
-        # 解消メモを記録します
-        hc_item["resolution_note"] = str(resolution_note or "")
-        # 解消履歴配列へ追加します
-        resolved_history.append(hc_item)
-        # 解消済みID集合へ追加します
-        if hc_item.get("id"):
-            # IDを追加します
-            resolved_ids.add(str(hc_item["id"]))
+        # 項目の管理ID文字列を取得します
+        item_id = str(hc_item.get("id") or "").strip()
+        # 個別指定がない場合または対象IDがフィルタに含まれる場合のみ解消します
+        if hc_filter is None or (item_id and item_id in hc_filter):
+            # 状態値をresolvedへ設定します
+            hc_item["status"] = "resolved"
+            # 解消日時を記録します
+            hc_item["resolved_at_jst"] = resolved_dt
+            # 解消メモを記録します
+            hc_item["resolution_note"] = str(resolution_note or "")
+            # 解消履歴配列へ追加します
+            resolved_history.append(hc_item)
+            # 今回解消件数を加算します
+            resolved_now_count += 1
+            # 解消済みID集合へ追加します
+            if item_id:
+                # IDを追加します
+                resolved_ids.add(item_id)
+        else:
+            # 未指定の項目は未解消リストへ残します
+            remaining_checks.append(hc_item)
 
-    # エントリの未解消human_checksを空にします
-    target_entry["human_checks"] = []
+    # エントリの残存未解消human_checksを更新します
+    target_entry["human_checks"] = remaining_checks
     # 過去実績フィールドとしてresolved_human_checksを保持します
     target_entry["resolved_human_checks"] = resolved_history
     # 状態ファイルのhuman_check_items配列も一致項目をresolvedへ更新します
@@ -3787,15 +3823,27 @@ def resolve_stacked_branch_human_checks(
         if not isinstance(state_hc, dict):
             # 次の項目へ進みます
             continue
-        # 同一Issue番号または一致IDの項目を解消済みに更新します
-        if int(state_hc.get("issue_number", 0)) == target_issue_num or (state_hc.get("id") and str(state_hc.get("id")) in resolved_ids):
+        # 対象状態の管理IDを取得します
+        st_hc_id = str(state_hc.get("id") or "").strip()
+        # 全件指定時は同一Issue全項目または一致ID、個別指定時は一致IDのみ解消済みに更新します
+        should_mark = (
+            (hc_filter is None and int(state_hc.get("issue_number", 0)) == target_issue_num)
+            or (st_hc_id and st_hc_id in resolved_ids)
+        )
+        # 条件一致時のみ状態更新を行います
+        if should_mark:
             # 状態をresolvedへ更新します
             state_hc["status"] = "resolved"
             # 解消日時を記録します
             state_hc["resolved_at_jst"] = resolved_dt
 
-    # 遷移先ステータスを決定します（先頭ならready_to_publish、2件目以降ならwaiting_parent）
-    target_entry["status"] = "ready_to_publish" if target_idx == 0 else "waiting_parent"
+    # 遷移先ステータスを決定します（残存HCがある場合はneeds_review維持、0件なら先頭ready_to_publish/後続waiting_parent）
+    if remaining_checks:
+        # 未解消項目が残っているためneeds_reviewを維持します
+        target_entry["status"] = "needs_review"
+    else:
+        # 未解消項目が0件となったため正式に公開可能または親待ちへ遷移します
+        target_entry["status"] = "ready_to_publish" if target_idx == 0 else "waiting_parent"
     # スタック全体の連番と先端を再計算します
     _recalculate_stack_head_and_indices(state)
     # 解消結果辞書を返却します
@@ -3804,7 +3852,8 @@ def resolve_stacked_branch_human_checks(
         "issue_number": target_issue_num,
         "head_branch": str(target_entry.get("head_branch") or ""),
         "new_entry_status": str(target_entry.get("status") or ""),
-        "resolved_count": len(pending_checks),
+        "resolved_count": resolved_now_count,
+        "remaining_count": len(remaining_checks),
         "entry": target_entry,
     }
 
@@ -4091,6 +4140,227 @@ def drop_and_restack_branch(
         "deleted_branch": deleted_branch,
         "restack_result": restack_res,
         "stack_head_branch": head_after,
+    }
+
+
+# @spec FN-AUT-177 INT-AUT-177 applyPendingStackDirectives
+# 日報スキャンで抽出した非同期スタック指示をレポート単位・冪等性保証付きで安全実行する関数です
+def apply_pending_stack_directives(
+    repo_root: Path,
+    state: Dict[str, Any],
+    git_runner: Optional[Callable[[Path, List[str]], Any]] = None,
+    now_jst: Optional[datetime] = None,
+    verbose: bool = True,
+) -> Dict[str, Any]:
+    # 処理済み指紋集合を取得します
+    processed_set: Set[str] = {
+        str(x).strip() for x in state.get("processed_stack_directives", []) if str(x).strip()
+    }
+    # 待機中のスタック指示キューを取得します
+    pending_list = [dict(x) for x in state.get("pending_stack_directives", []) if isinstance(x, dict)]
+    # 適用済み指示キー一覧を初期化します
+    applied_directives: List[str] = []
+    # 重複スキップ件数を初期化します
+    skipped_duplicates = 0
+    # 発生した安全フォールバックエラー記録一覧を初期化します
+    errors: List[str] = []
+    # 未処理のまま残す項目（通常は完了記録するため空）を初期化します
+    remaining_pending: List[Dict[str, str]] = []
+    # 解消基準JST日時文字列を算出します
+    resolved_dt = (now_jst or datetime.now(JST)).isoformat(timespec="seconds")
+
+    # 待機中の各スタック指示を順番に処理します
+    for directive in pending_list:
+        # 指示指紋キーを取得します
+        d_key = str(directive.get("directive_key") or "").strip()
+        # 指示種別を取得します
+        kind = str(directive.get("kind") or "").strip().upper()
+        # 指示対象を取得します
+        target = str(directive.get("target") or "").strip()
+        # キーが空の不正エントリはスキップします
+        if not d_key:
+            # 次指示へ進みます
+            continue
+        # 既に実行済みの指紋であれば重複実行しないようスキップします
+        if d_key in processed_set:
+            # 重複スキップ数を加算します
+            skipped_duplicates += 1
+            # 次指示へ進みます
+            continue
+        # 指示種別に応じた安全なスタック操作を実行します
+        try:
+            # HUMAN-CHECK個別解消（[APPROVE: HC-xxx] / [RESOLVE: HC-xxx]）の分岐です
+            if kind == "RESOLVE_HC":
+                # 状態トップレベルの human_check_items でも一致IDを resolved へ更新します
+                for st_hc in state.get("human_check_items", []) if isinstance(state.get("human_check_items"), list) else []:
+                    # 辞書かつID一致時のみ更新します
+                    if isinstance(st_hc, dict) and str(st_hc.get("id") or "").strip() == target:
+                        # 解消状態を設定します
+                        st_hc["status"] = "resolved"
+                        # 解消時刻を記録します
+                        st_hc["resolved_at_jst"] = resolved_dt
+                # スタック台帳内で該当HCを保持する全エントリを個別解消します
+                for entry in list(state.get("local_stack", []) if isinstance(state.get("local_stack"), list) else []):
+                    # 辞書でない場合はスキップします
+                    if not isinstance(entry, dict):
+                        # 次エントリへ進みます
+                        continue
+                    # 該当エントリの未解消HC集合に一致IDが存在するか判定します
+                    entry_hc_ids = {
+                        str(x.get("id") or "").strip()
+                        for x in (entry.get("human_checks") or [])
+                        if isinstance(x, dict)
+                    }
+                    # 一致する場合のみ個別解消関数を呼び出します
+                    if target in entry_hc_ids:
+                        # 個別hc_idsのみ解消して残存0件時のみステータス遷移させます
+                        resolve_stacked_branch_human_checks(
+                            state=state,
+                            issue_number=int(entry.get("issue_number", 0)),
+                            resolution_note=f"Resolved via daily directive ({target})",
+                            now_jst=now_jst,
+                            hc_ids={target},
+                        )
+                # 適用済みリストへ記録します
+                applied_directives.append(d_key)
+                # ログ出力します
+                _emit_daemon_log(
+                    f"[STACK DIRECTIVE] HUMAN-CHECK '{target}' を個別解消しました ({d_key})",
+                    verbose=verbose,
+                    now_jst=now_jst,
+                )
+            # 指定スタック隔離退避＋再スタック（[DROP: #xx / branch]）の分岐です
+            elif kind == "DROP":
+                # ターゲット文字列がIssue番号形式（#123 または 123）か判定します
+                num_match = re.fullmatch(r"#?(\d+)", target)
+                # Issue番号またはブランチ名で安全側既定 delete_branch=False 隔離退避を実行します
+                drop_res = drop_and_restack_branch(
+                    repo_root=repo_root,
+                    state=state,
+                    issue_number=int(num_match.group(1)) if num_match else None,
+                    head_branch=None if num_match else target,
+                    delete_branch=False,
+                    reason=f"Dropped via daily report directive ({target})",
+                    state_json_path=None,
+                    git_runner=git_runner,
+                    verbose=verbose,
+                    now_jst=now_jst,
+                )
+                # リベース競合が発生した場合はエラー記録にも追加します
+                if drop_res.get("status") == "CONFLICT":
+                    # 競合詳細を記録します
+                    errors.append(f"[DROP:{target}] 再スタック中にコンフリクトが発生しました")
+                # 適用済みリストへ記録します
+                applied_directives.append(d_key)
+            # 上位連鎖リベース（[RESTACK] / [RESTACK: #xx]）の分岐です
+            elif kind == "RESTACK":
+                # スタック台帳配列を取得します
+                local_stack = state.get("local_stack", []) if isinstance(state.get("local_stack"), list) else []
+                # 開始インデックスと親ブランチを初期化します
+                start_idx = 0
+                # 既定の基準親ブランチを main とします
+                root_base = "main"
+                # 特定ターゲット指定時の開始位置を特定します
+                if target and target.upper() != "ALL":
+                    # Issue番号指定かどうかを判定します
+                    num_match = re.fullmatch(r"#?(\d+)", target)
+                    # 一致インデックスを検索します
+                    found_idx: Optional[int] = None
+                    # 各スタックエントリを照合します
+                    for idx, entry in enumerate(local_stack):
+                        # 辞書以外はスキップします
+                        if not isinstance(entry, dict):
+                            # 次へ進みます
+                            continue
+                        # Issue番号またはブランチ名一致を確認します
+                        if (num_match and int(entry.get("issue_number", 0)) == int(num_match.group(1))) or (
+                            not num_match and str(entry.get("head_branch") or "").strip() == target
+                        ):
+                            # 一致位置を記録します
+                            found_idx = idx
+                            # 探索終了します
+                            break
+                    # 指定ターゲットが見つからない場合は例外送出して安全記録へ移ります
+                    if found_idx is None:
+                        # 対象不在エラーを送出します
+                        raise ValueError(f"[ERR-VAL-006] RESTACK 対象 '{target}' が local_stack[] に存在しません。")
+                    # 開始インデックスを設定します
+                    start_idx = found_idx
+                    # 開始親ブランチを設定します
+                    root_base = "main" if start_idx == 0 else str(local_stack[start_idx - 1].get("head_branch") or "main")
+                # 上位連鎖リベースを実行します
+                rst_res = restack_upper_stack_branches(
+                    repo_root=repo_root,
+                    state=state,
+                    new_root_base_branch=root_base,
+                    start_index=start_idx,
+                    state_json_path=None,
+                    git_runner=git_runner,
+                    verbose=verbose,
+                    now_jst=now_jst,
+                )
+                # リベース競合が発生した場合はエラー記録にも追加します
+                if rst_res.get("status") == "CONFLICT":
+                    # 競合詳細を記録します
+                    errors.append(f"[RESTACK:{target}] コンフリクトが発生しました: {rst_res.get('conflict_branch')}")
+                # 適用済みリストへ記録します
+                applied_directives.append(d_key)
+        except ValueError as dir_exc:
+            # 対象不在や作業ツリー汚染等でもデーモン全体を停止させず警告ログ＋エラー配列へ記録します
+            err_msg = mask_sensitive_text(str(dir_exc))
+            # エラー一覧へ追加します
+            errors.append(f"{d_key}: {err_msg}")
+            # 警告ログを出力します
+            _emit_daemon_log(
+                f"[STACK DIRECTIVE WARN] {d_key} の適用を安全スキップしました: {err_msg}",
+                verbose=verbose,
+                now_jst=now_jst,
+            )
+        # 正常処理・安全フォールバックのいずれでも同一指紋の重複再実行を防ぐため処理済みへ確定します
+        processed_set.add(d_key)
+
+    # approved_ids または resolved_hc_ids に既登録かつスタック上で未解消のまま残っているHCも補完解消します
+    auto_hc_ids = {
+        str(x).strip()
+        for x in list(state.get("approved_ids", [])) + list(state.get("resolved_hc_ids", []))
+        if str(x).strip().upper().startswith("HC-")
+    }
+    # 補完対象IDがある場合のみ走査します
+    if auto_hc_ids:
+        # スタック各エントリの未解消HCを照合します
+        for entry in list(state.get("local_stack", []) if isinstance(state.get("local_stack"), list) else []):
+            # 辞書以外はスキップします
+            if not isinstance(entry, dict) or str(entry.get("status") or "") == "conflict":
+                # 次エントリへ進みます
+                continue
+            # 当該エントリ内の未解消HC ID集合を取得します
+            entry_hc_ids = {
+                str(x.get("id") or "").strip()
+                for x in (entry.get("human_checks") or [])
+                if isinstance(x, dict) and str(x.get("id") or "").strip()
+            }
+            # 既承認IDとの積集合を算出します
+            matched_ids = entry_hc_ids & auto_hc_ids
+            # 一致項目が存在する場合は個別解消を適用します
+            if matched_ids:
+                # 該当HCを解消済み履歴へ移動します
+                resolve_stacked_branch_human_checks(
+                    state=state,
+                    issue_number=int(entry.get("issue_number", 0)),
+                    resolution_note="Resolved via approved/resolved HC directive",
+                    now_jst=now_jst,
+                    hc_ids=matched_ids,
+                )
+
+    # 更新された待機キューおよび処理済み指紋台帳を状態へ反映します
+    state["pending_stack_directives"] = remaining_pending
+    # 処理済み指紋台帳をソート保存します
+    state["processed_stack_directives"] = sorted(processed_set)
+    # 適用結果サマリー辞書を返却します
+    return {
+        "applied_directives": applied_directives,
+        "skipped_duplicates": skipped_duplicates,
+        "errors": errors,
     }
 
 
@@ -5256,8 +5526,8 @@ def scan_and_apply_daily_feedbacks(repo_root: Path, state: Dict[str, Any]) -> Di
         for report_file in sorted(report_dir.glob("*.md")):
             # レポート全文をUTF-8で読み込みます
             report_text = report_file.read_text(encoding="utf-8")
-            # メンテナーフィードバック解析関数を適用して状態を更新します
-            updated_state = apply_maintainer_feedback(report_text, updated_state)
+            # メンテナーフィードバック解析関数をレポートファイル名単位のsource_id付きで適用して状態を更新します
+            updated_state = apply_maintainer_feedback(report_text, updated_state, source_id=report_file.name)
     # 再正規化した状態辞書を返却します
     return normalize_daemon_state(updated_state)
 
@@ -6616,6 +6886,18 @@ def execute_master_daemon_cycle(
 
     # 2. 日報・週報ディレクトリからのメンテナー非同期指示スキャンを実行します
     curr_state = scan_and_apply_daily_feedbacks(repo_root=repo_root, state=curr_state)
+    # 2.2 抽出された未処理の非同期スタック操作指示（[APPROVE: HC-xxx]/[RESOLVE]/[DROP]/[RESTACK]）を冪等適用します
+    stack_dir_res = apply_pending_stack_directives(
+        repo_root=repo_root,
+        state=curr_state,
+        git_runner=git_runner,
+        now_jst=now_jst,
+        verbose=verbose,
+    )
+    # 指示が適用され状態ファイルパスが指定されている場合は即座にチェックポイント保存します
+    if state_json_path is not None and stack_dir_res.get("applied_directives"):
+        # 更新されたスタック状態と処理済み指示台帳を原子的保存します
+        _atomic_write_json(state_json_path, curr_state)
     # 承認待ちPBIがメンテナーの日報指示（[APPROVE: PBI-xxx]）で承認された場合は保留状態を解除して再開可能にします
     approved_token_set = {str(x).strip() for x in curr_state.get("approved_ids", [])}
     # 保留中のPBI承認マップが存在する場合に照合します

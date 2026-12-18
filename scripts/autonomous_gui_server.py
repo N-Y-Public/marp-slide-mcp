@@ -101,8 +101,8 @@ REPORT_ID_RE = re.compile(r"^(?:DR-(\d{4})(\d{2})(\d{2})-(AM|MD|PM)|WR-(\d{4}-W\
 # 許可されるGitHubリポジトリ識別子（owner/repo）の正規表現です
 REPO_ID_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
-# 指示ディレクティブタグ（[APPROVE] / [REJECT] / [PRIORITY]）を検出する正規表現です
-DIRECTIVE_TAG_RE = re.compile(r"\[(?:APPROVE|REJECT|PRIORITY):\s*[^\]]+\]")
+# 指示ディレクティブタグ（[APPROVE] / [REJECT] / [PRIORITY] / [RESTACK] / [DROP] / [RESOLVE]）を検出する正規表現です
+DIRECTIVE_TAG_RE = re.compile(r"\[(?:(?:APPROVE|REJECT|PRIORITY|DROP|RESOLVE):\s*[^\]]+|RESTACK(?::\s*[^\]]*)?)\]")
 
 # 日報スロットコードとファイル名接尾辞・表示ラベルの対応辞書です
 DAILY_SLOT_MAP: Dict[str, Tuple[str, str]] = {
@@ -2332,12 +2332,12 @@ def append_report_reply_and_sync_state(
     # 既存状態を読み込みます
     curr_state = _load_state_file(resolved_state_path)
 
-    # 返答本文に [APPROVE: ...] / [REJECT: ...] / [PRIORITY: ...] タグが含まれるか抽出します
+    # 返答本文に指示ディレクティブタグが含まれるか抽出します
     directives = DIRECTIVE_TAG_RE.findall(clean_comment)
-    # 指示タグが含まれる場合のみ状態管理配列（approved_ids / rejected_ids / priority_order）を更新します
+    # 指示タグが含まれる場合のみ状態管理配列を更新します
     if directives:
-        # 既存のフィードバック解析ロジックを適用します
-        curr_state = apply_maintainer_feedback(clean_comment, curr_state)
+        # 既存のフィードバック解析ロジックをレポートファイル名単位のsource_id付きで適用します
+        curr_state = apply_maintainer_feedback(clean_comment, curr_state, source_id=report_path.name)
         # 再正規化します
         curr_state = normalize_daemon_state(curr_state)
 
@@ -2368,6 +2368,9 @@ def append_report_reply_and_sync_state(
             "approved_ids": curr_state["approved_ids"],
             "rejected_ids": curr_state["rejected_ids"],
             "priority_order": curr_state["priority_order"],
+            "restack_requests": curr_state.get("restack_requests", []),
+            "drop_stack_targets": curr_state.get("drop_stack_targets", []),
+            "resolved_hc_ids": curr_state.get("resolved_hc_ids", []),
         },
     }
     # サニタイズ済み結果を返却します

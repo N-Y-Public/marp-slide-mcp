@@ -2,9 +2,9 @@
 id: DOC-BD-003
 title: 外部I/F仕様書
 doc_type: basic_design
-version: 1.16.0
+version: 1.17.0
 status: Approved
-date: 2026-12-17
+date: 2026-12-18
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -48,6 +48,7 @@ tags:
 | 1.14.0 | 2026-12-15 | PBI-058 | EXT-CLI-003 / EXT-CLI-005 へ工程分割リレーモード指定（`--stage-execution-mode`: `split` 既定 / `legacy_single` 退避）・任意人間PBI承認ゲート設定・ハンドオフパス連携を追記し、`ERR-VAL-006` 発生条件へ不正 `stage_execution_mode` を追加（Approved） |
 | 1.15.0 | 2026-12-16 | PBI-060 | EXT-CLI-005 へローカル完結Stacked Branch設定（`branch_strategy` / `sync_origin_main`）・`local_stack[]` 出力・push/PR全面遮断を追記し、`ERR-VAL-006` / `ERR-ENV-005` 発生条件を更新（Approved） |
 | 1.16.0 | 2026-12-17 | PBI-061 | EXT-CLI-003 へオーナー専用最下層スタック公開・Restack・Drop/Rework・`needs_review` 解消コマンド（`publish-stack`, `restack-stack`, `drop-stack-branch`, `resolve-stack-review`）と `validate-doc` 全章検査を追記し、`ERR-VAL-005`/`006`・`ERR-ENV-005` 発生条件を更新（Approved） |
+| 1.17.0 | 2026-12-18 | PBI-062 | EXT-CLI-003・EXT-CLI-004・EXT-CLI-005・EXT-CLI-006 へ日報 `local_stack[]` / `git diff` 出力・非同期スタック操作ディレクティブ（`[RESTACK]` / `[DROP: #xx]` / `[RESOLVE: ...]`）・冪等実行台帳・GUI判定互換を追記（Approved） |
 
 # 2 外部インターフェース
 
@@ -254,7 +255,7 @@ tags:
 | 上位ID | `FNC-011` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | Issue優先度選定、Stage A→B独立エージェントゲート審査、5種ドキュメント（PBI・PR本文・Issue完了コメント・日報・週報）の平易解説章単体検証（`validate-doc`、実 `issue-comment` は全章未置換 `{{...}}` 含む）、メンテナーフィードバック反映、およびオーナー専用の最下層スタックローカルSquash公開・Restack・Drop/Rework・`needs_review` 解消を実行する |
+| 目的 | Issue優先度選定、Stage A→B独立エージェントゲート審査、5種ドキュメント（PBI・PR本文・Issue完了コメント・日報・週報）の平易解説章単体検証（`validate-doc`、実 `issue-comment` は全章未置換 `{{...}}` 含む）、メンテナーフィードバック反映（`[APPROVE]` / `[REJECT]` / `[PRIORITY]` / `[RESTACK]` / `[DROP]` / `[RESOLVE]`）、およびオーナー専用の最下層スタックローカルSquash公開・Restack・Drop/Rework・`needs_review` 解消を実行する |
 | 前提条件 | Dockerコンテナ内のPython 3実行環境および自律開発設定ファイルが存在すること |
 
 ### 2.11.1 入力項目
@@ -276,7 +277,7 @@ tags:
 | 上位ID | `FNC-011` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | 指定日時または時間枠に基づき、テンプレートから `## 0. 解説` 4項目および保留中 `HUMAN-CHECK` エスカレーション行（`human_check_items` 連携）を含むメンテナー向け日報（1日3回）およびプロジェクトとりまとめ向け週報（毎週水曜16:00）を生成する |
+| 目的 | 指定日時または時間枠に基づき、テンプレートから `## 0. 解説` 4項目、保留中 `HUMAN-CHECK` 統合一覧（`human_check_items` と `local_stack[].human_checks` の重複排除・承認済み除外）、およびローカルスタック順一覧（`### 3.3`：`local_stack[]`・`git diff --numstat` 差分規模・DoD結果・Stage B独立レビュー要約・4値公開可否）を含むメンテナー向け日報（1日3回）およびプロジェクトとりまとめ向け週報（毎週水曜16:00）をQ-09サニタイズ付きで生成する |
 | 前提条件 | 日報テンプレート（`tpl_96_daily_report.md`）および週報テンプレート（`tpl_97_weekly_report.md`）が存在すること |
 
 ### 2.12.1 入力項目
@@ -295,7 +296,7 @@ tags:
 | 上位ID | `FNC-013` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | 常駐Pythonオーケストレーターデーモンを起動し、定時レポート出力、日報フィードバックスキャン、工程別ステートレスAIワーカー実行、ローカル完結Stacked Branch連鎖管理（push/PR作成なし・失敗時非昇格隔離ロールバック）、静的・AI併用独立ゲート審査（`review_gate` + `review_ai`）、DoD検証後の Stage B 最終独立レビュー（`stage_b_review`、PASS 後にのみ PBI を `done/` へ移動しローカルコミット確定）、DoD検証、PRドラフト生成、および次Issueへの連続自律遷移を実行する |
+| 目的 | 常駐Pythonオーケストレーターデーモンを起動し、定時レポート出力、日報フィードバックスキャンおよび非同期スタック指示（`[RESTACK]` / `[DROP: #xx]` / `[RESOLVE: ...]` / `[APPROVE: HC-xxx]`）の冪等自動実行、工程別ステートレスAIワーカー実行、ローカル完結Stacked Branch連鎖管理（push/PR作成なし・失敗時非昇格隔離ロールバック）、静的・AI併用独立ゲート審査（`review_gate` + `review_ai`）、DoD検証後の Stage B 最終独立レビュー（`stage_b_review`、PASS 後にのみ PBI を `done/` へ移動しローカルコミット確定）、DoD検証、PRドラフト生成、および次Issueへの連続自律遷移を実行する |
 | 前提条件 | Dockerコンテナ内のPython 3実行環境および自律開発設定ファイルが存在すること |
 
 ### 2.13.1 入力項目
@@ -314,7 +315,7 @@ tags:
 | 上位ID | `FNC-014` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | 24H365D自律開発運用監視GUIサーバー（HTTP静的SPA配信およびJSON/SSE API）をローカルループバックまたはDocker公開ポート上で起動する |
+| 目的 | 24H365D自律開発運用監視GUIサーバー（HTTP静的SPA配信およびJSON/SSE API）をローカルループバックまたはDocker公開ポート上で起動し、拡張日報の `acknowledged`/`pending_decision` 判定および引数なし `[RESTACK]` を含む指示タグ同期を提供する |
 | 前提条件 | Dockerコンテナ内のPython 3実行環境および `scripts/autonomous_config.json` が存在すること |
 
 ### 2.14.1 入力項目

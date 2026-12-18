@@ -2,9 +2,9 @@
 id: DOC-REQ-001
 title: 要件定義書
 doc_type: requirements
-version: 1.37.0
+version: 1.38.0
 status: Approved
-date: 2026-12-17
+date: 2026-12-18
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -68,6 +68,7 @@ tags:
 | 1.35.0 | 2026-12-16 | PBI-056 | GUIサーバー初期設定（`load_gui_config` 等）における旧ハードコード既定モデル名 `"Gemini 3.8"` の廃止と現行プロバイダカタログ既定モデル動的解決・安全フォールバック要件（REQ-FNC-014-AC17）の追加（Approved） |
 | 1.36.0 | 2026-12-16 | PBI-060 | 24H365Dデーモンのローカル完結Stacked Branch連鎖管理・`local_stack[]` 台帳永続化・失敗時非昇格隔離ロールバック要件（REQ-FNC-013-AC23, REQ-FNC-013-AC24）の追加およびREQ-NFR-005拡充（Approved） |
 | 1.37.0 | 2026-12-17 | PBI-061 | Issue完了コメントテンプレート要素拡充・オーナー専用最下層スタックローカルSquashマージ＆main公開・上位自動Restack要件（REQ-FNC-013-AC25〜AC27）の追加およびREQ-NFR-005拡充（Approved） |
+| 1.38.0 | 2026-12-18 | PBI-062 | 日報テンプレートおよびレポート生成へのローカルスタック順一覧・`git diff` 差分サマリー・`HUMAN-CHECK` 統合計上・非同期スタック操作ディレクティブ冪等連携要件（REQ-FNC-011-AC08, REQ-FNC-013-AC28, REQ-FNC-014-AC18）の追加およびREQ-NFR-005拡充（Approved） |
 
 # 2 業務要件
 
@@ -299,6 +300,7 @@ tags:
 | `REQ-FNC-011-AC05` | `scripts/autonomous_dev_loop.py` の `review-gate`（`evaluate_stage_a_to_b_gate`）と `validate-doc --doc-type {pbi\|pr\|issue-comment\|daily-report\|weekly-report} --file <path>`、および `scripts/generate_reports.py` | 5種文書の単体検証、Stage A ゲート審査、および日報・週報のテンプレート生成を実行 | 「解説」章・4項目・非空・平易度（`[EXP-TOO-TECHNICAL]`）が機械検査されて違反時は固有エラーコード付きで拒否・非ゼロ終了し、日報・週報生成出力に `## 0. 解説` 4項目が未置換プレースホルダ0件かつ `apply_maintainer_feedback` 誤抽出0件で生成されること |
 | `REQ-FNC-011-AC06` | `scripts/autonomous_dev_loop.py` の `parse_independent_review_output` および `scripts/generate_reports.py` の `generate_daily_and_weekly_reports`（`daemon_state.json` 連携） | 独立AIレビュー出力の構文・根拠検査および `HUMAN-CHECK` 保留状態での日報生成を実行 | 6観点未充足・一言通過のみ（根拠欠落）・4点セット欠落・JSON解析不能時は `ERR-VAL-008` として `REJECT` 判定され、`HUMAN-CHECK` 保留項目（`HC-{issue}-{seq}`）が存在する場合は日報セクション2の6列表へ状態 `"要判断（承認待ち）"` で自動計上され、状態ファイル不在時は空状態フォールバックすること |
 | `REQ-FNC-011-AC07` | `scripts/autonomous_dev_loop.py` の `parse_independent_review_output`（`review_phase` 引数）および `scripts/generate_reports.py` の `generate_daily_and_weekly_reports` | Stage B 最終レビュー出力（`review_phase="stage_b_final"`）の解析と `STAGE_B_REVIEW_ESCALATED` 保留状態での日報生成を実行 | 既定（`stage_a_to_b`）は従来どおり観点1..6、`stage_b_final` は観点1..7を必須とし不足・一言通過・4点セット欠落・JSON解析不能は `ERR-VAL-008` の `REJECT` となり、`HUMAN-CHECK` 保留項目が日報セクション2へ状態 `"要判断（承認待ち）"` で自動計上されること |
+| `REQ-FNC-011-AC08` | `docs/templates/tpl_96_daily_report.md`（`## 3.` 配下 `### 3.3 ローカル公開待機スタック一覧` および `## 5.` 位置維持）・`scripts/generate_reports.py`・`daemon_state.json`（`local_stack[]`, `human_check_items[]`, `approved_ids[]`）が構成された状態 | `generate_daily_and_weekly_reports` により日報を生成 | `local_stack[]` の層順（`Layer 1`, `Layer 2`...）・Issue番号・PBI ID・`base ← head`・`git diff --numstat` 差分規模（非Git/参照不能時は `取得不可`）・DoD結果（既定 `PASS`）・Stage B独立レビュー結果（欠損時は `未実施` / `-`）・4値公開可否ラベル（`READY TO SQUASH`, `WAITING (Layer 1 反映待ち)`, `NEEDS REVIEW (要確認解消待ち)`, `CONFLICT (競合解消待ち)`、空時中立行 `公開待機なし`）が出力され、セクション2へ `human_check_items[]` と `local_stack[].human_checks[]` の重複排除・承認済み除外後 `HUMAN-CHECK` 4点セットが出力され、全動的文字列にQ-09サニタイズと表保護（`|`→`/`）が適用されること |
 
 ## 3.12 REQ-FNC-012 中見出し（セクションディバイダー）スライド生成・章別目次機能
 | 項目 | 内容 |
@@ -360,6 +362,7 @@ tags:
 | `REQ-FNC-013-AC25` | `docs/templates/tpl_95_issue_completion_comment.md`・`generate_issue_completion_comment_file`・`validate_document_file`（`issue-comment`）が定義された環境 | 既存5引数または公開情報（公開ブランチ・公開コミットSHA・実施内容/変更概要・検証件数・Stage B最終独立レビュー判定/4区分件数・`SHOULD`切り出し有無・Q-09保証）付きで完了コメントを生成し `validate-doc --doc-type issue-comment` を実行 | 既存の先頭 `## 1. 解説`（管理職向け平易4項目）を保持したまま全6章（`## 2. 関連成果物・公開情報`〜`## 6. セキュリティ・プライバシー確認事項`）が出力され、既存5引数呼出でも安全な既定値により未置換 `{{...}}` プレースホルダが0件となり、`validate-doc`（`is_template=False` 時は全章の未置換 `{{...}}` 検査を含み既存 `daily-report` の `【未記入】` 互換は維持）を終了コード `0` で通過すること |
 | `REQ-FNC-013-AC26` | `local_stack[]` にエントリが積まれ、`verify_github_identity_gate`・トークン確認・`noreply` メール確認・公開前差分/コメントスキャンが構成されたリポジトリオーナー環境 | 最下層スタック公開（`publish-stack`）および `needs_review` 解消（`resolve-stack-review`）を実行 | `stack_index == 0` かつ `base_branch == "main"` かつ `status == "ready_to_publish"` 以外の公開要求（上位層・`waiting_parent`・`needs_review`・`conflict`・空スタック・作業ツリー汚染・認証/トークン/Q-09違反）を迂回フラグなしで拒否すること（`needs_review` は `resolve-stack-review` で未解消 `human_checks` を `resolved_human_checks` 履歴へ分離し `status` を `"ready_to_publish"` へ遷移させた後のみ公開許可）。公開成功時は `[Squash]{性質記号}: ...`＋`Closes #{issue}` の単一コミットで `git push origin main` し、完了コメント投稿と Issue クローズ保証の後に公開済みローカル `b1` 削除と台帳先頭除去を行うこと（`merge --squash` 競合時は `reset --hard`＋`conflict` 記録、`push` 失敗時は公開前SHAへロールバック、`push` 後API失敗時は二重公開を防止） |
 | `REQ-FNC-013-AC27` | 公開後または途中削除・差し戻し対象を含む `local_stack[]`（`b2`, `b3` 等）が存在する環境、および `.githooks/commit-msg`・統制文書群 | 上位自動連鎖リベース（`restack-stack` / 公開後自動実行）、途中ブランチ破棄再スタック（`drop-stack-branch`）、および `.githooks/commit-msg` 検証を実行 | 競合なし時は `git rebase --onto` により残存ブランチが新親基準へ連鎖追従して `stack_index`/`base_branch`/`base_sha`/`head_sha`/`status`/`stack_head_branch` が更新され、コンフリクト時は即座に `git rebase --abort` で原状復帰して `status: "conflict"` を記録し後続を停止すること。`drop-stack-branch` 時は対象ブランチを既定で `escalated_stack_branches` へ隔離退避（`--delete-branch` 時のみ削除）して後続を親へ再接続し、`.githooks/commit-msg` は7区分と `[Squash]` を許可（不正書式・不正 `N/A` は拒否）し、`AGENTS.md == GEMINI.md` および `ipa-process-gate.md <= 24,000` バイトが維持されること |
+| `REQ-FNC-013-AC28` | 日報コメント欄またはフィードバックテキストへ `[RESTACK]` / `[RESTACK: #xx]`・`[DROP: #xx]`・`[RESOLVE: <ID>]`・`[APPROVE: HC-xxx]` が記入された状態（HTMLコメント・引用行・インラインコード・プレースホルダ `HC-xx-01` 等混在を含む） | `apply_maintainer_feedback` および `execute_master_daemon_cycle` を連続実行 | テンプレート例示・プレースホルダは誤検出0件で実指示のみが抽出・正規化され、サイクル開始時の日報スキャン直後にレポート単位＋指示指紋粒度の `processed_stack_directives` により1回限り冪等実行（`[DROP: #xx]` は安全既定 `delete_branch=False` で `escalated_stack_branches` 隔離＋後続再スタック、`[APPROVE: HC-xxx]` / `[RESOLVE: ...]` は `hc_id` 個別指定で解消し残存0件時のみ `needs_review` 解除、不在対象・競合時は安全フォールバック停止）されること |
 
 ## 3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能
 | 項目 | 内容 |
@@ -390,6 +393,7 @@ tags:
 | `REQ-FNC-014-AC15` | `GET /api/v1/config`、`PUT /api/v1/config/repositories`、および運用設定画面 `SCR-011-C02` が構成された監視GUI環境 | 動的カタログ（`agent_providers_catalog`：`hermes`, `pi`, `llama-server` 等含む）の参照、工程別 `stage_agents` の編集、推奨ハイブリッドプリセット（`HC-55-02` 案A：`A-Plan=medium`, `B2-Arch=high`）適用、および正常/不正設定の保存リクエストを実行 | 正常時は `stage_agents` 検証後に保存・再読込保持され、リポジトリ既定値互換を損なわず、`SCR-011-C02` がカタログ全プロバイダと工程別設定UIを描画し、不正工程キー・型/境界値違反・不正 `endpoint_url` 送信時は HTTP `400`（`ERR-VAL-006`）で保存を拒否すること |
 | `REQ-FNC-014-AC16` | 工程分割リレーの各段階（`B1-Req`〜`B6-RTM`, `PBI_APPROVAL_PENDING`）のテレメトリ（工程別実使用プロバイダ/モデル/思考レベルおよびDocker隔離検証証跡）を保持する `daemon_state.json` と `sandbox_monitor` が稼働する環境 | `_map_stage_to_kanban`、`build_dashboard_snapshot`、および `inspect_worker_environment` を実行 | 分割各工程（`B1-Req`〜`B6-RTM`）および `PBI_APPROVAL_PENDING` が適切なカンバン列・進捗率へ写像されて実使用エージェント/モデル情報が維持され、二層Docker隔離ポリシー下での正規ホストCLI＋Docker委譲検証セッションが `ERR-ENV-005` 誤隔離を起こさず Worktree・危険コマンド・アカウント検証の境界監視は継続すること |
 | `REQ-FNC-014-AC17` | 監視GUIサーバー（`autonomous_gui_server.py`）が `repositories` 未定義・空配列、`model_name` 省略または `null`（`None`）指定、あるいはプロバイダカタログに存在しない未知プロバイダを含む設定を読み込む環境 | `load_gui_config`、およびカンバンカード生成（`build_dashboard_snapshot`）を実行 | ハードコードされた旧モデル名 `"Gemini 3.8"` ではなく、現行デフォルトプロバイダ（`get_default_agent_providers` / `scripts/autonomous_config.json`）のカタログに存在する有効な既定モデル名（`default_model` 相当）で補完され、未知プロバイダや `null` 指定時も例外を送出せず安全にフォールバック（`""`）し、既存単体テストが全件合格すること |
+| `REQ-FNC-014-AC18` | 監視GUIサーバー（`autonomous_gui_server.py`）が `tpl_96_daily_report.md` 拡張後の空スタック・未決 `HUMAN-CHECK` 0件日報および `[RESTACK]` / `[DROP: #xx]` / `[RESOLVE: ...]` を含むコメント返答を処理する状態 | `_parse_report_file` および `append_report_reply_and_sync_state` を実行 | 空スタック・保留0件の拡張日報は引き続き `reply_status == "acknowledged"` かつ `escalation_count == 0` と判定され、`DIRECTIVE_TAG_RE` が引数なし `[RESTACK]` を含む新規ディレクティブを捕捉して `daemon_state.json` へ即時同期すること |
 
 ## 3.15 REQ-FNC-015 監視GUIデスクトップアプリ風ワンクリック起動およびGUIからのデーモン起動・終了制御機能
 | 項目 | 内容 |
@@ -480,7 +484,7 @@ tags:
 | 状態 | Approved |
 | 後継ID | なし |
 | 大分類 | セキュリティ |
-| 要求レベル | 個人実名、ホスト固有絶対パス、秘密鍵の混入0件、Gitフック遮断、MCPサーバー入力（`fileId`・`filenamePrefix`・`markdownPath`）の識別子検証・許可ディレクトリ境界包含・シンボリックリンク脱出防御とエラー応答へのホスト絶対パス非露出、24H365D自律開発デーモン稼働中のリモート `origin` への `git push`・GitHub PR 自動作成の全面遮断による試行錯誤履歴非公開化、およびメンテナー起動のローカル Squash ＆ `main` 直接公開におけるリポジトリオーナー限定アカウント検証（`verify_github_identity_gate`、外部コラボレーターはPR経由のみ許可）・`noreply` メール確認・差分/完了コメント公開前安全スキャン |
+| 要求レベル | 個人実名、ホスト固有絶対パス、秘密鍵の混入0件、Gitフック遮断、MCPサーバー入力（`fileId`・`filenamePrefix`・`markdownPath`）の識別子検証・許可ディレクトリ境界包含・シンボリックリンク脱出防御とエラー応答へのホスト絶対パス非露出、24H365D自律開発デーモン稼働中のリモート `origin` への `git push`・GitHub PR 自動作成の全面遮断による試行錯誤履歴非公開化、メンテナー起動のローカル Squash ＆ `main` 直接公開におけるリポジトリオーナー限定アカウント検証（`verify_github_identity_gate`、外部コラボレーターはPR経由のみ許可）・`noreply` メール確認・差分/完了コメント公開前安全スキャン、および日報へのローカルスタック一覧・`git diff` 差分サマリー・`HUMAN-CHECK` 出力時のホスト固有絶対パス・認証トークン・ハングル文字サニタイズ |
 | 検証基準 | 静的スキャンおよびGitフック検証 |
 
 ## 4.6 REQ-NFR-006 システム環境・互換性

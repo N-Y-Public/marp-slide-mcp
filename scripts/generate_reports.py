@@ -20,18 +20,258 @@ from datetime import datetime, timedelta
 import json
 # 正規表現モジュールをインポートします
 import re
+# ローカルGit差分コマンド安全実行用のサブプロセスモジュールをインポートします
+import subprocess
 # システム終了コード制御モジュールをインポートします
 import sys
 # ファイルパス操作モジュールをインポートします
 from pathlib import Path
 # 型ヒント用のコレクション型をインポートします
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 # 同一スクリプトディレクトリをモジュール検索パスへ追加します
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-# 共通設定パス安全解決関数をインポートします
-from sandbox_monitor import resolve_configured_repo_path  # noqa: E402
+# 共通設定パス安全解決関数および機密・絶対パスサニタイズ関数をインポートします
+from sandbox_monitor import mask_sensitive_text, resolve_configured_repo_path  # noqa: E402
+
+# 秘密鍵ヘッダの混入を検出する正規表現です
+_REPORT_PRIVATE_KEY_RE = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
+# ハングル文字の混入を検出する正規表現です
+_REPORT_HANGUL_RE = re.compile(r"[\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f]")
+# スタック状態値から日報表示用公開可否ラベルへの対応辞書です
+_STACK_PUBLISH_LABEL_MAP: Dict[str, str] = {
+    # 先頭かつ公開準備完了時のラベルです
+    "ready_to_publish": "READY TO SQUASH",
+    # 上位層で親反映待ち時のラベルです
+    "waiting_parent": "WAITING (Layer 1 反映待ち)",
+    # 未解消HUMAN-CHECK残存時のラベルです
+    "needs_review": "NEEDS REVIEW (要確認解消待ち)",
+    # リベース競合発生時のラベルです
+    "conflict": "CONFLICT (競合解消待ち)",
+}
+
+
+# @spec FN-AUT-176 INT-AUT-176 _sanitizeReportCell
+# 日報セルおよびテキスト文字列へQ-09サニタイズとMarkdown表保護を適用する内部補助関数です
+def _sanitize_report_cell(value: Any, for_table: bool = True) -> str:
+    # 入力値を文字列化してホスト絶対パスと認証トークンをマスクします
+    cleaned = mask_sensitive_text(str(value if value is not None else ""))
+    # 秘密鍵ヘッダ文字列が含まれる場合は安全プレースホルダへ置換します
+    cleaned = _REPORT_PRIVATE_KEY_RE.sub("<redacted-key>", cleaned)
+    # ハングル文字が含まれる場合は除去します
+    cleaned = _REPORT_HANGUL_RE.sub("", cleaned)
+    # Markdownテーブルセル用のエスケープが指定された場合
+    if for_table:
+        # パイプ記号と改行文字を置換して表構造崩れを防止します
+        cleaned = cleaned.replace("|", "/").replace("\r", " ").replace("\n", " ")
+    # 前後空白を除去した文字列を返却します
+    return cleaned.strip()
+
+
+# @spec FN-AUT-176 INT-AUT-176 _loadReportState
+# 状態辞書を直接引数または設定ファイル（daemon.state_file_path）から安全に読み込む内部補助関数です
+def _load_report_state(
+    resolved_root: Path,
+    config: Dict[str, Any],
+    state_dict: Optional[Dict[str, Any]],
+) -> Dict[str, Any]:
+    # 引数 state_dict が辞書で指定された場合は複製して返却します
+    if isinstance(state_dict, dict):
+        # 引数指定の状態辞書コピーを返却します
+        return dict(state_dict)
+    # 状態ファイルの相対設定値を取得します
+    state_rel = config.get("daemon", {}).get("state_file_path", "docs/reports/daemon_state.json")
+    # 状態ファイルパスをリポジトリ境界検証付きで解決します
+    try:
+        # リポジトリ境界内の状態ファイルパスを算出します
+        state_file_path = resolve_configured_repo_path(
+            repo_root=resolved_root,
+            configured_path=state_rel,
+            default_rel_path="docs/reports/daemon_state.json",
+        )
+        # 状態ファイルが存在する場合のみUTF-8で読み込みます
+        if state_file_path.is_file():
+            # JSONをパースして状態辞書を取得します
+            loaded_st = json.loads(state_file_path.read_text(encoding="utf-8"))
+            # 辞書型の場合のみ採用します
+            if isinstance(loaded_st, dict):
+                # 読込済み状態辞書を返却します
+                return loaded_st
+    except ValueError:
+        # 設定パス不正時は上位へ伝搬させます
+        raise
+    except Exception:
+        # 破損JSON等の読込失敗時は空状態フォールバックで継続します
+        return {}
+    # 状態ファイル不在時は空辞書を返却します
+    return {}
+
+
+# @spec FN-AUT-176 INT-AUT-176 _measureGitDiffStat
+# ローカルGitリポジトリから2参照間の変更ファイル数および追加・削除行数を計測する内部補助関数です
+def _measure_git_diff_stat(
+    repo_root: Path,
+    base_ref: str,
+    head_ref: str,
+    diff_runner: Optional[Callable[[Path, str, str], Any]] = None,
+) -> str:
+    # 比較元または比較先参照が空の場合は取得不可を返却します
+    if not base_ref or not head_ref:
+        # 取得不可表示を返却します
+        return "取得不可"
+    # 注入ランナー未指定かつ .git 不在環境の場合は取得不可を返却します
+    if diff_runner is None and not (repo_root / ".git").exists():
+        # 非Git環境フォールバック表示を返却します
+        return "取得不可"
+    # 差分計測コマンドまたはテスト注入ランナーを実行します
+    try:
+        # テスト注入用ランナーが指定されている場合
+        if diff_runner is not None:
+            # 注入ランナーの結果を取得します
+            raw_res = diff_runner(repo_root, base_ref, head_ref)
+            # 文字列で直接返された場合はサニタイズして返却します
+            if isinstance(raw_res, str):
+                # 整形済み差分文字列を返却します
+                return _sanitize_report_cell(raw_res) or "取得不可"
+            # 辞書形式（returncode/stdout）を受け取った場合は終了コードと標準出力を取り出します
+            rc = int(raw_res.get("returncode", 1)) if isinstance(raw_res, dict) else 1
+            # 標準出力文字列を取得します
+            stdout_txt = str(raw_res.get("stdout", "")) if isinstance(raw_res, dict) else ""
+        else:
+            # shell=False で git diff --numstat を安全に実行します
+            proc = subprocess.run(
+                ["git", "diff", "--numstat", f"{base_ref}..{head_ref}"],
+                cwd=str(repo_root),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+                shell=False,
+            )
+            # 終了コードを取得します
+            rc = int(proc.returncode)
+            # 標準出力文字列を取得します
+            stdout_txt = proc.stdout
+    except Exception:
+        # 実行失敗時はクラッシュさせず取得不可を返却します
+        return "取得不可"
+    # Gitコマンドが異常終了した場合は取得不可を返却します
+    if rc != 0:
+        # 参照不能時フォールバック表示を返却します
+        return "取得不可"
+    # 変更ファイル数カウンタを初期化します
+    file_count = 0
+    # 追加行数合計を初期化します
+    added_total = 0
+    # 削除行数合計を初期化します
+    deleted_total = 0
+    # numstat出力を行単位で走査します
+    for line in stdout_txt.splitlines():
+        # 空行はスキップします
+        if not line.strip():
+            # 次の行へ進みます
+            continue
+        # タブ区切りで追加行数・削除行数・ファイルパスへ分割します
+        parts = line.split("\t", 2)
+        # 3列未満の不正行はスキップします
+        if len(parts) < 2:
+            # 次の行へ進みます
+            continue
+        # ファイル数を加算します
+        file_count += 1
+        # 数値行（バイナリ '-' 以外）の追加行数を加算します
+        if parts[0].strip().isdigit():
+            # 追加行数を合算します
+            added_total += int(parts[0].strip())
+        # 数値行（バイナリ '-' 以外）の削除行数を加算します
+        if parts[1].strip().isdigit():
+            # 削除行数を合算します
+            deleted_total += int(parts[1].strip())
+    # 集計結果の文字列を返却します
+    return f"{file_count} files (+{added_total} / -{deleted_total})"
+
+
+# @spec FN-AUT-176 INT-AUT-176 buildLocalStackDailyRows
+# daemon_state.json の local_stack[] と git diff 集計から日報 ### 3.3 用8列表行を生成する関数です
+def build_local_stack_daily_rows(
+    repo_root: Path,
+    resolved_state: Optional[Dict[str, Any]] = None,
+    diff_runner: Optional[Callable[[Path, str, str], Any]] = None,
+) -> str:
+    # 状態辞書から local_stack[] 配列を安全に取得します
+    raw_stack = resolved_state.get("local_stack", []) if isinstance(resolved_state, dict) else []
+    # 辞書型エントリのみを抽出します
+    stack_entries = [entry for entry in raw_stack if isinstance(entry, dict)] if isinstance(raw_stack, list) else []
+    # 待機中スタックが空の場合はGUI検知語を含まない中立行を返却します
+    if not stack_entries:
+        # 空スタック時の中立行を返却します
+        return "| なし | - | - | 待機中スタックなし | - | - | - | 公開待機なし |"
+    # 各層のMarkdownテーブル行リストを初期化します
+    row_lines: List[str] = []
+    # スタックエントリを最下層（Layer 1）から順番に走査します
+    for idx, entry in enumerate(stack_entries):
+        # 層順ラベル（1始まり）を構築します
+        layer_label = f"Layer {idx + 1}"
+        # 対象Issue番号を取得します
+        raw_issue = entry.get("issue_number")
+        # Issue番号を #付き文字列へ整形します
+        issue_disp = f"#{int(raw_issue)}" if isinstance(raw_issue, int) or (isinstance(raw_issue, str) and raw_issue.strip().isdigit()) else "-"
+        # 対象PBI IDをサニタイズして取得します
+        pbi_disp = _sanitize_report_cell(entry.get("pbi_id") or "-") or "-"
+        # 分岐元ブランチ名をサニタイズして取得します
+        base_branch_disp = _sanitize_report_cell(entry.get("base_branch") or "main") or "main"
+        # 作業先端ブランチ名をサニタイズして取得します
+        head_branch_disp = _sanitize_report_cell(entry.get("head_branch") or "-") or "-"
+        # ブランチ関係文字列（base ← head）を組み立てます
+        branch_rel_disp = f"`{base_branch_disp}` ← `{head_branch_disp}`"
+        # 事前計算済み差分文字列が指定されている場合は優先使用します
+        precomputed_diff = entry.get("diff_stat")
+        # 事前値が非空文字列の場合
+        if isinstance(precomputed_diff, str) and precomputed_diff.strip():
+            # サニタイズした事前差分文字列を採用します
+            diff_disp = _sanitize_report_cell(precomputed_diff) or "取得不可"
+        else:
+            # 比較元参照（base_sha 優先、未設定時は base_branch）を決定します
+            base_ref = str(entry.get("base_sha") or entry.get("base_branch") or "").strip()
+            # 比較先参照（head_sha 優先、未設定時は head_branch）を決定します
+            head_ref = str(entry.get("head_sha") or entry.get("head_branch") or "").strip()
+            # ローカル git diff --numstat から変更規模を計測します
+            diff_disp = _sanitize_report_cell(
+                _measure_git_diff_stat(repo_root, base_ref, head_ref, diff_runner=diff_runner)
+            ) or "取得不可"
+        # DoD検証結果要約を取得します（未指定時は昇格済み既定値 PASS）
+        dod_disp = _sanitize_report_cell(entry.get("dod_summary") or "PASS") or "PASS"
+        # Stage B独立レビュー要約辞書を取得します
+        sb_raw = entry.get("stage_b_review_summary")
+        # 有効な要約辞書が存在する場合は判定と4区分件数を整形します
+        if isinstance(sb_raw, dict) and sb_raw:
+            # 判定文字列をサニタイズします
+            sb_dec = _sanitize_report_cell(sb_raw.get("decision") or "PASS") or "PASS"
+            # MUST件数を取得します
+            m_cnt = int(sb_raw.get("must_count", 0) or 0)
+            # HUMAN-CHECK件数を取得します
+            hc_cnt = int(sb_raw.get("human_check_count", 0) or 0)
+            # SHOULD件数を取得します
+            s_cnt = int(sb_raw.get("should_count", 0) or 0)
+            # NITS件数を取得します
+            n_cnt = int(sb_raw.get("nits_count", 0) or 0)
+            # 要約文字列を組み立てます
+            sb_disp = f"`{sb_dec}` (M:{m_cnt} / HC:{hc_cnt} / S:{s_cnt} / N:{n_cnt})"
+        else:
+            # 要約欠損・空辞書時の安全フォールバック表示を設定します
+            sb_disp = "未実施 / -"
+        # スタック状態値から公開可否ラベルを解決します
+        raw_status = str(entry.get("status") or "").strip()
+        # 既知4値ステータスなら定義済みラベル、未知値ならサニタイズ済み文字を使用します
+        pub_label = _STACK_PUBLISH_LABEL_MAP.get(raw_status) or _sanitize_report_cell(raw_status or "-") or "-"
+        # 8列テーブル行を追加します
+        row_lines.append(
+            f"| {layer_label} | {issue_disp} | `{pbi_disp}` | {branch_rel_disp} | {diff_disp} | {dod_disp} | {sb_disp} | `{pub_label}` |"
+        )
+    # 全行を改行連結して返却します
+    return "\n".join(row_lines)
 
 
 # @spec FN-AUT-016 INT-AUT-012 collectBacklogSummary
@@ -236,89 +476,138 @@ def generate_daily_and_weekly_reports(
             if in_prog_pbis
             else "| なし | 進行中タスクなし | - | - | 待機中 |"
         )
-        # エスカレーション行を構築します（custom_context明示指定がない場合は状態辞書の保留中human_check_itemsを参照します）
+        # 状態辞書を直接引数または設定ファイル（daemon.state_file_path）から安全に読み込みます
+        resolved_state = _load_report_state(resolved_root=resolved_root, config=config, state_dict=state_dict)
+        # エスカレーション行を構築します（custom_context明示指定がない場合はhuman_check_itemsとlocal_stack[].human_checksを統合します）
         if "escalation_rows" in ctx:
             # カスタムコンテキスト指定の行文字列をそのまま使用します
             escalation_rows = str(ctx["escalation_rows"])
         else:
-            # 状態辞書を初期化します（引数指定優先、未指定時はdaemon.state_file_pathから安全読込）
-            resolved_state: Dict[str, Any] = dict(state_dict) if isinstance(state_dict, dict) else {}
-            # 引数 state_dict が未指定の場合は状態JSONファイルの安全解決・読込を試行します
-            if state_dict is None:
-                # 状態ファイルの相対設定値を取得します
-                state_rel = config.get("daemon", {}).get("state_file_path", "docs/reports/daemon_state.json")
-                # 状態ファイルパスをリポジトリ境界検証付きで解決します
-                try:
-                    # リポジトリ境界内の状態ファイルパスを算出します
-                    state_file_path = resolve_configured_repo_path(
-                        repo_root=resolved_root,
-                        configured_path=state_rel,
-                        default_rel_path="docs/reports/daemon_state.json",
-                    )
-                    # 状態ファイルが存在する場合のみUTF-8で読み込みます
-                    if state_file_path.is_file():
-                        # JSONをパースして状態辞書を取得します
-                        loaded_st = json.loads(state_file_path.read_text(encoding="utf-8"))
-                        # 辞書型の場合のみ採用します
-                        if isinstance(loaded_st, dict):
-                            # 読込済み状態辞書を設定します
-                            resolved_state = loaded_st
-                except ValueError:
-                    # 設定パス不正時は上位へ伝搬させます
-                    raise
-                except Exception:
-                    # 破損JSON等の読込失敗時は空状態フォールバックで継続します
-                    resolved_state = {}
             # 保留中HUMAN-CHECK項目からセクション2用Markdown行リストを構築します
             esc_lines: List[str] = []
-            # 状態辞書に記録されているHUMAN-CHECK項目を走査します
+            # 承認済みIDおよび解消済みHC ID集合を構築して重複・承認済み計上を防ぎます
+            approved_hc_ids = {
+                str(x).strip()
+                for x in (resolved_state.get("approved_ids") or [])
+                if str(x).strip()
+            } | {
+                str(x).strip()
+                for x in (resolved_state.get("resolved_hc_ids") or [])
+                if str(x).strip()
+            }
+            # 統合対象候補のHUMAN-CHECK項目リストを収集します
+            candidate_hc_items: List[Dict[str, Any]] = []
+            # トップレベル human_check_items の要素を収集します
             raw_hc_items = resolved_state.get("human_check_items", [])
+            # リスト型の場合のみ要素を追加します
+            if isinstance(raw_hc_items, list):
+                # 辞書要素のみ候補リストへ追加します
+                candidate_hc_items.extend(dict(hc) for hc in raw_hc_items if isinstance(hc, dict))
+            # local_stack[] 各エントリに紐づく未解消 human_checks も補完収集します
+            raw_stack_items = resolved_state.get("local_stack", [])
+            # リスト型の場合のみ各スタックエントリを走査します
+            if isinstance(raw_stack_items, list):
+                # 各スタックエントリ内の human_checks を走査します
+                for st_entry in raw_stack_items:
+                    # 辞書以外はスキップします
+                    if not isinstance(st_entry, dict):
+                        # 次エントリへ進みます
+                        continue
+                    # エントリ単位の未解消 human_checks を取得します
+                    st_hcs = st_entry.get("human_checks", [])
+                    # リスト型でない場合はスキップします
+                    if not isinstance(st_hcs, list):
+                        # 次エントリへ進みます
+                        continue
+                    # 各HUMAN-CHECKへ欠損メタ情報（issue_number/pbi_id）を補完して追加します
+                    for st_hc in st_hcs:
+                        # 辞書以外はスキップします
+                        if not isinstance(st_hc, dict):
+                            # 次項目へ進みます
+                            continue
+                        # 複製辞書を作成します
+                        merged_hc = dict(st_hc)
+                        # Issue番号が未設定なら親スタックから補完します
+                        if merged_hc.get("issue_number") is None and st_entry.get("issue_number") is not None:
+                            # 親スタックのIssue番号を設定します
+                            merged_hc["issue_number"] = st_entry.get("issue_number")
+                        # PBI IDが未設定なら親スタックから補完します
+                        if not merged_hc.get("pbi_id") and st_entry.get("pbi_id"):
+                            # 親スタックのPBI IDを設定します
+                            merged_hc["pbi_id"] = st_entry.get("pbi_id")
+                        # 統合候補へ追加します
+                        candidate_hc_items.append(merged_hc)
+            # 重複排除用の既出キー集合を初期化します
+            seen_hc_keys: set = set()
             # 記録済みのIssue番号集合を追跡します
             hc_issue_nums: set = set()
-            # リスト型の場合のみ各項目を整形します
-            if isinstance(raw_hc_items, list):
-                # 各HUMAN-CHECK項目を6列表へ変換します
-                for hc in raw_hc_items:
-                    # 辞書以外はスキップします
-                    if not isinstance(hc, dict):
-                        # 次項目へ進みます
-                        continue
-                    # 保留状態（pendingまたは未指定）のみ日報へ計上します
-                    if str(hc.get("status", "pending")).strip().lower() != "pending":
-                        # 処理済み項目はスキップします
-                        continue
-                    # 管理ID文字列を取得します
-                    hc_id = str(hc.get("id", "HC-000-01")).replace("|", "/")
-                    # 対象Issue番号を取得します
-                    hc_issue = hc.get("issue_number")
-                    # 対象PBI IDを取得します
-                    hc_pbi = str(hc.get("pbi_id", "PBI-xxx")).replace("|", "/")
-                    # Issue番号が有効なら記録済み集合へ追加します
-                    if hc_issue is not None:
-                        # 整数化して集合へ追加します
+            # 収集した候補項目を順番に整形します
+            for hc in candidate_hc_items:
+                # 保留状態（pendingまたは未指定）のみ日報へ計上します
+                if str(hc.get("status", "pending")).strip().lower() != "pending":
+                    # 処理済み項目はスキップします
+                    continue
+                # 生の管理ID文字列を取得します
+                raw_hc_id = str(hc.get("id") or "").strip()
+                # 承認済みまたは解消済み集合に含まれる項目はスキップします
+                if raw_hc_id and raw_hc_id in approved_hc_ids:
+                    # 承認済み項目は未決一覧へ出さないためスキップします
+                    continue
+                # サニタイズ済み管理IDを構築します
+                hc_id = _sanitize_report_cell(raw_hc_id or "HC-000-01") or "HC-000-01"
+                # 対象Issue番号を取得します
+                hc_issue = hc.get("issue_number")
+                # 重複判定用キー（管理ID優先、空時はIssueと論点）を決定します
+                dedup_key = raw_hc_id or f"{hc_issue}:{str(hc.get('topic', '')).strip()}"
+                # 既に同一IDを計上済みの場合は重複排除します
+                if dedup_key in seen_hc_keys:
+                    # 重複項目をスキップします
+                    continue
+                # 既出キー集合へ追加します
+                seen_hc_keys.add(dedup_key)
+                # 対象PBI IDをサニタイズして取得します
+                hc_pbi = _sanitize_report_cell(hc.get("pbi_id") or "PBI-xxx") or "PBI-xxx"
+                # Issue番号が有効なら記録済み集合へ追加します
+                if hc_issue is not None:
+                    # 整数化して集合へ追加します
+                    try:
+                        # 整数Issue番号を登録します
                         hc_issue_nums.add(int(hc_issue))
-                    # 対象列文字列を組み立てます
-                    target_disp = f"Issue #{hc_issue} / `{hc_pbi}`" if hc_issue is not None else f"`{hc_pbi}`"
-                    # 論点を整形します
-                    topic_txt = str(hc.get("topic", "")).replace("|", "/").replace("\n", " ").strip()
-                    # 選択肢一覧を整形します
-                    opts_val = hc.get("options", [])
-                    # 選択肢をスラッシュ連結文字列へ変換します
-                    opts_txt = " / ".join(str(o).replace("|", "/").replace("\n", " ").strip() for o in opts_val) if isinstance(opts_val, list) else str(opts_val).replace("|", "/").replace("\n", " ").strip()
-                    # 未決定時の影響を整形します
-                    imp_txt = str(hc.get("impact_if_undecided", "")).replace("|", "/").replace("\n", " ").strip()
-                    # AI推奨案を整形します
-                    rec_txt = str(hc.get("recommendation", "")).replace("|", "/").replace("\n", " ").strip()
-                    # 内容・背景列を組み立てます
-                    detail_txt = f"論点: {topic_txt} / 選択肢: {opts_txt} / 未決定時の影響: {imp_txt}"
-                    # 6列表の1行として追加します（状態列はGUI検知語「要判断（承認待ち）」を使用）
-                    esc_lines.append(f"| `{hc_id}` | {target_disp} | HUMAN-CHECK | {detail_txt} | {rec_txt} | 要判断（承認待ち） |")
+                    except (TypeError, ValueError):
+                        # 非整数Issue番号は無視します
+                        pass
+                # 対象列文字列を組み立てます
+                target_disp = f"Issue #{hc_issue} / `{hc_pbi}`" if hc_issue is not None else f"`{hc_pbi}`"
+                # 論点をQ-09サニタイズおよび表保護して整形します
+                topic_txt = _sanitize_report_cell(hc.get("topic", ""))
+                # 選択肢一覧を取得します
+                opts_val = hc.get("options", [])
+                # 選択肢をスラッシュ連結文字列へ変換します
+                opts_txt = (
+                    " / ".join(_sanitize_report_cell(o) for o in opts_val)
+                    if isinstance(opts_val, list)
+                    else _sanitize_report_cell(opts_val)
+                )
+                # 未決定時の影響をQ-09サニタイズして整形します
+                imp_txt = _sanitize_report_cell(hc.get("impact_if_undecided", ""))
+                # AI推奨案をQ-09サニタイズして整形します
+                rec_txt = _sanitize_report_cell(hc.get("recommendation", ""))
+                # 内容・背景列を組み立てます
+                detail_txt = f"論点: {topic_txt} / 選択肢: {opts_txt} / 未決定時の影響: {imp_txt}"
+                # 6列表の1行として追加します（状態列はGUI検知語「要判断（承認待ち）」を使用）
+                esc_lines.append(f"| `{hc_id}` | {target_disp} | HUMAN-CHECK | {detail_txt} | {rec_txt} | 要判断（承認待ち） |")
             # 保留中HUMAN-CHECK行がある場合は改行連結し、ない場合は既定の保留事項なし行を使用します
             escalation_rows = (
                 "\n".join(esc_lines)
                 if esc_lines
                 else "| なし | - | 保留事項なし | 現在メンテナー判断待ちのブロッカーはありません | 自律ループ継続 | 解消済み |"
             )
+        # ローカルスタック順一覧（### 3.3）の表行を構築します（custom_context指定優先）
+        local_stack_rows = (
+            str(ctx["local_stack_rows"])
+            if "local_stack_rows" in ctx
+            else build_local_stack_daily_rows(repo_root=resolved_root, resolved_state=resolved_state)
+        )
         # 次回着手キュー行を構築します
         upcoming_lines = (
             "\n".join(
@@ -402,6 +691,8 @@ def generate_daily_and_weekly_reports(
             "COMPLETED_TASK_ROWS": completed_rows,
             # 進行中タスク表の行です
             "IN_PROGRESS_TASK_ROWS": in_prog_rows,
+            # ローカル公開待機スタック一覧表の行です
+            "LOCAL_STACK_ROWS": local_stack_rows,
             # 次回着手キューです
             "UPCOMING_QUEUE_LINES": upcoming_lines,
             # メンテナーフィードバック初期値です

@@ -2,9 +2,9 @@
 id: DOC-DD-005
 title: ファイル形式仕様書
 doc_type: detail_design
-version: 1.16.0
+version: 1.17.0
 status: Approved
-date: 2026-12-17
+date: 2026-12-18
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -44,6 +44,7 @@ tags:
 | 1.14.0 | 2026-12-15 | PBI-058 | `DAT-FIL-005-F03` へ `require_human_pbi_approval`、`DAT-FIL-005-F04` へ `stage_execution_mode`（既定 `'split'`）・分割工程 `worker_commands`（`stage_b1_req`〜`stage_b6_rtm`）を追記（Approved） |
 | 1.15.0 | 2026-12-16 | PBI-060 | `DAT-FIL-005-F04` へ `branch_strategy`（既定 `'local_stacked'`）・`sync_origin_main`（既定 `true`）、`DAT-FIL-007` へ `local_stack`・`stack_head_branch`・`escalated_stack_branches`（`DAT-FIL-007-F07`〜`F09`）を追記（Approved） |
 | 1.16.0 | 2026-12-17 | PBI-061 | `DAT-FIL-007` へ `published_stack_history`（`DAT-FIL-007-F10`）および `human_check_items[].status='resolved'` を追記し、`tpl_95_issue_completion_comment.md` 6章拡張仕様（`DAT-FIL-013`）を追加（Approved） |
+| 1.17.0 | 2026-12-18 | PBI-062 | `DAT-FIL-006` へ日報ローカル公開待機スタック一覧（`DAT-FIL-006-F05`）を追記し、`DAT-FIL-007` へ重複実行防止台帳 `processed_stack_directives`（`DAT-FIL-007-F11`）を追加（Approved） |
 
 # 2 ファイル形式
 
@@ -211,6 +212,7 @@ size: 4:3
 | `DAT-FIL-006-F02` | レポート種別 | `report_type` | `string` | 5〜6 | `'daily'` または `'weekly'` | なし | 必須 |
 | `DAT-FIL-006-F03` | 対象読者ロール | `target_audience` | `string` | 1〜30 | `'ROLE-MAINTAINER'` または `'ROLE-PROJECT-DIRECTOR'` | なし | 必須 |
 | `DAT-FIL-006-F04` | メンテナー・マネジメントコメント欄 | `maintainer_feedback` | `string` | 0〜4000 | 日報（`tpl_96_daily_report.md`）および週報（`tpl_97_weekly_report.md`）末尾のコメント追記欄（確定済み仕様: ASM-004） | なし | 任意 |
+| `DAT-FIL-006-F05` | ローカル公開待機スタック一覧 | `local_stack_rows` | `string` | 0〜16000 | 日報 `### 3.3 ローカル公開待機スタック一覧 (Local Stack Queue)` の8列表（層順・Issue・PBI・`base ← head`・差分規模・DoD結果・Stage B独立レビュー要約・4値公開可否ラベル、空時は中立行 `公開待機なし`） | なし | 任意 |
 
 ### 2.6.2 記述例
 ```markdown
@@ -251,6 +253,7 @@ generated_by: "report-generator-agent"
 | `DAT-FIL-007-F08` | 直前正常スタック先端ブランチ | `stack_head_branch` | `string` | 0〜200 | 最後に正常昇格したブランチ名 | `""` | 必須 |
 | `DAT-FIL-007-F09` | 隔離済みスタックブランチ履歴 | `escalated_stack_branches` | `object[]` | 0〜500 | 失敗・保留・Dropにより非昇格隔離されたブランチ情報配列 | `[]` | 必須 |
 | `DAT-FIL-007-F10` | 公開済みスタック履歴配列 | `published_stack_history` | `object[]` | 0〜500 | `{ issue_number, pbi_id, head_branch, published_sha, comment_posted, issue_closed, api_comment_pending, published_at_jst }` 配列 | `[]` | 必須 |
+| `DAT-FIL-007-F11` | 処理済みスタック指示台帳配列 | `processed_stack_directives` | `string[]` | 0〜2000 | レポートファイル/ID＋指示種別＋対象＋発生位置に基づく冪等実行済みディレクティブ識別子配列 | `[]` | 必須 |
 
 ### 2.7.2 記述例
 ```json

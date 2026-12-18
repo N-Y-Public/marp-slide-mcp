@@ -15,6 +15,8 @@
 # ---------------------------------------------------------------------------
 # コマンドライン引数解析モジュールをインポートします
 import argparse
+# 指示指紋生成用のハッシュモジュールをインポートします
+import hashlib
 # JSON構造データの入出力モジュールをインポートします
 import json
 # 環境変数取得用のOSモジュールをインポートします
@@ -517,6 +519,7 @@ def evaluate_stage_a_to_b_gate(
 def apply_maintainer_feedback(
     feedback_text: str,
     current_state: Optional[Dict[str, Any]] = None,
+    source_id: str = "",
 ) -> Dict[str, Any]:
     # 既存状態をコピーまたは新規初期化します
     state: Dict[str, Any] = dict(current_state or {})
@@ -526,6 +529,20 @@ def apply_maintainer_feedback(
     rejected_ids: Set[str] = set(state.get("rejected_ids", []))
     # 優先Issue番号リストを取得します
     priority_order: List[int] = [int(x) for x in state.get("priority_order", [])]
+    # 既存の再スタック要求一覧を取得します
+    restack_requests: List[str] = [str(x) for x in state.get("restack_requests", []) if str(x).strip()]
+    # 既存のスタック除外対象一覧を取得します
+    drop_stack_targets: List[str] = [str(x) for x in state.get("drop_stack_targets", []) if str(x).strip()]
+    # 既存の解消済みHC ID集合を取得します
+    resolved_hc_ids: Set[str] = {str(x).strip() for x in state.get("resolved_hc_ids", []) if str(x).strip()}
+    # 既に処理完了したスタック指示指紋の集合を取得します
+    processed_keys: Set[str] = {str(x).strip() for x in state.get("processed_stack_directives", []) if str(x).strip()}
+    # 未処理スタック指示キューを複製します
+    pending_directives: List[Dict[str, str]] = [
+        dict(x) for x in state.get("pending_stack_directives", []) if isinstance(x, dict)
+    ]
+    # キュー内の既存指紋集合を構築します
+    pending_key_set: Set[str] = {str(x.get("directive_key") or "").strip() for x in pending_directives}
 
     # テンプレート例示のコードブロック（```...```）を解析対象から除外します
     no_fences = re.sub(r"```[\s\S]*?```", "", feedback_text)
@@ -540,8 +557,32 @@ def apply_maintainer_feedback(
     ]
     # 有効行を結合した上でインラインコードスパン（`...`）内の例示を除去します
     clean_text = re.sub(r"`[^`\r\n]*`", "", "\n".join(active_lines))
-    # プレースホルダ書式（ASM-xxx / PBI-xxx / ASM-NNN / #xx 等）を除外する正規表現を定義します
-    placeholder_id_re = re.compile(r"^(?:[A-Za-z]+-[xXnN]{2,}|#?[xX]{2,})$")
+    # プレースホルダ書式（ASM-xxx / PBI-xxx / HC-xx-01 / #xx 等）を除外する正規表現を定義します
+    placeholder_id_re = re.compile(r"^(?:[A-Za-z]+-[xXnN]{2,}(?:-\d+)?|#?[xX]{2,})$")
+    # レポート単位の指紋プレフィックスを決定します（未指定時は本文ダイジェストを使用します）
+    src_tag = (source_id or "").strip() or f"inline:{hashlib.sha256(clean_text.encode('utf-8')).hexdigest()[:12]}"
+    # 種別ごとの同一テキスト内発生順カウンタを初期化します
+    occ_counters: Dict[str, int] = {}
+
+    # 未処理スタック指示を重複なくキューへ登録する内部補助処理です
+    def _enqueue_stack_directive(kind: str, target: str) -> None:
+        # 同一テキスト内での種別別出現連番を加算します
+        occ_counters[kind] = occ_counters.get(kind, 0) + 1
+        # レポート単位＋指示種別＋対象＋連番の指紋キーを生成します
+        d_key = f"{src_tag}:{kind}:{target}:{occ_counters[kind]}"
+        # 処理済みでも待機中でもない新規指示のみキューへ追加します
+        if d_key not in processed_keys and d_key not in pending_key_set:
+            # 指示エントリを追加します
+            pending_directives.append(
+                {
+                    "directive_key": d_key,
+                    "kind": kind,
+                    "target": target,
+                    "source_id": src_tag,
+                }
+            )
+            # 待機集合へキーを記録します
+            pending_key_set.add(d_key)
 
     # 1. [APPROVE: <ID>] ディレクティブを抽出します
     for match in re.finditer(r"\[APPROVE:\s*([A-Za-z0-9_,\s#-]+)\]", clean_text):
@@ -557,6 +598,12 @@ def apply_maintainer_feedback(
             approved_ids.add(item_id)
             # 差し戻し集合から削除します
             rejected_ids.discard(item_id)
+            # HC系IDの場合はスタック上のHUMAN-CHECK自動解消対象としても登録します
+            if item_id.upper().startswith("HC-"):
+                # 解消済みHC ID集合へ追加します
+                resolved_hc_ids.add(item_id)
+                # スタック指示キューへ追加します
+                _enqueue_stack_directive("RESOLVE_HC", item_id)
 
     # 2. [REJECT: <ID>] ディレクティブを抽出します
     for match in re.finditer(r"\[REJECT:\s*([A-Za-z0-9_,\s#-]+)\]", clean_text):
@@ -594,12 +641,83 @@ def apply_maintainer_feedback(
             # 優先順序を上書きします
             priority_order = new_order
 
+    # 4. [RESOLVE: <HC_ID>] ディレクティブを抽出します
+    for match in re.finditer(r"\[RESOLVE:\s*([A-Za-z0-9_,\s#-]+)\]", clean_text):
+        # カンマ区切りの各IDを走査します
+        for token in match.group(1).split(","):
+            # 前後の空白を除去します
+            hc_tok = token.strip()
+            # 空文字列およびプレースホルダ表記は誤検出防止のためスキップします
+            if not hc_tok or placeholder_id_re.match(hc_tok):
+                # 次のトークンへ進みます
+                continue
+            # 解消対象HC集合へ追加します
+            resolved_hc_ids.add(hc_tok)
+            # スタック指示キューへ追加します
+            _enqueue_stack_directive("RESOLVE_HC", hc_tok)
+
+    # 5. [DROP: <#xx / branch>] ディレクティブを抽出します
+    for match in re.finditer(r"\[DROP:\s*([A-Za-z0-9_.,/\s#-]+)\]", clean_text):
+        # カンマ区切りの各ターゲットを走査します
+        for token in match.group(1).split(","):
+            # 前後の空白を除去します
+            drop_tok = token.strip()
+            # 空文字列およびプレースホルダ表記は誤検出防止のためスキップします
+            if not drop_tok or placeholder_id_re.match(drop_tok):
+                # 次のトークンへ進みます
+                continue
+            # 未登録であればスタック除外対象一覧へ追加します
+            if drop_tok not in drop_stack_targets:
+                # 除外対象リストへ追加します
+                drop_stack_targets.append(drop_tok)
+            # スタック指示キューへ追加します
+            _enqueue_stack_directive("DROP", drop_tok)
+
+    # 6. [RESTACK] および [RESTACK: #xx] ディレクティブを抽出します
+    for match in re.finditer(r"\[RESTACK(?::\s*([^\]]*))?\]", clean_text):
+        # コロン以降の任意ターゲット文字列を取得します
+        raw_arg = match.group(1)
+        # 引数なし（[RESTACK]）の場合は全体再スタックとして登録します
+        if raw_arg is None or not raw_arg.strip():
+            # 全体再スタック要求を記録します
+            if "ALL" not in restack_requests:
+                # リストへ追加します
+                restack_requests.append("ALL")
+            # スタック指示キューへ追加します
+            _enqueue_stack_directive("RESTACK", "ALL")
+            # 次のマッチへ進みます
+            continue
+        # 引数ありの場合はカンマ区切りトークンからプレースホルダを除外します
+        for token in raw_arg.split(","):
+            # 前後の空白を除去します
+            rst_tok = token.strip()
+            # 空文字列およびプレースホルダ表記はスキップします
+            if not rst_tok or placeholder_id_re.match(rst_tok):
+                # 次のトークンへ進みます
+                continue
+            # 未登録であれば再スタック要求リストへ追加します
+            if rst_tok not in restack_requests:
+                # リストへ追加します
+                restack_requests.append(rst_tok)
+            # スタック指示キューへ追加します
+            _enqueue_stack_directive("RESTACK", rst_tok)
+
     # 更新された承認済みIDリストをソートして格納します
     state["approved_ids"] = sorted(approved_ids)
     # 更新された差し戻しIDリストをソートして格納します
     state["rejected_ids"] = sorted(rejected_ids)
     # 更新された優先Issue番号リストを格納します
     state["priority_order"] = priority_order
+    # 更新された再スタック要求リストを格納します
+    state["restack_requests"] = restack_requests
+    # 更新されたスタック除外対象リストを格納します
+    state["drop_stack_targets"] = drop_stack_targets
+    # 更新された解消済みHC IDリストをソートして格納します
+    state["resolved_hc_ids"] = sorted(resolved_hc_ids)
+    # 更新された未処理スタック指示キューを格納します
+    state["pending_stack_directives"] = pending_directives
+    # 処理済みスタック指示台帳をソート保持します
+    state["processed_stack_directives"] = sorted(processed_keys)
     # 更新後の状態辞書を返却します
     return state
 
