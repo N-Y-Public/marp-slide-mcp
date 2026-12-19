@@ -2,7 +2,7 @@
 id: DOC-DD-006
 title: データ構造仕様書
 doc_type: detail_design
-version: 1.22.0
+version: 1.23.0
 status: Approved
 date: 2026-12-19
 author: N-Y-Public
@@ -51,6 +51,7 @@ tags:
 | 1.20.0 | 2026-12-18 | PBI-062 | `DAT-TYP-011` へ非同期スタック指示キュー・処理済み冪等台帳フィールド（`DAT-TYP-011-F14`）を追記し、`DAT-TYP-025` へ `dod_summary`（`DAT-TYP-025-F14`）を追加（Approved） |
 | 1.21.0 | 2026-12-19 | PBI-063 | `DAT-TYP-016` へ `daemon`（`DAT-TYP-016-F10`：`branch_strategy`, `poll_interval_seconds`, `max_concurrent_issues`）を追加し、`DAT-TYP-016-F06`・`DAT-TYP-018-F03` のリポジトリ単位制約および全有効リポジトリ合算物理上限（`1〜10`）を追記（Approved） |
 | 1.22.0 | 2026-12-19 | PBI-064 | `DAT-TYP-012` へ `local_stack`（`DAT-TYP-012-F10`）を追加し、ローカルスタックDiff・レビュー応答構造体（`DAT-TYP-026 LocalStackDiffResponse`）およびスタック操作実行結果構造体（`DAT-TYP-027 LocalStackActionResult`）を追加（Approved） |
+| 1.23.0 | 2026-12-19 | PBI-066 | `DAT-TYP-017-F07`/`F08`（`override_mode: 'ssot_config'`・`stage_agents_enabled`・`stage_agents_preflight`）を更新し、`DAT-TYP-018`（`F01`/`F08`/`F09`）へ起動API上の廃止・受信時 `ERR-VAL-006` 拒否仕様を明記（Approved） |
 
 # 2 データ構造
 
@@ -379,8 +380,8 @@ tags:
 | `DAT-TYP-017-F04` | GUI管理フラグ | `managed_by_gui` | `boolean` | 4〜5 | `true` または `false` | `false` | 必須 |
 | `DAT-TYP-017-F05` | 実行環境モード | `execution_mode` | `string` | 5〜20 | `'host-hybrid' \| 'docker-isolated' \| 'cloud'` | `'host-hybrid'` | 必須 |
 | `DAT-TYP-017-F06` | 起動JST時刻 | `started_at_jst` | `string` | 0〜25 | ISO8601 JST文字列または空文字 | `''` | 必須 |
-| `DAT-TYP-017-F07` | 起動オプション記録 | `started_options` | `object` | — | ホワイトリスト検証済みオプション辞書（`agent_provider`, `model_name`, `thinking_level` 含む） | `{}` | 必須 |
-| `DAT-TYP-017-F08` | プリフライト診断結果 | `preflight` | `object` | — | CLI検出可否、Docker DoD状態、アカウント検証状態、安全上限説明、強制終了可否フラグ、および `provider_catalog`（全プロバイダのモデル・思考レベル選択肢） | なし | 必須 |
+| `DAT-TYP-017-F07` | 起動オプション記録 | `started_options` | `object` | — | 正本設定参照済みオプション辞書（`override_mode: 'ssot_config'`, `stage_agents_enabled`, `stage_agents_count`, `stage_providers`, 正本参照 `agent_provider`, `model_name`, `thinking_level` 等） | `{}` | 必須 |
+| `DAT-TYP-017-F08` | プリフライト診断結果 | `preflight` | `object` | — | 標準9工程実使用全ユニークプロバイダ集合（または `?provider=` 指定単一プロバイダ）の CLI/HTTP 検出可否統合判定（`cli_available`, `simulate_recommended`, `stage_agents_preflight`）、Docker DoD状態、アカウント検証状態、安全上限説明、および `provider_catalog` | なし | 必須 |
 | `DAT-TYP-017-F09` | マスク済み最新ログ | `recent_logs` | `string[]` | 0〜200 | ホストパス・PII除去済みログ文字列配列（最大200行） | `[]` | 必須 |
 
 ## 2.18 DAT-TYP-018 DaemonControlRequest
@@ -394,15 +395,15 @@ tags:
 ### 2.18.1 フィールド
 | フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `DAT-TYP-018-F01` | CLIプロバイダ名 | `agent_provider` | `string` | 1〜30 | `'antigravity' \| 'claude-code' \| 'github-copilot' \| 'local-llm' \| 'custom'` | `'antigravity'` | 任意 |
+| `DAT-TYP-018-F01` | CLIプロバイダ名（廃止） | `agent_provider` | `string` | — | 起動APIリクエストでは廃止（受信時は `ERR-VAL-006` 拒否、正本設定から継承） | — | 禁止 |
 | `DAT-TYP-018-F02` | ポーリング間隔秒数 | `poll_interval_seconds` | `number` | 1〜4 | `5`〜`3600` 秒 | `30` | 任意 |
 | `DAT-TYP-018-F03` | 最大並行Issue数 | `max_concurrent_issues` | `number` | 1〜2 | `1`〜`10` の整数（`bool`/`float` 不可、`branch_strategy == 'local_stacked'` 時は `1` 固定、全有効リポジトリ合算 `<= 10`） | `1` | 任意 |
 | `DAT-TYP-018-F04` | シミュレーション許可 | `simulate_workers` | `boolean` | 4〜5 | `true` または `false` | `false` | 任意 |
 | `DAT-TYP-018-F05` | GitHub監視有効 | `fetch_github` | `boolean` | 4〜5 | `true` または `false` | `true` | 任意 |
 | `DAT-TYP-018-F06` | 強制終了・確認フラグ | `force_and_confirmed` | `object` | — | `force`（真偽値）および `confirmed`（真偽値） | `false` | 任意 |
 | `DAT-TYP-018-F07` | デーモン先行停止フラグ | `stop_daemon_first` | `boolean` | 4〜5 | `true` または `false` | `false` | 任意 |
-| `DAT-TYP-018-F08` | 使用AIモデル名 | `model_name` | `string` | 0〜80 | カタログ登録済みモデルIDまたは空文字（CLI既定時） | `''` | 任意 |
-| `DAT-TYP-018-F09` | 思考レベル | `thinking_level` | `string` | 0〜16 | `'default' \| 'low' \| 'medium' \| 'high' \| 'xhigh' \| 'max'` | `'default'` | 任意 |
+| `DAT-TYP-018-F08` | 使用AIモデル名（廃止） | `model_name` | `string` | — | 起動APIリクエストでは廃止（受信時は `ERR-VAL-006` 拒否、正本設定から継承） | — | 禁止 |
+| `DAT-TYP-018-F09` | 思考レベル（廃止） | `thinking_level` | `string` | — | 起動APIリクエストでは廃止（受信時は `ERR-VAL-006` 拒否、正本設定から継承） | — | 禁止 |
 
 ## 2.19 DAT-TYP-019 GuiServerHealthStatus
 | 項目 | 内容 |

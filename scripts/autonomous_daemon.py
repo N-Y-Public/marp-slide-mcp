@@ -2343,8 +2343,12 @@ def execute_b5_test_self_debug_loop(
     which_fn: Optional[Callable[[str], Optional[str]]] = None,
     b5_test_checker: Optional[Callable[[Path, Dict[str, Any]], Tuple[bool, str]]] = None,
     run_configured_dod: bool = False,
+    # HTTPテスト差し替え用オープナー関数です
     http_opener: Optional[Callable[[urllib.request.Request, int], Any]] = None,
+    # 子プロセス開始時PID通知コールバックです
     on_process_started: Optional[Callable[[int], None]] = None,
+    # 対象リポジトリ識別子（複数リポジトリ解決用）です
+    repo_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     # 工程実行オプション辞書を取得します
     exec_opts = stage_cfg.get("execution_options", {}) if isinstance(stage_cfg.get("execution_options"), dict) else {}
@@ -2405,6 +2409,7 @@ def execute_b5_test_self_debug_loop(
             context_window_tokens=int(ctx_tokens) if isinstance(ctx_tokens, (int, float)) else None,
             require_docker_isolation=require_docker,
             on_process_started=on_process_started,
+            repo_id=repo_id,
         )
         # CLI未導入（127）検知時はリトライせず即座に上位へ中断を返却します
         if res.get("cli_missing") or res.get("returncode") == 127:
@@ -2491,6 +2496,7 @@ def execute_b5_test_self_debug_loop(
             require_docker_isolation=require_docker,
             escalated_from=escalated_from_desc,
             on_process_started=on_process_started,
+            repo_id=repo_id,
         )
         # エスカレーション先でもCLI未導入（127）が発生した場合は即時中断します
         if esc_res.get("cli_missing") or esc_res.get("returncode") == 127:
@@ -5896,8 +5902,12 @@ def execute_stateless_worker_stage(
     context_window_tokens: Optional[int] = None,
     require_docker_isolation: Optional[bool] = None,
     git_diff_summary: Optional[str] = None,
+    # エスカレーション元情報文字列です
     escalated_from: Optional[str] = None,
+    # サブプロセス開始時PID通知コールバックです
     on_process_started: Optional[Callable[[int], None]] = None,
+    # 対象リポジトリ識別子（複数リポジトリ解決用）です
+    repo_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     # 独立したワーカーセッション識別子を生成します
     session_id = f"stateless-{stage_name}-issue-{issue_info['issue_number']}-{agent_role}"
@@ -5920,6 +5930,7 @@ def execute_stateless_worker_stage(
             resolved_stage_cfg = resolve_stage_agent_config(
                 repo_root=repo_root,
                 stage_key=target_wf_stage,
+                repo_id=repo_id,
             )
             # 解決された工程別プロバイダを採用します
             agent_provider = resolved_stage_cfg["agent_provider"]
@@ -5928,11 +5939,27 @@ def execute_stateless_worker_stage(
             # 解決された工程別思考レベルを採用します
             thinking_level = resolved_stage_cfg["thinking_level"]
         elif stage_name != "review_gate":
-            # 汎用 stage_b 等は repositories[0] 既定値（無ければ daemon 既定値）を参照します
+            # 汎用 stage_b 等は対象 repo_id 一致リポジトリ（未一致時は先頭有効または先頭）の既定値を参照します
             repos_raw = cfg_for_provider.get("repositories")
-            # 先頭リポジトリ設定辞書を取得します
-            first_repo = repos_raw[0] if isinstance(repos_raw, list) and len(repos_raw) > 0 and isinstance(repos_raw[0], dict) else None
-            # 先頭リポジトリが存在する場合はリポジトリ既定値を採用します
+            # 対象リポジトリ設定辞書を探索します
+            first_repo: Optional[Dict[str, Any]] = None
+            # リポジトリ配列が有効な場合に一致エントリを探します
+            if isinstance(repos_raw, list) and len(repos_raw) > 0:
+                # repo_id が指定されていれば一致エントリを優先します
+                if repo_id:
+                    # 配列を走査して一致する辞書を探します
+                    first_repo = next(
+                        (r for r in repos_raw if isinstance(r, dict) and str(r.get("repo_id", "")) == str(repo_id)),
+                        None,
+                    )
+                # 未一致時は先頭の有効または最初の辞書エントリを採用します
+                if first_repo is None:
+                    # 先頭有効辞書を探索します
+                    first_repo = next(
+                        (r for r in repos_raw if isinstance(r, dict) and bool(r.get("enabled", True))),
+                        next((r for r in repos_raw if isinstance(r, dict)), None),
+                    )
+            # 対象リポジトリが存在する場合はリポジトリ既定値を採用します
             if first_repo is not None:
                 # リポジトリ既定プロバイダを設定します
                 agent_provider = str(first_repo.get("active_agent_provider") or cfg_for_provider.get("daemon", {}).get("active_agent_provider", "antigravity")).strip()
@@ -6953,22 +6980,26 @@ def _resolve_cycle_stage_context(
             stage_cfg = None
             # 実行オプションを空にします
             exec_opts = {}
-    # 呼び出し元から明示プロバイダ・モデルが強制された場合はそれを優先します
-    if explicit_provider is not None or explicit_model is not None or explicit_thinking is not None:
+    # 環境変数 AUTONOMOUS_AGENT_PROVIDER の設定有無を execute_stateless_worker_stage と同じ優先順位で取得します
+    env_provider = str(os.environ.get("AUTONOMOUS_AGENT_PROVIDER") or "").strip() or None
+    # 明示指定または環境変数による実効プロバイダ上書きを決定します
+    effective_explicit_provider = explicit_provider if explicit_provider is not None else env_provider
+    # 呼び出し元または環境変数から明示プロバイダ・モデル・思考レベルが強制された場合はそれを優先します
+    if effective_explicit_provider is not None or explicit_model is not None or explicit_thinking is not None:
         # 呼び出し元指定値と実行オプションを組み合わせて返却します
         return {
             "stage_key": stage_key,
-            "agent_provider": explicit_provider or default_provider,
+            "agent_provider": effective_explicit_provider or default_provider,
             "model_name": explicit_model if explicit_model is not None else default_model,
             "thinking_level": explicit_thinking or default_thinking,
             "env_type": default_env_type,
             "execution_options": exec_opts,
-            "provider_arg": explicit_provider,
+            "provider_arg": effective_explicit_provider,
             "model_arg": explicit_model,
             "thinking_arg": explicit_thinking,
             "stage_cfg": stage_cfg or {
                 "stage_key": stage_key,
-                "agent_provider": explicit_provider or default_provider,
+                "agent_provider": effective_explicit_provider or default_provider,
                 "model_name": explicit_model if explicit_model is not None else default_model,
                 "thinking_level": explicit_thinking or default_thinking,
                 "execution_options": exec_opts,
@@ -7524,12 +7555,8 @@ def execute_master_daemon_cycle(
             verbose=verbose,
         )
 
-    # ワーカーコマンドテンプレート辞書を解決します（引数指定 > 設定ファイル解決）
-    resolved_worker_cmds = (
-        dict(worker_commands)
-        if worker_commands is not None
-        else resolve_worker_command_templates(repo_root=repo_root, agent_provider=agent_provider)
-    )
+    # ワーカーコマンドテンプレート辞書を解決します（テスト等の明示注入時のみ辞書を使用し、未注入時は各工程側で解決させるため空辞書とします）
+    resolved_worker_cmds: Dict[str, str] = dict(worker_commands) if worker_commands is not None else {}
 
     # 5. Stage A（PBI起票）と独立レビュアーによる Stage A→B ゲート審査ループ（最大 max_stage_a_retry 回）を実行します
     gate_result: Dict[str, Any] = {}
@@ -7586,6 +7613,8 @@ def execute_master_daemon_cycle(
             stage_key_override="A-Plan",
             context_window_tokens=stage_a_tel["execution_options"].get("context_window_tokens"),
             require_docker_isolation=stage_a_tel["execution_options"].get("require_docker_isolation"),
+            # 対象リポジトリIDを工程解決へ伝播します
+            repo_id=telemetry_repo_id,
             on_process_started=_make_worker_pid_checkpoint_callback(
                 curr_state=curr_state,
                 state_json_path=state_json_path,
@@ -7812,6 +7841,8 @@ def execute_master_daemon_cycle(
                 stage_key_override="A-Review",
                 context_window_tokens=ai_rev_tel["execution_options"].get("context_window_tokens"),
                 require_docker_isolation=ai_rev_tel["execution_options"].get("require_docker_isolation"),
+                # 対象リポジトリIDを工程解決へ伝播します
+                repo_id=telemetry_repo_id,
                 on_process_started=_make_worker_pid_checkpoint_callback(
                     curr_state=curr_state,
                     state_json_path=state_json_path,
@@ -8215,6 +8246,8 @@ def execute_master_daemon_cycle(
                 thinking_level=worker_thinking_arg,
                 allow_builtin_fallback=allow_builtin_fallback,
                 which_fn=which_fn,
+                # 対象リポジトリIDを汎用stage_bフォールバックへ伝播します
+                repo_id=telemetry_repo_id,
                 on_process_started=_make_worker_pid_checkpoint_callback(
                     curr_state=curr_state,
                     state_json_path=state_json_path,
@@ -8416,6 +8449,8 @@ def execute_master_daemon_cycle(
                         which_fn=which_fn,
                         b5_test_checker=b5_test_checker,
                         run_configured_dod=run_configured_dod,
+                        # 対象リポジトリIDをB5-Testループへ伝播します
+                        repo_id=telemetry_repo_id,
                         on_process_started=_make_worker_pid_checkpoint_callback(
                             curr_state=curr_state,
                             state_json_path=state_json_path,
@@ -8547,6 +8582,8 @@ def execute_master_daemon_cycle(
                             context_window_tokens=int(stage_ctx_tokens) if isinstance(stage_ctx_tokens, (int, float)) else None,
                             require_docker_isolation=bool(stage_req_docker) if stage_req_docker is not None else None,
                             git_diff_summary=pre_diff_summary,
+                            # 対象リポジトリIDを分割工程ワーカーへ伝播します
+                            repo_id=telemetry_repo_id,
                             on_process_started=_make_worker_pid_checkpoint_callback(
                                 curr_state=curr_state,
                                 state_json_path=state_json_path,
@@ -8848,6 +8885,8 @@ def execute_master_daemon_cycle(
             handoff_path=current_handoff_path,
             context_window_tokens=sb_rev_tel["execution_options"].get("context_window_tokens"),
             require_docker_isolation=sb_rev_tel["execution_options"].get("require_docker_isolation"),
+            # 対象リポジトリIDを最終レビュー工程解決へ伝播します
+            repo_id=telemetry_repo_id,
             on_process_started=_make_worker_pid_checkpoint_callback(
                 curr_state=curr_state,
                 state_json_path=state_json_path,

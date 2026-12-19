@@ -3240,10 +3240,23 @@ async function loadAndRenderDaemonDrawer(overrideProvider) {
   const idGate = pre.identity_gate || {};
   // ログイン名を表示します
   document.getElementById("preflight-identity-gate").textContent = String(idGate.expected_github_login || "N-Y-Public");
-  // CLI検出状態を表示します
-  document.getElementById("preflight-cli-status").textContent = pre.cli_available
-    ? `検出済み (${pre.agent_provider})`
-    : `未検出 (${pre.agent_provider})`;
+  // CLI検出状態を表示します（9工程実使用プロバイダ統合判定に対応）
+  const stagePreList = Array.isArray(pre.stage_agents_preflight) ? pre.stage_agents_preflight : [];
+  // 未検出プロバイダ一覧を抽出します
+  const missingStageProvs = stagePreList.filter((item) => item && !item.available).map((item) => String(item.provider || ""));
+  // 利用可能か否かと複数プロバイダ構成かに応じてステータス文言を決定します
+  if (pre.cli_available) {
+    // 複数実使用プロバイダ構成時は全プロバイダ名を表示し、単一時も既定形式で表示します
+    document.getElementById("preflight-cli-status").textContent =
+      stagePreList.length > 1
+        ? `全利用可能 (${stagePreList.map((item) => item.provider).join(", ")})`
+        : `検出済み (${pre.agent_provider})`;
+  } else {
+    // 未検出プロバイダ一覧があればそれを表示し、なければ代表プロバイダを表示します
+    const missingLabel = missingStageProvs.length > 0 ? missingStageProvs.join(", ") : String(pre.agent_provider || "-");
+    // 未検出ステータス文言を設定します
+    document.getElementById("preflight-cli-status").textContent = `未検出 (${missingLabel})`;
+  }
   // Docker DoD利用可否を表示します
   document.getElementById("preflight-docker-status").textContent = pre.docker_dod_available ? "利用可能" : "未検出";
   // GitHubトークン設定状態を表示します
@@ -3278,10 +3291,20 @@ async function loadAndRenderDaemonDrawer(overrideProvider) {
   const opts = data.started_options || {};
   // 正本daemon設定セクションを取得します
   const cfgDaemon = (cfgData && cfgData.daemon) || {};
-  // 先頭リポジトリ設定を取得します
+  // 対象リポジトリID候補を解決します
+  const targetRepoIdForSummary = String(cfgDaemon.github_repo || opts.github_repo || "");
+  // 設定内のリポジトリ配列を取得します
+  const cfgReposList = (cfgData && Array.isArray(cfgData.repositories) && cfgData.repositories) || [];
+  // 概要内のリポジトリ配列を取得します
+  const ovReposList =
+    (appState.overview && Array.isArray(appState.overview.repositories) && appState.overview.repositories) || [];
+  // 対象リポジトリ一致を優先してプライマリリポジトリ設定を解決します
   const primaryRepoCfg =
-    (cfgData && Array.isArray(cfgData.repositories) && cfgData.repositories[0]) ||
-    (appState.overview && Array.isArray(appState.overview.repositories) && appState.overview.repositories[0]) ||
+    cfgReposList.find((r) => r && String(r.repo_id || "") === targetRepoIdForSummary) ||
+    cfgReposList.find((r) => r && r.enabled !== false) ||
+    cfgReposList[0] ||
+    ovReposList.find((r) => r && String(r.repo_id || "") === targetRepoIdForSummary) ||
+    ovReposList[0] ||
     null;
   // 有効な監視対象リポジトリ名を取得します
   const summaryRepo = String(cfgDaemon.github_repo || opts.github_repo || (primaryRepoCfg && primaryRepoCfg.repo_id) || "N-Y-Public/marp-slide-mcp");
@@ -3296,12 +3319,48 @@ async function loadAndRenderDaemonDrawer(overrideProvider) {
   const summaryMaxCap = Number(cfgDaemon.max_total_concurrent_issues || 10);
   // ポーリング間隔秒数を取得します
   const summaryPoll = Number(opts.poll_interval_seconds || cfgDaemon.poll_interval_seconds || 30);
-  // プロバイダ名を取得します
-  const summaryProvider = String(opts.agent_provider || cfgDaemon.active_agent_provider || (primaryRepoCfg && primaryRepoCfg.active_agent_provider) || pre.agent_provider || "antigravity");
-  // モデル名を取得します
-  const summaryModel = String((opts.model_name !== undefined ? opts.model_name : (cfgDaemon.active_model_name !== undefined ? cfgDaemon.active_model_name : (primaryRepoCfg && primaryRepoCfg.model_name))) || "(CLI既定)");
-  // 思考レベルを取得します
-  const summaryThinking = String(opts.thinking_level || cfgDaemon.active_thinking_level || (primaryRepoCfg && primaryRepoCfg.thinking_level) || "default");
+  // 既定プロバイダ名を取得します
+  const baseSummaryProvider = String(opts.agent_provider || cfgDaemon.active_agent_provider || (primaryRepoCfg && primaryRepoCfg.active_agent_provider) || pre.agent_provider || "antigravity");
+  // 既定モデル名を取得します
+  const baseSummaryModel = String((opts.model_name !== undefined ? opts.model_name : (cfgDaemon.active_model_name !== undefined ? cfgDaemon.active_model_name : (primaryRepoCfg && primaryRepoCfg.model_name))) || "(CLI既定)");
+  // 既定思考レベルを取得します
+  const baseSummaryThinking = String(opts.thinking_level || cfgDaemon.active_thinking_level || (primaryRepoCfg && primaryRepoCfg.thinking_level) || "default");
+  // リポジトリの工程別ハイブリッド設定（stage_agents）を抽出します
+  const stageAgentsCfg =
+    primaryRepoCfg && primaryRepoCfg.stage_agents && typeof primaryRepoCfg.stage_agents === "object"
+      ? primaryRepoCfg.stage_agents
+      : {};
+  // 有効なプロバイダ指定を含む工程設定一覧を抽出します
+  const activeStageEntries = Object.entries(stageAgentsCfg).filter(
+    ([, stCfg]) => stCfg && typeof stCfg === "object" && String(stCfg.agent_provider || "").trim().length > 0
+  );
+  // 工程別ハイブリッド設定が1件以上有効な場合はハイブリッドサマリーを表示し、未設定時は単一既定表示とします
+  let summaryProvider = baseSummaryProvider;
+  // サマリー表示用モデル文字列を初期化します
+  let summaryModel = baseSummaryModel;
+  // サマリー表示用思考レベル文字列を初期化します
+  let summaryThinking = baseSummaryThinking;
+  // 工程別ハイブリッド設定が有効な場合の表示を組み立てます
+  if (activeStageEntries.length > 0) {
+    // 工程別設定で使用されるユニークプロバイダ一覧を抽出します
+    const uniqueStageProviders = [];
+    // 各工程のエントリを走査して重複なしリストを構築します
+    activeStageEntries.forEach(([, stCfg]) => {
+      // プロバイダ識別子をトリム取得します
+      const provName = String(stCfg.agent_provider || "").trim();
+      // 未登録プロバイダであれば追加します
+      if (provName && !uniqueStageProviders.includes(provName)) {
+        // 一覧へ追加します
+        uniqueStageProviders.push(provName);
+      }
+    });
+    // ハイブリッド設定有効数と使用プロバイダ概要を設定します
+    summaryProvider = `9工程ハイブリッド (${activeStageEntries.length}工程有効: ${uniqueStageProviders.join(", ")})`;
+    // 既定継承プロバイダ・モデル情報を表示します
+    summaryModel = `既定継承: ${baseSummaryProvider} / ${baseSummaryModel}`;
+    // 既定思考レベル情報を表示します
+    summaryThinking = `既定思考: ${baseSummaryThinking}`;
+  }
 
   // 各読み取り専用サマリー要素を取得して更新します
   const sumRepoEl = document.getElementById("daemon-summary-repo");

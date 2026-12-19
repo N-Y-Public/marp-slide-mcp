@@ -2,7 +2,7 @@
 id: DOC-BD-003
 title: 外部I/F仕様書
 doc_type: basic_design
-version: 1.20.0
+version: 1.21.0
 status: Approved
 date: 2026-12-19
 author: N-Y-Public
@@ -52,6 +52,7 @@ tags:
 | 1.18.0 | 2026-12-19 | PBI-063 | EXT-CLI-005・EXT-AUT-004・EXT-AUT-005 へ唯一の変更口設定ファイル（`scripts/autonomous_config.json`）更新一本化、CLI未指定時正本参照、`branch_strategy` 参照/更新、リポジトリ単位制約＋全有効リポジトリ合算物理上限（`1〜10`）、および `ERR-VAL-006` 条件拡充を追記（Approved） |
 | 1.19.0 | 2026-12-19 | PBI-064 | ローカルスタックGUI API（`EXT-AUT-007`: `GET /api/v1/stack/{issue_number}/diff`, `POST /api/v1/stack/publish-bottom`, `POST /api/v1/stack/{issue_number}/resolve-review`, `POST /api/v1/stack/{issue_number}/drop`, `POST /api/v1/stack/restack`）の新設、`EXT-AUT-001` への `local_stack[]` 出力明記、および `# 3 エラー体系` への `ERR-NOT-002` / `ERR-VAL-005` / `ERR-VAL-006` / `ERR-VAL-007` / `ERR-ENV-005` 連携拡充を追記（Approved） |
 | 1.20.0 | 2026-12-19 | PBI-065 | `EXT-CLI-003`（`run-daemon` 二重起動例外捕捉終了コード `2`）・`EXT-CLI-005`（CLI起動時 `daemon.pid.json` SSOT管理および `active_sessions[]` PID分離）・`EXT-AUT-003`（手動/自動隔離時の `pid` 厳密検証および親デーモン保護）・`EXT-AUT-005`（CLI起動中デーモン検知と二重起動拒否）、および `ERR-VAL-006` / `ERR-VAL-007` 発生条件を拡充追記（Approved） |
+| 1.21.0 | 2026-12-19 | PBI-066 | `EXT-AUT-005` から起動時 `agent_provider`・`model_name`・`thinking_level` 上書き受付を廃止（指定時 `ERR-VAL-006` 拒否・`override_mode: "ssot_config"` 記録）、`GET /api/v1/daemon/status` プリフライトの実使用ユニークプロバイダ集合統合判定（`stage_agents_preflight` 含む）を反映、および `ERR-VAL-006` / `ERR-ENV-004` 発生条件を更新（Approved） |
 
 # 2 外部インターフェース
 
@@ -439,14 +440,14 @@ tags:
 ### 2.20.1 入力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `EXT-AUT-005-IN01` | デーモン起動・照会パラメータ | 実行時フラグ（`simulate_workers`, `fetch_github`）および正本 `scripts/autonomous_config.json` 参照値またはAPI後方互換指定（`agent_provider`, `model_name`, `thinking_level`, `poll_interval_seconds`, `max_concurrent_issues`［単一/全有効リポジトリ合算 `1〜10`、`local_stacked` 時は `1` 固定、`bool`/`float` 不可］, `github_repo`）、ならびに `GET /api/v1/daemon/status` の任意 `?provider=` クエリ | 任意 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
+| `EXT-AUT-005-IN01` | デーモン起動・照会パラメータ | 実行時フラグ（`simulate_workers`, `fetch_github`）および正本 `scripts/autonomous_config.json` 参照値または数値・リポジトリ指定（`poll_interval_seconds`, `max_concurrent_issues`［単一/全有効リポジトリ合算 `1〜10`、`local_stacked` 時は `1` 固定、`bool`/`float` 不可］, `github_repo`）、ならびに `GET /api/v1/daemon/status` の任意 `?provider=` プレビュークエリ（※`agent_provider`・`model_name`・`thinking_level` の起動時上書き受付は廃止し、送信時は `[ERR-VAL-006]` で拒否） | 任意 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
 | `EXT-AUT-005-IN02` | デーモン終了パラメータ | 強制停止フラグ（`force`）およびタイムアウト超過後明示確認フラグ（`confirmed`） | 任意 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
 | `EXT-AUT-005-IN03` | GUIサーバー停止・再起動パラメータ | デーモン稼働中の明示確認フラグ（`confirmed`）およびデーモン先行安全停止フラグ（`stop_daemon_first`） | 任意 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
 
 ### 2.20.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `EXT-AUT-005-OUT01` | デーモン状態・ログ応答 | 稼働状態、PID、実行環境モード、プリフライト診断結果（`provider_catalog` 含む）、起動済みオプション（`model_name`, `thinking_level` 含む）、およびマスク済み最新ログ配列（最大200行） | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
+| `EXT-AUT-005-OUT01` | デーモン状態・ログ応答 | 稼働状態、PID、実行環境モード、プリフライト診断結果（`?provider=` 未指定時は標準9工程実使用全プロバイダ集合の統合 `cli_available` / `simulate_recommended` および `stage_agents_preflight`、`provider_catalog` 含む）、起動済みオプション（`override_mode: "ssot_config"`, `stage_agents_enabled`, `stage_agents_count`, `stage_providers`, 正本参照 `agent_provider` / `model_name` / `thinking_level`）、およびマスク済み最新ログ配列（最大200行） | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
 | `EXT-AUT-005-OUT02` | GUIサーバー鮮度・制御応答 | `/healthz` の `code_signature`・`repo_root_digest`・`pid`・`execution_mode`・`started_at_jst`・`shutdown_supported`、およびGUIサーバー停止・再起動応答JSON | 必須 | [[06_data_structure_specification#2.19 DAT-TYP-019 GuiServerHealthStatus|DAT-TYP-019]] |
 
 ## 2.21 EXT-AUT-006 raw_telemetry_monitoring_api
@@ -499,9 +500,9 @@ tags:
 | `ERR-VAL-001` | 入力検証エラー | Zodスキーマ検証失敗、必須項目欠落、またはMCPツール引数（`fileId`・`filenamePrefix`・`markdownPath`）の不正識別子・パストラバーサル・許可ディレクトリ外参照・シンボリックリンク脱出・非許可拡張子・排他引数違反 | バリデーション詳細メッセージ（ホスト絶対パス・PII非露出） | 全MCPツール |
 | `ERR-NOT-002` | リソース不在エラー | 指定されたファイルIDまたはスライドが存在しない、あるいは `GET /api/v1/stack/{issue_number}/diff` やスタック操作APIで指定された `issue_number` が `local_stack[]` に存在しない | 対象ファイルまたは対象スタックが見つかりません | 全MCPツール, `EXT-AUT-007` |
 | `ERR-RNG-003` | 範囲外エラー | ページ番号がスライド総数を超過または2未満 | ページ番号が範囲外です | `insert_slide`, `update_slide`, `delete_slide` |
-| `ERR-ENV-004` | 環境実行エラー | Chromiumバイナリの探索失敗 | ブラウザ実行環境が見つかりません | `export_to_pdf`, `EXT-CLI-002` |
+| `ERR-ENV-004` | 環境実行エラー | Chromiumバイナリの探索失敗、または24H365Dデーモンワーカーの実行コマンドテンプレート未設定・CLIバイナリ未導入（`returncode=127`） | ブラウザまたはワーカー実行環境が見つかりません | `export_to_pdf`, `EXT-CLI-002`, `EXT-CLI-005` |
 | `ERR-VAL-005` | 自己承認・ゲート審査違反エラー | Stage A起票エージェントとStage A→B審査エージェントが同一、PBI審査基準不適合、または5種ドキュメントの解説章・4項目欠落・空欄・未置換プレースホルダ（実 `issue-comment` では全章 `{{...}}` 対象）・低水準実装詳細混入（`[EXP-*]`）、あるいはGUI公開時の完了コメント事後/事前検証不合格（HTTP `400` 伝播） | 独立レビュアーによるゲート審査または文書解説章検査の要件を満たしていません | `EXT-CLI-003`, `EXT-AUT-007` |
-| `ERR-VAL-006` | GUIアクセス・入力検証違反エラー | 認証トークン不一致、不許可Origin/CSRF検出、不正JSON・不正クエリ値、レポートID・設定パスへのトラバーサル試行、手動隔離API（`POST /api/v1/environments/{session_id}/quarantine`）の `pid` 型/範囲不正（`bool`・非整数文字列・`<= 0`）、不正な `stage_execution_mode` / `branch_strategy`（未定義文字列・空文字・非文字列）指定、`branch_strategy == "local_stacked"` 時の有効リポジトリ・起動パラメータにおける `max_concurrent_issues > 1` 指定、単一または全有効リポジトリ合算での `max_concurrent_issues` 範囲外（`< 1` または `> 10`）・型不正（`bool`/`float`/非数値）、最下層以外・空スタック・`ready_to_publish` 以外（`needs_review`/`waiting_parent`/`conflict`）・`confirmed: true` 欠落への公開/破棄要求・先頭ハイフン付き不正Git参照名、または工程別 `stage_agents` 設定の未知工程キー・未登録プロバイダ・未許可モデル/思考レベル・危険文字・不正 `endpoint_url`・範囲外/型不正オプション | アクセスが拒否されました（認証または入力値が不正です） | `EXT-AUT-001`〜`EXT-AUT-007`, `EXT-CLI-003`, `EXT-CLI-005` |
+| `ERR-VAL-006` | GUIアクセス・入力検証違反エラー | 認証トークン不一致、不許可Origin/CSRF検出、不正JSON・不正クエリ値、レポートID・設定パスへのトラバーサル試行、`POST /api/v1/daemon/start` への未許可AI上書きキー（`agent_provider`, `model_name`, `thinking_level`）送信、手動隔離API（`POST /api/v1/environments/{session_id}/quarantine`）の `pid` 型/範囲不正（`bool`・非整数文字列・`<= 0`）、不正な `stage_execution_mode` / `branch_strategy`（未定義文字列・空文字・非文字列）指定、`branch_strategy == "local_stacked"` 時の有効リポジトリ・起動パラメータにおける `max_concurrent_issues > 1` 指定、単一または全有効リポジトリ合算での `max_concurrent_issues` 範囲外（`< 1` または `> 10`）・型不正（`bool`/`float`/非数値）、最下層以外・空スタック・`ready_to_publish` 以外（`needs_review`/`waiting_parent`/`conflict`）・`confirmed: true` 欠落への公開/破棄要求・先頭ハイフン付き不正Git参照名、または工程別 `stage_agents` 設定の未知工程キー・未登録プロバイダ・未許可モデル/思考レベル・危険文字・不正 `endpoint_url`・範囲外/型不正オプション | アクセスが拒否されました（認証または入力値が不正です） | `EXT-AUT-001`〜`EXT-AUT-007`, `EXT-CLI-003`, `EXT-CLI-005` |
 | `ERR-ENV-005` | 実行環境境界逸脱・脱獄検知エラー | Worktree外パス参照、Docker隔離不整合、危険コマンド検知、アカウント検証ゲート違反（`IDENTITY-GATE-ABORT`）・GitHubトークン不在・`noreply`メール未設定・差分/コメントQ-09/秘密情報検知、またはローカルスタック分岐・公開・Restack・ロールバック時のGit異常（`sync_origin_main` 非FF・`merge --squash` 競合・`push` 失敗・`rebase --onto` 競合・作業ツリー未コミット汚染・GUI APIからの `[ERR-ENV-005]` HTTP `409`/`422`/`500` 相当伝播〔公開競合/環境不備は HTTP `409`〕） | 実行環境の境界逸脱を検知したため処理を停止・隔離しました | `EXT-CLI-003`, `EXT-CLI-005`, `EXT-AUT-003`, `EXT-AUT-007` |
 | `ERR-VAL-007` | デーモン二重起動・状態競合エラー | デーモン稼働中（GUI起動またはCLI直接起動の `daemon.pid.json` 生存PID検知を含む）または停止処理中に `POST /api/v1/daemon/start` もしくはCLI（`autonomous_daemon.py` / `autonomous_dev_loop.py run-daemon`）で重複起動が要求された場合（GUI HTTP `409` / CLI終了コード `2`）、デーモン稼働中に確認フラグなしで `POST /api/v1/server/shutdown`・`POST /api/v1/server/restart` が要求された場合、または同一GUIサーバー内でローカルスタック変更系操作（`publish-bottom` / `drop` / `restack` / `resolve-review`）が並行実行されて排他ロック取得に失敗した場合（HTTP `409`） | 操作が既に進行中または稼働状態と競合しました | `EXT-AUT-005`, `EXT-AUT-007`, `EXT-CLI-003`, `EXT-CLI-005` |
 | `ERR-VAL-008` | AI独立レビュー出力不正・根拠欠落エラー | 独立AIレビュアー出力のJSON解析失敗、Stage A→B 6観点のいずれかの欠落、確認根拠の定型句のみ（具体ファイル・箇所根拠なし）、`HUMAN-CHECK` 4点セット欠落、`review_phase="stage_b_final"` での7観点のいずれかの欠落、または `review_ai` / `stage_b_review` ワーカー非ゼロ終了 | 独立AIレビューの出力形式または確認根拠が審査要件を満たさないためゲート審査を差し戻しました | `EXT-CLI-003`, `EXT-CLI-005` |

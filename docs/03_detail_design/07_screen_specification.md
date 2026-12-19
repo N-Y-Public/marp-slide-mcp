@@ -2,7 +2,7 @@
 id: DOC-DD-007
 title: 画面仕様書
 doc_type: detail_design
-version: 1.12.0
+version: 1.13.0
 status: Approved
 date: 2026-12-19
 author: N-Y-Public
@@ -41,6 +41,7 @@ tags:
 | 1.10.0 | 2026-12-14 | PBI-055 | `SCR-011-C02` へ `agent_providers_catalog` 動的プロバイダ選択肢（`hermes`/`pi`/`llama-server` 含む）、9工程別 `stage_agents` 設定パネル、および推奨ハイブリッドプリセットワンクリック適用UIを追加（Approved） |
 | 1.11.0 | 2026-12-19 | PBI-063 | `SCR-011` へ `branch_strategy` 選択・ポーリング間隔・合算並行上限（`1〜10`）表示およびリポジトリ単位制約連動UIを追加し、`SCR-012-C03` の重複設定入力欄を廃止して正本設定サマリー＋`SCR-011` 誘導導線へ一本化（Approved） |
 | 1.12.0 | 2026-12-19 | PBI-064 | `SCR-008`「完了・PR」列最上部へ専用「ローカル承認待ちスタック」階層グループ（`SCR-008-C08`）を追加し、`SCR-009` へ「下から順マージキュー（4タブ: Diff / Stage B 4区分 / HUMAN-CHECK / 完了コメントプレビュー）＆最下層限定Squash反映・確認ダイアログ・順序ロック・Drop/Restack操作」（`SCR-009-C07`）を追加（Approved） |
+| 1.13.0 | 2026-12-19 | PBI-066 | `SCR-012-C02`/`C03` へ `stage_agents` ハイブリッド適用状態（設定工程数・使用プロバイダ概要）のサマリー表示および実使用プロバイダ集合統合プリフライト結果表示を反映（Approved） |
 
 # 2 画面遷移
 
@@ -612,8 +613,8 @@ flowchart TB
 | 部品ID | 名称 | 種別 | 表示内容の意味 | 形式参照 | 配置 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `SCR-012-C01` | ドロワー操作ヘッダー | ヘッダー | タイトル「24H365D デーモン起動・終了管理」、実稼働状態バッジ、`✕ 閉じる Esc` ボタン | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017-F02]] | ドロワー最上部（高さ `56px`） |
-| `SCR-012-C02` | プリフライト安心診断群 | カードグリッド | 実行環境モード、事前アカウント検証ゲート状態、CLIプロバイダ検出状態・未導入ガイド、Docker DoDブリッジ、安全上限表示 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017-F08]] | 第1セクション |
-| `SCR-012-C03` | 起動設定サマリー・実行時フラグ | サマリー＋フォーム | 唯一の変更口設定ファイル（`scripts/autonomous_config.json`）から読込んだ正本設定サマリー（プロバイダ・モデル・思考レベル・ポーリング間隔・`branch_strategy`・並行数・`SCR-011` 設定画面を開く誘導ボタン）と、実行時フラグ（シミュレーション試験モード切替・GitHub監視有無）のみを配置し、重複設定入力欄は持たない | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] | 第2セクション |
+| `SCR-012-C02` | プリフライト安心診断群 | カードグリッド | 実行環境モード、事前アカウント検証ゲート状態、実使用プロバイダ集合（または既定プロバイダ）の統合CLI/HTTP検出状態・不足工程ガイド、Docker DoDブリッジ、安全上限表示 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017-F08]] | 第1セクション |
+| `SCR-012-C03` | 起動設定サマリー・実行時フラグ | サマリー＋フォーム | 唯一の変更口設定ファイル（`scripts/autonomous_config.json`）から読込んだ正本設定サマリー（`stage_agents` 有効時は設定工程数と使用プロバイダ概要・未設定時は単一既定プロバイダ/モデル/思考レベル、ポーリング間隔、`branch_strategy`、並行数、`SCR-011` 設定画面を開く誘導ボタン）と、実行時フラグ（シミュレーション試験モード切替・GitHub監視有無）のみを配置し、重複設定入力欄は持たない | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] | 第2セクション |
 | `SCR-012-C04` | 制御アクション帯 | ボタン群 | 「24H365D デーモンを開始」「安全に終了（グレースフル停止）」「強制終了（15秒超過確認後）」 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017-F01]] | 第3セクション |
 | `SCR-012-C05` | バックグラウンド継続案内 | 情報バナー | GUIウィンドウを閉じてもバックグラウンドデーモンが稼働継続し、アイコン再クリックで再接続できる旨の案内 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017-F04]] | 第4セクション |
 | `SCR-012-C07` | 監視GUIサーバー本体制御パネル | 制御セクション | GUIサーバーのPID・`code_signature`・`execution_mode` 表示、デーモン稼働中確認チェック、デーモン先行停止チェック、「GUIサーバーを再起動」「GUIサーバーを終了」ボタン | [[06_data_structure_specification#2.19 DAT-TYP-019 GuiServerHealthStatus|DAT-TYP-019]] | 第5セクション |

@@ -2,7 +2,7 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.40.0
+version: 1.41.0
 status: Approved
 date: 2026-12-19
 author: N-Y-Public
@@ -72,6 +72,7 @@ tags:
 | 1.38.0 | 2026-12-19 | PBI-063 | `PRG-AUT-003` へ `FN-AUT-178`（`validateRepositoriesConcurrencyPolicy`）追加および `FN-AUT-007`/`040`/`167`（CLI未指定正本参照・型/境界厳格検証）更新、`PRG-AUT-004`（`FN-AUT-010`/`053` 唯一変更口同期・`daemon`返却・2段階制約）、`PRG-AUT-006`（`FN-AUT-079`/`080`/`086`/`100`/`101` `SCR-011`連動・`SCR-012`重複入力廃止）、`PRG-AUT-007`（`FN-AUT-087`/`090` 合算上限・正本参照）を更新（Approved） |
 | 1.39.0 | 2026-12-19 | PBI-064 | `PRG-AUT-003` へ `FN-AUT-179`（非汚染完了コメントプレビュー生成）追加・`FN-AUT-147` 委譲更新、`PRG-AUT-004` へ `FN-AUT-180`〜`182`（スタック集約・Diff照会・操作実行）追加・`FN-AUT-008`/`010` 更新（エラー伝播・先頭ハイフン参照防止・GET Origin・マルチリポジトリ解決明記）、および `PRG-AUT-006` へ `FN-AUT-183`〜`184` 追加・`FN-AUT-071`/`074` 更新（Approved） |
 | 1.40.0 | 2026-12-19 | PBI-065 | `PRG-AUT-005` へ `daemon.pid.json` SSOT管理関数群（`FN-AUT-185`〜`188`）追加および `FN-AUT-012` 親デーモンPID保護追記、`PRG-AUT-007`（`FN-AUT-089`〜`091`）のSSOT委譲更新、`PRG-AUT-001`（`FN-AUT-015`）および `PRG-AUT-003`（`FN-AUT-006`/`007`/`040`/`106`/`165`）のCLIロック登録・`ERR-VAL-007` 終了コード `2`・`Popen` 実ワーカーPID分離記録・例外リーク防止更新、ならびに `PRG-AUT-004`（`FN-AUT-010`/`110`）の親デーモン保護および手動隔離 `pid` 厳密検証更新（Approved） |
+| 1.41.0 | 2026-12-19 | PBI-066 | `PRG-AUT-007`（`FN-AUT-087`/`088`/`090`）の起動時AI上書きキー廃止・実使用ユニークプロバイダ集合統合プリフライト判定・`--agent-provider`/`--model-name`/`--thinking-level` 非付与、および `PRG-AUT-006`（`FN-AUT-100`）の `SCR-012` ハイブリッドサマリー表示、`PRG-AUT-003`（`FN-AUT-006`/`039`/`165`）の `split` 本番経路 `worker_cmd_template=None` 非上書き・`repo_id` 伝播・`AUTONOMOUS_AGENT_PROVIDER` 整合を更新（Approved） |
 
 # 2 プログラム
 
@@ -2819,7 +2820,7 @@ tags:
 #### 2.9.2.1 入力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `FN-AUT-006-IN01` | 工程・ワーカー実行設定 | 実行対象工程（`stage_a` / `review_gate` / `review_ai` / `stage_b` / `stage_b1_req`〜`stage_b6_rtm` / `stage_b_review`）、対象Issue情報、エージェントロールID、任意 `drafter_role`、任意 `handoff_path`、および `stage_key_override` | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+| `FN-AUT-006-IN01` | 工程・ワーカー実行設定 | 実行対象工程（`stage_a` / `review_gate` / `review_ai` / `stage_b` / `stage_b1_req`〜`stage_b6_rtm` / `stage_b_review`）、対象Issue情報、エージェントロールID、任意 `drafter_role`、任意 `handoff_path`、任意 `repo_id`、および `stage_key_override` | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
 
 #### 2.9.2.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
@@ -2827,7 +2828,7 @@ tags:
 | `FN-AUT-006-OUT01` | ワーカー実行結果 | 独立ワーカーセッションの終了コード、生成PBIパス、および標準出力ログ | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
 
 #### 2.9.2.3 処理論理
-1. カスタムワーカーランナー（`worker_runner`）が注入されていない場合、選択されたCLIエージェントプロバイダ（`antigravity`, `claude-code`, `github-copilot`, `local-llm`, `custom`）または `worker_commands` から対象工程（`stage_a` 起票、`review_gate` 静的審査、`review_ai` 独立AI多観点レビュー、`stage_b` 実装、`stage_b_review` Stage B 最終独立レビュー）のコマンドテンプレートを解決する。
+1. カスタムワーカーランナー（`worker_runner`）が注入されていない場合、明示引数・`AUTONOMOUS_AGENT_PROVIDER` が未指定かつ対象工程が標準9工程に対応するときは `resolve_stage_agent_config(repo_root, target_wf_stage, repo_id=repo_id)` で工程別プロバイダ・モデル・思考レベル・`execution_mode` を解決し（汎用 `stage_b` は従来どおり対象リポジトリ／先頭有効リポジトリ既定値フォールバック）、`worker_cmd_template` が未渡し（`None`）の場合は解決済みプロバイダに対応する `worker_commands`（または `execution_mode == "http"` 直接送信）を選択する。
 2. コマンドテンプレート内の `{cli_bin}` プレースホルダまたは先頭コマンドに対して `resolve_agent_cli_executable` を実行し、環境変数オーバーライド、システム `PATH`、またはOS別の標準インストール先から実行ファイルパスを検証・解決する。
 3. 本番実行モード（`allow_builtin_fallback=False` が既定値）において、コマンドテンプレートが未設定または対象CLIバイナリがホスト上に存在しない場合は、空の成功（`returncode: 0`）や内蔵スタブPBI生成へフォールバックせず、終了コード `127` とCLI導入案内メッセージを返却する。
 4. CLIバイナリが存在する場合は `buildWorkerCliModelArgs`（`FN-AUT-120`）で展開前モデル・思考レベル検証（`ERR-VAL-006`）および `{model_args}`・`{thinking_args}`・`{local_model_name}`・`{model_name}`・`{thinking_level}` 生成を行い、`{cli_bin}`, `{issue_number}`, `{pbi_id}`, `{pbi_path}`, `{agent_role}`, `{drafter_role}`, `{reviewer_role}`, `{handoff_path}`, `{stage_key}`, `{context_window_tokens}` を展開し、`AUTONOMOUS_MODEL_NAME`・`AUTONOMOUS_THINKING_LEVEL`・`AUTONOMOUS_HANDOFF_PATH`・`AUTONOMOUS_STAGE_KEY`・`AUTONOMOUS_CONTEXT_WINDOW_TOKENS`・`AUTONOMOUS_REQUIRE_DOCKER_ISOLATION`・`AUTONOMOUS_ESCALATED_FROM` 環境変数を付与して新規サブプロセスまたはHTTP直接通信を独立セッションとして起動・待機する。通常外部サブプロセス起動時は `subprocess.Popen`（既存の `subprocess.run` 差し替え単体テスト互換維持）で起動直後の実子プロセス `proc.pid` を取得し、任意 `on_process_started(int(proc.pid))` コールバックを呼び出して `saveDaemonStateCheckpoint` へ `worker_pid` / `pid_kind="worker_subprocess"` を即時永続化した上で `proc.communicate()` により完了待機する（`on_process_started` 例外時も `proc.communicate()` を確実に実行してプロセスリークを防止）。返却辞書へ実使用 `agent_provider`, `model_name`, `thinking_level`, `stage_key`, `docker_delegated`, `worker_pid` を付与する。Windows環境での文字コード不一致障害を排除するためバイト列デコードし、冪等レジューム判定時は対象Issueとの厳密一致を強制する。
@@ -3430,7 +3431,7 @@ tags:
 
 #### 2.9.23.3 処理論理
 1. 入力パラメータ（`repo_root`, `issues`, `state`, ..., `branch_strategy`, `sync_origin_main`, `git_runner`）を受け取り、`validateBranchStrategyAndConcurrency`（`FN-AUT-167`）および `validateStageExecutionMode`（`FN-AUT-162`）で実行モードとブランチ戦略・並行上限整合を検証する。サイクル開始時に `scanAndApplyDailyFeedbacks` 直後で `applyPendingStackDirectives`（`FN-AUT-177`）を実行して未処理の `[APPROVE: HC-xxx]` / `[RESOLVE: ...]` / `[DROP: #xx]` / `[RESTACK]` を冪等適用し、`[APPROVE: PBI-xxx]` による承認済み待機Issue（`pending_pbi_approvals`）の解除および `recoverStaleActiveSessions` を実行する。Issue 選定直後に `prepareLocalStackedBranch`（`FN-AUT-168`）を呼び出し、`.git` 管理下かつ `"local_stacked"` 時は空なら `main`（`sync_origin_main` 安全フォールバック付き）・非空なら直前正常先端 `stack_head_branch` から規約準拠ブランチをローカル作成・チェックアウトする（分岐失敗時は `STACK_BRANCH_FAILED_SKIPPED` 隔離）。
-2. Stage A（`A-Plan` → `review_gate` → `A-Review`）通過後、`multi_agent_gate.require_human_pbi_approval` が `True` かつ未承認時は `PBI_APPROVAL_PENDING` として保留遷移する。承認後または既定 `False` 時は `generateStageHandoffReport` / `validateHandoffReportFile` で `01_a_plan_to_b1.md` を生成・検証し、`"split"` モードでは `B1-Req` → `B2-Arch` → `B3-Detail` → `B4-Impl` → `B5-Test`（`FN-AUT-165` 自己デバッグ＆条件付きクラウドエスカレーション）→ `B6-RTM` の6工程を各工程の解決エージェント設定とハンドオフ文書引き継ぎで順次リレー実行し（中間工程失敗時はリトライ上限後に `STAGE_B_SPLIT_FAILED_SKIPPED` 隔離）、`dod`（`FN-AUT-166` Docker隔離）後に `B-Review` を実行して `07_b6_review_report.md` を出力し、`REJECT` 時は指定差し戻し先工程から再リレー、`PASS` 時のみ `finalizePbiToDone`・`commitFinalizedPbiChanges`（`FN-AUT-169`）・PR ドラフト生成・`promoteStackedBranchToLedger`（`FN-AUT-170`）を実行して `local_stack[]` と `stack_head_branch` を更新する。なお Stage A/B・`PBI_APPROVAL_PENDING`・DoD・`B-Review`・Step 8 `IDENTITY_GATE_ABORTED`・Step 9 `finalize_pbi_to_done` 例外を含む全非完走経路で `isolateAndRollbackStackedBranch`（`FN-AUT-171`）を実行し、失敗ブランチをローカル残置隔離した上で直前正常スタック先端へ作業ツリーを復帰させ、デーモン稼働中のリモート `origin` への `git push` および GitHub PR 作成は一切行わない。各チェックポイントと `worker_history` には各工程実使用のプロバイダ・モデル・思考レベルを記録する。
+2. Stage A（`A-Plan` → `review_gate` → `A-Review`）通過後、`multi_agent_gate.require_human_pbi_approval` が `True` かつ未承認時は `PBI_APPROVAL_PENDING` として保留遷移する。承認後または既定 `False` 時は `generateStageHandoffReport` / `validateHandoffReportFile` で `01_a_plan_to_b1.md` を生成・検証し、`"split"` モードでは `B1-Req` → `B2-Arch` → `B3-Detail` → `B4-Impl` → `B5-Test`（`FN-AUT-165` 自己デバッグ＆条件付きクラウドエスカレーション）→ `B6-RTM` の6工程を各工程の解決エージェント設定とハンドオフ文書引き継ぎで順次リレー実行する。ここで外部 `worker_commands` 引数が未注入（`None`）の場合は `daemon.active_agent_provider` 由来の事前解決コマンドテンプレートを各工程へ渡さず（`worker_cmd_template=None`、`review_gate` 除く）、かつ `repo_id=telemetry_repo_id` を伝播して各工程解決済みCLIコマンドまたはHTTP直接実行を適用する（`legacy_single` の汎用 `stage_b` は既存互換どおり既定値フォールバックを維持し、`_resolve_cycle_stage_context` は `AUTONOMOUS_AGENT_PROVIDER` も明示上書きとして統一参照する）。中間工程失敗時はリトライ上限後に `STAGE_B_SPLIT_FAILED_SKIPPED` 隔離し、`dod`（`FN-AUT-166` Docker隔離）後に `B-Review` を実行して `07_b6_review_report.md` を出力し、`REJECT` 時は指定差し戻し先工程から再リレー、`PASS` 時のみ `finalizePbiToDone`・`commitFinalizedPbiChanges`（`FN-AUT-169`）・PR ドラフト生成・`promoteStackedBranchToLedger`（`FN-AUT-170`）を実行して `local_stack[]` と `stack_head_branch` を更新する。なお Stage A/B・`PBI_APPROVAL_PENDING`・DoD・`B-Review`・Step 8 `IDENTITY_GATE_ABORTED`・Step 9 `finalize_pbi_to_done` 例外を含む全非完走経路で `isolateAndRollbackStackedBranch`（`FN-AUT-171`）を実行し、失敗ブランチをローカル残置隔離した上で直前正常スタック先端へ作業ツリーを復帰させ、デーモン稼働中のリモート `origin` への `git push` および GitHub PR 作成は一切行わない。各チェックポイントと `worker_history` には各工程実使用のプロバイダ・モデル・思考レベルを記録する。
 3. 処理結果を内部インターフェース [[02_internal_interface_specification#2.9 INT-AUT-003 executeMasterDaemonCycle|INT-AUT-003]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.9.23.4 異常系
@@ -4025,7 +4026,7 @@ tags:
 | `FN-AUT-165-OUT01` | b5_loop_result | `passed`, `cli_missing`, `escalated`, `escalation_summary`, `attempts_used`, `error_message` | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
 
 #### 2.9.45.3 処理論理
-1. `stage_cfg.execution_options.escalation_retry_threshold`（未設定時 `3`, `1..10`）を上限として `B5-Test` ワーカー（`on_process_started` コールバック伝播により実サブプロセスPID即時記録対応）と客観テスト検証を実行し、失敗ごとにエラー詳細を `review_feedback` へ追記してローカル反復する。
+1. `stage_cfg.execution_options.escalation_retry_threshold`（未設定時 `3`, `1..10`）を上限として `B5-Test` ワーカー（`on_process_started` コールバック伝播により実サブプロセスPID即時記録、および `repo_id` 伝播・`worker_cmd_template` 未注入時工程解決対応）と客観テスト検証を実行し、失敗ごとにエラー詳細を `review_feedback` へ追記してローカル反復する。
 2. 連続失敗が閾値に到達した場合かつ `escalation_agent_provider` または `escalation_model_name` が設定されている場合のみ、エスカレーション先エージェントで1回試行・テスト再検証を実行し、履歴と `escalation_summary` を [[02_internal_interface_specification#2.242 INT-AUT-165 executeB5TestSelfDebugLoop|INT-AUT-165]] に従って返す。
 
 #### 2.9.45.4 異常系
@@ -6284,7 +6285,7 @@ tags:
 | `FN-AUT-100-OUT01` | 実行結果 | SCR-012 ドロワー描画結果 | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
 
 #### 2.12.26.3 処理論理
-1. `GET /api/v1/daemon/status` と `GET /api/v1/config`・`GET /healthz` を呼び出し、プリフライト診断カード、唯一変更口設定ファイル `scripts/autonomous_config.json` に基づく読み取り専用設定サマリー（プロバイダ・モデル・思考レベル・ポーリング間隔・`branch_strategy`・並行数）および `SCR-011` 設定画面を開く誘導ボタン、実行時フラグ（シミュレーション・GitHub監視）、ボタン活性状態、監視GUIサーバー本体情報（PID・コード世代署名・実行モード）、およびマスク済み最新ログ（最大200行）を描画する。
+1. `GET /api/v1/daemon/status` と `GET /api/v1/config`・`GET /healthz` を呼び出し、統合プリフライト診断カード、唯一変更口設定ファイル `scripts/autonomous_config.json`（`daemon.github_repo` 一致リポジトリ、未一致時は `repositories[0]`）に基づく読み取り専用設定サマリー（`stage_agents` 有効時は設定工程数と使用プロバイダ概要、未設定時は単一既定プロバイダ・モデル・思考レベル、加えてポーリング間隔・`branch_strategy`・並行数）および `SCR-011` 設定画面を開く誘導ボタン、実行時フラグ（シミュレーション・GitHub監視）、ボタン活性状態、監視GUIサーバー本体情報（PID・コード世代署名・実行モード）、およびマスク済み最新ログ（最大200行）を描画する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.173 INT-AUT-100 loadAndRenderDaemonDrawer|INT-AUT-100]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.12.26.4 異常系
@@ -6755,8 +6756,9 @@ tags:
 | `FN-AUT-087-OUT01` | 検証済みパラメータ | ホワイトリスト通過後の正規化辞書 | 必須 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
 
 #### 2.13.1.3 処理論理
-1. 設定ファイル `scripts/autonomous_config.json` を正本参照し、省略されたパラメータは `daemon.*` / `repositories[]` の設定値を採用する。登録プロバイダ、プロバイダ別モデル・思考レベルカタログホワイトリスト（`validateProviderModelAndThinking`）、数値範囲（`poll_interval_seconds`: 5〜3600、`max_concurrent_issues`: `1〜10` 整数、`bool`/`float` 拒否）、`validateBranchStrategyAndConcurrency`（`FN-AUT-167`：`local_stacked` 時 `1` 固定）および全有効リポジトリ合算上限（`1〜10`、プライマリ変更時は他有効リポジトリとの合算検査を含む `FN-AUT-178` 整合）、リポジトリ書式、およびシェルメタ文字非混入を検証する。
-2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.160 INT-AUT-087 validateDaemonStartParams|INT-AUT-087]] の仕様に沿って呼び出し元へ返却する。
+1. 許可キー集合を `poll_interval_seconds`, `max_concurrent_issues`, `simulate_workers`, `fetch_github`, `github_repo` に限定し、廃止済み AI 上書きキー（`agent_provider`, `model_name`, `thinking_level`）が渡された場合は型・値（`null`/空文字/文字列）を問わず未知キーとして `ERR-VAL-006` で拒否する。
+2. 設定ファイル `scripts/autonomous_config.json` を正本参照し、省略パラメータおよび参照用プロバイダ・モデル・思考レベル・`stage_agents` 有効状況（`override_mode: "ssot_config"`, `stage_agents_enabled`, `stage_agents_count`, `stage_providers`）を補完した上で、数値範囲（`poll_interval_seconds`: 5〜3600、`max_concurrent_issues`: `1〜10` 整数、`bool`/`float` 拒否）、`validateBranchStrategyAndConcurrency`（`FN-AUT-167`：`local_stacked` 時 `1` 固定）および全有効リポジトリ合算上限（`1〜10`、プライマリ変更時は他有効リポジトリとの合算検査を含む `FN-AUT-178` 整合）、リポジトリ書式、およびシェルメタ文字非混入を検証する。
+3. 処理結果を内部インターフェース [[02_internal_interface_specification#2.160 INT-AUT-087 validateDaemonStartParams|INT-AUT-087]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.13.1.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -6782,7 +6784,7 @@ tags:
 | `FN-AUT-088-OUT01` | プリフライト診断辞書 | 実行環境・CLI検出・安全上限サマリー | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017-F08]] |
 
 #### 2.13.2.3 処理論理
-1. 実行環境区分（ハイブリッドホスト・Docker隔離・クラウド）、CLIバイナリ検出、全プロバイダのモデル・思考レベルカタログ（`provider_catalog`）、アカウント検証ゲート、Docker DoD利用可否、および安全上限を検査しサニタイズする。
+1. `agent_provider` 未指定（標準評価時）は `resolve_stage_agent_config()` を標準9工程（`A-Plan`〜`B-Review`）へ評価して実際に使用されるユニークなプロバイダ集合（`stage_agents` 空時は既定プロバイダ1件）を抽出し、全件の CLI/HTTP 検出可否を検査して全件利用可能時のみ `cli_available=True` / `simulate_recommended=False`（1件以上未検出時は `cli_available=False` / `simulate_recommended=True` と不足工程・プロバイダ案内および `stage_agents_preflight` 内訳一覧）を返す。`agent_provider` 明示指定（`?provider=` プレビュー）時は単一プロバイダ検査を実行し、実行環境区分・全プロバイダカタログ（`provider_catalog`）・アカウント検証ゲート・Docker DoD利用可否・安全上限を付与してサニタイズする。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.161 INT-AUT-088 buildDaemonPreflightReport|INT-AUT-088]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.13.2.4 異常系
@@ -6836,7 +6838,7 @@ tags:
 | `FN-AUT-090-OUT01` | 起動後状態辞書 | `RUNNING` 状態およびPID情報 | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
 
 #### 2.13.4.3 処理論理
-1. 排他ロックで二重起動を拒否し、`state_json_path` 省略時は `resolveDaemonPidLockPath`（`FN-AUT-185`）へ委譲して親ディレクトリへPIDロックを配置する。`validateDaemonStartParams` 通過後の配列引数（`--model-name`, `--thinking-level` 含む）を `shell=False` で起動し、`acquireDaemonPidLock`（`FN-AUT-187`）によるPIDロック保存（子プロセス終了時は自己所有確認付き `releaseDaemonPidLock` `FN-AUT-188` で解放）と標準出力ログ収集スレッドを開始する。
+1. 排他ロックで二重起動を拒否し、`state_json_path` 省略時は `resolveDaemonPidLockPath`（`FN-AUT-185`）へ委譲して親ディレクトリへPIDロックを配置する。`validateDaemonStartParams` 通過後の基本引数（`--poll-interval`, `--max-concurrent-issues`, `--branch-strategy`, `--github-repo` 等のみとし `--agent-provider`・`--model-name`・`--thinking-level` は一切付与しない）を `shell=False` で起動し、`acquireDaemonPidLock`（`FN-AUT-187`）によるPIDロック保存（`override_mode: "ssot_config"`, `stage_agents_enabled` 等含む、子プロセス終了時は自己所有確認付き `releaseDaemonPidLock` `FN-AUT-188` で解放）と標準出力ログ収集スレッドを開始する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.163 INT-AUT-090 startManagedDaemon|INT-AUT-090]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.13.4.4 異常系

@@ -2,7 +2,7 @@
 id: DOC-DD-001
 title: ソフトウェア構造設計書
 doc_type: detail_design
-version: 1.27.0
+version: 1.28.0
 status: Approved
 date: 2026-12-19
 author: N-Y-Public
@@ -58,6 +58,7 @@ tags:
 | 1.25.0 | 2026-12-19 | PBI-063 | `MOD-AUT-001` へ CLI未指定時正本参照・リポジトリ単位 `branch_strategy` 制約＋全有効リポジトリ合算物理上限（`1〜10`）共通検証（`FN-AUT-178`）を追記し、`MOD-AUT-002` へ唯一変更口ファイル更新一本化・`SCR-012` 重複入力廃止・`SCR-011` `branch_strategy` UI連動の責務を追記（Approved） |
 | 1.26.0 | 2026-12-19 | PBI-064 | `MOD-AUT-001` へ非汚染完了コメントプレビュー文字列生成（`FN-AUT-179`）を追記し、`MOD-AUT-002` へローカルスタックGUI集約・マスク済みDiff照会・最下層限定Squash公開/レビュー解消/差し戻し破棄/手動Restack API（`FN-AUT-180`〜`182`）・エラー伝播・`SCR-008`/`SCR-009` SPA描画制御（`FN-AUT-183`〜`184`）の責務を追記（Approved） |
 | 1.27.0 | 2026-12-19 | PBI-065 | `MOD-AUT-002`（`scripts/sandbox_monitor.py`）へ `daemon.pid.json` SSOT管理関数群（`FN-AUT-185`〜`188`）および `quarantineEscapedWorker` 親デーモンPID保護ガードを追加して `daemon_process_manager.py` / `autonomous_gui_server.py` の誤殺防止・二重起動防止を統一し、`MOD-AUT-001` へ CLI起動時SSOTロック登録・解放（`ERR-VAL-007` 終了コード `2`）と `active_sessions[]` 親子PID分離記録の責務を追記（Approved） |
+| 1.28.0 | 2026-12-19 | PBI-066 | `MOD-AUT-002`（`FN-AUT-087`, `FN-AUT-088`, `FN-AUT-090`, `FN-AUT-100`）へGUI起動時AI上書きキー廃止（`ERR-VAL-006` 拒否・`override_mode: "ssot_config"`）・実使用ユニークプロバイダ集合統合プリフライト判定・`SCR-012` ハイブリッドサマリー表示を追記し、`MOD-AUT-001`（`FN-AUT-006`, `FN-AUT-039`, `FN-AUT-165`）へ `split` 本番経路 `worker_cmd_template` 非上書き・`repo_id` 伝播・`AUTONOMOUS_AGENT_PROVIDER` 整合を追記（Approved） |
 
 # 2 モジュール構成
 

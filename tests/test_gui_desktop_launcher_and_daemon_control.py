@@ -266,14 +266,17 @@ class TestDaemonProcessManagerAndLauncherUnit(unittest.TestCase):
                 # モックプロセスを返却します
                 return fake_proc
 
-            # デーモンを起動します
+            # デーモンを起動します（HC-72-02 案B-1: AI上書き引数は渡さず正本設定を継承します）
             st1 = start_managed_daemon(
                 repo_root=root,
-                raw_params={"agent_provider": "antigravity", "poll_interval_seconds": 15, "max_concurrent_issues": 1, "simulate_workers": True},
+                raw_params={"poll_interval_seconds": 15, "max_concurrent_issues": 1, "simulate_workers": True},
                 popen_fn=_mock_popen,
             )
-            # shell=False で起動されたことを確認します
+            # shell=False で起動され、--agent-provider / --model-name / --thinking-level が付与されないことを確認します
             self.assertFalse(captured["kwargs"]["shell"])
+            self.assertNotIn("--agent-provider", captured["args"])
+            self.assertNotIn("--model-name", captured["args"])
+            self.assertNotIn("--thinking-level", captured["args"])
             self.assertTrue(st1["running"])
             self.assertEqual(st1["state"], "RUNNING")
             self.assertEqual(st1["pid"], 55555)
@@ -455,12 +458,11 @@ class TestDaemonControlHttpApiIntegration(unittest.TestCase):
                     urllib.request.urlopen(bad_param_req, timeout=5)
                 self.assertEqual(err_400.exception.code, 400)
 
-                # 5. 正常パラメータで実サブプロセスデーモンを起動（シミュレーション）します
+                # 5. 正常パラメータで実サブプロセスデーモンを起動（シミュレーション・正本設定継承）します
                 start_req = urllib.request.Request(
                     f"{base_url}/api/v1/daemon/start",
                     data=json.dumps(
                         {
-                            "agent_provider": "antigravity",
                             "poll_interval_seconds": 5,
                             "max_concurrent_issues": 1,
                             "simulate_workers": True,
@@ -907,9 +909,9 @@ class TestGuiServerControlUiAndScriptsSystem(unittest.TestCase):
 
 
 # @test TEST-IT-016
-# デーモン起動パラメータのモデル・思考レベル検証・CLI引数引き渡し・ステータス照会結合テストクラスです
+# デーモン起動パラメータの正本設定参照・上書き拒否・SSOT起動・ステータス照会結合テストクラスです
 class TestDaemonProcessManagerModelAndThinkingIntegration(unittest.TestCase):
-    # パラメータ検証・preflightカタログ・?provider=切替・shell=False引数を検証します
+    # パラメータ検証・上書きキー拒否・preflightカタログ・?provider=切替・shell=False引数非付与を検証します
     def test_validate_preflight_status_and_start_managed_daemon_model_args(self) -> None:
         # 一時リポジトリディレクトリを作成します
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -917,27 +919,57 @@ class TestDaemonProcessManagerModelAndThinkingIntegration(unittest.TestCase):
             root = Path(tmp_dir)
             # scriptsディレクトリを作成します
             (root / "scripts").mkdir(parents=True, exist_ok=True)
-            # モデル・思考レベル付き起動パラメータが検証を通過することを確認します
+            # 正本設定ファイル（gemini-4-carbon / xhigh）を配置します
+            (root / "scripts" / "autonomous_config.json").write_text(
+                json.dumps(
+                    {
+                        "daemon": {
+                            "active_agent_provider": "antigravity",
+                            "active_model_name": "gemini-4-carbon",
+                            "active_thinking_level": "xhigh",
+                            "poll_interval_seconds": 15,
+                            "max_concurrent_issues": 1,
+                            "branch_strategy": "local_stacked",
+                            "github_repo": "N-Y-Public/marp-slide-mcp",
+                            "state_file_path": "docs/reports/daemon_state.json",
+                        },
+                        "repositories": [
+                            {
+                                "repo_id": "N-Y-Public/marp-slide-mcp",
+                                "enabled": True,
+                                "max_concurrent_issues": 1,
+                                "active_agent_provider": "antigravity",
+                                "model_name": "gemini-4-carbon",
+                                "thinking_level": "xhigh",
+                                "stage_agents": {},
+                            }
+                        ],
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            # 実行フラグのみの起動パラメータが正本設定を参照して検証通過することを確認します
             validated = validate_daemon_start_params(
                 repo_root=root,
                 raw_params={
-                    "agent_provider": "antigravity",
-                    "model_name": "gemini-4-neon",
-                    "thinking_level": "high",
-                    "poll_interval_seconds": 30,
+                    "poll_interval_seconds": 15,
                     "max_concurrent_issues": 1,
                     "simulate_workers": True,
                     "fetch_github": False,
                 },
             )
-            # 正規化後のモデル・思考レベルを確認します
-            self.assertEqual(validated["model_name"], "gemini-4-neon")
-            self.assertEqual(validated["thinking_level"], "high")
+            # 正本参照のモデル・思考レベル・継承モードを確認します
+            self.assertEqual(validated["model_name"], "gemini-4-carbon")
+            self.assertEqual(validated["thinking_level"], "xhigh")
+            self.assertEqual(validated["override_mode"], "ssot_config")
 
-            # 非対応思考レベル・不正モデル・シェルメタ文字がERR-VAL-006で拒否されることを確認します
+            # HC-72-02 案B-1: 起動API側への agent_provider / model_name / thinking_level 上書き指定が ERR-VAL-006 で拒否されることを確認します
             for bad_payload in (
-                {"agent_provider": "github-copilot", "model_name": "gpt-5", "thinking_level": "high"},
-                {"agent_provider": "antigravity", "model_name": "no-such-model", "thinking_level": "default"},
+                {"agent_provider": "antigravity"},
+                {"model_name": "gemini-4-neon"},
+                {"thinking_level": "high"},
                 {"agent_provider": "claude-code", "model_name": "sonnet;rm", "thinking_level": "default"},
             ):
                 # ValueError送出を検証します
@@ -960,7 +992,7 @@ class TestDaemonProcessManagerModelAndThinkingIntegration(unittest.TestCase):
                 # 不正プロバイダを拒否します
                 get_daemon_runtime_status(repo_root=root, agent_provider="bad;provider")
 
-            # start_managed_daemonがshell=Falseの--model-nameおよび--thinking-level引数を渡すことを確認します
+            # start_managed_daemonがshell=Falseかつ--agent-provider/--model-name/--thinking-level非付与で起動し正本値をstarted_optionsへ記録することを確認します
             captured_cmd: List[str] = []
             # shellフラグ記録用変数です
             captured_kwargs: Dict[str, Any] = {}
@@ -998,9 +1030,6 @@ class TestDaemonProcessManagerModelAndThinkingIntegration(unittest.TestCase):
                 start_res = start_managed_daemon(
                     repo_root=root,
                     raw_params={
-                        "agent_provider": "antigravity",
-                        "model_name": "gemini-4-carbon",
-                        "thinking_level": "xhigh",
                         "poll_interval_seconds": 15,
                         "max_concurrent_issues": 1,
                         "simulate_workers": True,
@@ -1009,15 +1038,15 @@ class TestDaemonProcessManagerModelAndThinkingIntegration(unittest.TestCase):
                     state_json_path=state_path,
                     popen_fn=_fake_popen,
                 )
-                # shell=Falseおよびモデル・思考レベル引数が渡されたことを検証します
+                # shell=Falseおよび上書き3引数が非付与であることを検証します
                 self.assertFalse(captured_kwargs.get("shell", True))
-                self.assertIn("--model-name", captured_cmd)
-                self.assertEqual(captured_cmd[captured_cmd.index("--model-name") + 1], "gemini-4-carbon")
-                self.assertIn("--thinking-level", captured_cmd)
-                self.assertEqual(captured_cmd[captured_cmd.index("--thinking-level") + 1], "xhigh")
+                self.assertNotIn("--agent-provider", captured_cmd)
+                self.assertNotIn("--model-name", captured_cmd)
+                self.assertNotIn("--thinking-level", captured_cmd)
+                self.assertEqual(start_res["started_options"]["override_mode"], "ssot_config")
                 self.assertEqual(start_res["started_options"]["model_name"], "gemini-4-carbon")
                 self.assertEqual(start_res["started_options"]["thinking_level"], "xhigh")
-                # ログバッファにもモデル・思考レベルが出力されたことを確認します
+                # ログバッファにも正本モデル・思考レベルが出力されたことを確認します
                 after_status = get_daemon_runtime_status(repo_root=root, state_json_path=state_path)
                 self.assertTrue(any("model=gemini-4-carbon" in line and "thinking=xhigh" in line for line in after_status["recent_logs"]))
             finally:
@@ -1150,7 +1179,7 @@ class TestCliDaemonSsotVisibilityAndLockIntegration(unittest.TestCase):
                     method="POST",
                     raw_path="/api/v1/daemon/start",
                     headers={"Origin": "http://127.0.0.1:8787"},
-                    body_bytes=json.dumps({"agent_provider": "antigravity", "simulate_workers": True}).encode("utf-8"),
+                    body_bytes=json.dumps({"simulate_workers": True, "fetch_github": False}).encode("utf-8"),
                 )
                 # HTTP 409およびERR-VAL-007を検証します
                 self.assertEqual(dup_code, 409)

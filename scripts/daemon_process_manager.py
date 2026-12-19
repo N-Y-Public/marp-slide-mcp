@@ -48,11 +48,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 # 既存デーモンの設定読込・CLI検出・モデル検証・トークン解決関数をインポートします
 from autonomous_daemon import (  # noqa: E402
     MAX_TOTAL_CONCURRENT_ISSUES,
+    STANDARD_WORKFLOW_STAGES,
     _resolve_github_token,
     get_provider_model_catalog,
     is_running_in_container,
     load_autonomous_config,
     resolve_agent_cli_executable,
+    resolve_stage_agent_config,
     validate_branch_strategy_and_concurrency,
     validate_provider_model_and_thinking,
     validate_repositories_concurrency_policy,
@@ -162,25 +164,22 @@ def validate_daemon_start_params(
         # 構造違反を送出します
         raise ValueError("[ERR-VAL-006] デーモン起動パラメータはJSONオブジェクトで指定してください。")
 
-    # 許可されるトップレベルキーのホワイトリスト集合を定義します
+    # 許可されるトップレベルキーのホワイトリスト集合を定義します（HC-72-02 案B-1: 起動時のAI上書き受付は廃止します）
     allowed_keys = {
-        "agent_provider",
-        "model_name",
-        "thinking_level",
         "poll_interval_seconds",
         "max_concurrent_issues",
         "simulate_workers",
         "fetch_github",
         "github_repo",
     }
-    # 未知のキーが含まれている場合は拒否します
+    # 未知のキー（廃止された agent_provider / model_name / thinking_level 含む）が含まれている場合は拒否します
     unknown_keys = sorted(set(params.keys()) - allowed_keys)
     # 未許可キーが1件でも存在する場合はエラーを送出します
     if unknown_keys:
         # 未許可キー拒否を送出します
         raise ValueError(f"[ERR-VAL-006] 許可されていない起動パラメータが含まれています: {', '.join(unknown_keys)}")
 
-    # 設定ファイルを読み込んで登録済みプロバイダと既定値を取得します
+    # 設定ファイルを読み込んで正本設定値と既定値を取得します
     cfg = load_autonomous_config(repo_root)
     # デーモン設定セクションを取得します
     daemon_cfg = cfg.get("daemon", {})
@@ -194,39 +193,6 @@ def validate_daemon_start_params(
         "local-llm",
         "custom",
     }
-
-    # プロバイダ名を取得して前後空白除去します
-    raw_provider = params.get("agent_provider", daemon_cfg.get("active_agent_provider", "antigravity"))
-    # 文字列でない場合はエラーとします
-    if not isinstance(raw_provider, str):
-        # 型違反エラーを送出します
-        raise ValueError("[ERR-VAL-006] agent_provider は文字列で指定してください。")
-    # 空白除去後のプロバイダ名を取得します
-    provider = raw_provider.strip()
-    # ホワイトリストに存在するか検証し、問題があればエラーを送出します
-    if not provider or UNSAFE_SHELL_RE.search(provider) or provider not in valid_providers:
-        # プロバイダ検証エラーを送出します
-        raise ValueError(f"[ERR-VAL-006] 未登録または不正な agent_provider です: {mask_sensitive_text(provider)}")
-
-    # 任意指定されたAIモデル名を取得します
-    raw_model = params.get("model_name")
-    # None 以外の値で文字列型でない場合はエラーとします
-    if raw_model is not None and not isinstance(raw_model, str):
-        # 型違反エラーを送出します
-        raise ValueError("[ERR-VAL-006] model_name は文字列で指定してください。")
-    # 任意指定された思考レベルを取得します
-    raw_thinking = params.get("thinking_level")
-    # None 以外の値で文字列型でない場合はエラーとします
-    if raw_thinking is not None and not isinstance(raw_thinking, str):
-        # 型違反エラーを送出します
-        raise ValueError("[ERR-VAL-006] thinking_level は文字列で指定してください。")
-    # カタログホワイトリストおよび危険文字非混入を検証し正規化済み値を確定します
-    validated_model, validated_thinking = validate_provider_model_and_thinking(
-        repo_root=repo_root,
-        agent_provider=provider,
-        model_name=raw_model,
-        thinking_level=raw_thinking,
-    )
 
     # ポーリング間隔秒数を取得して範囲検査（5〜3600秒）を行います
     raw_poll = params.get("poll_interval_seconds", daemon_cfg.get("poll_interval_seconds", 30))
@@ -314,11 +280,97 @@ def validate_daemon_start_params(
                 repositories=effective_repos,
             )
 
+    # 正本設定ファイルから表示・参照用のプロバイダ・モデル・思考レベル・stage_agents情報を解決します
+    ref_repo_entry: Optional[Dict[str, Any]] = None
+    # リポジトリ一覧が登録されている場合に対象リポジトリを探索します
+    if isinstance(raw_repos, list) and raw_repos:
+        # repo_id が github_repo と一致するリポジトリを優先取得します
+        ref_repo_entry = next(
+            (r for r in raw_repos if isinstance(r, dict) and str(r.get("repo_id", "")).strip() == github_repo),
+            None,
+        )
+        # 一致しない場合は先頭の有効リポジトリ（無ければ先頭辞書）を参照します
+        if ref_repo_entry is None:
+            # 先頭の有効リポジトリを取得します
+            ref_repo_entry = next(
+                (r for r in raw_repos if isinstance(r, dict) and bool(r.get("enabled", True))),
+                next((r for r in raw_repos if isinstance(r, dict)), None),
+            )
+
+    # 正本参照用のプロバイダ名を決定します
+    raw_ref_provider = (
+        (ref_repo_entry.get("active_agent_provider") if ref_repo_entry else None)
+        or daemon_cfg.get("active_agent_provider", "antigravity")
+        or "antigravity"
+    )
+    # 参照プロバイダ文字列を正規化します
+    provider = str(raw_ref_provider).strip() or "antigravity"
+    # カタログ未登録値の場合は安全な既定値へフォールバックします
+    if UNSAFE_SHELL_RE.search(provider) or provider not in valid_providers:
+        # 既定プロバイダへフォールバックします
+        provider = str(daemon_cfg.get("active_agent_provider", "antigravity") or "antigravity").strip() or "antigravity"
+
+    # 正本設定のモデル名と思考レベルを取得します
+    raw_ref_model = (
+        ref_repo_entry.get("model_name")
+        if (ref_repo_entry is not None and "model_name" in ref_repo_entry)
+        else daemon_cfg.get("active_model_name", "")
+    )
+    # 正本設定の思考レベルを取得します
+    raw_ref_thinking = (
+        ref_repo_entry.get("thinking_level")
+        if (ref_repo_entry is not None and "thinking_level" in ref_repo_entry)
+        else daemon_cfg.get("active_thinking_level", "default")
+    )
+    # レガシー文字列互換を保ちつつ参照用モデル・思考レベルを正規化します
+    try:
+        # カタログ検証を通して正規化します
+        validated_model, validated_thinking = validate_provider_model_and_thinking(
+            repo_root=repo_root,
+            agent_provider=provider,
+            model_name=raw_ref_model if isinstance(raw_ref_model, str) else None,
+            thinking_level=raw_ref_thinking if isinstance(raw_ref_thinking, str) else None,
+        )
+    except ValueError:
+        # 不整合文字列時は安全に既定表示へフォールバックします
+        validated_model = ""
+        # 思考レベルも既定へ戻します
+        validated_thinking = "default"
+
+    # 対象リポジトリの stage_agents 有効状況を集計します
+    raw_stage_map = (
+        ref_repo_entry.get("stage_agents")
+        if (ref_repo_entry is not None and isinstance(ref_repo_entry.get("stage_agents"), dict))
+        else (daemon_cfg.get("stage_agents") if isinstance(daemon_cfg.get("stage_agents"), dict) else {})
+    )
+    # 設定済み工程数カウンタを初期化します
+    stage_agents_count = 0
+    # 設定工程で使用されるユニークプロバイダ順序リストを初期化します
+    stage_providers: List[str] = []
+    # 標準9工程を走査して有効な設定を集計します
+    for st_key in STANDARD_WORKFLOW_STAGES:
+        # 工程設定が存在しプロバイダが非空の場合のみ集計します
+        st_cfg = raw_stage_map.get(st_key)
+        # 辞書かつプロバイダ名非空か判定します
+        if isinstance(st_cfg, dict) and str(st_cfg.get("agent_provider", "")).strip():
+            # 有効工程数を加算します
+            stage_agents_count += 1
+            # プロバイダ識別子を取得します
+            st_prov = str(st_cfg.get("agent_provider", "")).strip()
+            # 重複なく使用プロバイダ一覧へ追加します
+            if st_prov not in stage_providers:
+                # 一覧へ追加します
+                stage_providers.append(st_prov)
+
     # ホワイトリスト検証通過済みの正規化オプション辞書を返却します
     return {
         "agent_provider": provider,
         "model_name": validated_model,
         "thinking_level": validated_thinking,
+        "override_mode": "ssot_config",
+        "stage_agents_enabled": stage_agents_count > 0,
+        "stage_agents_count": stage_agents_count,
+        "stage_providers": stage_providers,
         "poll_interval_seconds": int(poll_sec) if poll_sec.is_integer() else round(poll_sec, 1),
         "max_concurrent_issues": max_conc,
         "simulate_workers": raw_sim,
@@ -341,10 +393,6 @@ def build_daemon_preflight_report(
     daemon_cfg = cfg.get("daemon", {})
     # アカウント検証ゲート設定を取得します
     id_gate = cfg.get("identity_gate", {"expected_github_login": "N-Y-Public", "expected_github_id": 330902043})
-    # 対象プロバイダを決定します
-    target_provider = str(agent_provider or daemon_cfg.get("active_agent_provider", "antigravity"))
-    # CLIバイナリの存在を検査します
-    cli_info = resolve_agent_cli_executable(repo_root=repo_root, agent_provider=target_provider, which_fn=which_fn)
     # 現在の実行環境区分（local / local-vm / cloud）を判定します
     env_tier = classify_execution_environment()
     # ハイブリッド実行モード名（ASM-006 案1）を決定します
@@ -365,36 +413,159 @@ def build_daemon_preflight_report(
     # コンテナ内実行中またはホスト上にdockerコマンドが存在すれば利用可能とします
     docker_dod_available = is_running_in_container() or bool(docker_finder("docker"))
 
-    # CLI未導入かつコンテナまたはクラウド環境の場合はシミュレーションモード案内を設定します
-    cli_available = bool(cli_info.get("available", False))
-    # CLI未導入時の運用ガイド文言を構築します
-    if cli_available:
-        # 検出済みメッセージを組み立てます
-        cli_guidance = f"CLI ({cli_info.get('provider')}) を検出しました。本番自律開発またはシミュレーション実行が可能です。"
-    elif exec_mode in ("docker-isolated", "cloud"):
-        # Docker/クラウド環境でホスト専用CLIが不在の場合の案内を構築します
-        cli_guidance = (
-            f"現在の実行環境 ({exec_mode}) 内に '{cli_info.get('provider')}' CLIバイナリが存在しません。"
-            "シミュレーション試験モード（simulate_workers=true）を有効にして動作確認するか、"
-            "ホストデスクトップランチャー経由で起動してください。"
-        )
+    # 既定プロバイダおよび対象リポジトリIDを取得します
+    default_provider = str(daemon_cfg.get("active_agent_provider", "antigravity") or "antigravity").strip() or "antigravity"
+    # 対象リポジトリIDを取得します
+    target_repo_id = str(daemon_cfg.get("github_repo", "N-Y-Public/marp-slide-mcp") or "N-Y-Public/marp-slide-mcp").strip()
+
+    # 単一プロバイダプレビュー指定時と標準評価時（9工程実使用プロバイダ集合統合判定）を分岐します
+    if agent_provider is not None and str(agent_provider).strip():
+        # 指定された単一プロバイダ名を取得します
+        target_provider = str(agent_provider).strip()
+        # CLIバイナリの存在を検査します
+        cli_info = resolve_agent_cli_executable(repo_root=repo_root, agent_provider=target_provider, which_fn=which_fn)
+        # 利用可否フラグを取得します
+        cli_available = bool(cli_info.get("available", False))
+        # 単一プレビュー時の内訳リストを構築します
+        stage_preflight_list: List[Dict[str, Any]] = [
+            {
+                "provider": str(cli_info.get("provider", target_provider)),
+                "display_name": str(cli_info.get("display_name", target_provider)),
+                "available": cli_available,
+                "execution_mode": str(cli_info.get("execution_mode", "cli") or "cli"),
+                "stages": [],
+                "message": str(cli_info.get("message", "")),
+            }
+        ]
+        # 表示用プロバイダ名を設定します
+        reported_provider = str(cli_info.get("provider", target_provider))
+        # 表示用プロバイダラベルを設定します
+        reported_display_name = str(cli_info.get("display_name", target_provider))
+        # 案内文言を構築します
+        if cli_available:
+            # 検出済みメッセージを組み立てます
+            cli_guidance = f"CLI ({reported_provider}) を検出しました。本番自律開発またはシミュレーション実行が可能です。"
+        elif exec_mode in ("docker-isolated", "cloud"):
+            # Docker/クラウド環境でホスト専用CLIが不在の場合の案内を構築します
+            cli_guidance = (
+                f"現在の実行環境 ({exec_mode}) 内に '{reported_provider}' CLIバイナリが存在しません。"
+                "シミュレーション試験モード（simulate_workers=true）を有効にして動作確認するか、"
+                "ホストデスクトップランチャー経由で起動してください。"
+            )
+        else:
+            # ホスト環境でCLI未導入の場合の導入案内を設定します
+            cli_guidance = str(cli_info.get("message", "CLIバイナリが見つかりません。シミュレーションモードで動作確認できます。"))
     else:
-        # ホスト環境でCLI未導入の場合の導入案内を設定します
-        cli_guidance = str(cli_info.get("message", "CLIバイナリが見つかりません。シミュレーションモードで動作確認できます。"))
+        # HC-72-03 案B: 標準9工程で実際に使用されるユニークなプロバイダ集合を抽出します
+        provider_stages_map: Dict[str, List[str]] = {}
+        # 工程上書き有無フラグを初期化します
+        has_stage_override = False
+        # 全9工程を走査して実使用プロバイダを集計します
+        for stage_key in STANDARD_WORKFLOW_STAGES:
+            # 工程別プロバイダの解決を試みます
+            try:
+                # stage_agents 設定を解決します
+                st_resolved = resolve_stage_agent_config(
+                    repo_root=repo_root,
+                    stage_key=stage_key,
+                    repo_id=target_repo_id,
+                )
+                # 解決されたプロバイダ名を取得します
+                st_prov = str(st_resolved.get("agent_provider") or default_provider).strip() or default_provider
+                # 個別上書きが使われているか記録します
+                if st_resolved.get("source") == "stage_override":
+                    # 上書き有効フラグを立てます
+                    has_stage_override = True
+            except ValueError:
+                # 設定不備時は既定プロバイダへ安全フォールバックします
+                st_prov = default_provider
+            # プロバイダ別担当工程リストへ追記します
+            provider_stages_map.setdefault(st_prov, []).append(stage_key)
+        # 万一空の場合は既定プロバイダのみを設定します
+        if not provider_stages_map:
+            # 既定プロバイダを登録します
+            provider_stages_map[default_provider] = list(STANDARD_WORKFLOW_STAGES)
+
+        # 各ユニークプロバイダについてCLI/HTTP検出を実行します
+        stage_preflight_list = []
+        # 未検出プロバイダ名と担当工程説明リストを初期化します
+        missing_entries: List[str] = []
+        # 検出済みプロバイダ名リストを初期化します
+        used_providers = list(provider_stages_map.keys())
+        # 全実使用プロバイダを検査します
+        for used_prov, assigned_stages in provider_stages_map.items():
+            # 実行バイナリまたはHTTPエンドポイントを検査します
+            p_info = resolve_agent_cli_executable(repo_root=repo_root, agent_provider=used_prov, which_fn=which_fn)
+            # 利用可否を取得します
+            p_avail = bool(p_info.get("available", False))
+            # 内訳レコードを追加します
+            stage_preflight_list.append(
+                {
+                    "provider": str(p_info.get("provider", used_prov)),
+                    "display_name": str(p_info.get("display_name", used_prov)),
+                    "available": p_avail,
+                    "execution_mode": str(p_info.get("execution_mode", "cli") or "cli"),
+                    "stages": list(assigned_stages),
+                    "message": str(p_info.get("message", "")),
+                }
+            )
+            # 未検出の場合は不足案内用リストへ追加します
+            if not p_avail:
+                # プロバイダ名と担当工程を明記します
+                missing_entries.append(f"{used_prov} ({', '.join(assigned_stages)})")
+
+        # 全実使用プロバイダが利用可能な場合のみ True とします
+        cli_available = len(missing_entries) == 0
+        # 単一プロバイダ時とハイブリッド時で表示プロバイダ情報を調整します
+        if len(used_providers) == 1 and not has_stage_override:
+            # 単一既定プロバイダ時の互換表示を設定します
+            reported_provider = used_providers[0]
+            # 表示名を設定します
+            reported_display_name = str(stage_preflight_list[0]["display_name"])
+            # 案内文言を構築します
+            if cli_available:
+                # 検出済みメッセージを設定します
+                cli_guidance = f"CLI ({reported_provider}) を検出しました。本番自律開発またはシミュレーション実行が可能です。"
+            elif exec_mode in ("docker-isolated", "cloud"):
+                # コンテナ・クラウド環境向け未検出案内を設定します
+                cli_guidance = (
+                    f"現在の実行環境 ({exec_mode}) 内に '{reported_provider}' CLIバイナリが存在しません。"
+                    "シミュレーション試験モード（simulate_workers=true）を有効にして動作確認するか、"
+                    "ホストデスクトップランチャー経由で起動してください。"
+                )
+            else:
+                # ホスト環境向け導入案内を設定します
+                cli_guidance = str(stage_preflight_list[0].get("message") or "CLIバイナリが見つかりません。シミュレーションモードで動作確認できます。")
+        else:
+            # ハイブリッド設定時の代表プロバイダと案内を設定します
+            reported_provider = used_providers[0] if len(used_providers) == 1 else "hybrid"
+            # 表示ラベルを設定します
+            reported_display_name = f"9工程ハイブリッド ({', '.join(used_providers)})"
+            # 全利用可能か不足ありかで案内を切り替えます
+            if cli_available:
+                # 全使用プロバイダ検出済み案内を設定します
+                cli_guidance = f"9工程ハイブリッド設定の全実使用プロバイダ ({', '.join(used_providers)}) を確認しました。本番自律開発またはシミュレーション実行が可能です。"
+            else:
+                # 未検出プロバイダと該当工程を明記した案内を設定します
+                cli_guidance = (
+                    f"現在の実行環境 ({exec_mode}) で次の実使用プロバイダが未検出または未準備です: {', '.join(missing_entries)}。"
+                    "シミュレーション試験モード（simulate_workers=true）で動作確認するか、対象CLI/エンドポイントを準備してください。"
+                )
 
     # サニタイズ済みプリフライト診断辞書を返却します
     return sanitize_payload(
         {
             "execution_mode": exec_mode,
             "env_tier": env_tier,
-            "agent_provider": str(cli_info.get("provider", target_provider)),
-            "provider_display_name": str(cli_info.get("display_name", target_provider)),
+            "agent_provider": reported_provider,
+            "provider_display_name": reported_display_name,
             "cli_available": cli_available,
             "cli_guidance": cli_guidance,
             "simulate_recommended": not cli_available,
+            "stage_agents_preflight": stage_preflight_list,
             "docker_dod_available": docker_dod_available,
             "github_token_configured": github_token_configured,
-            "github_repo": str(daemon_cfg.get("github_repo", "N-Y-Public/marp-slide-mcp")),
+            "github_repo": target_repo_id,
             "identity_gate": {
                 "expected_github_login": str(id_gate.get("expected_github_login", "N-Y-Public")),
                 "expected_github_id": int(id_gate.get("expected_github_id", 330902043)),
@@ -578,8 +749,8 @@ def get_daemon_runtime_status(
         # 検証済みの要求プロバイダを採用します
         selected_provider: Optional[str] = requested_provider
     else:
-        # 稼働中起動オプションのプロバイダを参照します
-        selected_provider = started_opts.get("agent_provider") if started_opts else None
+        # 標準照会時は実使用全プロバイダの統合プリフライト判定を行うため None とします
+        selected_provider = None
     # プリフライト診断レポートを生成します
     preflight = build_daemon_preflight_report(
         repo_root=repo_root,
@@ -649,7 +820,7 @@ def start_managed_daemon(
             # 停止シグナルファイルを除去します
             sig_path.unlink(missing_ok=True)
 
-        # shell=False で実行する安全な引数リストを組み立てます
+        # shell=False で実行する安全な引数リストを組み立てます（HC-72-02 案B-1: AI上書き引数は一切付与せず正本設定を継承させます）
         daemon_script = resolved_root / "scripts" / "autonomous_daemon.py"
         # 基本引数を設定します
         cmd_args: List[str] = [
@@ -661,19 +832,9 @@ def start_managed_daemon(
             str(validated["max_concurrent_issues"]),
             "--branch-strategy",
             str(validated["branch_strategy"]),
-            "--agent-provider",
-            str(validated["agent_provider"]),
             "--github-repo",
             str(validated["github_repo"]),
         ]
-        # 検証済みモデル名が非空の場合は --model-name 引数をリスト要素として追加します
-        if validated["model_name"]:
-            # モデル名引数を追加します
-            cmd_args.extend(["--model-name", str(validated["model_name"])])
-        # 検証済み思考レベルが指定されている場合は --thinking-level 引数をリスト要素として追加します
-        if validated["thinking_level"]:
-            # 思考レベル引数を追加します
-            cmd_args.extend(["--thinking-level", str(validated["thinking_level"])])
         # シミュレーション試験モードが有効な場合はフラグを追加します
         if validated["simulate_workers"]:
             # シミュレーションフラグを追加します
@@ -726,10 +887,10 @@ def start_managed_daemon(
         _REGISTRY.repo_root = resolved_root
         # 起動オプションを記録します
         _REGISTRY.options = dict(validated)
-        # 実行モードを取得します
+        # 実使用プロバイダ統合プリフライト診断を取得します
         preflight = build_daemon_preflight_report(
             repo_root=resolved_root,
-            agent_provider=validated["agent_provider"],
+            agent_provider=None,
             which_fn=which_fn,
         )
         # 実行環境モードを記録します
@@ -754,7 +915,7 @@ def start_managed_daemon(
         )
         # GUI起点の起動ログをリングバッファへ記録します
         append_daemon_log_line(
-            f"[GUI-DAEMON] デーモンを起動しました (pid={int(proc.pid)}, provider={validated['agent_provider']}, model={validated['model_name'] or '(CLI既定)'}, thinking={validated['thinking_level']}, mode={_REGISTRY.execution_mode}, simulate={validated['simulate_workers']})",
+            f"[GUI-DAEMON] デーモンを起動しました (pid={int(proc.pid)}, override_mode={validated['override_mode']}, stage_agents_enabled={validated['stage_agents_enabled']}, stage_providers={validated['stage_providers']}, provider={validated['agent_provider']}, model={validated['model_name'] or '(CLI既定)'}, thinking={validated['thinking_level']}, mode={_REGISTRY.execution_mode}, simulate={validated['simulate_workers']})",
             now_jst=started_dt,
             repo_root=resolved_root,
         )

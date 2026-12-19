@@ -2,7 +2,7 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.30.0
+version: 1.31.0
 status: Approved
 date: 2026-12-19
 author: N-Y-Public
@@ -60,6 +60,7 @@ tags:
 | 1.28.0 | 2026-12-19 | PBI-063 | 共通並行数制約検証（`INT-AUT-178`）を追加し、`INT-AUT-051`/`087`/`100`/`101`/`167` へ唯一変更口ファイル更新・`branch_strategy` リポジトリ単位制約・全有効リポジトリ合算物理上限（`1〜10`）・`SCR-012` 重複入力廃止を更新（Approved） |
 | 1.29.0 | 2026-12-19 | PBI-064 | 非汚染完了コメントプレビュー生成（`INT-AUT-179`）、ローカルスタックGUI集約・Diff照会・操作実行（`INT-AUT-180`〜`182`）、および `SCR-008`/`SCR-009` SPA描画（`INT-AUT-183`〜`184`）を追加し、`INT-AUT-004`/`010`/`071`/`074`/`147` を更新（Approved） |
 | 1.30.0 | 2026-12-19 | PBI-065 | `daemon.pid.json` SSOT管理内部I/F（`INT-AUT-185`〜`188`）を追加し、`INT-AUT-006`/`009`/`035`/`038`/`062`/`089`/`090`/`091`/`106`/`110`/`165` のPID分離・親デーモン保護・`ERR-VAL-007`/`006` 伝播契約を更新（Approved） |
+| 1.31.0 | 2026-12-19 | PBI-066 | `INT-AUT-087`/`088`/`090`/`100` へ起動時AI上書きキー廃止（`ERR-VAL-006`）・`override_mode: "ssot_config"`・実使用プロバイダ集合統合プリフライト判定・`SCR-012` ハイブリッドサマリーを反映し、`INT-AUT-003`/`037`/`165` へ `worker_cmd_template=None` 非上書き・任意 `repo_id` 伝播契約を更新（Approved） |
 
 # 2 内部インターフェース
 
@@ -2829,7 +2830,7 @@ tags:
 | `INT-AUT-037-IN08` | worker_cmd_templateパラメータ | 入力パラメータ `worker_cmd_template` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 | `INT-AUT-037-IN09` | agent_providerパラメータ | 入力パラメータ `agent_provider` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 | `INT-AUT-037-IN10` | allow_builtin_fallbackパラメータ | 入力パラメータ `allow_builtin_fallback` | 任意／必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
-| `INT-AUT-037-IN11` | その他オプション群 | 追加制御パラメータ（`which_fn`, `drafter_role`） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-037-IN11` | その他オプション群 | 追加制御パラメータ（`which_fn`, `drafter_role`, `repo_id` 等） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 ### 2.107.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
@@ -4223,7 +4224,7 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | デーモン起動リクエストの入力パラメータ（`agent_provider`, `model_name`, `thinking_level`, `poll_interval_seconds`, `max_concurrent_issues`, `github_repo`, `simulate_workers`, `fetch_github`）を `scripts/autonomous_config.json` 正本参照の下でカタログホワイトリスト・`validateBranchStrategyAndConcurrency`（`INT-AUT-167`）・`validateRepositoriesConcurrencyPolicy`（`INT-AUT-178`：全有効リポジトリ合算 `1〜10`、`bool`/`float` 拒否）により厳格検証し、シェルメタ文字・クォート・未登録値・制約違反を拒否する |
+| 目的 | デーモン起動リクエストの入力パラメータ（`poll_interval_seconds`, `max_concurrent_issues`, `github_repo`, `simulate_workers`, `fetch_github`）を `scripts/autonomous_config.json` 正本参照の下で `validateBranchStrategyAndConcurrency`（`INT-AUT-167`）・`validateRepositoriesConcurrencyPolicy`（`INT-AUT-178`：全有効リポジトリ合算 `1〜10`、`bool`/`float` 拒否）により厳格検証し、廃止済み上書きキー（`agent_provider`, `model_name`, `thinking_level`）や未知キー・シェルメタ文字・制約違反を `ERR-VAL-006` で拒否した上で正本参照値と `override_mode: "ssot_config"` を返却する |
 | 提供元 | `MOD-AUT-002` (`scripts/daemon_process_manager.py`) |
 | 利用元 | `MOD-AUT-002` |
 
@@ -4249,7 +4250,7 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | 実行環境モード、CLIプロバイダ検出可否、プロバイダ別モデル・思考レベルカタログ（`provider_catalog`）、事前アカウント検証、Docker DoDブリッジ状態、および安全上限を集約したプリフライト診断を構築する |
+| 目的 | 実行環境モード、標準9工程実使用全ユニークプロバイダ集合（`agentProvider` 未指定時）または指定単一プロバイダ（`agentProvider` 指定時）のCLI/HTTP検出可否（`cli_available` / `simulate_recommended` / `stage_agents_preflight`）、プロバイダ別モデル・思考レベルカタログ（`provider_catalog`）、事前アカウント検証、Docker DoDブリッジ状態、および安全上限を集約したプリフライト診断を構築する |
 | 提供元 | `MOD-AUT-002` (`scripts/daemon_process_manager.py`) |
 | 利用元 | `MOD-AUT-002` |
 
@@ -4301,7 +4302,7 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | 二重起動を排他防止した上で検証済み引数（`--model-name`, `--thinking-level` 含む）によりデーモンを `shell=False` で起動し、PIDロックファイル保存および標準出力ログ収集を開始する |
+| 目的 | 二重起動を排他防止した上で検証済みパラメータ（`--agent-provider`/`--model-name`/`--thinking-level` 非付与によるSSOT継承）によりデーモンを `shell=False` で起動し、PIDロックファイル保存（`override_mode: "ssot_config"` 等）および標準出力ログ収集を開始する |
 | 提供元 | `MOD-AUT-002` (`scripts/daemon_process_manager.py`) |
 | 利用元 | `MOD-AUT-002` |
 
@@ -4554,7 +4555,7 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | `GET /api/v1/daemon/status`（任意 `?provider=` クエリ含む）と `GET /api/v1/config`・`GET /healthz` を呼び出し、SCR-012のプリフライト診断、正本ファイル `scripts/autonomous_config.json` に基づく読み取り専用設定サマリー＋`SCR-011` 誘導導線、実行時トグル、ボタン活性制御、およびマスク済みログを描画する |
+| 目的 | `GET /api/v1/daemon/status`（任意 `?provider=` クエリ含む）と `GET /api/v1/config`・`GET /healthz` を呼び出し、SCR-012の統合プリフライト診断、正本ファイル `scripts/autonomous_config.json` に基づく読み取り専用設定サマリー（`stage_agents` 有効工程数・使用プロバイダ概要または単一既定値）＋`SCR-011` 誘導導線、実行時トグル、ボタン活性制御、およびマスク済みログを描画する |
 | 提供元 | `MOD-AUT-002` (`gui/app.js`) |
 | 利用元 | `MOD-AUT-002` |
 
