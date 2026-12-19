@@ -2,7 +2,7 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.29.0
+version: 1.30.0
 status: Approved
 date: 2026-12-19
 author: N-Y-Public
@@ -59,6 +59,7 @@ tags:
 | 1.27.0 | 2026-12-18 | PBI-062 | 日報ローカルスタック順一覧生成（`INT-AUT-176`）および非同期スタック操作ディレクティブ冪等実行（`INT-AUT-177`）を追加し、`INT-AUT-002`/`003`/`011`/`018`/`046`/`172` を更新（Approved） |
 | 1.28.0 | 2026-12-19 | PBI-063 | 共通並行数制約検証（`INT-AUT-178`）を追加し、`INT-AUT-051`/`087`/`100`/`101`/`167` へ唯一変更口ファイル更新・`branch_strategy` リポジトリ単位制約・全有効リポジトリ合算物理上限（`1〜10`）・`SCR-012` 重複入力廃止を更新（Approved） |
 | 1.29.0 | 2026-12-19 | PBI-064 | 非汚染完了コメントプレビュー生成（`INT-AUT-179`）、ローカルスタックGUI集約・Diff照会・操作実行（`INT-AUT-180`〜`182`）、および `SCR-008`/`SCR-009` SPA描画（`INT-AUT-183`〜`184`）を追加し、`INT-AUT-004`/`010`/`071`/`074`/`147` を更新（Approved） |
+| 1.30.0 | 2026-12-19 | PBI-065 | `daemon.pid.json` SSOT管理内部I/F（`INT-AUT-185`〜`188`）を追加し、`INT-AUT-006`/`009`/`035`/`038`/`062`/`089`/`090`/`091`/`106`/`110`/`165` のPID分離・親デーモン保護・`ERR-VAL-007`/`006` 伝播契約を更新（Approved） |
 
 # 2 内部インターフェース
 
@@ -6837,3 +6838,103 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | `/api/v1/stack/*` API呼び出し失敗時（UIフィードバック帯へエラー表示） | `ERR-SYS-999` |
+
+## 2.262 INT-AUT-185 resolveDaemonPidLockPath
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | リポジトリルートおよび任意の `state_json_path` から `daemon.pid.json` の単一正本パスを安全解決する |
+| 提供元 | `MOD-AUT-002` (`scripts/sandbox_monitor.py`) |
+| 利用元 | `MOD-AUT-002` (`daemon_process_manager.py`, `autonomous_gui_server.py`), `MOD-AUT-001` (`autonomous_daemon.py`) |
+
+### 2.262.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-185-IN01` | repo_root / state_json_path | リポジトリルートパスおよび任意の状態ファイルパス | 必須 | [[05_file_format_specification#2.9 DAT-FIL-009 DaemonPidLockFile\|DAT-FIL-009]] |
+
+### 2.262.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-185-OUT01` | pid_lock_path | `daemon.pid.json` の解決済み `Path` オブジェクト | 必須 | [[05_file_format_specification#2.9 DAT-FIL-009 DaemonPidLockFile\|DAT-FIL-009]] |
+
+### 2.262.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| `daemon.state_file_path` 設定が絶対パス・NUL文字・リポジトリ境界外の場合 | `ERR-VAL-006` |
+
+## 2.263 INT-AUT-186 readDaemonPidLock
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `daemon.pid.json` を読み込み、`bool` 型や `0` 以下 PID を除外して正整数 `pid` を持つ有効ロック辞書のみ返却する |
+| 提供元 | `MOD-AUT-002` (`scripts/sandbox_monitor.py`) |
+| 利用元 | `MOD-AUT-002` (`daemon_process_manager.py`), `MOD-AUT-001` (`autonomous_daemon.py`) |
+
+### 2.263.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-186-IN01` | lock_path | `daemon.pid.json` ファイルパス | 必須 | [[05_file_format_specification#2.9 DAT-FIL-009 DaemonPidLockFile\|DAT-FIL-009]] |
+
+### 2.263.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-186-OUT01` | lock_data | 検証済みロック辞書（不在・破損・不正PID時は `None`） | 必須 | [[05_file_format_specification#2.9 DAT-FIL-009 DaemonPidLockFile\|DAT-FIL-009]] |
+
+### 2.263.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| JSON解析失敗・読込失敗時（`None` へ安全フォールバック） | `ERR-SYS-999` |
+
+## 2.264 INT-AUT-187 acquireDaemonPidLock
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 既存ロックの生存確認（自己PID一致時は既存GUIメタデータ保持継続、別生存PID時は `ERR-VAL-007` 拒否、死滅PID時は掃除）の後に `daemon.pid.json` を原子的に書き込む |
+| 提供元 | `MOD-AUT-002` (`scripts/sandbox_monitor.py`) |
+| 利用元 | `MOD-AUT-001` (`autonomous_daemon.py`), `MOD-AUT-002` (`daemon_process_manager.py`) |
+
+### 2.264.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-187-IN01` | lock_path / pid / metadata | ロックファイルパス、登録PID、開始時刻、`managed_by_gui`、実行モード、`options`、任意 `stop_signal_path`・`pid_alive_fn` | 必須 | [[05_file_format_specification#2.9 DAT-FIL-009 DaemonPidLockFile\|DAT-FIL-009]] |
+
+### 2.264.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-187-OUT01` | written_lock_data | 原子的保存された `daemon.pid.json` 辞書 | 必須 | [[05_file_format_specification#2.9 DAT-FIL-009 DaemonPidLockFile\|DAT-FIL-009]] |
+
+### 2.264.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 別プロセスの生存中デーモンロックが既に存在する場合（`RuntimeError` 送出） | `ERR-VAL-007` |
+
+## 2.265 INT-AUT-188 releaseDaemonPidLock
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | デーモン終了時に `daemon.pid.json` の記録 `pid` が `owner_pid` と一致する場合のみ安全にロックおよび停止シグナルを削除解放する |
+| 提供元 | `MOD-AUT-002` (`scripts/sandbox_monitor.py`) |
+| 利用元 | `MOD-AUT-001` (`autonomous_daemon.py`), `MOD-AUT-002` (`daemon_process_manager.py`) |
+
+### 2.265.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-188-IN01` | lock_path / owner_pid | ロックファイルパス、解放要求元PID、任意 `stop_signal_path` | 必須 | [[05_file_format_specification#2.9 DAT-FIL-009 DaemonPidLockFile\|DAT-FIL-009]] |
+
+### 2.265.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-188-OUT01` | released | 解放実行時は `True`、他プロセス所有のため保護スキップ時は `False` | 必須 | [[06_data_structure_specification#2 データ構造\|データ構造]] |
+
+### 2.265.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 解放時ファイル削除に失敗した場合（安全側保護） | `ERR-SYS-999` |

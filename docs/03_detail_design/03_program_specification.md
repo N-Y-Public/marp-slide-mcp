@@ -2,7 +2,7 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.39.0
+version: 1.40.0
 status: Approved
 date: 2026-12-19
 author: N-Y-Public
@@ -71,6 +71,7 @@ tags:
 | 1.37.0 | 2026-12-18 | PBI-062 | `PRG-AUT-002` へ `FN-AUT-176`（`buildLocalStackDailyRows`）追加および `FN-AUT-004` の `HUMAN-CHECK` 統合・Q-09サニタイズ更新、`PRG-AUT-001`（`FN-AUT-003` `[RESTACK]`/`[DROP]`/`[RESOLVE]` 拡張・`HC-xx-01` プレースホルダ除外）、`PRG-AUT-003` へ `FN-AUT-177`（`applyPendingStackDirectives`）追加および `FN-AUT-022`/`036`/`039`/`172` 更新、`PRG-AUT-004`（`FN-AUT-048`/`DIRECTIVE_TAG_RE` 互換維持）を反映（Approved） |
 | 1.38.0 | 2026-12-19 | PBI-063 | `PRG-AUT-003` へ `FN-AUT-178`（`validateRepositoriesConcurrencyPolicy`）追加および `FN-AUT-007`/`040`/`167`（CLI未指定正本参照・型/境界厳格検証）更新、`PRG-AUT-004`（`FN-AUT-010`/`053` 唯一変更口同期・`daemon`返却・2段階制約）、`PRG-AUT-006`（`FN-AUT-079`/`080`/`086`/`100`/`101` `SCR-011`連動・`SCR-012`重複入力廃止）、`PRG-AUT-007`（`FN-AUT-087`/`090` 合算上限・正本参照）を更新（Approved） |
 | 1.39.0 | 2026-12-19 | PBI-064 | `PRG-AUT-003` へ `FN-AUT-179`（非汚染完了コメントプレビュー生成）追加・`FN-AUT-147` 委譲更新、`PRG-AUT-004` へ `FN-AUT-180`〜`182`（スタック集約・Diff照会・操作実行）追加・`FN-AUT-008`/`010` 更新（エラー伝播・先頭ハイフン参照防止・GET Origin・マルチリポジトリ解決明記）、および `PRG-AUT-006` へ `FN-AUT-183`〜`184` 追加・`FN-AUT-071`/`074` 更新（Approved） |
+| 1.40.0 | 2026-12-19 | PBI-065 | `PRG-AUT-005` へ `daemon.pid.json` SSOT管理関数群（`FN-AUT-185`〜`188`）追加および `FN-AUT-012` 親デーモンPID保護追記、`PRG-AUT-007`（`FN-AUT-089`〜`091`）のSSOT委譲更新、`PRG-AUT-001`（`FN-AUT-015`）および `PRG-AUT-003`（`FN-AUT-006`/`007`/`040`/`106`/`165`）のCLIロック登録・`ERR-VAL-007` 終了コード `2`・`Popen` 実ワーカーPID分離記録・例外リーク防止更新、ならびに `PRG-AUT-004`（`FN-AUT-010`/`110`）の親デーモン保護および手動隔離 `pid` 厳密検証更新（Approved） |
 
 # 2 プログラム
 
@@ -2422,7 +2423,7 @@ tags:
 | `FN-AUT-015-OUT01` | 実行結果 | 返却値（`int` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.7.6.3 処理論理
-1. 入力パラメータ（`argv`）を受け取り、`select-issue`・`review-gate`・`apply-feedback`・`validate-doc`・`run-daemon`・`serve-gui`・`publish-stack`・`restack-stack`・`drop-stack-branch`・`resolve-stack-review` のサブコマンドをディスパッチする。`validate-doc` では `--doc-type`・`--file`・`--template` を受け取り `validateDocumentFile`（`FN-AUT-146`）を実行してJSON結果を出力する。`publish-stack` / `restack-stack` / `drop-stack-branch` / `resolve-stack-review` は状態ファイルを読み書きして `FN-AUT-172`〜`FN-AUT-175` を呼び出し、検証違反時は終了コード `2`（`ERR-VAL-006` / `ERR-ENV-005`）、成功時は JSON 結果を返して終了コード `0` を返す。`run-daemon` サブコマンドにおいて `--state-json` が省略された場合は `load_autonomous_config(repo_root)` から `daemon.state_file_path` を取得し、`resolve_configured_repo_path`（`FN-AUT-111`）で安全解決した状態ファイルパスを渡す。
+1. 入力パラメータ（`argv`）を受け取り、`select-issue`・`review-gate`・`apply-feedback`・`validate-doc`・`run-daemon`・`serve-gui`・`publish-stack`・`restack-stack`・`drop-stack-branch`・`resolve-stack-review` のサブコマンドをディスパッチする。`validate-doc` では `--doc-type`・`--file`・`--template` を受け取り `validateDocumentFile`（`FN-AUT-146`）を実行してJSON結果を出力する。`publish-stack` / `restack-stack` / `drop-stack-branch` / `resolve-stack-review` は状態ファイルを読み書きして `FN-AUT-172`〜`FN-AUT-175` を呼び出し、検証違反時は終了コード `2`（`ERR-VAL-006` / `ERR-ENV-005`）、成功時は JSON 結果を返して終了コード `0` を返す。`run-daemon` サブコマンドにおいて `--state-json` が省略された場合は `load_autonomous_config(repo_root)` から `daemon.state_file_path` を取得し、`resolve_configured_repo_path`（`FN-AUT-111`）で安全解決した状態ファイルパスを渡し、`runMasterOrchestratorDaemon`（`FN-AUT-007`）送出の `(ValueError, RuntimeError)`（`[ERR-VAL-006]` / `[ERR-VAL-007]` 二重起動拒否）を捕捉して標準エラー出力へ表示し終了コード `2` で終了する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.83 INT-AUT-009 autonomousDevLoopMain|INT-AUT-009]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.7.6.4 異常系
@@ -2829,7 +2830,7 @@ tags:
 1. カスタムワーカーランナー（`worker_runner`）が注入されていない場合、選択されたCLIエージェントプロバイダ（`antigravity`, `claude-code`, `github-copilot`, `local-llm`, `custom`）または `worker_commands` から対象工程（`stage_a` 起票、`review_gate` 静的審査、`review_ai` 独立AI多観点レビュー、`stage_b` 実装、`stage_b_review` Stage B 最終独立レビュー）のコマンドテンプレートを解決する。
 2. コマンドテンプレート内の `{cli_bin}` プレースホルダまたは先頭コマンドに対して `resolve_agent_cli_executable` を実行し、環境変数オーバーライド、システム `PATH`、またはOS別の標準インストール先から実行ファイルパスを検証・解決する。
 3. 本番実行モード（`allow_builtin_fallback=False` が既定値）において、コマンドテンプレートが未設定または対象CLIバイナリがホスト上に存在しない場合は、空の成功（`returncode: 0`）や内蔵スタブPBI生成へフォールバックせず、終了コード `127` とCLI導入案内メッセージを返却する。
-4. CLIバイナリが存在する場合は `buildWorkerCliModelArgs`（`FN-AUT-120`）で展開前モデル・思考レベル検証（`ERR-VAL-006`）および `{model_args}`・`{thinking_args}`・`{local_model_name}`・`{model_name}`・`{thinking_level}` 生成を行い、`{cli_bin}`, `{issue_number}`, `{pbi_id}`, `{pbi_path}`, `{agent_role}`, `{drafter_role}`, `{reviewer_role}`, `{handoff_path}`, `{stage_key}`, `{context_window_tokens}` を展開し、`AUTONOMOUS_MODEL_NAME`・`AUTONOMOUS_THINKING_LEVEL`・`AUTONOMOUS_HANDOFF_PATH`・`AUTONOMOUS_STAGE_KEY`・`AUTONOMOUS_CONTEXT_WINDOW_TOKENS`・`AUTONOMOUS_REQUIRE_DOCKER_ISOLATION`・`AUTONOMOUS_ESCALATED_FROM` 環境変数を付与して新規サブプロセスまたはHTTP直接通信を独立セッションとして起動・待機する。返却辞書へ実使用 `agent_provider`, `model_name`, `thinking_level`, `stage_key`, `docker_delegated` を付与する。Windows環境での文字コード不一致障害を排除するためバイト列デコードし、冪等レジューム判定時は対象Issueとの厳密一致を強制する。
+4. CLIバイナリが存在する場合は `buildWorkerCliModelArgs`（`FN-AUT-120`）で展開前モデル・思考レベル検証（`ERR-VAL-006`）および `{model_args}`・`{thinking_args}`・`{local_model_name}`・`{model_name}`・`{thinking_level}` 生成を行い、`{cli_bin}`, `{issue_number}`, `{pbi_id}`, `{pbi_path}`, `{agent_role}`, `{drafter_role}`, `{reviewer_role}`, `{handoff_path}`, `{stage_key}`, `{context_window_tokens}` を展開し、`AUTONOMOUS_MODEL_NAME`・`AUTONOMOUS_THINKING_LEVEL`・`AUTONOMOUS_HANDOFF_PATH`・`AUTONOMOUS_STAGE_KEY`・`AUTONOMOUS_CONTEXT_WINDOW_TOKENS`・`AUTONOMOUS_REQUIRE_DOCKER_ISOLATION`・`AUTONOMOUS_ESCALATED_FROM` 環境変数を付与して新規サブプロセスまたはHTTP直接通信を独立セッションとして起動・待機する。通常外部サブプロセス起動時は `subprocess.Popen`（既存の `subprocess.run` 差し替え単体テスト互換維持）で起動直後の実子プロセス `proc.pid` を取得し、任意 `on_process_started(int(proc.pid))` コールバックを呼び出して `saveDaemonStateCheckpoint` へ `worker_pid` / `pid_kind="worker_subprocess"` を即時永続化した上で `proc.communicate()` により完了待機する（`on_process_started` 例外時も `proc.communicate()` を確実に実行してプロセスリークを防止）。返却辞書へ実使用 `agent_provider`, `model_name`, `thinking_level`, `stage_key`, `docker_delegated`, `worker_pid` を付与する。Windows環境での文字コード不一致障害を排除するためバイト列デコードし、冪等レジューム判定時は対象Issueとの厳密一致を強制する。
 5. オフライン検証・テスト用に `allow_builtin_fallback=True`（`--simulate-workers`）が明示指定された場合のみ、決定論的シミュレーションワーカーを実行し、`stage_name == "review_ai"` 時は6観点、`stage_name == "stage_b_review"` 時は7観点（`review_phase="stage_b_final"`）の具体根拠付き `PASS` 構造化JSONを `stdout` として返却する。
 6. 工程完了後にサブプロセスを終了させてコンテキストを完全に破棄し、実行結果（終了コード・出力パス・標準出力・標準エラー）を返却する。
 
@@ -2869,11 +2870,13 @@ tags:
 8. DoD 合格時は `.github/pull_request_template.md` 準拠のPRドラフトを生成して当該Issueを `completed_issues` に記録し、停止せず次の未対応Issueのサイクルへ遷移する。
 9. `state_json_path` 不在時は例外なく空状態辞書から `normalize_daemon_state({})` で初期化し、初回保存時に親ディレクトリを含めて原子的生成する。また `state_json_path` 未指定時の `stop_signal_path` 解決も `daemon.state_file_path` 設定親ディレクトリ基準で行う。
 10. 起動時の状態読込・正規化直後（`while` ループ開始前）に `recoverStaleActiveSessions`（`FN-AUT-142`, `trigger="startup"`）を呼び出し、終了済みPID・不正PIDの孤立セッションと紐づく `in_progress_issues` を自動回収・原子的保存し、テスト注入用の任意引数 `pid_alive_fn` を各サイクルへも伝播する。また起動直後に `max_concurrent_issues` が `None` の場合は `cfg["daemon"]["max_concurrent_issues"]` を正本参照し、`validateBranchStrategyAndConcurrency`（`FN-AUT-167`）および設定内 `repositories[]` に対する `validateRepositoriesConcurrencyPolicy`（`FN-AUT-178`）で `daemon.branch_strategy` と単体・全有効リポジトリ合算並行上限（`1〜10`）の整合を検証する。
+11. 設定検証と `stop_signal_path` 解決の直後に共通SSOT関数 `resolveDaemonPidLockPath`（`FN-AUT-185`）および `acquireDaemonPidLock`（`FN-AUT-187`）を呼び出し、`daemon.pid.json` へ自PID・`managed_by_gui: False`・`execution_mode`・`options`（`simulate_workers`, `branch_strategy` 含む）を登録する（別生存PID存在時は `RuntimeError [ERR-VAL-007]` を送出して既存ロック非破壊で停止、GUI先行登録による自己PID一致時は既存 `managed_by_gui: True` メタデータを維持して続行）。常駐ループ全体を `try ... finally` で保護し、終了時に `releaseDaemonPidLock`（`FN-AUT-188`）で自己PID一致時のみロックおよび停止シグナルファイルを解放する。
 
 #### 2.9.3.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | 同一エージェントによる自己審査またはアカウント不一致 | `ERR-VAL-005` | Stage B移行またはPR発行を遮断し保留リストへ記録して次Issueへ進む |
+| 別プロセスの稼働中デーモンロックが存在する二重起動時 | `ERR-VAL-007` | 既存 `daemon.pid.json` を破壊せず `RuntimeError` を送出する |
 | DoD検証失敗 | `ERR-SYS-999` | PR発行を行わず失敗理由を状態ファイルに記録して次Issueへ進む |
 
 
@@ -3453,7 +3456,7 @@ tags:
 | `FN-AUT-040-OUT01` | 実行結果 | 返却値（`int` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.24.3 処理論理
-1. 入力パラメータ（`argv`）を受け取り、CLI引数（`--max-concurrent-issues`, `--poll-interval`, `--agent-provider`, `--model-name`, `--thinking-level`, `--github-repo`, `--branch-strategy`）はいずれも `default=None` として明示指定時のみ上書きし、未指定時は `load_autonomous_config(repo_root)` の `daemon.*` 値を正本参照する（`default=1` による設定ファイル値の暗黙上書きを行わない）。`--state-json` 省略時は `daemon.state_file_path`（既定 `"docs/reports/daemon_state.json"`）を取得し、`resolve_configured_repo_path`（`FN-AUT-111`）で安全解決する。
+1. 入力パラメータ（`argv`）を受け取り、CLI引数（`--max-concurrent-issues`, `--poll-interval`, `--agent-provider`, `--model-name`, `--thinking-level`, `--github-repo`, `--branch-strategy`）はいずれも `default=None` として明示指定時のみ上書きし、未指定時は `load_autonomous_config(repo_root)` の `daemon.*` 値を正本参照する（`default=1` による設定ファイル値の暗黙上書きを行わない）。`--state-json` 省略時は `daemon.state_file_path`（既定 `"docs/reports/daemon_state.json"`）を取得し、`resolve_configured_repo_path`（`FN-AUT-111`）で安全解決する。`runMasterOrchestratorDaemon`（`FN-AUT-007`）送出の `(ValueError, RuntimeError)`（二重起動 `[ERR-VAL-007]` 含む）を捕捉して標準エラー出力へ表示し、終了コード `2` で安全終了する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.110 INT-AUT-035 autonomousDaemonMain|INT-AUT-035]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.9.24.4 異常系
@@ -3566,7 +3569,7 @@ tags:
 | `FN-AUT-106-OUT01` | 保存結果 | `None` | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.28.3 処理論理
-1. `clear_issue=False` 時は対象Issueを `in_progress_issues` に追加し、`active_sessions` 内の同一 `(repo_id, issue_number)` エントリを最新工程メタデータ（`model_name`, `thinking_level`, 稼働プロセス `pid` を含む）で置換・追加する。`clear_issue=True` 時は双方から除去する。
+1. `clear_issue=False` 時は対象Issueを `in_progress_issues` に追加し、`active_sessions` 内の同一 `(repo_id, issue_number)` エントリを最新工程メタデータ（`model_name`, `thinking_level`, `daemon_pid`, `worker_pid`, `pid_kind`, 稼働プロセス `pid` を含む）で置換・追加する。外部サブプロセスPID（`worker_pid` または `pid_kind="worker_subprocess"` の `pid`）が指定された場合は `pid_kind="worker_subprocess"`・`worker_pid=int(...)`・`pid=worker_pid`・`daemon_pid=os.getpid()` とし、同一プロセス内処理時は `pid_kind="daemon_in_process"`・`worker_pid=None`・`daemon_pid=os.getpid()`・`pid=daemon_pid` として既存契約（`recoverStaleActiveSessions` / `TEST-ST-023`）との後方互換を保ったまま親デーモンと子ワーカーを区別する。`clear_issue=True` 時は双方から除去する。
 2. `state_json_path` が指定されている場合は `sandbox_monitor._atomic_write_json` により原子的置換書き込みを実行し、[[02_internal_interface_specification#2.179 INT-AUT-106 saveDaemonStateCheckpoint|INT-AUT-106]] に従う。
 
 #### 2.9.28.4 異常系
@@ -4022,7 +4025,7 @@ tags:
 | `FN-AUT-165-OUT01` | b5_loop_result | `passed`, `cli_missing`, `escalated`, `escalation_summary`, `attempts_used`, `error_message` | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
 
 #### 2.9.45.3 処理論理
-1. `stage_cfg.execution_options.escalation_retry_threshold`（未設定時 `3`, `1..10`）を上限として `B5-Test` ワーカーと客観テスト検証を実行し、失敗ごとにエラー詳細を `review_feedback` へ追記してローカル反復する。
+1. `stage_cfg.execution_options.escalation_retry_threshold`（未設定時 `3`, `1..10`）を上限として `B5-Test` ワーカー（`on_process_started` コールバック伝播により実サブプロセスPID即時記録対応）と客観テスト検証を実行し、失敗ごとにエラー詳細を `review_feedback` へ追記してローカル反復する。
 2. 連続失敗が閾値に到達した場合かつ `escalation_agent_provider` または `escalation_model_name` が設定されている場合のみ、エスカレーション先エージェントで1回試行・テスト再検証を実行し、履歴と `escalation_summary` を [[02_internal_interface_specification#2.242 INT-AUT-165 executeB5TestSelfDebugLoop|INT-AUT-165]] に従って返す。
 
 #### 2.9.45.4 異常系
@@ -4462,7 +4465,7 @@ tags:
 #### 2.10.3.3 処理論理
 1. `AUTONOMOUS_GUI_TOKEN` が設定されている場合は全 `/api/` リクエストに対して `Authorization: Bearer <token>` を定数時間比較で検証し、変更系（`POST` / `PUT`）リクエストに対して `Origin` または `Referer` が `allowed_origins` と一致するか検査する（`GET` リクエストはブラウザの同一オリジン遷移で `Origin` ヘッダが省略される場合があるため、`Origin`/`Referer` が付与された場合のみ `allowed_origins` と照合する — `SHOULD-3`）。
 2. 静的配信パス（`/`, `/app.js`, `/styles.css`）は `gui/` 配下へ厳格に正規化解決し、ディレクトリ外参照を遮断する。
-3. ルーティング本体 `try:` ブロック内で `/healthz`（稼働確認応答）の直後に `state_json_path` 省略時の `daemon.state_file_path` を `FN-AUT-111` で安全解決し（不正時はHTTP `403` `ERR-VAL-006` JSON、ホスト絶対パス非露出を返却）、`/api/v1/overview`（任意注入 `github_closed_issues_fetcher` / `github_closed_pulls_fetcher` の `buildDashboardSnapshot` 伝播を含む）, `/api/v1/reports`, `/api/v1/reports/{id}/reply`, `/api/v1/environments`, `/api/v1/environments/{id}/quarantine`, `/api/v1/events`, `/api/v1/config`（`GET` は `daemon`［`branch_strategy`, `poll_interval_seconds`, `max_concurrent_issues`, `github_repo`, `active_agent_provider`, `active_model_name`, `active_thinking_level`］・`daemon_running`・`repositories[]`・`agent_providers_catalog`・`standard_workflow_stages`・`recommended_hybrid_preset` を返却し、`PUT /api/v1/config/repositories` は `updateRepositoriesConfig` へ委譲）, `/healthz`, `/api/v1/daemon/*`（`GET /api/v1/daemon/status?provider=` のプロバイダ別プリフライト応答含む）, `/api/v1/server/shutdown`, `/api/v1/server/restart`, ならびにローカルスタックAPI群（`GET /api/v1/stack/{issue_number}/diff` → `getLocalStackDiffPayload` `FN-AUT-181`、`POST /api/v1/stack/publish-bottom`, `POST /api/v1/stack/{issue_number}/resolve-review`, `POST /api/v1/stack/{issue_number}/drop`, `POST /api/v1/stack/restack` → `executeLocalStackGuiAction` `FN-AUT-182`）を各ハンドラ関数へルーティングする。`ValueError` 捕捉時はメッセージ先頭の構造化エラーコードを判定し、`[ERR-ENV-005]` は `error_code: "ERR-ENV-005"`（HTTP `409`）、`[ERR-VAL-005]` は `error_code: "ERR-VAL-005"`（HTTP `400`）、`[ERR-VAL-007]` は `error_code: "ERR-VAL-007"`（HTTP `409`）、それ以外は従来どおり `ERR-VAL-006`（境界外403/その他400）へ正確に写像する（`SHOULD-1`）。全応答からホスト絶対パスを除去してJSONまたはSSEで返却する。
+3. ルーティング本体 `try:` ブロック内で `/healthz`（稼働確認応答）の直後に `state_json_path` 省略時の `daemon.state_file_path` を `FN-AUT-111` で安全解決し（不正時はHTTP `403` `ERR-VAL-006` JSON、ホスト絶対パス非露出を返却）、`/api/v1/overview`（任意注入 `github_closed_issues_fetcher` / `github_closed_pulls_fetcher` の `buildDashboardSnapshot` 伝播を含む）, `/api/v1/reports`, `/api/v1/reports/{id}/reply`, `/api/v1/environments`, `/api/v1/environments/{id}/quarantine`（`pid` 任意指定時は `bool`・非整数・`<= 0` を HTTP `400 ERR-VAL-006` で拒否し、未指定時は対象セッションの `worker_pid`〔`pid_kind == "worker_subprocess"` 時のみ〕を解決し、`protected_pids` へ自己PID・`runtime_daemon["pid"]`・`daemon.pid.json`・`sess["daemon_pid"]` を設定して `quarantineEscapedWorker` `FN-AUT-012` へ委譲）, `/api/v1/events`, `/api/v1/config`（`GET` は `daemon`［`branch_strategy`, `poll_interval_seconds`, `max_concurrent_issues`, `github_repo`, `active_agent_provider`, `active_model_name`, `active_thinking_level`］・`daemon_running`・`repositories[]`・`agent_providers_catalog`・`standard_workflow_stages`・`recommended_hybrid_preset` を返却し、`PUT /api/v1/config/repositories` は `updateRepositoriesConfig` へ委譲）, `/healthz`, `/api/v1/daemon/*`（`GET /api/v1/daemon/status?provider=` のプロバイダ別プリフライト応答含む）, `/api/v1/server/shutdown`, `/api/v1/server/restart`, ならびにローカルスタックAPI群（`GET /api/v1/stack/{issue_number}/diff` → `getLocalStackDiffPayload` `FN-AUT-181`、`POST /api/v1/stack/publish-bottom`, `POST /api/v1/stack/{issue_number}/resolve-review`, `POST /api/v1/stack/{issue_number}/drop`, `POST /api/v1/stack/restack` → `executeLocalStackGuiAction` `FN-AUT-182`）を各ハンドラ関数へルーティングする。`ValueError` 捕捉時はメッセージ先頭の構造化エラーコードを判定し、`[ERR-ENV-005]` は `error_code: "ERR-ENV-005"`（HTTP `409`）、`[ERR-VAL-005]` は `error_code: "ERR-VAL-005"`（HTTP `400`）、`[ERR-VAL-007]` は `error_code: "ERR-VAL-007"`（HTTP `409`）、それ以外は従来どおり `ERR-VAL-006`（境界外403/その他400）へ正確に写像する（`SHOULD-1`）。全応答からホスト絶対パスを除去してJSONまたはSSEで返却する。
 
 #### 2.10.3.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -5001,7 +5004,7 @@ tags:
 
 #### 2.10.22.3 処理論理
 1. `runtime_daemon["execution_mode"]` を渡して `resolveEffectiveSandboxPolicy` で実効ポリシーを解決し、`active_sessions` の各未隔離セッションへ `inspectWorkerEnvironment` を実行する。その際、`agent_and_model` 文字列のモデル名フォールバックには旧ハードコード値 `"Gemini 3.8"` を使用せず、`repo_entry.get("model_name", "")`（`None` 時は `""`）を用いる。
-2. `health_status == "ESCAPE_DETECTED"` かつ `auto_quarantine_on_escape == True` の場合は、対象セッションPID（自己PID除外。GUI管理下デーモン稼働中かつPID一致時は `stopManagedDaemon` (`FN-AUT-091`) と整合停止）を指定して `quarantineEscapedWorker` を1回のみ実行し、`escalated_issues` 移動・`sandbox_events` 永続化・`state_mutated = True` を設定する（既に `quarantined=True` の再評価時は重複実行しない）。
+2. `health_status == "ESCAPE_DETECTED"` かつ `auto_quarantine_on_escape == True` の場合は、保護対象親PID集合（`os.getpid()`・`sess.get("daemon_pid")`・`daemon.pid.json` の `pid`・`runtime_daemon.get("pid")`）を構築した上で、`sess.get("pid_kind") == "daemon_in_process"` のときは `target_pid = None` とし、`worker_subprocess` の `worker_pid`/`pid` が上記保護対象親PID集合に一致しない場合のみ `target_pid` として採用する（`runtime_daemon["pid"]` へのフォールバックおよび `stopManagedDaemon` (`FN-AUT-091`) 呼び出しは一切行わない）。解決した `target_pid`（非対象時 `None`）および `protected_pids` を渡して `quarantineEscapedWorker` を1回のみ実行し、`escalated_issues` 移動・`sandbox_events` 永続化・`state_mutated = True` を設定する（既に `quarantined=True` の再評価時は重複実行しない）。
 3. `auto_quarantine_on_escape == False` の場合は非隔離（`quarantined = False`）を維持し、重複抑止キー `(session_id, action="ESCAPE_DETECTED", error_code="ERR-ENV-005", detail)` の一致有無を確認した上で未記録時のみ `sandbox_events` へ `ESCAPE_DETECTED` 監査イベントを原子的永続化して `state_mutated = True` とする。呼び出し元は `state_mutated == True` の場合のみ `notify_sse_subscribers()` を発火し、[[02_internal_interface_specification#2.183 INT-AUT-110 evaluateSessionsWithAutoQuarantine|INT-AUT-110]] に従う。
 
 #### 2.10.22.4 異常系
@@ -5304,7 +5307,7 @@ tags:
 | `FN-AUT-012-OUT01` | 隔離完了ステータス | 停止実施結果、`QUARANTINED` 状態、および更新後 `sandbox_events` 記録 | 必須 | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015]] |
 
 #### 2.11.2.3 処理論理
-1. 対象セッションIDに対応するアクティブプロセスが存在する場合は停止シグナル（`SIGTERM`）を送出して即座に終了させる（ただし自己プロセス `pid == os.getpid()` には送出せず `process_note = "skipped_self_pid"` とし、Windows 環境の終了済み PID に対する `OSError` は `ERR-NOT-002_already_exited` へ正規化する）。
+1. 対象セッションIDに対応する独立外部ワーカーPIDが存在する場合は停止シグナル（`SIGTERM`）を送出して終了させる（ただし自己プロセス `pid == os.getpid()` には `process_note = "skipped_self_pid"`、保護対象親デーモンPID集合〔引数 `protected_pids` および `state_json_path` 隣接の `daemon.pid.json` から解決した `pid`〕に含まれる場合は `process_note = "skipped_daemon_pid"` として `os.kill` を送出せず、`pid` 未指定時は `process_note = "no_pid"` とし、Windows 環境の終了済み PID に対する `OSError` は `ERR-NOT-002_already_exited` へ正規化する）。
 2. `daemon_state.json` の対象セッション状態を `QUARANTINED` へ更新し、対象Issueを `in_progress_issues` から外して `escalated_issues` へ隔離移動する。
 3. JST時刻とホスト絶対パスを除去した証跡イベントを `sandbox_events` へ追記保存し、GUIのSSEイベントストリームへ即時通知する。
 
@@ -5501,6 +5504,107 @@ tags:
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | OSプロセス照会エラーまたは不正値入力時 | なし | `False` を返却して安全側で処理継続する |
+
+### 2.11.10 FN-AUT-185 resolveDaemonPidLockPath
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.11 PRG-AUT-005 エージェント実行環境・脱獄境界監視モジュール\|PRG-AUT-005]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.11.10.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-185-IN01` | repoRoot / stateJsonPath | リポジトリルートパスおよび任意の状態ファイルパス | 必須 | [[05_file_format_specification#2.9 DAT-FIL-009 DaemonPidLockFile\|DAT-FIL-009]] |
+
+#### 2.11.10.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-185-OUT01` | lockPath | `daemon.pid.json` の解決済み `Path` | 必須 | [[05_file_format_specification#2.9 DAT-FIL-009 DaemonPidLockFile\|DAT-FIL-009]] |
+
+#### 2.11.10.3 処理論理
+1. `state_json_path` が明示指定されている場合は `state_json_path.parent / "daemon.pid.json"` を返し、省略時は `scripts/autonomous_config.json` の `daemon.state_file_path` を `resolveConfiguredRepoPath`（`FN-AUT-111`）で安全解決した親ディレクトリ配下の `daemon.pid.json` を [[02_internal_interface_specification#2.262 INT-AUT-185 resolveDaemonPidLockPath|INT-AUT-185]] に従い返却する。
+
+#### 2.11.10.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| `daemon.state_file_path` 設定がリポジトリ外または絶対パス・NUL文字を含む場合 | `ERR-VAL-006` | `ValueError` を送出して遮断する |
+
+### 2.11.11 FN-AUT-186 readDaemonPidLock
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.11 PRG-AUT-005 エージェント実行環境・脱獄境界監視モジュール\|PRG-AUT-005]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.11.11.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-186-IN01` | lockPath | `daemon.pid.json` ファイルパス | 必須 | [[05_file_format_specification#2.9 DAT-FIL-009 DaemonPidLockFile\|DAT-FIL-009]] |
+
+#### 2.11.11.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-186-OUT01` | lockData | 検証済みロック辞書（不在・破損・`bool`/`<=0` PID時は `None`） | 必須 | [[05_file_format_specification#2.9 DAT-FIL-009 DaemonPidLockFile\|DAT-FIL-009]] |
+
+#### 2.11.11.3 処理論理
+1. `lock_path` が存在すれば UTF-8（BOM耐性 `utf-8-sig`）でJSON解析し、辞書型かつ `pid` が `bool` でない正整数（`not isinstance(pid, bool) and isinstance(pid, int) and pid > 0`）である場合のみ返却し、それ以外は `None` を [[02_internal_interface_specification#2.263 INT-AUT-186 readDaemonPidLock|INT-AUT-186]] に従い返却する。
+
+#### 2.11.11.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| JSON破損またはI/O例外時 | `ERR-SYS-999` | 例外を握りつぶし安全側で `None` を返却する |
+
+### 2.11.12 FN-AUT-187 acquireDaemonPidLock
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.11 PRG-AUT-005 エージェント実行環境・脱獄境界監視モジュール\|PRG-AUT-005]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.11.12.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-187-IN01` | lockParams | `lock_path`, `pid`, `started_at_jst`, `managed_by_gui`, `execution_mode`, `options`, 任意 `stop_signal_path`, `pid_alive_fn` | 必須 | [[05_file_format_specification#2.9 DAT-FIL-009 DaemonPidLockFile\|DAT-FIL-009]] |
+
+#### 2.11.12.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-187-OUT01` | writtenLock | 原子書込した `daemon.pid.json` 辞書 | 必須 | [[05_file_format_specification#2.9 DAT-FIL-009 DaemonPidLockFile\|DAT-FIL-009]] |
+
+#### 2.11.12.3 処理論理
+1. `readDaemonPidLock`（`FN-AUT-186`）で既存ロックを確認し、別プロセス（`existing_pid != int(pid)`）かつ `(pid_alive_fn or isPidAlive)(existing_pid)` が `True` であれば `RuntimeError("[ERR-VAL-007] ...")` を送出して既存ロックを保持したまま二重起動を拒否する。
+2. 死滅PIDの残骸であれば古いロックおよび停止シグナルを削除し、自己PID一致時（GUI先行登録後の子起動）は既存の `managed_by_gui`・`options`・`stop_requested_at_jst` を継承した上で `_atomic_write_json`（`FN-AUT-062`）で原子保存し、[[02_internal_interface_specification#2.264 INT-AUT-187 acquireDaemonPidLock|INT-AUT-187]] に従い返却する。
+
+#### 2.11.12.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 別生存プロセスのロックが既に存在する場合 | `ERR-VAL-007` | 既存ファイルを変更せず `RuntimeError` を送出する |
+
+### 2.11.13 FN-AUT-188 releaseDaemonPidLock
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.11 PRG-AUT-005 エージェント実行環境・脱獄境界監視モジュール\|PRG-AUT-005]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.11.13.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-188-IN01` | releaseParams | `lock_path`, `owner_pid`, 任意 `stop_signal_path` | 必須 | [[05_file_format_specification#2.9 DAT-FIL-009 DaemonPidLockFile\|DAT-FIL-009]] |
+
+#### 2.11.13.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-188-OUT01` | released | 削除実行時は `True`、他プロセス所有のため保護スキップ時は `False` | 必須 | [[06_data_structure_specification#2 データ構造\|データ構造]] |
+
+#### 2.11.13.3 処理論理
+1. `readDaemonPidLock`（`FN-AUT-186`）で現在のロック所有者を確認し、有効ロックが存在しかつ `int(existing["pid"]) != int(owner_pid)` の場合は他プロセス所有ロック保護のため削除せず `False` を返す。一致または死滅・不在時は `lock_path` および `stop_signal_path` を削除して `True` を [[02_internal_interface_specification#2.265 INT-AUT-188 releaseDaemonPidLock|INT-AUT-188]] に従い返却する。
+
+#### 2.11.13.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| ロックファイル削除I/Oエラー時 | `ERR-SYS-999` | 例外を送出せず安全側で `False` を返却する |
 ## 2.12 PRG-AUT-006 24H365D運用監視GUIフロントエンドSPA
 | 項目 | 内容 |
 | :--- | :--- |
@@ -6704,7 +6808,7 @@ tags:
 | `FN-AUT-089-OUT01` | デーモン状態辞書 | 稼働状態・PID・ログ配列（最大200行） | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
 
 #### 2.13.3.3 処理論理
-1. `state_json_path` 省略時は内部 `_DaemonProcessRegistry.pid_lock_path()` にて `daemon.state_file_path` を `resolveConfiguredRepoPath`（`FN-AUT-111`）で安全解決した親ディレクトリ配下の `daemon.pid.json` および `daemon.stop.signal` を参照する。管理中プロセスと `daemon.pid.json` の生存確認（`_DaemonProcessRegistry.is_pid_alive` は循環インポート回避のため `PRG-AUT-005` の `isPidAlive` (`FN-AUT-141`) へ委譲）を行い、古いロックを自動回収した上で任意指定 `agent_provider`（不正値は `ERR-VAL-006`）に基づく最新状態・プリフライト診断・マスク済みログを返却する。
+1. `state_json_path` 省略時は内部 `_DaemonProcessRegistry.pid_lock_path()` から共通SSOT関数 `resolveDaemonPidLockPath`（`FN-AUT-185`）へ委譲して `daemon.pid.json` および `daemon.stop.signal` を参照する。管理中プロセスと `readDaemonPidLock`（`FN-AUT-186`）で読み取った `daemon.pid.json` の生存確認（`_DaemonProcessRegistry.is_pid_alive` は `isPidAlive` (`FN-AUT-141`) へ委譲）を行い、古いロックを自動回収した上で（CLI直接起動中デーモンの `managed_by_gui: false` 含む）任意指定 `agent_provider`（不正値は `ERR-VAL-006`）に基づく最新状態・プリフライト診断・マスク済みログを返却する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.162 INT-AUT-089 getDaemonRuntimeStatus|INT-AUT-089]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.13.3.4 異常系
@@ -6732,7 +6836,7 @@ tags:
 | `FN-AUT-090-OUT01` | 起動後状態辞書 | `RUNNING` 状態およびPID情報 | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
 
 #### 2.13.4.3 処理論理
-1. 排他ロックで二重起動を拒否し、`state_json_path` 省略時は `daemon.state_file_path` を `resolveConfiguredRepoPath`（`FN-AUT-111`）で安全解決した親ディレクトリへPIDロックを配置する。`validateDaemonStartParams` 通過後の配列引数（`--model-name`, `--thinking-level` 含む）を `shell=False` で起動し、PIDロック保存と標準出力ログ収集スレッドを開始する。
+1. 排他ロックで二重起動を拒否し、`state_json_path` 省略時は `resolveDaemonPidLockPath`（`FN-AUT-185`）へ委譲して親ディレクトリへPIDロックを配置する。`validateDaemonStartParams` 通過後の配列引数（`--model-name`, `--thinking-level` 含む）を `shell=False` で起動し、`acquireDaemonPidLock`（`FN-AUT-187`）によるPIDロック保存（子プロセス終了時は自己所有確認付き `releaseDaemonPidLock` `FN-AUT-188` で解放）と標準出力ログ収集スレッドを開始する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.163 INT-AUT-090 startManagedDaemon|INT-AUT-090]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.13.4.4 異常系

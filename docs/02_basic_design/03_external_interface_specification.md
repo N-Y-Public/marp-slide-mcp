@@ -2,7 +2,7 @@
 id: DOC-BD-003
 title: 外部I/F仕様書
 doc_type: basic_design
-version: 1.19.0
+version: 1.20.0
 status: Approved
 date: 2026-12-19
 author: N-Y-Public
@@ -51,6 +51,7 @@ tags:
 | 1.17.0 | 2026-12-18 | PBI-062 | EXT-CLI-003・EXT-CLI-004・EXT-CLI-005・EXT-CLI-006 へ日報 `local_stack[]` / `git diff` 出力・非同期スタック操作ディレクティブ（`[RESTACK]` / `[DROP: #xx]` / `[RESOLVE: ...]`）・冪等実行台帳・GUI判定互換を追記（Approved） |
 | 1.18.0 | 2026-12-19 | PBI-063 | EXT-CLI-005・EXT-AUT-004・EXT-AUT-005 へ唯一の変更口設定ファイル（`scripts/autonomous_config.json`）更新一本化、CLI未指定時正本参照、`branch_strategy` 参照/更新、リポジトリ単位制約＋全有効リポジトリ合算物理上限（`1〜10`）、および `ERR-VAL-006` 条件拡充を追記（Approved） |
 | 1.19.0 | 2026-12-19 | PBI-064 | ローカルスタックGUI API（`EXT-AUT-007`: `GET /api/v1/stack/{issue_number}/diff`, `POST /api/v1/stack/publish-bottom`, `POST /api/v1/stack/{issue_number}/resolve-review`, `POST /api/v1/stack/{issue_number}/drop`, `POST /api/v1/stack/restack`）の新設、`EXT-AUT-001` への `local_stack[]` 出力明記、および `# 3 エラー体系` への `ERR-NOT-002` / `ERR-VAL-005` / `ERR-VAL-006` / `ERR-VAL-007` / `ERR-ENV-005` 連携拡充を追記（Approved） |
+| 1.20.0 | 2026-12-19 | PBI-065 | `EXT-CLI-003`（`run-daemon` 二重起動例外捕捉終了コード `2`）・`EXT-CLI-005`（CLI起動時 `daemon.pid.json` SSOT管理および `active_sessions[]` PID分離）・`EXT-AUT-003`（手動/自動隔離時の `pid` 厳密検証および親デーモン保護）・`EXT-AUT-005`（CLI起動中デーモン検知と二重起動拒否）、および `ERR-VAL-006` / `ERR-VAL-007` 発生条件を拡充追記（Approved） |
 
 # 2 外部インターフェース
 
@@ -257,7 +258,7 @@ tags:
 | 上位ID | `FNC-011` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | Issue優先度選定、Stage A→B独立エージェントゲート審査、5種ドキュメント（PBI・PR本文・Issue完了コメント・日報・週報）の平易解説章単体検証（`validate-doc`、実 `issue-comment` は全章未置換 `{{...}}` 含む）、メンテナーフィードバック反映（`[APPROVE]` / `[REJECT]` / `[PRIORITY]` / `[RESTACK]` / `[DROP]` / `[RESOLVE]`）、およびオーナー専用の最下層スタックローカルSquash公開・Restack・Drop/Rework・`needs_review` 解消を実行する |
+| 目的 | Issue優先度選定、Stage A→B独立エージェントゲート審査、5種ドキュメント（PBI・PR本文・Issue完了コメント・日報・週報）の平易解説章単体検証（`validate-doc`、実 `issue-comment` は全章未置換 `{{...}}` 含む）、メンテナーフィードバック反映（`[APPROVE]` / `[REJECT]` / `[PRIORITY]` / `[RESTACK]` / `[DROP]` / `[RESOLVE]`）、`run-daemon`（共通 `daemon.pid.json` SSOT 検証・`ValueError`/`RuntimeError` 捕捉時終了コード `2` 終了）による常駐デーモン起動、およびオーナー専用の最下層スタックローカルSquash公開・Restack・Drop/Rework・`needs_review` 解消を実行する |
 | 前提条件 | Dockerコンテナ内のPython 3実行環境および自律開発設定ファイルが存在すること |
 
 ### 2.11.1 入力項目
@@ -298,7 +299,7 @@ tags:
 | 上位ID | `FNC-013` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | 常駐Pythonオーケストレーターデーモンを起動し、定時レポート出力、日報フィードバックスキャンおよび非同期スタック指示（`[RESTACK]` / `[DROP: #xx]` / `[RESOLVE: ...]` / `[APPROVE: HC-xxx]`）の冪等自動実行、工程別ステートレスAIワーカー実行、ローカル完結Stacked Branch連鎖管理（push/PR作成なし・失敗時非昇格隔離ロールバック）、静的・AI併用独立ゲート審査（`review_gate` + `review_ai`）、DoD検証後の Stage B 最終独立レビュー（`stage_b_review`、PASS 後にのみ PBI を `done/` へ移動しローカルコミット確定）、DoD検証、PRドラフト生成、および次Issueへの連続自律遷移を実行する |
+| 目的 | 常駐Pythonオーケストレーターデーモンを起動し（共通SSOT経由で `daemon.pid.json` を検証・取得し、別生存PID存在時は `ERR-VAL-007` で既存ロック非破壊・終了コード `2` 拒否、GUI先行登録の自己PID一致時は継続、終了時は自己所有確認付き解放）、定時レポート出力、日報フィードバックスキャンおよび非同期スタック指示（`[RESTACK]` / `[DROP: #xx]` / `[RESOLVE: ...]` / `[APPROVE: HC-xxx]`）の冪等自動実行、工程別ステートレスAIワーカー実行（`active_sessions[]` への `daemon_pid`/`worker_pid`/`pid_kind` 分離記録および実サブプロセスPID即時記録）、ローカル完結Stacked Branch連鎖管理（push/PR作成なし・失敗時非昇格隔離ロールバック）、静的・AI併用独立ゲート審査（`review_gate` + `review_ai`）、DoD検証後の Stage B 最終独立レビュー（`stage_b_review`、PASS 後にのみ PBI を `done/` へ移動しローカルコミット確定）、DoD検証、PRドラフト生成、および次Issueへの連続自律遷移を実行する |
 | 前提条件 | Dockerコンテナ内のPython 3実行環境および自律開発設定ファイルが存在すること |
 
 ### 2.13.1 入力項目
@@ -375,7 +376,7 @@ tags:
 | 上位ID | `FNC-014` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | `GET /api/v1/environments` により実行環境区分・4層境界検査結果・監査証跡ログを取得し、`POST /api/v1/environments/{session_id}/quarantine` により対象ワーカーを手動隔離または再審査する |
+| 目的 | `GET /api/v1/environments` により実行環境区分・4層境界検査結果・監査証跡ログを取得し（`auto_quarantine_on_escape` 有効時も親デーモン本体は停止・`SIGTERM` せず独立ワーカーサブプロセスのみを停止・隔離）、`POST /api/v1/environments/{session_id}/quarantine` により `pid` 厳密検証（`bool`・非整数・`<= 0` は HTTP `400 ERR-VAL-006` 拒否、未指定時は対象セッションの `worker_pid` のみ参照）および親デーモンPID保護付きで対象ワーカーを手動隔離または再審査する |
 | 前提条件 | ワーカーセッションまたは履歴情報が状態管理データに記録されていること |
 
 ### 2.17.1 入力項目
@@ -432,7 +433,7 @@ tags:
 | 上位ID | `FNC-015` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | `GET /healthz`（鮮度署名・非PIIリポジトリダイジェスト応答）、`GET /api/v1/daemon/status`、`POST /api/v1/daemon/start`、`POST /api/v1/daemon/stop`、`POST /api/v1/server/shutdown`、および `POST /api/v1/server/restart` により監視GUIから24H365DデーモンとGUIサーバー本体の起動・安全終了・再起動を制御する |
+| 目的 | `GET /healthz`（鮮度署名・非PIIリポジトリダイジェスト応答）、`GET /api/v1/daemon/status`（CLI直接起動中デーモン含む共通 `daemon.pid.json` SSOT からの稼働検知）、`POST /api/v1/daemon/start`（CLI/GUI問わず稼働中二重起動を `409 ERR-VAL-007` で拒否）、`POST /api/v1/daemon/stop`、`POST /api/v1/server/shutdown`、および `POST /api/v1/server/restart` により監視GUIから24H365DデーモンとGUIサーバー本体の起動・安全終了・再起動を制御する |
 | 前提条件 | GUIサーバーが稼働しており、変更系APIではOrigin検証および任意トークン認証を通過していること |
 
 ### 2.20.1 入力項目
@@ -500,8 +501,8 @@ tags:
 | `ERR-RNG-003` | 範囲外エラー | ページ番号がスライド総数を超過または2未満 | ページ番号が範囲外です | `insert_slide`, `update_slide`, `delete_slide` |
 | `ERR-ENV-004` | 環境実行エラー | Chromiumバイナリの探索失敗 | ブラウザ実行環境が見つかりません | `export_to_pdf`, `EXT-CLI-002` |
 | `ERR-VAL-005` | 自己承認・ゲート審査違反エラー | Stage A起票エージェントとStage A→B審査エージェントが同一、PBI審査基準不適合、または5種ドキュメントの解説章・4項目欠落・空欄・未置換プレースホルダ（実 `issue-comment` では全章 `{{...}}` 対象）・低水準実装詳細混入（`[EXP-*]`）、あるいはGUI公開時の完了コメント事後/事前検証不合格（HTTP `400` 伝播） | 独立レビュアーによるゲート審査または文書解説章検査の要件を満たしていません | `EXT-CLI-003`, `EXT-AUT-007` |
-| `ERR-VAL-006` | GUIアクセス・入力検証違反エラー | 認証トークン不一致、不許可Origin/CSRF検出、不正JSON・不正クエリ値、レポートID・設定パスへのトラバーサル試行、不正な `stage_execution_mode` / `branch_strategy`（未定義文字列・空文字・非文字列）指定、`branch_strategy == "local_stacked"` 時の有効リポジトリ・起動パラメータにおける `max_concurrent_issues > 1` 指定、単一または全有効リポジトリ合算での `max_concurrent_issues` 範囲外（`< 1` または `> 10`）・型不正（`bool`/`float`/非数値）、最下層以外・空スタック・`ready_to_publish` 以外（`needs_review`/`waiting_parent`/`conflict`）・`confirmed: true` 欠落への公開/破棄要求・先頭ハイフン付き不正Git参照名、または工程別 `stage_agents` 設定の未知工程キー・未登録プロバイダ・未許可モデル/思考レベル・危険文字・不正 `endpoint_url`・範囲外/型不正オプション | アクセスが拒否されました（認証または入力値が不正です） | `EXT-AUT-001`〜`EXT-AUT-007`, `EXT-CLI-003`, `EXT-CLI-005` |
+| `ERR-VAL-006` | GUIアクセス・入力検証違反エラー | 認証トークン不一致、不許可Origin/CSRF検出、不正JSON・不正クエリ値、レポートID・設定パスへのトラバーサル試行、手動隔離API（`POST /api/v1/environments/{session_id}/quarantine`）の `pid` 型/範囲不正（`bool`・非整数文字列・`<= 0`）、不正な `stage_execution_mode` / `branch_strategy`（未定義文字列・空文字・非文字列）指定、`branch_strategy == "local_stacked"` 時の有効リポジトリ・起動パラメータにおける `max_concurrent_issues > 1` 指定、単一または全有効リポジトリ合算での `max_concurrent_issues` 範囲外（`< 1` または `> 10`）・型不正（`bool`/`float`/非数値）、最下層以外・空スタック・`ready_to_publish` 以外（`needs_review`/`waiting_parent`/`conflict`）・`confirmed: true` 欠落への公開/破棄要求・先頭ハイフン付き不正Git参照名、または工程別 `stage_agents` 設定の未知工程キー・未登録プロバイダ・未許可モデル/思考レベル・危険文字・不正 `endpoint_url`・範囲外/型不正オプション | アクセスが拒否されました（認証または入力値が不正です） | `EXT-AUT-001`〜`EXT-AUT-007`, `EXT-CLI-003`, `EXT-CLI-005` |
 | `ERR-ENV-005` | 実行環境境界逸脱・脱獄検知エラー | Worktree外パス参照、Docker隔離不整合、危険コマンド検知、アカウント検証ゲート違反（`IDENTITY-GATE-ABORT`）・GitHubトークン不在・`noreply`メール未設定・差分/コメントQ-09/秘密情報検知、またはローカルスタック分岐・公開・Restack・ロールバック時のGit異常（`sync_origin_main` 非FF・`merge --squash` 競合・`push` 失敗・`rebase --onto` 競合・作業ツリー未コミット汚染・GUI APIからの `[ERR-ENV-005]` HTTP `409`/`422`/`500` 相当伝播〔公開競合/環境不備は HTTP `409`〕） | 実行環境の境界逸脱を検知したため処理を停止・隔離しました | `EXT-CLI-003`, `EXT-CLI-005`, `EXT-AUT-003`, `EXT-AUT-007` |
-| `ERR-VAL-007` | デーモン二重起動・状態競合エラー | デーモン稼働中または停止処理中に `POST /api/v1/daemon/start` で重複起動が要求された場合、デーモン稼働中に確認フラグなしで `POST /api/v1/server/shutdown`・`POST /api/v1/server/restart` が要求された場合、または同一GUIサーバー内でローカルスタック変更系操作（`publish-bottom` / `drop` / `restack` / `resolve-review`）が並行実行されて排他ロック取得に失敗した場合（HTTP `409`） | 操作が既に進行中または稼働状態と競合しました | `EXT-AUT-005`, `EXT-AUT-007` |
+| `ERR-VAL-007` | デーモン二重起動・状態競合エラー | デーモン稼働中（GUI起動またはCLI直接起動の `daemon.pid.json` 生存PID検知を含む）または停止処理中に `POST /api/v1/daemon/start` もしくはCLI（`autonomous_daemon.py` / `autonomous_dev_loop.py run-daemon`）で重複起動が要求された場合（GUI HTTP `409` / CLI終了コード `2`）、デーモン稼働中に確認フラグなしで `POST /api/v1/server/shutdown`・`POST /api/v1/server/restart` が要求された場合、または同一GUIサーバー内でローカルスタック変更系操作（`publish-bottom` / `drop` / `restack` / `resolve-review`）が並行実行されて排他ロック取得に失敗した場合（HTTP `409`） | 操作が既に進行中または稼働状態と競合しました | `EXT-AUT-005`, `EXT-AUT-007`, `EXT-CLI-003`, `EXT-CLI-005` |
 | `ERR-VAL-008` | AI独立レビュー出力不正・根拠欠落エラー | 独立AIレビュアー出力のJSON解析失敗、Stage A→B 6観点のいずれかの欠落、確認根拠の定型句のみ（具体ファイル・箇所根拠なし）、`HUMAN-CHECK` 4点セット欠落、`review_phase="stage_b_final"` での7観点のいずれかの欠落、または `review_ai` / `stage_b_review` ワーカー非ゼロ終了 | 独立AIレビューの出力形式または確認根拠が審査要件を満たさないためゲート審査を差し戻しました | `EXT-CLI-003`, `EXT-CLI-005` |
 | `ERR-SYS-999` | 上記以外（未定義エラー） | 上記のいずれにも該当しない想定外の例外 | 内部エラーが発生しました | 全I/F |

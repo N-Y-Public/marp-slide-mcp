@@ -3176,6 +3176,183 @@ class TestGuiConfigLegacyModelCleanupSystem(unittest.TestCase):
             self.assertIsNone(hangul_re.search(content), f"Hangul found in {rel_path}")
 
 
+# @test TEST-IT-040
+# PBI-065: 自動隔離・手動隔離での親デーモン誤殺防止と不正pid拒否(ERR-VAL-006)結合テストクラスです
+class TestQuarantineParentDaemonProtectionIntegration(unittest.TestCase):
+    # daemon_in_process・親PID重複・worker_subprocess各パターンで親デーモン非停止および子ワーカー限定停止を検証します
+    def test_auto_and_manual_quarantine_protect_parent_daemon_and_validate_pid(self) -> None:
+        # 待機とシグナル定数確認用モジュールをインポートします
+        import signal
+        # 一時作業ディレクトリを作成してHTTP隔離ハンドラ・自動隔離関数を結合検証します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートを設定します
+            root = Path(tmp_dir)
+            # 状態ファイルパスを定義します
+            state_path = root / "docs" / "reports" / "daemon_state.json"
+            # ディレクトリを作成します
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            # scriptsディレクトリを作成します
+            (root / "scripts").mkdir(parents=True, exist_ok=True)
+            # 自動隔離有効およびDocker必須ポリシーを設定します
+            (root / "scripts" / "autonomous_config.json").write_text(
+                json.dumps(
+                    {
+                        "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 1}],
+                        "daemon": {"state_file_path": "docs/reports/daemon_state.json"},
+                        "sandbox_monitor": {"auto_quarantine_on_escape": True, "require_docker_isolation": True},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            # 稼働中親デーモンPIDをdaemon.pid.jsonへ登録します
+            parent_pid = 55555
+            # daemon.pid.jsonを書き込みます
+            (state_path.parent / "daemon.pid.json").write_text(
+                json.dumps({"pid": parent_pid, "managed_by_gui": False}),
+                encoding="utf-8",
+            )
+            # daemon_in_processかつESCAPE_DETECTEDとなるセッションを初期状態として準備します
+            base_state: Dict[str, Any] = {
+                "in_progress_issues": [71],
+                "escalated_issues": [],
+                "sandbox_events": [],
+                "active_sessions": [
+                    {
+                        "session_id": "sess-inproc-71",
+                        "repo_id": "N-Y-Public/marp-slide-mcp",
+                        "issue_number": 71,
+                        "current_stage": "dod",
+                        "runtime_state": "RUNNING",
+                        "daemon_pid": parent_pid,
+                        "worker_pid": None,
+                        "pid_kind": "daemon_in_process",
+                        "pid": parent_pid,
+                        "referenced_paths": ["../../etc/passwd"],
+                    }
+                ],
+            }
+
+            # 1. auto_quarantine_on_escape=Trueでもstop_managed_daemonおよび親PIDへのos.killが呼ばれないことを検証します
+            with mock.patch("autonomous_gui_server.stop_managed_daemon") as stop_mock, mock.patch(
+                "sandbox_monitor.os.kill"
+            ) as kill_mock:
+                # 自動隔離評価を実行します
+                inspected, new_state, _by_issue, mutated = _evaluate_sessions_with_auto_quarantine(
+                    repo_root=root,
+                    repo_id="N-Y-Public/marp-slide-mcp",
+                    repo_entry={"repo_id": "N-Y-Public/marp-slide-mcp"},
+                    repo_state=base_state,
+                    repo_state_path=state_path,
+                    sandbox_policy={"auto_quarantine_on_escape": True, "require_docker_isolation": True},
+                    current_dt=datetime(2026, 12, 19, 14, 30, tzinfo=JST),
+                    runtime_daemon={"running": True, "pid": parent_pid, "execution_mode": "docker-isolated"},
+                )
+                # stop_managed_daemonもos.killも一切呼ばれないことを確認します
+                stop_mock.assert_not_called()
+                kill_mock.assert_not_called()
+                # セッション状態自体はQUARANTINEDへ移行していることを確認します
+                self.assertTrue(mutated)
+                self.assertEqual(inspected[0]["runtime_state"], "QUARANTINED")
+                self.assertIn(71, new_state["escalated_issues"])
+
+            # 2. worker_subprocess(worker_pid=66666)の場合は独立ワーカーPIDのみにSIGTERMが送信されることを検証します
+            worker_state: Dict[str, Any] = {
+                "in_progress_issues": [71],
+                "escalated_issues": [],
+                "sandbox_events": [],
+                "active_sessions": [
+                    {
+                        "session_id": "sess-subproc-71",
+                        "repo_id": "N-Y-Public/marp-slide-mcp",
+                        "issue_number": 71,
+                        "current_stage": "B4-Impl",
+                        "runtime_state": "RUNNING",
+                        "daemon_pid": parent_pid,
+                        "worker_pid": 66666,
+                        "pid_kind": "worker_subprocess",
+                        "pid": 66666,
+                        "referenced_paths": ["../../etc/passwd"],
+                    }
+                ],
+            }
+            # 独立ワーカーのみSIGTERM送出されることを確認します
+            with mock.patch("autonomous_gui_server.stop_managed_daemon") as stop_mock, mock.patch(
+                "sandbox_monitor.os.kill"
+            ) as kill_mock:
+                # 自動隔離評価を実行します
+                _evaluate_sessions_with_auto_quarantine(
+                    repo_root=root,
+                    repo_id="N-Y-Public/marp-slide-mcp",
+                    repo_entry={"repo_id": "N-Y-Public/marp-slide-mcp"},
+                    repo_state=worker_state,
+                    repo_state_path=state_path,
+                    sandbox_policy={"auto_quarantine_on_escape": True, "require_docker_isolation": True},
+                    current_dt=datetime(2026, 12, 19, 14, 31, tzinfo=JST),
+                    runtime_daemon={"running": True, "pid": parent_pid, "execution_mode": "docker-isolated"},
+                )
+                # stop_managed_daemonは呼ばれないことを確認します
+                stop_mock.assert_not_called()
+                # os.killはワーカーPID66666に対してのみ呼ばれることを確認します
+                kill_mock.assert_called_once_with(66666, signal.SIGTERM)
+
+            # 3. POST /api/v1/environments/{session_id}/quarantine の不正pid拒否・省略解決・親保護を検証します
+            state_path.write_text(json.dumps(worker_state), encoding="utf-8")
+            # bool・負整数・文字列・0はいずれもHTTP 400 ERR-VAL-006となることを確認します
+            for bad_pid in (True, False, -1, 0, "66666"):
+                # 不正PIDで手動隔離APIを呼び出します
+                code, _ct, body_b, _hdr = handle_gui_http_request(
+                    repo_root=root,
+                    state_json_path=state_path,
+                    method="POST",
+                    raw_path="/api/v1/environments/sess-subproc-71/quarantine",
+                    headers={"Origin": "http://127.0.0.1:8787"},
+                    body_bytes=json.dumps({"issue_number": 71, "pid": bad_pid}).encode("utf-8"),
+                )
+                # HTTP 400 ERR-VAL-006応答を確認します
+                self.assertEqual(code, 400)
+                self.assertEqual(json.loads(body_b.decode("utf-8"))["error_code"], "ERR-VAL-006")
+
+            # 明示的に親デーモンPIDを送信した場合はSIGTERM送出0回かつskipped_daemon_pidで保護されることを確認します
+            with mock.patch("sandbox_monitor.is_pid_alive", return_value=True), mock.patch(
+                "sandbox_monitor.os.kill"
+            ) as kill_mock:
+                # 親デーモンPIDを指定して手動隔離APIを呼び出します
+                code, _ct, body_b, _hdr = handle_gui_http_request(
+                    repo_root=root,
+                    state_json_path=state_path,
+                    method="POST",
+                    raw_path="/api/v1/environments/sess-subproc-71/quarantine",
+                    headers={"Origin": "http://127.0.0.1:8787"},
+                    body_bytes=json.dumps({"issue_number": 71, "pid": parent_pid}).encode("utf-8"),
+                )
+                # HTTP 200で親デーモン非停止のまま記録されることを確認します
+                self.assertEqual(code, 200)
+                # signal 0生存確認を除き終了シグナル(SIGTERM等)が一切呼ばれていないことを確認します
+                term_calls = [c for c in kill_mock.call_args_list if c.args[1] != 0]
+                self.assertEqual(term_calls, [])
+                # skipped_daemon_pid注記を確認します
+                self.assertEqual(json.loads(body_b.decode("utf-8"))["process_note"], "skipped_daemon_pid")
+
+            # pid省略時はworker_subprocessのworker_pid(66666)を解決して停止することを確認します
+            with mock.patch("sandbox_monitor.is_pid_alive", return_value=True), mock.patch(
+                "sandbox_monitor.os.kill"
+            ) as kill_mock:
+                # pid未指定で手動隔離APIを呼び出します
+                code, _ct, body_b, _hdr = handle_gui_http_request(
+                    repo_root=root,
+                    state_json_path=state_path,
+                    method="POST",
+                    raw_path="/api/v1/environments/sess-subproc-71/quarantine",
+                    headers={"Origin": "http://127.0.0.1:8787"},
+                    body_bytes=json.dumps({"issue_number": 71}).encode("utf-8"),
+                )
+                # HTTP 200かつワーカーPID66666のみSIGTERM送出されることを確認します
+                self.assertEqual(code, 200)
+                # signal 0生存確認を除きSIGTERMが66666に対してのみ送出されたことを確認します
+                term_calls = [c for c in kill_mock.call_args_list if c.args[1] != 0]
+                self.assertEqual(term_calls, [mock.call(66666, signal.SIGTERM)])
+
+
 # スクリプト直接実行時のテストランナーエントリポイントです
 if __name__ == "__main__":
     # 全テストケースを実行します

@@ -47,7 +47,7 @@ import urllib.request
 # ファイルパス操作用のPathクラスをインポートします
 from pathlib import Path
 # 型ヒント定義用のコレクション型をインポートします
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 # 同一スクリプトディレクトリをモジュール検索パスへ追加します
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -81,7 +81,7 @@ from daemon_process_manager import (  # noqa: E402
     start_managed_daemon,
     stop_managed_daemon,
 )
-# 環境監視・隔離・サニタイズ・共通設定パス安全解決関数群をインポートします
+# 環境監視・隔離・サニタイズ・共通設定パス安全解決・PIDロックSSOT関数群をインポートします
 from sandbox_monitor import (  # noqa: E402
     # 原子的JSON保存関数です
     _atomic_write_json,
@@ -93,8 +93,12 @@ from sandbox_monitor import (  # noqa: E402
     mask_sensitive_text,
     # 脱獄ワーカー隔離関数です
     quarantine_escaped_worker,
+    # デーモンPIDロック検証読込関数です
+    read_daemon_pid_lock,
     # 共通設定パス安全解決関数です
     resolve_configured_repo_path,
+    # デーモンPIDロックパス解決関数です
+    resolve_daemon_pid_lock_path,
     # レスポンスサニタイズ関数です
     sanitize_payload,
 )
@@ -1172,6 +1176,57 @@ def _resolve_effective_sandbox_policy(
     return eff_policy
 
 
+# @spec FN-AUT-110 INT-AUT-110 collectProtectedDaemonPids
+# GUIサーバー自身・親デーモン稼働PID・セッション記録親PIDを誤殺保護集合として収集する補助関数です
+def _collect_protected_daemon_pids(
+    repo_root: Path,
+    state_json_path: Optional[Path] = None,
+    runtime_daemon: Optional[Dict[str, Any]] = None,
+    session_dict: Optional[Dict[str, Any]] = None,
+) -> Set[int]:
+    # GUIサーバー自身のPIDを最優先保護対象として登録します
+    protected: Set[int] = {os.getpid()}
+    # runtime_daemon情報が存在する場合は稼働中親デーモンPIDを保護集合へ追加します
+    if isinstance(runtime_daemon, dict):
+        # 稼働中デーモンPIDを取得します
+        rt_pid = runtime_daemon.get("pid")
+        # boolを除外して正整数PIDのみ保護対象へ加えます
+        if not isinstance(rt_pid, bool) and isinstance(rt_pid, int) and rt_pid > 0:
+            # 稼働中親デーモンPIDを保護します
+            protected.add(int(rt_pid))
+    # セッション辞書が指定されている場合は親デーモンPID情報を保護対象へ追加します
+    if isinstance(session_dict, dict):
+        # 明示記録された親デーモンPIDを取得します
+        sess_daemon_pid = session_dict.get("daemon_pid")
+        # boolを除外して正整数であれば保護対象へ加えます
+        if not isinstance(sess_daemon_pid, bool) and isinstance(sess_daemon_pid, int) and sess_daemon_pid > 0:
+            # セッション上の親デーモンPIDを保護します
+            protected.add(int(sess_daemon_pid))
+        # 親プロセス内実行ステージの場合は互換pidフィールドも親PIDとして保護します
+        if str(session_dict.get("pid_kind", "")) == "daemon_in_process":
+            # 互換pidフィールドを取得します
+            in_proc_pid = session_dict.get("pid")
+            # boolを除外して正整数であれば保護対象へ加えます
+            if not isinstance(in_proc_pid, bool) and isinstance(in_proc_pid, int) and in_proc_pid > 0:
+                # 親プロセス内実行PIDを保護します
+                protected.add(int(in_proc_pid))
+    # daemon.pid.jsonファイル上の親デーモンPIDも参照して保護対象へ追加します
+    try:
+        # 状態JSONパスまたは設定からロックファイルパスを解決します
+        lock_path = resolve_daemon_pid_lock_path(repo_root=repo_root, state_json_path=state_json_path)
+        # ロックファイルを検証付きで読み込みます
+        lock_data = read_daemon_pid_lock(lock_path)
+        # 有効なロックが存在すれば親PIDを保護対象へ加えます
+        if lock_data is not None:
+            # daemon.pid.jsonに記録された親PIDを保護します
+            protected.add(int(lock_data["pid"]))
+    except Exception:
+        # ロック解決・読込失敗時は既に収集済みの保護集合のみで安全に継続します
+        pass
+    # 収集完了した保護対象PID集合を返却します
+    return protected
+
+
 # @spec FN-AUT-110 INT-AUT-110 evaluateSessionsWithAutoQuarantine
 # active_sessionsを4層検査しauto_quarantine_on_escape設定に応じて自動隔離または重複抑止監査イベントを永続化する関数です
 def _evaluate_sessions_with_auto_quarantine(
@@ -1275,49 +1330,35 @@ def _evaluate_sessions_with_auto_quarantine(
             ev_details = [str(ev.get("detail", "")) for ev in inspected.get("escape_events", []) if ev.get("detail")]
             # 理由文が空の場合は既定メッセージを使用します
             escape_reason = "; ".join(ev_details) if ev_details else "境界逸脱検知による自動隔離"
-            # 自動隔離が有効な場合のみ実隔離・プロセス停止・監査ログ永続化を実行します
+            # 自動隔離が有効な場合のみ実隔離・ワーカー子プロセス停止・監査ログ永続化を実行します（親デーモン誤殺は禁止）
             if auto_quarantine:
-                # 停止対象となる外部PIDを解決します（自己PIDは停止対象から除外します）
-                raw_pid = sess.get("pid")
-                # 対象PID変数を初期化します
+                # GUIサーバーおよび親デーモン自身のPIDを保護集合として収集します
+                protected_pids = _collect_protected_daemon_pids(
+                    repo_root=repo_root,
+                    state_json_path=repo_state_path,
+                    runtime_daemon=runtime_daemon,
+                    session_dict=sess,
+                )
+                # セッションのPID種別を取得します
+                sess_pid_kind = str(sess.get("pid_kind", ""))
+                # 停止対象となる独立ワーカー子プロセスPIDを初期化します
                 target_pid: Optional[int] = None
-                # セッション記録PIDが正の整数かつ自己PIDでない場合は採用します
-                if raw_pid is not None and int(raw_pid) > 0 and int(raw_pid) != os.getpid():
-                    # セッションPIDを採用します
-                    target_pid = int(raw_pid)
-                # セッションPID不在時はGUI管理下デーモンの稼働PIDを参照します
-                elif (
-                    runtime_daemon is not None
-                    and bool(runtime_daemon.get("running", False))
-                    and runtime_daemon.get("pid") is not None
-                    and int(runtime_daemon["pid"]) > 0
-                    and int(runtime_daemon["pid"]) != os.getpid()
-                ):
-                    # GUI管理下デーモンPIDを採用します
-                    target_pid = int(runtime_daemon["pid"])
+                # 親プロセス内実行ステージでは外部プロセスが存在しないため親PID停止対象から除外します
+                if sess_pid_kind != "daemon_in_process":
+                    # worker_pidフィールドが存在すれば優先参照し、旧セッションのみ後方互換pidを参照します
+                    raw_worker_pid = sess.get("worker_pid") if "worker_pid" in sess else sess.get("pid")
+                    # bool除外・正整数・保護対象PID非該当をすべて満たす場合のみ停止対象ワーカーPIDとして採用します
+                    if (
+                        raw_worker_pid is not None
+                        and not isinstance(raw_worker_pid, bool)
+                        and isinstance(raw_worker_pid, int)
+                        and int(raw_worker_pid) > 0
+                        and int(raw_worker_pid) not in protected_pids
+                    ):
+                        # 独立ワーカー子プロセスPIDのみを停止対象として確定します
+                        target_pid = int(raw_worker_pid)
 
-                # GUI管理下デーモン自身のPIDと一致する場合はライフサイクル管理側にも安全停止を要求します
-                if (
-                    target_pid is not None
-                    and runtime_daemon is not None
-                    and bool(runtime_daemon.get("running", False))
-                    and runtime_daemon.get("pid") is not None
-                    and target_pid == int(runtime_daemon["pid"])
-                ):
-                    # デーモン停止要求に失敗しても状態隔離は継続します
-                    try:
-                        # グレースフル停止要求を実行します
-                        stop_managed_daemon(
-                            repo_root=repo_root,
-                            state_json_path=repo_state_path,
-                            force=False,
-                            now_jst=current_dt,
-                        )
-                    except Exception:
-                        # 後続のquarantine_escaped_workerへ状態隔離を委譲します
-                        pass
-
-                # ワーカー停止・状態隔離・sandbox_events監査ログ永続化を実行します
+                # ワーカー停止・状態隔離・sandbox_events監査ログ永続化を実行します（二重防御でprotected_pidsも渡します）
                 q_res = quarantine_escaped_worker(
                     session_id=s_id,
                     issue_number=s_issue,
@@ -1328,6 +1369,7 @@ def _evaluate_sessions_with_auto_quarantine(
                     state_json_path=repo_state_path,
                     now_jst=current_dt,
                     release=False,
+                    protected_pids=protected_pids,
                 )
                 # 更新後の状態辞書で上書きします
                 curr_state = q_res["state"]
@@ -4066,19 +4108,63 @@ def handle_gui_http_request(
             repo_id = str(body_obj.get("repo_id", cfg["repositories"][0]["repo_id"])) if isinstance(body_obj, dict) else cfg["repositories"][0]["repo_id"]
             # 理由文を取得します
             reason = str(body_obj.get("reason", "GUIからの手動隔離・再審査操作")) if isinstance(body_obj, dict) else "GUIからの手動操作"
-            # PIDが状態やリクエストに記録されていれば取得します
+            # JSONボディ辞書からPIDパラメータを取得します
             pid_val = body_obj.get("pid") if isinstance(body_obj, dict) else None
-            # 隔離・解除関数を実行します
+            # 対象セッション辞書をactive_sessionsから検索します
+            matched_sess = next(
+                (
+                    s
+                    for s in curr_state.get("active_sessions", [])
+                    if isinstance(s, dict) and str(s.get("session_id", "")) == sess_id
+                ),
+                None,
+            )
+            # リクエストにpidが明示された場合はbool・非整数・0以下を厳密に拒否します（ERR-VAL-006）
+            resolved_pid: Optional[int] = None
+            # 明示pid指定時の型・範囲検証を実行します
+            if pid_val is not None:
+                # boolまたはint以外または0以下の場合は400 Bad Requestを返却します
+                if isinstance(pid_val, bool) or not isinstance(pid_val, int) or int(pid_val) <= 0:
+                    # 不正PIDとしてERR-VAL-006を返却します
+                    return _json_response(
+                        400,
+                        {"error_code": "ERR-VAL-006", "message": "pid は1以上の整数で指定してください。"},
+                    )
+                # 検証通過済みのPIDを採用します
+                resolved_pid = int(pid_val)
+            # pid未指定時は一致セッションのworker_pid（daemon_in_process時はNone）から解決します
+            elif isinstance(matched_sess, dict) and str(matched_sess.get("pid_kind", "")) != "daemon_in_process":
+                # worker_pid優先（旧セッション互換でpidフォールバック）で候補PIDを取得します
+                cand_pid = matched_sess.get("worker_pid") if "worker_pid" in matched_sess else matched_sess.get("pid")
+                # bool除外・正整数のみ停止対象PIDとして採用します
+                if cand_pid is not None and not isinstance(cand_pid, bool) and isinstance(cand_pid, int) and int(cand_pid) > 0:
+                    # 解決されたワーカーPIDを設定します
+                    resolved_pid = int(cand_pid)
+            # 現在のデーモン稼働状態を取得して親デーモン保護集合を構築します
+            curr_daemon_rt = get_daemon_runtime_status(
+                repo_root=repo_root,
+                state_json_path=resolved_state_path,
+                now_jst=now_jst,
+            )
+            # GUIサーバーおよび親デーモン自身のPIDを保護対象集合へ収集します
+            protected_pids = _collect_protected_daemon_pids(
+                repo_root=repo_root,
+                state_json_path=resolved_state_path,
+                runtime_daemon=curr_daemon_rt,
+                session_dict=matched_sess,
+            )
+            # 隔離・解除関数を実行します（親デーモン誤殺防止のためprotected_pidsを渡します）
             q_res = quarantine_escaped_worker(
                 session_id=sess_id,
                 issue_number=issue_no,
                 state=curr_state,
                 reason=reason,
                 repo_id=repo_id,
-                pid=int(pid_val) if pid_val is not None else None,
+                pid=resolved_pid,
                 state_json_path=resolved_state_path,
                 now_jst=now_jst,
                 release=(action == "release"),
+                protected_pids=protected_pids,
             )
             # SSE購読者へ隔離状態変化を即時通知します
             notify_sse_subscribers()

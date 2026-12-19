@@ -35,7 +35,7 @@ import time
 # ファイルパス操作用のPathクラスをインポートします
 from pathlib import Path
 # 型ヒント定義用のコレクション型をインポートします
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 # 同一スクリプトディレクトリをモジュール検索パスへ追加します
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -534,6 +534,7 @@ def quarantine_escaped_worker(
     state_json_path: Optional[Path] = None,
     now_jst: Optional[datetime] = None,
     release: bool = False,
+    protected_pids: Optional[Set[int]] = None,
 ) -> Dict[str, Any]:
     # 状態辞書を複製して変更対象を準備します
     curr_state = dict(state or {})
@@ -558,14 +559,39 @@ def quarantine_escaped_worker(
     # 異常系（プロセス不在）記録用エラーコードです
     process_note = "no_pid"
 
+    # 親デーモン等の保護対象PID集合を初期化します
+    effective_protected_pids: Set[int] = set()
+    # 呼び出し元から保護PID集合が渡された場合は正整数かつboolでない要素のみ取り込みます
+    if protected_pids:
+        # 保護PID候補を1件ずつ検証します
+        for p_item in protected_pids:
+            # bool値および非正整数を除外して保護集合へ登録します
+            if not isinstance(p_item, bool) and isinstance(p_item, int) and p_item > 0:
+                # 有効な保護PIDを集合へ追加します
+                effective_protected_pids.add(int(p_item))
+    # 状態JSONパスが指定されている場合は隣接するdaemon.pid.jsonの親デーモンPIDも自動保護します
+    if state_json_path is not None:
+        # 同一ディレクトリ上のdaemon.pid.jsonを安全に読み込みます
+        adjacent_lock = read_daemon_pid_lock(Path(state_json_path).parent / "daemon.pid.json")
+        # 有効なロックが存在すれば親デーモンPIDを保護集合へ追加します
+        if adjacent_lock is not None:
+            # ロック記録済みの親デーモンPIDを保護対象として登録します
+            effective_protected_pids.add(int(adjacent_lock["pid"]))
+
     # 隔離モード（release=False）の場合のみ稼働プロセスを停止します
-    if not release and pid is not None and int(pid) > 0:
+    if not release and pid is not None and not isinstance(pid, bool) and int(pid) > 0:
         # 自己プロセス停止による監視サーバー自爆を防止します
         if int(pid) == os.getpid():
             # 停止はスキップし自己PIDスキップ注記を記録します
             process_terminated = False
             # 自己PID保護ノートを設定します
             process_note = "skipped_self_pid"
+        # 親デーモンPID一致時は誤殺防止のため停止シグナル送出を抑止します
+        elif int(pid) in effective_protected_pids:
+            # 停止はスキップし親デーモンPID保護ノートを記録します
+            process_terminated = False
+            # 親デーモンPID保護ノートを設定します
+            process_note = "skipped_daemon_pid"
         else:
             # 対象PIDへ停止シグナルを送出します
             try:
@@ -767,3 +793,208 @@ def is_pid_alive(pid: Any) -> bool:
     except OSError:
         # その他のOSエラー発生時は不在扱いとしてFalseを返却します
         return False
+
+
+# @spec FN-AUT-185 INT-AUT-185 resolveDaemonPidLockPath
+# リポジトリ設定または状態JSONパスからdaemon.pid.jsonのパスを安全に解決する関数です
+def resolve_daemon_pid_lock_path(repo_root: Path, state_json_path: Optional[Path] = None) -> Path:
+    # 状態JSONパスが明示されている場合はその親ディレクトリを使用します
+    if state_json_path is not None:
+        # 状態ファイルと同一ディレクトリ配下のdaemon.pid.jsonパスを返却します
+        return Path(state_json_path).parent / "daemon.pid.json"
+    # リポジトリ共通設定ファイルのパスを構築します
+    config_path = Path(repo_root) / "scripts" / "autonomous_config.json"
+    # 既定の状態JSON相対パスを初期化します
+    state_rel = "docs/reports/daemon_state.json"
+    # 設定ファイルが存在する場合はdaemon.state_file_path設定を読み取ります
+    if config_path.exists():
+        # 設定ファイルをUTF-8で読み込みます
+        cfg = json.loads(config_path.read_text(encoding="utf-8-sig"))
+        # 辞書型かつdaemonブロックが存在すれば状態ファイル相対パスを取得します
+        if isinstance(cfg, dict):
+            # daemonセクション辞書を取得します
+            daemon_cfg = cfg.get("daemon", {})
+            # state_file_pathが文字列であれば採用します
+            if isinstance(daemon_cfg, dict) and daemon_cfg.get("state_file_path") is not None:
+                # 設定値文字列を代入します
+                state_rel = str(daemon_cfg["state_file_path"])
+    # 設定パスをリポジトリ境界内で安全解決します（不正パスはERR-VAL-006を送出します）
+    resolved_state = resolve_configured_repo_path(
+        Path(repo_root),
+        state_rel,
+        "docs/reports/daemon_state.json",
+    )
+    # 解決済み状態ファイルと同一親ディレクトリにdaemon.pid.jsonを配置します
+    return resolved_state.parent / "daemon.pid.json"
+
+
+# @spec FN-AUT-186 INT-AUT-186 readDaemonPidLock
+# daemon.pid.jsonを読み込みboolや非正整数PIDを除外した検証済みロック辞書を返す関数です
+def read_daemon_pid_lock(lock_path: Path) -> Optional[Dict[str, Any]]:
+    # ロックファイルパスをPathオブジェクトへ正規化します
+    target_path = Path(lock_path)
+    # ファイルが存在しない場合はロック不在としてNoneを返却します
+    if not target_path.exists():
+        # ロック不在のためNoneを返却します
+        return None
+    # JSON破損や読み取り失敗に備えて例外を捕捉します
+    try:
+        # BOM付きUTF-8にも対応してロックファイル文字列を読み込みます
+        raw = json.loads(target_path.read_text(encoding="utf-8-sig"))
+        # 辞書型であることを検証します
+        if not isinstance(raw, dict):
+            # 辞書型でないため無効扱いとします
+            return None
+        # 記録されているPID値を取得します
+        raw_pid = raw.get("pid")
+        # boolはPythonでintのサブクラスであるため明示的に除外して正整数のみ受理します
+        if isinstance(raw_pid, bool) or not isinstance(raw_pid, int) or raw_pid <= 0:
+            # 不正PID形式のためNoneを返却します
+            return None
+        # 検証済みのロック辞書を返却します
+        return raw
+    except (OSError, ValueError, TypeError):
+        # 破損・I/Oエラー時は安全側でNoneを返却します
+        return None
+
+
+# @spec FN-AUT-187 INT-AUT-187 acquireDaemonPidLock
+# 重複起動を排他制御しつつdaemon.pid.jsonを原子的書込で登録する関数です
+def acquire_daemon_pid_lock(
+    lock_path: Path,
+    pid: int,
+    started_at_jst: str = "",
+    managed_by_gui: bool = False,
+    execution_mode: str = "dry-run",
+    options: Optional[Dict[str, Any]] = None,
+    stop_signal_path: Optional[Path] = None,
+    pid_alive_fn: Optional[Callable[[int], bool]] = None,
+) -> Dict[str, Any]:
+    # 登録対象PIDがboolでない正整数であることを検証します
+    if isinstance(pid, bool) or not isinstance(pid, int) or int(pid) <= 0:
+        # 不正PIDが渡された場合は境界検証エラーを送出します
+        raise ValueError("[ERR-VAL-006] デーモンPIDは1以上の整数である必要があります。")
+    # 登録対象PIDを整数値として確定します
+    target_pid = int(pid)
+    # 生存確認関数が未指定の場合は共通OS判定関数is_pid_aliveを使用します
+    alive_checker = pid_alive_fn or is_pid_alive
+    # ロックファイルパスをPathへ正規化します
+    target_lock_path = Path(lock_path)
+    # 既存のロックファイルを検証付きで読み込みます
+    existing = read_daemon_pid_lock(target_lock_path)
+
+    # 引き継ぎ可能なメタデータ初期値を準備します
+    resolved_managed_by_gui = bool(managed_by_gui)
+    # 起動オプション辞書を複製して初期化します
+    resolved_options: Dict[str, Any] = dict(options or {})
+    # 停止要求タイムスタンプを初期化します
+    resolved_stop_requested = ""
+    # 開始時刻タイムスタンプを初期化します
+    resolved_started_at = str(started_at_jst or "")
+    # 実行モード文字列を初期化します
+    resolved_execution_mode = str(execution_mode or "dry-run")
+
+    # 既存ロックが存在する場合の競合判定および清掃・メタデータ継承を実行します
+    if existing is not None:
+        # 既存ロックに記録されているPIDを取得します
+        existing_pid = int(existing["pid"])
+        # 別プロセスがロックを保有している場合は生存確認で重複起動可否を判定します
+        if existing_pid != target_pid:
+            # 既存プロセスがOS上で生存していれば重複起動として拒否します
+            if alive_checker(existing_pid):
+                # 既存ロックファイルを破壊せずERR-VAL-007で停止させます
+                raise RuntimeError(
+                    f"[ERR-VAL-007] 既に別プロセスのデーモン（PID={existing_pid}）が稼働中のため重複起動できません。"
+                )
+            # 既存プロセスが死滅している場合は古いロックファイルを削除して回収します
+            try:
+                # 残骸のdaemon.pid.jsonが存在すれば削除します
+                if target_lock_path.exists():
+                    # ロックファイルを削除します
+                    target_lock_path.unlink()
+                # 古い停止シグナルファイルも指定されていれば併せて削除します
+                if stop_signal_path is not None and Path(stop_signal_path).exists():
+                    # 停止シグナルファイルを削除します
+                    Path(stop_signal_path).unlink()
+            except OSError:
+                # 回収時の削除失敗は後続の原子的上書きに委ねて継続します
+                pass
+        # 自己PIDと一致する場合はGUI事前登録済みメタデータを継承して続行します
+        else:
+            # GUI管理フラグが既にTrueであれば維持します
+            if bool(existing.get("managed_by_gui")):
+                # GUI管理フラグを継承します
+                resolved_managed_by_gui = True
+            # GUIが先に記録したオプションがあればCLI既定値とマージして保持します
+            existing_options = existing.get("options")
+            # 既存オプション辞書が有効な場合は既存値を優先して統合します
+            if isinstance(existing_options, dict) and existing_options:
+                # 今回の既定オプションへGUI登録済みオプションを上書きマージします
+                merged_options = dict(resolved_options)
+                # 既存オプション値で更新します
+                merged_options.update(existing_options)
+                # 統合結果を確定します
+                resolved_options = merged_options
+            # 停止要求タイムスタンプが記録済みであれば継承します
+            resolved_stop_requested = str(existing.get("stop_requested_at_jst") or "")
+            # 開始時刻が未指定かつ既存開始時刻がある場合は継承します
+            if not resolved_started_at and existing.get("started_at_jst"):
+                # 既存開始時刻を継承します
+                resolved_started_at = str(existing["started_at_jst"])
+
+    # 原子的書込するdaemon.pid.jsonペイロード辞書を構築します
+    payload: Dict[str, Any] = {
+        # デーモン自身のプロセスIDです
+        "pid": target_pid,
+        # JST開始日時タイムスタンプです
+        "started_at_jst": resolved_started_at or datetime.now(JST).isoformat(timespec="seconds"),
+        # GUIサーバー経由起動かCLI直接起動かを示すフラグです
+        "managed_by_gui": resolved_managed_by_gui,
+        # 実行モード（dry-run / apply）です
+        "execution_mode": resolved_execution_mode,
+        # 起動オプション辞書です
+        "options": resolved_options,
+        # 停止要求受付時刻です
+        "stop_requested_at_jst": resolved_stop_requested,
+    }
+    # 一時ファイル経由の原子的書込でdaemon.pid.jsonを永続化します
+    _atomic_write_json(target_lock_path, payload)
+    # 書き込んだロック辞書を返却します
+    return payload
+
+
+# @spec FN-AUT-188 INT-AUT-188 releaseDaemonPidLock
+# 所有者PID一致時のみdaemon.pid.jsonと停止シグナルファイルを安全に解放する関数です
+def release_daemon_pid_lock(
+    lock_path: Path,
+    owner_pid: Optional[int] = None,
+    stop_signal_path: Optional[Path] = None,
+) -> bool:
+    # ロックファイルパスをPathへ正規化します
+    target_lock_path = Path(lock_path)
+    # 所有者PID検証で無効値が渡された場合は他プロセス保護のため解放を拒否します
+    if owner_pid is not None and (isinstance(owner_pid, bool) or not isinstance(owner_pid, int) or int(owner_pid) <= 0):
+        # 無効な所有者PIDでは削除せずFalseを返却します
+        return False
+    # 現在のロックファイル内容を読み込みます
+    existing = read_daemon_pid_lock(target_lock_path)
+    # 有効なロックが存在しかつ別プロセスが所有している場合は削除をスキップします
+    if existing is not None and owner_pid is not None and int(existing["pid"]) != int(owner_pid):
+        # 他プロセスの稼働ロックを誤削除しないようFalseを返却します
+        return False
+    # ロックファイルおよび停止シグナルファイルの削除を実行します
+    try:
+        # ロックファイルが存在する場合は削除します
+        if target_lock_path.exists():
+            # ロックファイルを削除します
+            target_lock_path.unlink()
+        # 停止シグナルファイルが指定され存在する場合は削除します
+        if stop_signal_path is not None and Path(stop_signal_path).exists():
+            # 停止シグナルファイルを削除します
+            Path(stop_signal_path).unlink()
+        # 解放成功を返却します
+        return True
+    except OSError:
+        # I/O例外発生時は安全側でFalseを返却します
+        return False
+

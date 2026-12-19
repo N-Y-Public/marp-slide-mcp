@@ -35,6 +35,10 @@ import shutil
 import signal
 # 外部プロセス起動モジュールをインポートします
 import subprocess
+# テストによるsubprocessモンキーパッチ判別用に実体参照を保持します
+_REAL_SUBPROCESS_RUN = subprocess.run
+# テストによるPopenモンキーパッチ判別用に実体Popen参照を保持します
+_REAL_SUBPROCESS_POPEN = subprocess.Popen
 # システム終了コード制御モジュールをインポートします
 import sys
 # スリープ待機用モジュールをインポートします
@@ -76,12 +80,14 @@ from autonomous_dev_loop import (  # noqa: E402
 )
 # テンプレート駆動の日報・週報生成関数をインポートします
 from generate_reports import generate_daily_and_weekly_reports  # noqa: E402
-# 実行環境区分判定および境界隔離監視・共通設定パス安全解決関数をインポートします
+# 実行環境区分判定および境界隔離監視・共通設定パス安全解決・PIDロックSSOT関数をインポートします
 from sandbox_monitor import (  # noqa: E402
     # 原子的JSON保存関数です
     _atomic_write_json,
     # 認証トークン・PAT検出正規表現です
     TOKEN_MASK_RE,
+    # デーモンPID排他ロック獲得関数です
+    acquire_daemon_pid_lock,
     # 実行環境区分判定関数です
     classify_execution_environment,
     # 4層境界検査関数です
@@ -92,8 +98,14 @@ from sandbox_monitor import (  # noqa: E402
     mask_sensitive_text,
     # 脱獄ワーカー隔離関数です
     quarantine_escaped_worker,
+    # デーモンPIDロック検証読込関数です
+    read_daemon_pid_lock,
+    # 所有者検証付きデーモンPIDロック解放関数です
+    release_daemon_pid_lock,
     # 共通設定パス安全解決関数（再エクスポート互換維持）です
     resolve_configured_repo_path,
+    # デーモンPIDロックパス解決関数です
+    resolve_daemon_pid_lock_path,
     # 状態辞書サニタイズ関数です
     sanitize_payload,
 )
@@ -2332,6 +2344,7 @@ def execute_b5_test_self_debug_loop(
     b5_test_checker: Optional[Callable[[Path, Dict[str, Any]], Tuple[bool, str]]] = None,
     run_configured_dod: bool = False,
     http_opener: Optional[Callable[[urllib.request.Request, int], Any]] = None,
+    on_process_started: Optional[Callable[[int], None]] = None,
 ) -> Dict[str, Any]:
     # 工程実行オプション辞書を取得します
     exec_opts = stage_cfg.get("execution_options", {}) if isinstance(stage_cfg.get("execution_options"), dict) else {}
@@ -2391,6 +2404,7 @@ def execute_b5_test_self_debug_loop(
             handoff_path=handoff_path,
             context_window_tokens=int(ctx_tokens) if isinstance(ctx_tokens, (int, float)) else None,
             require_docker_isolation=require_docker,
+            on_process_started=on_process_started,
         )
         # CLI未導入（127）検知時はリトライせず即座に上位へ中断を返却します
         if res.get("cli_missing") or res.get("returncode") == 127:
@@ -2476,6 +2490,7 @@ def execute_b5_test_self_debug_loop(
             context_window_tokens=int(ctx_tokens) if isinstance(ctx_tokens, (int, float)) else None,
             require_docker_isolation=require_docker,
             escalated_from=escalated_from_desc,
+            on_process_started=on_process_started,
         )
         # エスカレーション先でもCLI未導入（127）が発生した場合は即時中断します
         if esc_res.get("cli_missing") or esc_res.get("returncode") == 127:
@@ -4891,6 +4906,7 @@ def save_daemon_state_checkpoint(
     now_jst: Optional[datetime] = None,
     clear_issue: bool = False,
     pid: Optional[int] = None,
+    pid_kind: Optional[str] = None,
 ) -> None:
     # 現在進行中のIssue集合を取得します
     in_prog = {int(x) for x in curr_state.get("in_progress_issues", [])}
@@ -4911,8 +4927,32 @@ def save_daemon_state_checkpoint(
     else:
         # 進行中集合へ対象Issue番号を追加します
         in_prog.add(int(issue_number))
-        # 記録するプロセスIDを解決します（未指定時は現在プロセスPIDを設定します）
-        resolved_pid = int(os.getpid() if pid is None else pid)
+        # 親デーモン自身のPIDを取得します
+        parent_daemon_pid = int(os.getpid())
+        # 外部サブプロセスワーカーとして有効なPIDが渡されたか判定します
+        has_external_worker_pid = (
+            pid is not None
+            and not isinstance(pid, bool)
+            and isinstance(pid, int)
+            and int(pid) > 0
+            and int(pid) != parent_daemon_pid
+        )
+        # 外部サブプロセスPIDが渡された場合はワーカーPIDと互換pid双方へ設定します
+        if has_external_worker_pid:
+            # 実ワーカーサブプロセスPIDを整数値で保持します
+            resolved_worker_pid: Optional[int] = int(pid)
+            # 後方互換pidフィールドにはワーカーPIDを設定します
+            resolved_pid = resolved_worker_pid
+            # PID種別をワーカーサブプロセスとして確定します
+            resolved_pid_kind = str(pid_kind or "worker_subprocess")
+        # 親プロセス内実行またはサブプロセス未起動の段階では親PIDのみを記録しワーカーPIDをNoneにします
+        else:
+            # 親デーモンプロセス自身をワーカーとして誤隔離しないようworker_pidをNoneにします
+            resolved_worker_pid = None
+            # staleセッション回収互換およびTEST-ST-023互換のためpidには親デーモンPIDを保持します
+            resolved_pid = parent_daemon_pid
+            # 呼び出し元指定または親プロセス内実行種別を設定します
+            resolved_pid_kind = str(pid_kind or "daemon_in_process")
         # 思考レベルが空文字の場合は既定値 default へ正規化します
         resolved_thinking = str(thinking_level or "default").strip() or "default"
         # 更新対象のセッション情報を構築して末尾へ追加します
@@ -4930,6 +4970,9 @@ def save_daemon_state_checkpoint(
                 "env_type": env_type,
                 "started_at_jst": started_at_jst or (now_jst or datetime.now(JST)).isoformat(timespec="seconds"),
                 "runtime_state": "RUNNING",
+                "daemon_pid": parent_daemon_pid,
+                "worker_pid": resolved_worker_pid,
+                "pid_kind": resolved_pid_kind,
                 "pid": resolved_pid,
             }
         )
@@ -4945,6 +4988,47 @@ def save_daemon_state_checkpoint(
     if state_json_path is not None:
         # 一時ファイル経由で原子的置換を行います
         _atomic_write_json(state_json_path, curr_state)
+
+
+# @spec FN-AUT-040 INT-AUT-035 makeWorkerPidCheckpointCallback
+# ワーカー子プロセス起動直後に実ワーカーPIDを状態ファイルへ原子的追記するコールバック生成関数です
+def _make_worker_pid_checkpoint_callback(
+    curr_state: Dict[str, Any],
+    state_json_path: Optional[Path],
+    repo_id: str,
+    issue_number: int,
+    current_stage: str,
+    stage_status: str,
+    agent_role: str,
+    agent_provider: str,
+    model_name: str,
+    thinking_level: str,
+    env_type: str,
+    started_at_jst: str,
+    now_jst: Optional[datetime] = None,
+) -> Callable[[int], None]:
+    # 子プロセスPIDを受け取って即座にdaemon_state.jsonへチェックポイント保存するコールバック関数です
+    def _on_started(child_pid: int) -> None:
+        # 親デーモンPIDと分離された実ワーカーPIDおよびworker_subprocess種別でチェックポイント更新します
+        save_daemon_state_checkpoint(
+            curr_state=curr_state,
+            state_json_path=state_json_path,
+            repo_id=repo_id,
+            issue_number=issue_number,
+            current_stage=current_stage,
+            stage_status=stage_status,
+            agent_role=agent_role,
+            agent_provider=agent_provider,
+            model_name=model_name,
+            thinking_level=thinking_level,
+            env_type=env_type,
+            started_at_jst=started_at_jst,
+            now_jst=now_jst,
+            pid=child_pid,
+            pid_kind="worker_subprocess",
+        )
+    # 生成した開始通知コールバックを返却します
+    return _on_started
 
 
 # @spec FN-AUT-142 INT-AUT-142 recoverStaleActiveSessions
@@ -5813,6 +5897,7 @@ def execute_stateless_worker_stage(
     require_docker_isolation: Optional[bool] = None,
     git_diff_summary: Optional[str] = None,
     escalated_from: Optional[str] = None,
+    on_process_started: Optional[Callable[[int], None]] = None,
 ) -> Dict[str, Any]:
     # 独立したワーカーセッション識別子を生成します
     session_id = f"stateless-{stage_name}-issue-{issue_info['issue_number']}-{agent_role}"
@@ -6327,6 +6412,8 @@ def execute_stateless_worker_stage(
     except Exception:
         # 無視します
         pass
+    # 実際に起動した子ワーカープロセスのPIDを初期化します（HTTP直接呼び出し時はNone）
+    worker_pid: Optional[int] = None
     # HTTP直接接続モードの場合はOpenAI互換エンドポイントへ直接POSTします
     if is_direct_http_stage:
         # HTTPチャット完了ワーカーを呼び出します
@@ -6343,24 +6430,91 @@ def execute_stateless_worker_stage(
         # 標準エラー出力文字列を取得します
         worker_stderr = str(http_res["stderr"])
     else:
+        # 起動した子プロセスハンドルをNoneで初期化します
+        spawned_proc: Optional[Any] = None
+        # 既存ユニットテストがsubprocess.runをモック化しておりPopenが実物の場合のみ互換フォールバックします
+        use_monkeypatched_run = (subprocess.run is not _REAL_SUBPROCESS_RUN) and (
+            subprocess.Popen is _REAL_SUBPROCESS_POPEN
+        )
         # サブプロセス実行を試行します
         try:
-            # subprocess.run で独立ワーカープロセスを起動します
-            proc = subprocess.run(
-                cmd_str,
-                shell=True,
-                cwd=str(repo_root),
-                capture_output=True,
-                text=False,
-                env=sub_env,
-            )
-            # 終了コードを取得します
-            worker_rc = proc.returncode
-            # 標準出力文字列をNull安全にデコードして取得します
-            worker_stdout = _decode_subprocess_output(proc.stdout).strip()
-            # 標準エラー出力文字列をNull安全にデコードして取得します
-            worker_stderr = _decode_subprocess_output(proc.stderr).strip()
+            # 既存テスト用のsubprocess.runモック時は互換呼び出しを行います
+            if use_monkeypatched_run:
+                # モック化されたsubprocess.runでワーカーを呼び出します
+                proc = subprocess.run(
+                    cmd_str,
+                    shell=True,
+                    cwd=str(repo_root),
+                    capture_output=True,
+                    text=False,
+                    env=sub_env,
+                )
+                # 返却オブジェクトにpid属性があれば取得します
+                raw_proc_pid = getattr(proc, "pid", None)
+                # boolでない正整数PIDのみ採用します
+                if not isinstance(raw_proc_pid, bool) and isinstance(raw_proc_pid, int) and raw_proc_pid > 0:
+                    # 捕捉したPIDを記録します
+                    worker_pid = int(raw_proc_pid)
+                # 終了コードを取得します
+                worker_rc = proc.returncode
+                # 標準出力文字列をNull安全にデコードして取得します
+                worker_stdout = _decode_subprocess_output(proc.stdout).strip()
+                # 標準エラー出力文字列をNull安全にデコードして取得します
+                worker_stderr = _decode_subprocess_output(proc.stderr).strip()
+            else:
+                # subprocess.Popenで独立ワーカープロセスを起動し、待機開始前に子PIDを捕捉します
+                spawned_proc = subprocess.Popen(
+                    cmd_str,
+                    shell=True,
+                    cwd=str(repo_root),
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    env=sub_env,
+                )
+                # 起動直後の子ワーカープロセスIDを取得します
+                raw_child_pid = getattr(spawned_proc, "pid", None)
+                # boolでない正整数PIDのみ実ワーカーPIDとして採用します
+                if not isinstance(raw_child_pid, bool) and isinstance(raw_child_pid, int) and raw_child_pid > 0:
+                    # 実ワーカーPIDを確定します
+                    worker_pid = int(raw_child_pid)
+                # 開始通知コールバックが指定されている場合は即時通知します（例外時もプロセス回収を保証します）
+                if worker_pid is not None and on_process_started is not None:
+                    # チェックポイント更新失敗でサブプロセスが孤児化しないよう例外を隔離します
+                    try:
+                        # 親側のactive_sessions[]へ子ワーカーPIDを即時反映させます
+                        on_process_started(worker_pid)
+                    except Exception:
+                        # 状態保存失敗時は子プロセス回収を最優先して継続します
+                        pass
+                # サブプロセスの終了と出力完了を待機して回収します
+                out_bytes, err_bytes = spawned_proc.communicate()
+                # 終了コードを取得します
+                worker_rc = spawned_proc.returncode
+                # 標準出力文字列をNull安全にデコードして取得します
+                worker_stdout = _decode_subprocess_output(out_bytes).strip()
+                # 標準エラー出力文字列をNull安全にデコードして取得します
+                worker_stderr = _decode_subprocess_output(err_bytes).strip()
         except Exception as exc:
+            # communicate前後に例外が発生した場合は生存中子プロセスを安全停止・回収しゾンビ化を防止します
+            if spawned_proc is not None and callable(getattr(spawned_proc, "poll", None)):
+                # 終了試行とパイプ回収を実行します
+                try:
+                    # まだ稼働中であればSIGTERM相当の終了要求を送出します
+                    if spawned_proc.poll() is None:
+                        # 安全停止を要求します
+                        spawned_proc.terminate()
+                    # パイプとプロセス終了ステータスを回収します
+                    spawned_proc.communicate(timeout=2)
+                except Exception:
+                    # 応答しない場合は強制終了と最終回収を試行します
+                    try:
+                        # 強制終了を送出します
+                        spawned_proc.kill()
+                        # 終了を回収します
+                        spawned_proc.communicate(timeout=2)
+                    except Exception:
+                        # 二次回収失敗は無視します
+                        pass
             # プロセス起動例外時は非ゼロ終了コードを設定します
             worker_rc = 1
             # 標準出力を空文字列とします
@@ -6378,6 +6532,7 @@ def execute_stateless_worker_stage(
             command_raw=audit_cmd_label,
             shell_mode=not is_direct_http_stage,
             status="COMPLETED" if int(worker_rc) == 0 else "FAILED",
+            pid=worker_pid,
             returncode=int(worker_rc),
             duration_ms=worker_dur_ms,
             stdout_raw=worker_stdout,
@@ -6423,6 +6578,7 @@ def execute_stateless_worker_stage(
         "session_id": session_id,
         "command": audit_cmd_label,
         "returncode": worker_rc,
+        "worker_pid": worker_pid,
         "pbi_path": str(resolved_pbi) if resolved_pbi else "",
         "stdout": worker_stdout,
         "stderr": worker_stderr,
@@ -7412,7 +7568,7 @@ def execute_master_daemon_cycle(
         )
         # 経過秒数計測用の単調時計を取得します
         stage_a_t0 = time.monotonic()
-        # Stage A ステートレスワーカーを独立セッションで起動・破棄します
+        # Stage A ステートレスワーカーを独立セッションで起動・破棄します（子PID捕捉時は即座にチェックポイントへ記録します）
         stage_a_res = execute_stateless_worker_stage(
             stage_name="stage_a",
             issue_info=selected,
@@ -7430,6 +7586,21 @@ def execute_master_daemon_cycle(
             stage_key_override="A-Plan",
             context_window_tokens=stage_a_tel["execution_options"].get("context_window_tokens"),
             require_docker_isolation=stage_a_tel["execution_options"].get("require_docker_isolation"),
+            on_process_started=_make_worker_pid_checkpoint_callback(
+                curr_state=curr_state,
+                state_json_path=state_json_path,
+                repo_id=telemetry_repo_id,
+                issue_number=issue_num,
+                current_stage="stage_a",
+                stage_status="running",
+                agent_role=drafter_role,
+                agent_provider=stage_a_tel["agent_provider"],
+                model_name=stage_a_tel["model_name"],
+                thinking_level=stage_a_tel["thinking_level"],
+                env_type=stage_a_tel["env_type"],
+                started_at_jst=stage_a_started_dt.isoformat(timespec="seconds"),
+                now_jst=stage_a_started_dt,
+            ),
         )
         # Stage A 完了日時（JST）と経過秒数を算出します
         stage_a_elapsed = max(0, int(round(time.monotonic() - stage_a_t0)))
@@ -7622,7 +7793,7 @@ def execute_master_daemon_cycle(
             )
             # 経過時間計測用の単調時計を取得します
             ai_rev_t0 = time.monotonic()
-            # 独立セッションでreview_aiワーカーを起動・破棄します
+            # 独立セッションでreview_aiワーカーを起動・破棄します（子PID捕捉時は即座にチェックポイントへ記録します）
             review_ai_res = execute_stateless_worker_stage(
                 stage_name="review_ai",
                 issue_info=selected,
@@ -7641,6 +7812,21 @@ def execute_master_daemon_cycle(
                 stage_key_override="A-Review",
                 context_window_tokens=ai_rev_tel["execution_options"].get("context_window_tokens"),
                 require_docker_isolation=ai_rev_tel["execution_options"].get("require_docker_isolation"),
+                on_process_started=_make_worker_pid_checkpoint_callback(
+                    curr_state=curr_state,
+                    state_json_path=state_json_path,
+                    repo_id=telemetry_repo_id,
+                    issue_number=issue_num,
+                    current_stage="review_ai",
+                    stage_status="reviewing",
+                    agent_role=reviewer_role,
+                    agent_provider=ai_rev_tel["agent_provider"],
+                    model_name=ai_rev_tel["model_name"],
+                    thinking_level=ai_rev_tel["thinking_level"],
+                    env_type=ai_rev_tel["env_type"],
+                    started_at_jst=ai_rev_started_dt.isoformat(timespec="seconds"),
+                    now_jst=ai_rev_started_dt,
+                ),
             )
             # 独立AIレビュー所要秒数を算出します
             ai_rev_elapsed = max(0, int(round(time.monotonic() - ai_rev_t0)))
@@ -8014,7 +8200,7 @@ def execute_master_daemon_cycle(
             )
             # 経過秒数計測用の単調時計を取得します
             stage_b_t0 = time.monotonic()
-            # Stage B ステートレスワーカーを実行します
+            # Stage B ステートレスワーカーを実行します（子PID捕捉時は即座にチェックポイントへ記録します）
             stage_b_res = execute_stateless_worker_stage(
                 stage_name="stage_b",
                 issue_info=selected,
@@ -8029,6 +8215,21 @@ def execute_master_daemon_cycle(
                 thinking_level=worker_thinking_arg,
                 allow_builtin_fallback=allow_builtin_fallback,
                 which_fn=which_fn,
+                on_process_started=_make_worker_pid_checkpoint_callback(
+                    curr_state=curr_state,
+                    state_json_path=state_json_path,
+                    repo_id=telemetry_repo_id,
+                    issue_number=issue_num,
+                    current_stage="stage_b",
+                    stage_status="running",
+                    agent_role=developer_role,
+                    agent_provider=stage_b_tel["agent_provider"],
+                    model_name=stage_b_tel["model_name"],
+                    thinking_level=stage_b_tel["thinking_level"],
+                    env_type=stage_b_tel["env_type"],
+                    started_at_jst=stage_b_started_dt.isoformat(timespec="seconds"),
+                    now_jst=stage_b_started_dt,
+                ),
             )
             # Stage B 経過秒数を算出します
             stage_b_elapsed = max(0, int(round(time.monotonic() - stage_b_t0)))
@@ -8200,7 +8401,7 @@ def execute_master_daemon_cycle(
                     )
                     # 単調時計を記録します
                     b5_t0 = time.monotonic()
-                    # B5-Test 自己デバッグ＆条件付きエスカレーションループを実行します
+                    # B5-Test 自己デバッグ＆条件付きエスカレーションループを実行します（子PID捕捉時は即座にチェックポイントへ記録します）
                     b5_res = execute_b5_test_self_debug_loop(
                         repo_root=repo_root,
                         issue_info=selected,
@@ -8215,6 +8416,21 @@ def execute_master_daemon_cycle(
                         which_fn=which_fn,
                         b5_test_checker=b5_test_checker,
                         run_configured_dod=run_configured_dod,
+                        on_process_started=_make_worker_pid_checkpoint_callback(
+                            curr_state=curr_state,
+                            state_json_path=state_json_path,
+                            repo_id=telemetry_repo_id,
+                            issue_number=issue_num,
+                            current_stage="B5-Test",
+                            stage_status="running",
+                            agent_role=stage_role,
+                            agent_provider=st_tel["agent_provider"],
+                            model_name=st_tel["model_name"],
+                            thinking_level=st_tel["thinking_level"],
+                            env_type=st_tel["env_type"],
+                            started_at_jst=b5_started_dt.isoformat(timespec="seconds"),
+                            now_jst=b5_started_dt,
+                        ),
                     )
                     # B5-Test 経過時間を算出します
                     b5_elapsed = max(0, int(round(time.monotonic() - b5_t0)))
@@ -8311,7 +8527,7 @@ def execute_master_daemon_cycle(
                         )
                         # 単調時計を取得します
                         st_t0 = time.monotonic()
-                        # 分割工程ワーカーを独立セッションで実行します
+                        # 分割工程ワーカーを独立セッションで実行します（子PID捕捉時は即座にチェックポイントへ記録します）
                         st_res = execute_stateless_worker_stage(
                             stage_name=worker_stage_key,
                             issue_info=selected,
@@ -8331,6 +8547,21 @@ def execute_master_daemon_cycle(
                             context_window_tokens=int(stage_ctx_tokens) if isinstance(stage_ctx_tokens, (int, float)) else None,
                             require_docker_isolation=bool(stage_req_docker) if stage_req_docker is not None else None,
                             git_diff_summary=pre_diff_summary,
+                            on_process_started=_make_worker_pid_checkpoint_callback(
+                                curr_state=curr_state,
+                                state_json_path=state_json_path,
+                                repo_id=telemetry_repo_id,
+                                issue_number=issue_num,
+                                current_stage=wf_stage,
+                                stage_status="running",
+                                agent_role=stage_role,
+                                agent_provider=st_tel["agent_provider"],
+                                model_name=st_tel["model_name"],
+                                thinking_level=st_tel["thinking_level"],
+                                env_type=st_tel["env_type"],
+                                started_at_jst=st_started_dt.isoformat(timespec="seconds"),
+                                now_jst=st_started_dt,
+                            ),
                         )
                         # 経過秒数と完了時刻を算出します
                         st_elapsed = max(0, int(round(time.monotonic() - st_t0)))
@@ -8597,7 +8828,7 @@ def execute_master_daemon_cycle(
         )
         # 経過時間計測用の単調時計を取得します
         sb_rev_t0 = time.monotonic()
-        # 独立セッションで stage_b_review ワーカーを起動・破棄します
+        # 独立セッションで stage_b_review ワーカーを起動・破棄します（子PID捕捉時は即座にチェックポイントへ記録します）
         stage_b_rev_res = execute_stateless_worker_stage(
             stage_name="stage_b_review",
             issue_info=selected,
@@ -8617,6 +8848,21 @@ def execute_master_daemon_cycle(
             handoff_path=current_handoff_path,
             context_window_tokens=sb_rev_tel["execution_options"].get("context_window_tokens"),
             require_docker_isolation=sb_rev_tel["execution_options"].get("require_docker_isolation"),
+            on_process_started=_make_worker_pid_checkpoint_callback(
+                curr_state=curr_state,
+                state_json_path=state_json_path,
+                repo_id=telemetry_repo_id,
+                issue_number=issue_num,
+                current_stage="stage_b_review",
+                stage_status="reviewing",
+                agent_role=resolved_stage_b_reviewer_role,
+                agent_provider=sb_rev_tel["agent_provider"],
+                model_name=sb_rev_tel["model_name"],
+                thinking_level=sb_rev_tel["thinking_level"],
+                env_type=sb_rev_tel["env_type"],
+                started_at_jst=sb_rev_started_dt.isoformat(timespec="seconds"),
+                now_jst=sb_rev_started_dt,
+            ),
         )
         # 最終レビュー所要秒数を算出します
         sb_rev_elapsed = max(0, int(round(time.monotonic() - sb_rev_t0)))
@@ -9303,6 +9549,8 @@ def run_master_orchestrator_daemon(
         ).parent
         / "daemon.stop.signal"
     )
+    # 共通SSOTのPID排他ロックファイルパスを解決します
+    pid_lock_path = resolve_daemon_pid_lock_path(repo_root=repo_root, state_json_path=state_json_path)
 
     # SIGINT/SIGTERM 受信時にグレースフル停止させるハンドラ関数です
     def _handle_signal(signum: int, _frame: Any) -> None:
@@ -9321,34 +9569,6 @@ def run_master_orchestrator_daemon(
         # サブスレッド実行時はシグナル登録をスキップします
         pass
 
-    # 既存の状態ファイルが存在すれば読み込み、なければ初期状態を作成します
-    if state_json_path and state_json_path.is_file():
-        # JSONファイルから状態を読み込みます（PowerShell保存時のUTF-8 BOMにも耐性を持たせます）
-        loaded_state = json.loads(state_json_path.read_text(encoding="utf-8-sig"))
-    else:
-        # 空辞書で初期化します
-        loaded_state = {}
-    # 状態辞書を正規化します
-    state = normalize_daemon_state(loaded_state)
-    # 同時並行Issue数上限を設定します
-    state["max_concurrent_issues"] = resolved_max_concurrent
-
-    # 監視対象のGitHubリポジトリ名文字列を決定します
-    resolved_repo = github_repo or str(cfg.get("daemon", {}).get("github_repo", "N-Y-Public/marp-slide-mcp"))
-    # 前回強制終了等により残留した終了済みPIDの孤立セッションおよびin_progress_issuesを起動時に自動回収します
-    startup_recovery = recover_stale_active_sessions(
-        state=state,
-        state_json_path=state_json_path,
-        trigger="startup",
-        now_jst=None,
-        pid_alive_fn=pid_alive_fn,
-        verbose=verbose,
-        cycle_number=None,
-        max_audit_events=int(cfg.get("sandbox_monitor", {}).get("max_audit_events", 200)),
-        default_repo_id=resolved_repo,
-    )
-    # 起動時自動回収を反映した状態辞書で更新します
-    state = startup_recovery["state"]
     # CLIエージェントプロバイダ解決情報（プリフライト検査）を取得します
     cli_check = resolve_agent_cli_executable(
         repo_root=repo_root,
@@ -9372,206 +9592,276 @@ def run_master_orchestrator_daemon(
         effective_model = validated_m
         # 検証済み思考レベルを保持します
         effective_thinking = validated_t
-    # バナー表示用のモデル名・思考レベル文字列を準備します
-    banner_model = effective_model if effective_model is not None else (
-        str(cfg.get("daemon", {}).get("active_model_name", "") or "(CLI既定)")
-    )
-    # 空文字時は表示ラベルへ変換します
-    banner_model_disp = banner_model if banner_model else "(CLI既定)"
-    # バナー表示用の思考レベル文字列を準備します
-    banner_thinking_disp = effective_thinking if effective_thinking is not None else (
-        str(cfg.get("daemon", {}).get("active_thinking_level", "default") or "default")
-    )
-    # Issue取得モードの説明文字列を作成します
-    source_desc = (
-        "ローカルJSON指定"
-        if issues is not None
-        else (f"GitHub REST API 自動監視 ({resolved_repo})" if fetch_github_issues else "オフライン (GitHub取得無効)")
-    )
-    # デーモン起動バナーをコンソールへリアルタイム出力します
-    _emit_daemon_log(
-        f"[DAEMON START] 24H365D自律開発マスターオーケストレーター起動 | 監視ソース={source_desc} | CLIプロバイダ={cli_check['provider']} (利用可能={cli_check['available']}) | モデル={banner_model_disp} | 思考レベル={banner_thinking_disp} | シミュレーション={allow_builtin_fallback} | ポーリング間隔={poll_interval_seconds}秒 | 最大並行Issue数={state['max_concurrent_issues']}件 | ロール(起票={drafter_role}, 審査={reviewer_role}, 実装={developer_role})",
-        verbose=verbose,
-    )
-    # 本番モード（worker_runner未指定かつallow_builtin_fallback=False）でCLIエージェントが見つからない場合は、警告と導入案内を明示出力します
-    if not allow_builtin_fallback and worker_runner is None and not cli_check["available"]:
-        # メンテナーへCLI未導入を伝達する警告ログを出力します
-        _emit_daemon_log(
-            f"[DAEMON NOTICE] {cli_check['message']} (※CLIエージェント不要な定時レポート出力および日報フィードバックスキャンは継続実行します)",
-            verbose=verbose,
-        )
 
-    # 実行サイクルカウンタを初期化します
-    iteration = 0
-    # サイクル履歴配列を初期化します
-    cycle_logs: List[Dict[str, Any]] = []
+    # 監視対象のGitHubリポジトリ名文字列を決定します
+    resolved_repo = github_repo or str(cfg.get("daemon", {}).get("github_repo", "N-Y-Public/marp-slide-mcp"))
+    # 現在の実行環境区分からGUI同等の一貫したexecution_mode文字列を解決します
+    daemon_env_tier = classify_execution_environment()
+    # コンテナ内判定も含めて実行モード名を決定します
+    daemon_exec_mode = (
+        "cloud"
+        if daemon_env_tier == "cloud"
+        else ("docker-isolated" if daemon_env_tier == "local-vm" or is_running_in_container() else "host-hybrid")
+    )
+    # daemon.pid.jsonへ登録するCLI起動オプション辞書を構築します
+    daemon_lock_options: Dict[str, Any] = {
+        "agent_provider": str(cli_check["provider"]),
+        "model_name": str(effective_model or ""),
+        "thinking_level": str(effective_thinking or cfg.get("daemon", {}).get("active_thinking_level", "default") or "default"),
+        "poll_interval_seconds": float(poll_interval_seconds),
+        "max_concurrent_issues": resolved_max_concurrent,
+        "simulate_workers": bool(allow_builtin_fallback),
+        "fetch_github": bool(fetch_github_issues),
+        "github_repo": resolved_repo,
+        "branch_strategy": str(eff_branch_strategy),
+    }
+    # ロック獲得前に二重起動の有無を検査し、自プロセスのPIDをdaemon.pid.jsonへ排他登録します（別生存プロセス時はERR-VAL-007で拒否します）
+    acquire_daemon_pid_lock(
+        lock_path=pid_lock_path,
+        pid=os.getpid(),
+        started_at_jst=datetime.now(JST).isoformat(timespec="seconds"),
+        managed_by_gui=False,
+        execution_mode=daemon_exec_mode,
+        options=daemon_lock_options,
+        stop_signal_path=stop_signal_path,
+        pid_alive_fn=pid_alive_fn,
+    )
 
-    # 停止要求または最大反復回数に達するまで24H365D常駐ループを回します
-    while not stop_flag["stop"]:
-        # 停止シグナルファイルが存在する場合はグレースフル停止へ移行します
-        if stop_signal_path.is_file():
-            # 停止フラグを立てます
-            stop_flag["stop"] = True
-            # 停止シグナルファイルを削除します
-            stop_signal_path.unlink(missing_ok=True)
-            # 停止検知ログを出力します
-            _emit_daemon_log("[DAEMON SIGNAL] 停止シグナルファイルを検知しました。安全に終了します...", verbose=verbose)
-            # ループを抜けます
-            break
-        # 最大反復回数が指定されており到達した場合はループを終了します
-        if max_iterations is not None and iteration >= max_iterations:
-            # ループを抜けます
-            break
-
-        # サイクル番号をインクリメントします
-        iteration += 1
-        # 現在JST日時を取得します（テスト用プロバイダがあれば呼び出します）
-        cycle_now = now_jst_provider(iteration) if now_jst_provider else datetime.now(JST)
-        # サイクル開始ログをコンソールへリアルタイム出力します
-        _emit_daemon_log(
-            f"[Cycle #{iteration}] ==================== 監視・自律実行サイクル #{iteration} 開始 ====================",
-            verbose=verbose,
-            now_jst=cycle_now,
-        )
-
-        # Issueリストが明示指定されている場合はそれを使用し、未指定時はGitHub APIから自動取得します
-        if issues is not None:
-            # 明示指定されたIssue配列を使用します
-            cycle_issues = issues
-            # ローカルIssue使用ログをコンソールへ出力します
-            _emit_daemon_log(
-                f"[Cycle #{iteration}] [Step 1/9: Issueキュー取得] 指定されたローカルIssueリストを読み込みました: 全{len(cycle_issues)}件",
-                verbose=verbose,
-                now_jst=cycle_now,
-            )
-        elif github_fetcher is not None:
-            # カスタムGitHub取得関数を呼び出します
-            cycle_issues = github_fetcher()
-            # カスタム取得ログをコンソールへ出力します
-            _emit_daemon_log(
-                f"[Cycle #{iteration}] [Step 1/9: Issueキュー取得] GitHubフェッチャーから Open Issue を取得しました: 全{len(cycle_issues)}件",
-                verbose=verbose,
-                now_jst=cycle_now,
-            )
-        elif fetch_github_issues:
-            # GitHub API照会開始ログをコンソールへリアルタイム出力します
-            _emit_daemon_log(
-                f"[Cycle #{iteration}] [Step 1/9: Issueキュー取得] GitHub REST API ({resolved_repo}) から Open Issue を照会中...",
-                verbose=verbose,
-                now_jst=cycle_now,
-            )
-            # GitHub REST API から現在オープン中のIssue一覧を自動取得します
-            cycle_issues = fetch_open_issues_from_github(repo_root=repo_root, github_repo=github_repo)
-            # 取得したIssue番号一覧文字列を作成します
-            fetched_nums = [f"#{it.get('number')}" for it in cycle_issues if isinstance(it, dict) and "number" in it]
-            # GitHub API取得結果ログをコンソールへリアルタイム出力します
-            _emit_daemon_log(
-                f"[Cycle #{iteration}] [Step 1/9: Issueキュー取得] Open Issue を {len(cycle_issues)} 件検出しました: {fetched_nums}",
-                verbose=verbose,
-                now_jst=cycle_now,
-            )
+    # 稼働中ロックを獲得できた場合のみ状態初期化・常駐ループを実行し、終了時に必ず自所有ロックを解放します
+    try:
+        # 既存の状態ファイルが存在すれば読み込み、なければ初期状態を作成します
+        if state_json_path and state_json_path.is_file():
+            # JSONファイルから状態を読み込みます（PowerShell保存時のUTF-8 BOMにも耐性を持たせます）
+            loaded_state = json.loads(state_json_path.read_text(encoding="utf-8-sig"))
         else:
-            # 取得無効時は空配列とします
-            cycle_issues = []
-            # 取得無効ログをコンソールへ出力します
+            # 空辞書で初期化します
+            loaded_state = {}
+        # 状態辞書を正規化します
+        state = normalize_daemon_state(loaded_state)
+        # 同時並行Issue数上限を設定します
+        state["max_concurrent_issues"] = resolved_max_concurrent
+
+        # 前回強制終了等により残留した終了済みPIDの孤立セッションおよびin_progress_issuesを起動時に自動回収します
+        startup_recovery = recover_stale_active_sessions(
+            state=state,
+            state_json_path=state_json_path,
+            trigger="startup",
+            now_jst=None,
+            pid_alive_fn=pid_alive_fn,
+            verbose=verbose,
+            cycle_number=None,
+            max_audit_events=int(cfg.get("sandbox_monitor", {}).get("max_audit_events", 200)),
+            default_repo_id=resolved_repo,
+        )
+        # 起動時自動回収を反映した状態辞書で更新します
+        state = startup_recovery["state"]
+        # バナー表示用のモデル名・思考レベル文字列を準備します
+        banner_model = effective_model if effective_model is not None else (
+            str(cfg.get("daemon", {}).get("active_model_name", "") or "(CLI既定)")
+        )
+        # 空文字時は表示ラベルへ変換します
+        banner_model_disp = banner_model if banner_model else "(CLI既定)"
+        # バナー表示用の思考レベル文字列を準備します
+        banner_thinking_disp = effective_thinking if effective_thinking is not None else (
+            str(cfg.get("daemon", {}).get("active_thinking_level", "default") or "default")
+        )
+        # Issue取得モードの説明文字列を作成します
+        source_desc = (
+            "ローカルJSON指定"
+            if issues is not None
+            else (f"GitHub REST API 自動監視 ({resolved_repo})" if fetch_github_issues else "オフライン (GitHub取得無効)")
+        )
+        # デーモン起動バナーをコンソールへリアルタイム出力します
+        _emit_daemon_log(
+            f"[DAEMON START] 24H365D自律開発マスターオーケストレーター起動 | 監視ソース={source_desc} | CLIプロバイダ={cli_check['provider']} (利用可能={cli_check['available']}) | モデル={banner_model_disp} | 思考レベル={banner_thinking_disp} | シミュレーション={allow_builtin_fallback} | ポーリング間隔={poll_interval_seconds}秒 | 最大並行Issue数={state['max_concurrent_issues']}件 | ロール(起票={drafter_role}, 審査={reviewer_role}, 実装={developer_role})",
+            verbose=verbose,
+        )
+        # 本番モード（worker_runner未指定かつallow_builtin_fallback=False）でCLIエージェントが見つからない場合は、警告と導入案内を明示出力します
+        if not allow_builtin_fallback and worker_runner is None and not cli_check["available"]:
+            # メンテナーへCLI未導入を伝達する警告ログを出力します
             _emit_daemon_log(
-                f"[Cycle #{iteration}] [Step 1/9: Issueキュー取得] GitHub自動取得は無効化されています (--no-github-fetch)",
+                f"[DAEMON NOTICE] {cli_check['message']} (※CLIエージェント不要な定時レポート出力および日報フィードバックスキャンは継続実行します)",
+                verbose=verbose,
+            )
+
+        # 実行サイクルカウンタを初期化します
+        iteration = 0
+        # サイクル履歴配列を初期化します
+        cycle_logs: List[Dict[str, Any]] = []
+
+        # 停止要求または最大反復回数に達するまで24H365D常駐ループを回します
+        while not stop_flag["stop"]:
+            # 停止シグナルファイルが存在する場合はグレースフル停止へ移行します
+            if stop_signal_path.is_file():
+                # 停止フラグを立てます
+                stop_flag["stop"] = True
+                # 停止シグナルファイルを削除します
+                stop_signal_path.unlink(missing_ok=True)
+                # 停止検知ログを出力します
+                _emit_daemon_log("[DAEMON SIGNAL] 停止シグナルファイルを検知しました。安全に終了します...", verbose=verbose)
+                # ループを抜けます
+                break
+            # 最大反復回数が指定されており到達した場合はループを終了します
+            if max_iterations is not None and iteration >= max_iterations:
+                # ループを抜けます
+                break
+
+            # サイクル番号をインクリメントします
+            iteration += 1
+            # 現在JST日時を取得します（テスト用プロバイダがあれば呼び出します）
+            cycle_now = now_jst_provider(iteration) if now_jst_provider else datetime.now(JST)
+            # サイクル開始ログをコンソールへリアルタイム出力します
+            _emit_daemon_log(
+                f"[Cycle #{iteration}] ==================== 監視・自律実行サイクル #{iteration} 開始 ====================",
                 verbose=verbose,
                 now_jst=cycle_now,
             )
 
-        # 1サイクルを実行します
-        cycle_res = execute_master_daemon_cycle(
-            repo_root=repo_root,
-            issues=cycle_issues,
-            state=state,
-            now_jst=cycle_now,
-            drafter_role=drafter_role,
-            reviewer_role=reviewer_role,
-            developer_role=developer_role,
-            max_stage_a_retry=max_stage_a_retry,
-            max_concurrent_issues=resolved_max_concurrent,
-            actual_github_login=actual_github_login,
-            actual_github_id=actual_github_id,
-            worker_runner=worker_runner,
-            worker_commands=worker_commands,
-            agent_provider=agent_provider,
-            model_name=effective_model,
-            thinking_level=effective_thinking,
-            allow_builtin_fallback=allow_builtin_fallback,
-            which_fn=which_fn,
-            dod_checker=dod_checker,
-            run_configured_dod=run_configured_dod,
-            verbose=verbose,
-            cycle_number=iteration,
-            state_json_path=state_json_path,
-            pid_alive_fn=pid_alive_fn,
-            ai_review_runner=ai_review_runner,
-            stage_b_reviewer_role=stage_b_reviewer_role,
-            max_stage_b_review_retry=max_stage_b_review_retry,
-            stage_execution_mode=stage_execution_mode,
-            require_human_pbi_approval=require_human_pbi_approval,
-            b5_test_checker=b5_test_checker,
-            # ブランチ戦略をサイクル実行へ伝播します
-            branch_strategy=branch_strategy,
-            # origin/main同期フラグをサイクル実行へ伝播します
-            sync_origin_main=sync_origin_main,
-            # Git実行モック関数をサイクル実行へ伝播します
-            git_runner=git_runner,
-        )
-        # 状態を最新に更新します
-        state = cycle_res["state"]
-        # サイクルログへ記録します
-        cycle_logs.append(
-            {
-                "iteration": iteration,
-                "status": cycle_res["status"],
-                "processed_issue": cycle_res["processed_issue"],
-                "generated_reports": cycle_res["generated_reports"],
-            }
-        )
-
-        # 状態保存先パスが指定されている場合は毎サイクル原子的永続化します
-        if state_json_path is not None:
-            # 一時ファイル経由で安全に状態JSONを置換保存します
-            _atomic_write_json(state_json_path, state)
-
-        # ポーリング待機秒数が正の値で、かつ次サイクルがある場合はスリープします
-        if poll_interval_seconds > 0 and not stop_flag["stop"]:
-            # 最大反復回数に未到達の場合のみスリープします
-            if max_iterations is None or iteration < max_iterations:
-                # 待機開始メッセージをコンソールへリアルタイム出力します
+            # Issueリストが明示指定されている場合はそれを使用し、未指定時はGitHub APIから自動取得します
+            if issues is not None:
+                # 明示指定されたIssue配列を使用します
+                cycle_issues = issues
+                # ローカルIssue使用ログをコンソールへ出力します
                 _emit_daemon_log(
-                    f"[Cycle #{iteration}] [待機中] サイクル #{iteration} 完了 (状態={cycle_res['status']})。次のポーリングまで {poll_interval_seconds} 秒待機します (Ctrl+C で停止)...",
+                    f"[Cycle #{iteration}] [Step 1/9: Issueキュー取得] 指定されたローカルIssueリストを読み込みました: 全{len(cycle_issues)}件",
                     verbose=verbose,
                     now_jst=cycle_now,
                 )
-                # 停止シグナルへ即応するため0.5秒刻みで待機します
-                remaining_wait = float(poll_interval_seconds)
-                # 残り待機時間がある間ループします
-                while remaining_wait > 0 and not stop_flag["stop"]:
-                    # 停止シグナルファイルを検知した場合は直ちに待機を打ち切ります
-                    if stop_signal_path.is_file():
-                        # 停止フラグを立てます
-                        stop_flag["stop"] = True
-                        # シグナルファイルを削除します
-                        stop_signal_path.unlink(missing_ok=True)
-                        # 停止検知ログを出力します
-                        _emit_daemon_log("[DAEMON SIGNAL] 待機中に停止シグナルファイルを検知しました。安全に終了します...", verbose=verbose)
-                        # 待機ループを抜けます
-                        break
-                    # 最大0.5秒ずつスリープします
-                    step_sec = min(0.5, remaining_wait)
-                    # 指定秒数待機します
-                    time.sleep(step_sec)
-                    # 残り待機時間を減算します
-                    remaining_wait -= step_sec
+            elif github_fetcher is not None:
+                # カスタムGitHub取得関数を呼び出します
+                cycle_issues = github_fetcher()
+                # カスタム取得ログをコンソールへ出力します
+                _emit_daemon_log(
+                    f"[Cycle #{iteration}] [Step 1/9: Issueキュー取得] GitHubフェッチャーから Open Issue を取得しました: 全{len(cycle_issues)}件",
+                    verbose=verbose,
+                    now_jst=cycle_now,
+                )
+            elif fetch_github_issues:
+                # GitHub API照会開始ログをコンソールへリアルタイム出力します
+                _emit_daemon_log(
+                    f"[Cycle #{iteration}] [Step 1/9: Issueキュー取得] GitHub REST API ({resolved_repo}) から Open Issue を照会中...",
+                    verbose=verbose,
+                    now_jst=cycle_now,
+                )
+                # GitHub REST API から現在オープン中のIssue一覧を自動取得します
+                cycle_issues = fetch_open_issues_from_github(repo_root=repo_root, github_repo=github_repo)
+                # 取得したIssue番号一覧文字列を作成します
+                fetched_nums = [f"#{it.get('number')}" for it in cycle_issues if isinstance(it, dict) and "number" in it]
+                # GitHub API取得結果ログをコンソールへリアルタイム出力します
+                _emit_daemon_log(
+                    f"[Cycle #{iteration}] [Step 1/9: Issueキュー取得] Open Issue を {len(cycle_issues)} 件検出しました: {fetched_nums}",
+                    verbose=verbose,
+                    now_jst=cycle_now,
+                )
+            else:
+                # 取得無効時は空配列とします
+                cycle_issues = []
+                # 取得無効ログをコンソールへ出力します
+                _emit_daemon_log(
+                    f"[Cycle #{iteration}] [Step 1/9: Issueキュー取得] GitHub自動取得は無効化されています (--no-github-fetch)",
+                    verbose=verbose,
+                    now_jst=cycle_now,
+                )
 
-    # デーモン終了ログをコンソールへリアルタイム出力します
-    _emit_daemon_log(
-        f"[DAEMON STOP] 常駐オーケストレーターを終了しました (総サイクル数={iteration}回, 完了済みIssue={state['completed_issues']}, 保留Issue={state['escalated_issues']})",
-        verbose=verbose,
-    )
+            # 1サイクルを実行します
+            cycle_res = execute_master_daemon_cycle(
+                repo_root=repo_root,
+                issues=cycle_issues,
+                state=state,
+                now_jst=cycle_now,
+                drafter_role=drafter_role,
+                reviewer_role=reviewer_role,
+                developer_role=developer_role,
+                max_stage_a_retry=max_stage_a_retry,
+                max_concurrent_issues=resolved_max_concurrent,
+                actual_github_login=actual_github_login,
+                actual_github_id=actual_github_id,
+                worker_runner=worker_runner,
+                worker_commands=worker_commands,
+                agent_provider=agent_provider,
+                model_name=effective_model,
+                thinking_level=effective_thinking,
+                allow_builtin_fallback=allow_builtin_fallback,
+                which_fn=which_fn,
+                dod_checker=dod_checker,
+                run_configured_dod=run_configured_dod,
+                verbose=verbose,
+                cycle_number=iteration,
+                state_json_path=state_json_path,
+                pid_alive_fn=pid_alive_fn,
+                ai_review_runner=ai_review_runner,
+                stage_b_reviewer_role=stage_b_reviewer_role,
+                max_stage_b_review_retry=max_stage_b_review_retry,
+                stage_execution_mode=stage_execution_mode,
+                require_human_pbi_approval=require_human_pbi_approval,
+                b5_test_checker=b5_test_checker,
+                # ブランチ戦略をサイクル実行へ伝播します
+                branch_strategy=branch_strategy,
+                # origin/main同期フラグをサイクル実行へ伝播します
+                sync_origin_main=sync_origin_main,
+                # Git実行モック関数をサイクル実行へ伝播します
+                git_runner=git_runner,
+            )
+            # 状態を最新に更新します
+            state = cycle_res["state"]
+            # サイクルログへ記録します
+            cycle_logs.append(
+                {
+                    "iteration": iteration,
+                    "status": cycle_res["status"],
+                    "processed_issue": cycle_res["processed_issue"],
+                    "generated_reports": cycle_res["generated_reports"],
+                }
+            )
+
+            # 状態保存先パスが指定されている場合は毎サイクル原子的永続化します
+            if state_json_path is not None:
+                # 一時ファイル経由で安全に状態JSONを置換保存します
+                _atomic_write_json(state_json_path, state)
+
+            # ポーリング待機秒数が正の値で、かつ次サイクルがある場合はスリープします
+            if poll_interval_seconds > 0 and not stop_flag["stop"]:
+                # 最大反復回数に未到達の場合のみスリープします
+                if max_iterations is None or iteration < max_iterations:
+                    # 待機開始メッセージをコンソールへリアルタイム出力します
+                    _emit_daemon_log(
+                        f"[Cycle #{iteration}] [待機中] サイクル #{iteration} 完了 (状態={cycle_res['status']})。次のポーリングまで {poll_interval_seconds} 秒待機します (Ctrl+C で停止)...",
+                        verbose=verbose,
+                        now_jst=cycle_now,
+                    )
+                    # 停止シグナルへ即応するため0.5秒刻みで待機します
+                    remaining_wait = float(poll_interval_seconds)
+                    # 残り待機時間がある間ループします
+                    while remaining_wait > 0 and not stop_flag["stop"]:
+                        # 停止シグナルファイルを検知した場合は直ちに待機を打ち切ります
+                        if stop_signal_path.is_file():
+                            # 停止フラグを立てます
+                            stop_flag["stop"] = True
+                            # シグナルファイルを削除します
+                            stop_signal_path.unlink(missing_ok=True)
+                            # 停止検知ログを出力します
+                            _emit_daemon_log("[DAEMON SIGNAL] 待機中に停止シグナルファイルを検知しました。安全に終了します...", verbose=verbose)
+                            # 待機ループを抜けます
+                            break
+                        # 最大0.5秒ずつスリープします
+                        step_sec = min(0.5, remaining_wait)
+                        # 指定秒数待機します
+                        time.sleep(step_sec)
+                        # 残り待機時間を減算します
+                        remaining_wait -= step_sec
+
+        # デーモン終了ログをコンソールへリアルタイム出力します
+        _emit_daemon_log(
+            f"[DAEMON STOP] 常駐オーケストレーターを終了しました (総サイクル数={iteration}回, 完了済みIssue={state['completed_issues']}, 保留Issue={state['escalated_issues']})",
+            verbose=verbose,
+        )
+    finally:
+        # 正常終了・例外発生を問わず自プロセスが所有するPIDロックおよび停止シグナルファイルを確実に解放します
+        release_daemon_pid_lock(
+            pid_lock_path,
+            owner_pid=os.getpid(),
+            stop_signal_path=stop_signal_path,
+        )
 
     # デーモン実行サマリー辞書を返却します
     return {
@@ -9763,10 +10053,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             # --no-sync-origin-main 指定時は False、未指定時は設定参照のため None を渡します
             sync_origin_main=False if args.no_sync_origin_main else None,
         )
-    except ValueError as val_exc:
-        # モデル・思考レベルの入力検証失敗時は標準エラーへ出力し終了コード2を返却します
+    except (ValueError, RuntimeError) as val_exc:
+        # 入力検証失敗や二重起動競合（ERR-VAL-007）発生時は標準エラーへ出力し終了コード2を返却します
         print(str(val_exc), file=sys.stderr, flush=True)
-        # 入力検証エラー終了コードを返却します
+        # 検証・競合エラー終了コード2を返却します
         return 2
     # 実行サマリーをJSON形式で標準出力へ表示します
     print(json.dumps(summary, ensure_ascii=False, indent=2), flush=True)

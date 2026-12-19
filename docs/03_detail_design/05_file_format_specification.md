@@ -2,7 +2,7 @@
 id: DOC-DD-005
 title: ファイル形式仕様書
 doc_type: detail_design
-version: 1.18.0
+version: 1.19.0
 status: Approved
 date: 2026-12-19
 author: N-Y-Public
@@ -46,6 +46,7 @@ tags:
 | 1.16.0 | 2026-12-17 | PBI-061 | `DAT-FIL-007` へ `published_stack_history`（`DAT-FIL-007-F10`）および `human_check_items[].status='resolved'` を追記し、`tpl_95_issue_completion_comment.md` 6章拡張仕様（`DAT-FIL-013`）を追加（Approved） |
 | 1.17.0 | 2026-12-18 | PBI-062 | `DAT-FIL-006` へ日報ローカル公開待機スタック一覧（`DAT-FIL-006-F05`）を追記し、`DAT-FIL-007` へ重複実行防止台帳 `processed_stack_directives`（`DAT-FIL-007-F11`）を追加（Approved） |
 | 1.18.0 | 2026-12-19 | PBI-063 | `DAT-FIL-005-F04`/`F06` へ唯一変更口ファイルとしての `daemon.max_concurrent_issues`（`1〜10`）および `repositories[].max_concurrent_issues`（`local_stacked` 時は全有効リポジトリ各 `1`、かつ全有効リポジトリ合算 `1〜10`）制約を追記（Approved） |
+| 1.19.0 | 2026-12-19 | PBI-065 | `DAT-FIL-007-F02`（`active_sessions`）へ `daemon_pid`・`worker_pid`・`pid_kind`（`"worker_subprocess"` / `"daemon_in_process"`）分離記録仕様を追記し、`DAT-FIL-009-F05`（`options`）へ `branch_strategy` 同期と `DAT-FIL-009` の CLI/GUI 共通 SSOT 運用仕様を追記（Approved） |
 
 # 2 ファイル形式
 
@@ -245,7 +246,7 @@ generated_by: "report-generator-agent"
 | フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `DAT-FIL-007-F01` | マルチリポジトリ状態辞書 | `repositories_state` | `object` | — | リポジトリIDをキーとする完了・保留・進行中Issueおよび並行上限辞書 | `{}` | 任意 |
-| `DAT-FIL-007-F02` | 稼働中ワーカーセッション辞書 | `active_sessions` | `object` | — | セッションIDをキーとする工程・ロール・プロバイダ・モデル・`thinking_level`・JST開始時刻・経過秒数・環境区分 | `{}` | 任意 |
+| `DAT-FIL-007-F02` | 稼働中ワーカーセッション配列 | `active_sessions` | `object[]` | — | セッションID・工程・ロール・プロバイダ・モデル・`thinking_level`・JST開始時刻・環境区分・`pid`（実サブプロセスPIDまたは同一プロセス時は `daemon_pid`）・`daemon_pid`・`worker_pid`（外部サブプロセス時のみ正整数、同一プロセス内は `null`）・`pid_kind`（`'worker_subprocess' \| 'daemon_in_process'`） | `[]` | 任意 |
 | `DAT-FIL-007-F03` | 拡張ワーカー実行履歴配列 | `worker_history` | `object[]` | 0〜5000 | 工程（`stage_b_review` を含む）、ロール、プロバイダ、モデル名、`thinking_level`、開始・終了時刻、所要秒数、環境区分、終了コード履歴、および `stage_b_review` 要素の審査結果サマリー（`review_decision`, `must_count`, `human_check_count`, `should_count`, `nits_count`, `review_summary`） | `[]` | 必須 |
 | `DAT-FIL-007-F04` | レポート返答履歴辞書 | `report_replies` | `object` | — | レポートIDをキーとする返答ステータス・最終返答時刻・コメント要約配列 | `{}` | 任意 |
 | `DAT-FIL-007-F05` | 実行環境隔離監査イベント配列 | `sandbox_events` | `object[]` | 0〜1000 | セッションID、検知種別、健全性ステータス、マスク済み相対証跡ログ、隔離有無 | `[]` | 任意 |
@@ -337,9 +338,9 @@ generated_by: "report-generator-agent"
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `DAT-FIL-009-F01` | プロセスID | `pid` | `number` | 1〜10 | 1以上の整数 | なし | 必須 |
 | `DAT-FIL-009-F02` | 起動JST時刻 | `started_at_jst` | `string` | 25〜25 | ISO8601 JST文字列 | なし | 必須 |
-| `DAT-FIL-009-F03` | GUI管理フラグ | `managed_by_gui` | `boolean` | 4〜5 | `true` または `false` | `true` | 必須 |
+| `DAT-FIL-009-F03` | GUI管理フラグ | `managed_by_gui` | `boolean` | 4〜5 | `true`（GUI起動）または `false`（CLI直接起動） | `true` | 必須 |
 | `DAT-FIL-009-F04` | 実行環境モード | `execution_mode` | `string` | 5〜20 | `'host-hybrid' \| 'docker-isolated' \| 'cloud'` | `'host-hybrid'` | 必須 |
-| `DAT-FIL-009-F05` | 起動パラメータ記録 | `options` | `object` | — | ホワイトリスト検証済み起動オプション辞書（`agent_provider`, `model_name`, `thinking_level`, `poll_interval_seconds`, `max_concurrent_issues`, `simulate_workers`, `fetch_github`, `github_repo`） | `{}` | 必須 |
+| `DAT-FIL-009-F05` | 起動パラメータ記録 | `options` | `object` | — | ホワイトリスト検証済み起動オプション辞書（`agent_provider`, `model_name`, `thinking_level`, `poll_interval_seconds`, `max_concurrent_issues`, `branch_strategy`, `simulate_workers`, `fetch_github`, `github_repo`） | `{}` | 必須 |
 | `DAT-FIL-009-F06` | 停止要求JST時刻 | `stop_requested_at_jst` | `string` | 0〜25 | ISO8601 JST文字列または空文字 | `''` | 任意 |
 
 ### 2.9.2 記述例

@@ -1031,6 +1031,141 @@ class TestDaemonProcessManagerModelAndThinkingIntegration(unittest.TestCase):
                 )
 
 
+# @test TEST-IT-040
+# PBI-065: CLI直接起動デーモンによるdaemon.pid.json登録・GUI可視化(RUNNING)・409重複拒否・終了解放の結合テストクラスです
+class TestCliDaemonSsotVisibilityAndLockIntegration(unittest.TestCase):
+    # CLI起動中にGUIがRUNNING/managed_by_gui=Falseを認識し、GUI起動要求を409 ERR-VAL-007で拒否し、終了後に解放されることを検証します
+    def test_cli_daemon_registers_ssot_lock_visible_to_gui_blocks_duplicate_and_releases(self) -> None:
+        # テンプレート複製用標準ライブラリと日時タイムゾーンライブラリをインポートします
+        import shutil
+        from datetime import datetime, timedelta, timezone
+        # デーモン本体とGUI HTTPハンドラをインポートします
+        import autonomous_daemon
+        # GUIサーバーHTTPリクエストハンドラをインポートします
+        from autonomous_gui_server import handle_gui_http_request
+        # 日本標準時タイムゾーンを定義します
+        tz_jst = timezone(timedelta(hours=9))
+
+        # 一時作業ディレクトリを作成します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートパスを生成します
+            root = Path(tmp_dir)
+            # テンプレートディレクトリを作成して定時日報・週報テンプレートを配置します
+            (root / "docs" / "templates").mkdir(parents=True, exist_ok=True)
+            shutil.copy2(REPO_ROOT / "docs" / "templates" / "tpl_96_daily_report.md", root / "docs" / "templates" / "tpl_96_daily_report.md")
+            shutil.copy2(REPO_ROOT / "docs" / "templates" / "tpl_97_weekly_report.md", root / "docs" / "templates" / "tpl_97_weekly_report.md")
+            # scriptsディレクトリを作成します
+            (root / "scripts").mkdir(parents=True, exist_ok=True)
+            # 最小設定ファイルを配置します
+            (root / "scripts" / "autonomous_config.json").write_text(
+                json.dumps(
+                    {
+                        "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 1}],
+                        "daemon": {"state_file_path": "docs/reports/daemon_state.json", "branch_strategy": "local_stacked"},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            # 状態ファイルとロックファイルパスを定義します
+            state_path = root / "docs" / "reports" / "daemon_state.json"
+            # ロックファイルパスを定義します
+            lock_path = root / "docs" / "reports" / "daemon.pid.json"
+            # デーモン稼働中を捕捉・開放するための同期イベントを準備します
+            entered_evt = threading.Event()
+            # テスト検証完了を通知する解放イベントを準備します
+            release_evt = threading.Event()
+            # バックグラウンド実行エラー保持用リストです
+            bg_errors: List[Exception] = []
+
+            # 1サイクル目のIssue取得フックでデーモン稼働中の外部観測タイミングを作ります
+            def _sync_github_fetcher() -> List[Dict[str, Any]]:
+                # GUI側の検査開始を許可します
+                entered_evt.set()
+                # テスト検証が完了するまで待機します
+                release_evt.wait(timeout=10.0)
+                # Issueなしとして安全にサイクルを完了させます
+                return []
+
+            # CLI直接起動相当のrun_master_orchestrator_daemonを別スレッドで実行します
+            def _run_cli_daemon() -> None:
+                # 実行中例外を捕捉して記録します
+                try:
+                    # CLI経由で1サイクル実行します（定時生成枠外時刻10:00 JSTを固定指定します）
+                    autonomous_daemon.run_master_orchestrator_daemon(
+                        repo_root=root,
+                        issues=None,
+                        state_json_path=state_path,
+                        max_iterations=1,
+                        poll_interval_seconds=0.0,
+                        now_jst_provider=lambda _i: datetime(2026, 12, 19, 10, 0, tzinfo=tz_jst),
+                        github_fetcher=_sync_github_fetcher,
+                        allow_builtin_fallback=True,
+                        verbose=False,
+                        branch_strategy="local_stacked",
+                    )
+                except Exception as exc:
+                    # 例外を記録します
+                    bg_errors.append(exc)
+
+            # デーモンスレッドを開始します
+            worker_thread = threading.Thread(target=_run_cli_daemon, daemon=True)
+            # スレッドを起動します
+            worker_thread.start()
+            # デーモンがSSOTロック獲得済みサイクルに入ったことを待機します
+            self.assertTrue(entered_evt.wait(timeout=5.0))
+            # ロックファイル解放待機中のクリーンアップをfinallyで保証します
+            try:
+                # 1. daemon.pid.jsonが生成されmanaged_by_gui=Falseおよび現在PIDが記録されていることを確認します
+                self.assertTrue(lock_path.is_file())
+                # ロックJSONを読み込みます
+                lock_data = json.loads(lock_path.read_text(encoding="utf-8"))
+                # PID・管理フラグ・オプションを検証します
+                self.assertEqual(lock_data["pid"], os.getpid())
+                self.assertFalse(lock_data["managed_by_gui"])
+                self.assertEqual(lock_data["options"]["branch_strategy"], "local_stacked")
+
+                # 2. GUI /api/v1/daemon/status が CLI起動中デーモンを RUNNING / managed_by_gui=False として認識することを確認します
+                st_code, _st_ct, st_body, _st_hdr = handle_gui_http_request(
+                    repo_root=root,
+                    state_json_path=state_path,
+                    method="GET",
+                    raw_path="/api/v1/daemon/status",
+                    headers={"Origin": "http://127.0.0.1:8787"},
+                    body_bytes=b"",
+                )
+                # HTTP 200およびRUNNING・managed_by_gui=Falseを検証します
+                self.assertEqual(st_code, 200)
+                # ステータス辞書をパースします
+                st_json = json.loads(st_body.decode("utf-8"))
+                # running=Trueおよびstate=RUNNING・PID一致・managed_by_gui=Falseを確認します
+                self.assertTrue(st_json["running"])
+                self.assertEqual(st_json["state"], "RUNNING")
+                self.assertEqual(st_json["pid"], os.getpid())
+                self.assertFalse(st_json["managed_by_gui"])
+
+                # 3. CLI稼働中にGUI POST /api/v1/daemon/start を行うと 409 ERR-VAL-007 で二重起動拒否されることを確認します
+                dup_code, _dup_ct, dup_body, _dup_hdr = handle_gui_http_request(
+                    repo_root=root,
+                    state_json_path=state_path,
+                    method="POST",
+                    raw_path="/api/v1/daemon/start",
+                    headers={"Origin": "http://127.0.0.1:8787"},
+                    body_bytes=json.dumps({"agent_provider": "antigravity", "simulate_workers": True}).encode("utf-8"),
+                )
+                # HTTP 409およびERR-VAL-007を検証します
+                self.assertEqual(dup_code, 409)
+                self.assertEqual(json.loads(dup_body.decode("utf-8"))["error_code"], "ERR-VAL-007")
+            finally:
+                # バックグラウンドデーモンへ完了進行を許可します
+                release_evt.set()
+                # スレッド終了を待機します
+                worker_thread.join(timeout=5.0)
+
+            # 背景例外がなく、終了後にdaemon.pid.jsonが自動解放されていることを確認します
+            self.assertEqual(bg_errors, [])
+            self.assertFalse(lock_path.is_file())
+
+
 # スクリプト直接実行時のテストランナーエントリポイントです
 if __name__ == "__main__":
     # 全テストケースを実行します

@@ -3679,6 +3679,505 @@ class TestStaleDaemonSessionRecoverySystem(unittest.TestCase):
             self.assertIsNone(HANGUL_PATTERN.search(text), f"Hangul found in {rel_path}")
 
 
+# @test TEST-UT-048 TEST-UT-049 TEST-ST-053
+# Issue #71 / PBI-065: daemon.pid.json SSOT統一・CLI重複拒否・親子PID分離・親デーモン誤殺防止の回帰テスト群です
+class TestDaemonPidLockSsotAndParentProtection(unittest.TestCase):
+    # @test TEST-UT-048
+    # daemon.pid.json SSOTヘルパー4種（FN-AUT-185〜188）とCLI二重起動拒否・自己PID継続を検証します
+    def test_daemon_pid_lock_ssot_helpers_and_cli_rejection(self) -> None:
+        # テスト対象モジュールを遅延インポートして循環インポート非発生も併せて検証します
+        import signal
+        # 常駐デーモン本体をインポートします
+        import autonomous_daemon
+        # CLI統合エントリポイントをインポートします
+        import autonomous_dev_loop
+        # GUIプロセス管理モジュールをインポートします
+        import daemon_process_manager
+        # サンドボックス監視SSOT関数群をインポートします
+        from sandbox_monitor import (
+            acquire_daemon_pid_lock,
+            read_daemon_pid_lock,
+            release_daemon_pid_lock,
+            resolve_daemon_pid_lock_path,
+        )
+
+        # 一時作業ディレクトリを作成してSSOTパス・読込・排他・解放を検証します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートパスを生成します
+            root = Path(tmp_dir)
+            # scriptsディレクトリを作成します
+            (root / "scripts").mkdir(parents=True, exist_ok=True)
+            # カスタムstate_file_pathを持つ設定ファイルを配置します
+            (root / "scripts" / "autonomous_config.json").write_text(
+                json.dumps({"daemon": {"state_file_path": "docs/reports/daemon_state.json"}}),
+                encoding="utf-8",
+            )
+            # state_json_path省略時に設定ファイル基準でdaemon.pid.jsonパスが解決されることを確認します
+            cfg_lock_path = resolve_daemon_pid_lock_path(root)
+            # 期待どおりのロックパスであることを検証します
+            self.assertEqual(cfg_lock_path, (root / "docs" / "reports" / "daemon.pid.json").resolve())
+            # explicit state_json_path指定時はその親ディレクトリ配下が選ばれることを確認します
+            explicit_state = root / "custom_dir" / "daemon_state.json"
+            # 明示パスの親ディレクトリへ解決されることを検証します
+            self.assertEqual(resolve_daemon_pid_lock_path(root, state_json_path=explicit_state), root / "custom_dir" / "daemon.pid.json")
+
+            # 不正設定パス（パストラバーサル）時にERR-VAL-006 ValueErrorが送出されることを確認します
+            (root / "scripts" / "autonomous_config.json").write_text(
+                json.dumps({"daemon": {"state_file_path": "../outside/state.json"}}),
+                encoding="utf-8",
+            )
+            # ValueError送出を検証します
+            with self.assertRaises(ValueError):
+                # 不正パスの解決を試行します
+                resolve_daemon_pid_lock_path(root)
+            # 設定を正常パスへ戻します
+            (root / "scripts" / "autonomous_config.json").write_text(
+                json.dumps({"daemon": {"state_file_path": "docs/reports/daemon_state.json"}}),
+                encoding="utf-8",
+            )
+
+            # 不在時はNoneが返ることを確認します
+            self.assertIsNone(read_daemon_pid_lock(cfg_lock_path))
+            # ロック親ディレクトリを作成します
+            cfg_lock_path.parent.mkdir(parents=True, exist_ok=True)
+            # 破損JSON時はNoneが返ることを確認します
+            cfg_lock_path.write_text("{broken-json", encoding="utf-8")
+            # 破損時はNoneであることを検証します
+            self.assertIsNone(read_daemon_pid_lock(cfg_lock_path))
+            # bool値・0・負数PIDはいずれも無効ロックとして除外されることを確認します
+            for invalid_pid in (True, False, 0, -42, "123"):
+                # 不正PIDペイロードを書き込みます
+                cfg_lock_path.write_text(json.dumps({"pid": invalid_pid}), encoding="utf-8")
+                # Noneとして弾かれることを検証します
+                self.assertIsNone(read_daemon_pid_lock(cfg_lock_path))
+            # UTF-8 BOM付き正整数PIDロックは正常に読み込めることを確認します
+            cfg_lock_path.write_text("\ufeff" + json.dumps({"pid": 12345, "managed_by_gui": False}), encoding="utf-8")
+            # BOM付き読込結果を検証します
+            bom_lock = read_daemon_pid_lock(cfg_lock_path)
+            # 正しく辞書取得できることを確認します
+            self.assertIsNotNone(bom_lock)
+            # PID一致を確認します
+            self.assertEqual(bom_lock["pid"], 12345)
+
+            # 停止シグナルファイルパスを定義します
+            sig_path = cfg_lock_path.parent / "daemon.stop.signal"
+            # 死滅PIDの残骸ロックと停止シグナルを準備します
+            cfg_lock_path.write_text(json.dumps({"pid": 88881}), encoding="utf-8")
+            # 古い停止シグナルを配置します
+            sig_path.write_text("stale", encoding="utf-8")
+            # 別生存PIDが存在する場合はERR-VAL-007で既存ファイル非破壊のまま拒否されることを確認します
+            cfg_lock_path.write_text(json.dumps({"pid": 77771, "marker": "keep"}), encoding="utf-8")
+            # RuntimeError送出を検証します
+            with self.assertRaises(RuntimeError) as dup_ctx:
+                # 生存別PIDに対してロック獲得を試行します
+                acquire_daemon_pid_lock(
+                    lock_path=cfg_lock_path,
+                    pid=99991,
+                    stop_signal_path=sig_path,
+                    pid_alive_fn=lambda p: p == 77771,
+                )
+            # ERR-VAL-007エラーコードが含まれることを確認します
+            self.assertIn("ERR-VAL-007", str(dup_ctx.exception))
+            # 既存ロックが上書きされていないことを確認します
+            self.assertEqual(read_daemon_pid_lock(cfg_lock_path)["pid"], 77771)
+
+            # 死滅PIDの場合は古いロックと停止シグナルを掃除して新規ロックを獲得できることを確認します
+            acquired = acquire_daemon_pid_lock(
+                lock_path=cfg_lock_path,
+                pid=os.getpid(),
+                execution_mode="docker-isolated",
+                options={"agent_provider": "antigravity", "branch_strategy": "local_stacked"},
+                stop_signal_path=sig_path,
+                pid_alive_fn=lambda _p: False,
+            )
+            # 獲得PIDと管理フラグを確認します
+            self.assertEqual(acquired["pid"], os.getpid())
+            # 停止シグナルが掃除されていることを確認します
+            self.assertFalse(sig_path.exists())
+
+            # GUI先行登録を模倣した自己PID一致時はmanaged_by_gui=TrueとGUIオプションが継承されることを確認します
+            cfg_lock_path.write_text(
+                json.dumps(
+                    {
+                        "pid": os.getpid(),
+                        "managed_by_gui": True,
+                        "options": {"model_name": "gemini-4-carbon", "branch_strategy": "local_stacked"},
+                        "stop_requested_at_jst": "2026-12-19T14:00:00+09:00",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            # 自己PIDで再獲得します
+            inherited = acquire_daemon_pid_lock(
+                lock_path=cfg_lock_path,
+                pid=os.getpid(),
+                managed_by_gui=False,
+                options={"agent_provider": "antigravity", "model_name": ""},
+            )
+            # managed_by_gui=Trueが維持されることを確認します
+            self.assertTrue(inherited["managed_by_gui"])
+            # GUI指定オプションが維持されることを確認します
+            self.assertEqual(inherited["options"]["model_name"], "gemini-4-carbon")
+            # stop_requested_at_jstが引き継がれることを確認します
+            self.assertEqual(inherited["stop_requested_at_jst"], "2026-12-19T14:00:00+09:00")
+
+            # release_daemon_pid_lockは他PID所有者では削除せずFalseを返すことを確認します
+            self.assertFalse(release_daemon_pid_lock(cfg_lock_path, owner_pid=os.getpid() + 1, stop_signal_path=sig_path))
+            # ロックが残存していることを確認します
+            self.assertTrue(cfg_lock_path.exists())
+            # 所有者PID一致時はロックとシグナルが解放されTrueが返ることを確認します
+            sig_path.write_text("stop", encoding="utf-8")
+            # 所有者一致解放を実行します
+            self.assertTrue(release_daemon_pid_lock(cfg_lock_path, owner_pid=os.getpid(), stop_signal_path=sig_path))
+            # ファイル双方の削除を確認します
+            self.assertFalse(cfg_lock_path.exists())
+            self.assertFalse(sig_path.exists())
+
+            # daemon_process_manager._REGISTRYがsandbox_monitor SSOTへ委譲していることを確認します
+            self.assertEqual(daemon_process_manager._REGISTRY.pid_lock_path(root), cfg_lock_path)
+
+            # 別生存PIDロック中にautonomous_daemon.mainおよびautonomous_dev_loop run-daemonが終了コード2で拒否することを確認します
+            other_live_pid = 99992
+            # 既存状態ファイルを準備します
+            state_path = root / "docs" / "reports" / "daemon_state.json"
+            # 別PIDロックを書き込みます
+            cfg_lock_path.write_text(json.dumps({"pid": other_live_pid, "managed_by_gui": False}), encoding="utf-8")
+            # is_pid_aliveを別PID生存応答へパッチしてCLI 2経路の終了コード2を検証します
+            with patch("sandbox_monitor.is_pid_alive", return_value=True), patch(
+                "autonomous_daemon.is_pid_alive", return_value=True
+            ):
+                # autonomous_daemon.main の二重起動拒否を検証します
+                rc_daemon = autonomous_daemon.main(
+                    [
+                        "--repo-root",
+                        str(root),
+                        "--state-json",
+                        str(state_path),
+                        "--once",
+                        "--no-github-fetch",
+                        "--quiet",
+                    ]
+                )
+                # 終了コード2であることを確認します
+                self.assertEqual(rc_daemon, 2)
+                # autonomous_dev_loop.main run-daemon の二重起動拒否を検証します（サブコマンド後に--repo-rootを指定）
+                rc_loop = autonomous_dev_loop.main(
+                    [
+                        "run-daemon",
+                        "--repo-root",
+                        str(root),
+                        "--state-json",
+                        str(state_path),
+                        "--once",
+                        "--no-github-fetch",
+                        "--quiet",
+                    ]
+                )
+                # 終了コード2であることを確認します
+                self.assertEqual(rc_loop, 2)
+                # 既存ロックファイルが破壊されず保持されていることを確認します
+                self.assertEqual(read_daemon_pid_lock(cfg_lock_path)["pid"], other_live_pid)
+            # signalモジュールの未使用警告回避のためダミー参照を置きます
+            self.assertIsNotNone(signal.SIGTERM)
+
+    # @test TEST-UT-049
+    # active_sessions[]親子PID分離・Popen/on_process_started例外保護・B5-Test伝播・protected_pids防御を検証します
+    def test_parent_child_pid_separation_popen_and_quarantine_protection(self) -> None:
+        # 対象モジュールをインポートします
+        import signal
+        import autonomous_daemon
+        from sandbox_monitor import quarantine_escaped_worker
+
+        # 一時ディレクトリでチェックポイント・Popen・隔離保護を検証します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートを設定します
+            root = Path(tmp_dir)
+            # 状態ファイルパスを定義します
+            state_path = root / "docs" / "reports" / "daemon_state.json"
+            # 状態ディレクトリを作成します
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            # 共通設定ファイルを配置します
+            (root / "scripts").mkdir(parents=True, exist_ok=True)
+            (root / "scripts" / "autonomous_config.json").write_text(
+                json.dumps({"daemon": {"state_file_path": "docs/reports/daemon_state.json"}}),
+                encoding="utf-8",
+            )
+
+            # 1. daemon_in_process (pid=None / pid=os.getpid()) の記録内容を検証します
+            curr_state: Dict[str, Any] = {"in_progress_issues": [], "active_sessions": []}
+            # DoD等の親プロセス内実行ステージ相当で保存します
+            autonomous_daemon.save_daemon_state_checkpoint(
+                curr_state=curr_state,
+                state_json_path=state_path,
+                repo_id="N-Y-Public/marp-slide-mcp",
+                issue_number=71,
+                current_stage="dod",
+                stage_status="verifying",
+                agent_role="ROLE-QA",
+                agent_provider="antigravity",
+                model_name="gemini-4-carbon",
+                thinking_level="default",
+            )
+            # 保存されたセッション辞書を取得します
+            inproc_sess = curr_state["active_sessions"][0]
+            # 親PIDが記録されworker_pidがNoneであることを確認します
+            self.assertEqual(inproc_sess["daemon_pid"], os.getpid())
+            self.assertIsNone(inproc_sess["worker_pid"])
+            self.assertEqual(inproc_sess["pid_kind"], "daemon_in_process")
+            self.assertEqual(inproc_sess["pid"], os.getpid())
+
+            # 2. 外部子プロセスPID指定時にworker_subprocessとして分離記録されることを検証します
+            autonomous_daemon.save_daemon_state_checkpoint(
+                curr_state=curr_state,
+                state_json_path=state_path,
+                repo_id="N-Y-Public/marp-slide-mcp",
+                issue_number=71,
+                current_stage="B4-Impl",
+                stage_status="running",
+                agent_role="ROLE-DEV",
+                agent_provider="antigravity",
+                model_name="gemini-4-carbon",
+                thinking_level="default",
+                pid=43210,
+                pid_kind="worker_subprocess",
+            )
+            # 更新後セッションを検証します
+            sub_sess = curr_state["active_sessions"][0]
+            self.assertEqual(sub_sess["daemon_pid"], os.getpid())
+            self.assertEqual(sub_sess["worker_pid"], 43210)
+            self.assertEqual(sub_sess["pid_kind"], "worker_subprocess")
+            self.assertEqual(sub_sess["pid"], 43210)
+
+            # 3. execute_stateless_worker_stage がPopenで子PID捕捉しon_process_started例外時もcommunicate()を完遂することを検証します
+            started_callbacks: list = []
+            # communicate実行フラグを初期化します
+            comm_called = {"count": 0}
+
+            # テスト用ダミーPopenクラスを定義します
+            class _FakePopen:
+                # 擬似子プロセス属性を初期化します
+                def __init__(self, *args: Any, **kwargs: Any) -> None:
+                    # ダミーの子ワーカーPIDを設定します
+                    self.pid = 54321
+                    # 終了コード初期値を設定します
+                    self.returncode = 0
+
+                # communicate完了時に呼び出し記録と空出力を返却します
+                def communicate(self, timeout: Any = None) -> tuple:
+                    # 呼び出し回数を加算します
+                    comm_called["count"] += 1
+                    # 標準出力・エラー出力を返却します
+                    return (b"worker ok\n", b"")
+
+                # 生存確認時は終了済み0を返却します
+                def poll(self) -> int:
+                    # 終了コード0を返却します
+                    return 0
+
+            # on_process_startedが例外を送出してもsubprocess処理が壊れずcommunicateが走ることを検証します
+            def _failing_on_started(child_pid: int) -> None:
+                # 捕捉されたPIDを記録します
+                started_callbacks.append(child_pid)
+                # ディスク満杯等を模した例外を送出します
+                raise RuntimeError("simulated checkpoint failure")
+
+            # subprocess.PopenとCLI検出をモックして呼び出します
+            with patch("autonomous_daemon.subprocess.Popen", _FakePopen):
+                # モックPopen経由でexecute_stateless_worker_stageを実行します
+                st_res = autonomous_daemon.execute_stateless_worker_stage(
+                    stage_name="stage_b4_impl",
+                    issue_info={"issue_number": 71, "title": "fix: pid ssot"},
+                    repo_root=root,
+                    agent_role="ROLE-DEV",
+                    pbi_id="PBI-065",
+                    worker_cmd_template="echo test",
+                    allow_builtin_fallback=False,
+                    which_fn=lambda _bin: "/usr/bin/echo",
+                    on_process_started=_failing_on_started,
+                )
+            # 開始コールバックとcommunicate双方が実行されworker_pidが返却されたことを確認します
+            self.assertEqual(started_callbacks, [54321])
+            self.assertEqual(comm_called["count"], 1)
+            self.assertEqual(st_res["worker_pid"], 54321)
+            self.assertEqual(st_res["returncode"], 0)
+
+            # 4. execute_b5_test_self_debug_loop が on_process_started を内部ワーカーへ伝播することを検証します
+            b5_pids: list = []
+            # Popen経由でB5デバッグループを1回実行します
+            with patch("autonomous_daemon.subprocess.Popen", _FakePopen):
+                # B5-Testループを実行します
+                autonomous_daemon.execute_b5_test_self_debug_loop(
+                    repo_root=root,
+                    issue_info={"issue_number": 71, "title": "fix: pid ssot"},
+                    pbi_path=None,
+                    pbi_id="PBI-065",
+                    handoff_path=None,
+                    stage_cfg={"agent_provider": "antigravity", "execution_options": {"escalation_retry_threshold": 1}},
+                    worker_cmd_template="echo b5",
+                    allow_builtin_fallback=False,
+                    which_fn=lambda _bin: "/usr/bin/echo",
+                    b5_test_checker=lambda _r, _i: (True, "passed"),
+                    on_process_started=lambda pid_v: b5_pids.append(pid_v),
+                )
+            # B5-Test側へ子プロセスPID通知が伝播したことを確認します
+            self.assertEqual(b5_pids, [54321])
+
+            # 5. quarantine_escaped_worker の protected_pids および隣接daemon.pid.json防御を検証します
+            lock_path = state_path.parent / "daemon.pid.json"
+            # 隣接daemon.pid.jsonへ別PID88888を登録します
+            lock_path.write_text(json.dumps({"pid": 88888}), encoding="utf-8")
+            # os.killが一切呼ばれないことを検証します
+            with patch("sandbox_monitor.os.kill") as kill_mock:
+                # 隣接daemon.pid.json一致PIDに対する隔離はos.killを抑止することを検証します
+                adj_res = quarantine_escaped_worker(
+                    session_id="sess-daemon-protect",
+                    issue_number=71,
+                    state=curr_state,
+                    reason="親デーモン保護テスト",
+                    pid=88888,
+                    state_json_path=state_path,
+                    protected_pids={77777},
+                )
+                # killが未呼出であることを確認します
+                kill_mock.assert_not_called()
+                # process_noteがskipped_daemon_pidかつ非終了であることを確認します
+                self.assertEqual(adj_res["process_note"], "skipped_daemon_pid")
+                self.assertFalse(adj_res["process_terminated"])
+
+                # 明示protected_pids={77777}でも同様に保護されることを確認します
+                prot_res = quarantine_escaped_worker(
+                    session_id="sess-prot-param",
+                    issue_number=71,
+                    state=curr_state,
+                    reason="protected_pidsテスト",
+                    pid=77777,
+                    protected_pids={77777},
+                )
+                # killが未呼出であることを確認します
+                kill_mock.assert_not_called()
+                # skipped_daemon_pidであることを確認します
+                self.assertEqual(prot_res["process_note"], "skipped_daemon_pid")
+
+    # @test TEST-ST-053
+    # 再現パターンA（実サブプロセス起動中の自動隔離で親生存・子のみ停止）とQ-09衛生基準を一気通貫検証します
+    def test_end_to_end_cli_ssot_quarantine_no_parent_kill_and_q09(self) -> None:
+        # 必要モジュールをインポートします
+        import signal
+        import time
+        import autonomous_daemon
+        import autonomous_gui_server
+
+        # 一時リポジトリで実サブプロセスを用いた自動隔離エンドツーエンド試験を実施します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートを設定します
+            root = Path(tmp_dir)
+            # 状態ファイルパスを定義します
+            state_path = root / "docs" / "reports" / "daemon_state.json"
+            # ディレクトリを作成します
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            # scriptsとconfigを作成します
+            (root / "scripts").mkdir(parents=True, exist_ok=True)
+            (root / "scripts" / "autonomous_config.json").write_text(
+                json.dumps(
+                    {
+                        "daemon": {"state_file_path": "docs/reports/daemon_state.json"},
+                        "sandbox_monitor": {"auto_quarantine_on_escape": True, "require_docker_isolation": True},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            # 実子プロセスを起動してon_process_started経由でdaemon_state.jsonへ子PIDを記録します
+            curr_state: Dict[str, Any] = {"in_progress_issues": [71], "active_sessions": [], "sandbox_events": [], "escalated_issues": []}
+            # 子プロセス開始通知時に生存中に自動隔離できるよう十分な待機時間を持つサブプロセスを起動します
+            child_code = "import time; time.sleep(4.0)"
+            # POSIX環境ではexecでシェルを介さず子プロセス自身へproc.pidを一致させてコマンドテンプレートを構築します
+            cmd_tpl = (
+                f'exec "{sys.executable}" -c "{child_code}"'
+                if os.name != "nt"
+                else f'"{sys.executable}" -c "{child_code}"'
+            )
+            # 子PID捕捉時の観察結果を保持します
+            observed: Dict[str, Any] = {}
+
+            # 子プロセスが生きている最中に自動隔離を実行するコールバックを定義します
+            def _on_child_started_and_quarantine(child_pid: int) -> None:
+                # まずdaemon_state.jsonへ実子PIDを保存します
+                autonomous_daemon.save_daemon_state_checkpoint(
+                    curr_state=curr_state,
+                    state_json_path=state_path,
+                    repo_id="N-Y-Public/marp-slide-mcp",
+                    issue_number=71,
+                    current_stage="B4-Impl",
+                    stage_status="running",
+                    agent_role="ROLE-DEV",
+                    agent_provider="antigravity",
+                    model_name="gemini-4-carbon",
+                    thinking_level="default",
+                    pid=child_pid,
+                    pid_kind="worker_subprocess",
+                )
+                # 脱獄違反イベントが存在するセッションを自動隔離評価します
+                curr_state["active_sessions"][0]["referenced_paths"] = ["../../etc/passwd"]
+                # runtime_daemonとして親デーモン稼働情報を渡します
+                _, new_state, _, mutated = autonomous_gui_server._evaluate_sessions_with_auto_quarantine(
+                    repo_root=root,
+                    repo_id="N-Y-Public/marp-slide-mcp",
+                    repo_entry={"repo_id": "N-Y-Public/marp-slide-mcp"},
+                    repo_state=curr_state,
+                    repo_state_path=state_path,
+                    sandbox_policy={"auto_quarantine_on_escape": True, "require_docker_isolation": True},
+                    current_dt=datetime(2026, 12, 19, 14, 30, tzinfo=JST),
+                    runtime_daemon={"running": True, "pid": os.getpid(), "execution_mode": "docker-isolated"},
+                )
+                # 観察結果を保存します
+                observed["child_pid"] = child_pid
+                observed["mutated"] = mutated
+                observed["quarantined_state"] = new_state
+
+            # 実サブプロセスを起動します（自動隔離により待機せず早期終了します）
+            t0 = time.monotonic()
+            # Popen経由で実ワーカーを実行します
+            res = autonomous_daemon.execute_stateless_worker_stage(
+                stage_name="stage_b4_impl",
+                issue_info={"issue_number": 71, "title": "fix: quarantine parent kill"},
+                repo_root=root,
+                agent_role="ROLE-DEV",
+                pbi_id="PBI-065",
+                worker_cmd_template=cmd_tpl,
+                allow_builtin_fallback=False,
+                which_fn=lambda _b: sys.executable,
+                on_process_started=_on_child_started_and_quarantine,
+            )
+            # 実行時間を算出します
+            elapsed = time.monotonic() - t0
+            # 子プロセスPIDが親PIDと異なり捕捉されていたことを確認します
+            self.assertIn("child_pid", observed)
+            self.assertNotEqual(observed["child_pid"], os.getpid())
+            # 子プロセスは4.0秒待機を完了せずSIGTERMにより早期中断終了（非0終了）かつ親自身が生存していることを確認します
+            self.assertTrue(observed["mutated"])
+            self.assertNotEqual(res["returncode"], 0)
+            self.assertLess(elapsed, 2.5)
+
+        # Q-09静的検査：変更全Pythonファイルにホスト固有絶対パス・ハングル文字が0件であることを確認します
+        for rel_path in (
+            "scripts/sandbox_monitor.py",
+            "scripts/daemon_process_manager.py",
+            "scripts/autonomous_daemon.py",
+            "scripts/autonomous_dev_loop.py",
+            "scripts/autonomous_gui_server.py",
+            "tests/test_autonomous_dev_system.py",
+            "tests/test_autonomous_ops_gui.py",
+            "tests/test_gui_desktop_launcher_and_daemon_control.py",
+            "tests/test_raw_telemetry_monitoring.py",
+        ):
+            # UTF-8で読み込みます
+            file_text = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
+            # ホスト絶対パス非混入を検証します
+            self.assertIsNone(HOST_PATH_PATTERN.search(file_text), f"Host path found in {rel_path}")
+            # ハングル文字非混入を検証します
+            self.assertIsNone(HANGUL_PATTERN.search(file_text), f"Hangul found in {rel_path}")
+
+
 # テストスクリプト直接実行時のエントリポイントです
 if __name__ == "__main__":
     # unittestメインランナーを実行します

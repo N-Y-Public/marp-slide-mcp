@@ -739,6 +739,101 @@ class TestRawTelemetrySystemAndHygiene(unittest.TestCase):
             self.assertIsNone(hangul_re.search(txt), f"Hangul detected in {fpath.name}")
 
 
+# @test TEST-ST-053
+# PBI-065: CLI直接起動デーモン稼働中の生データクロスチェック(CHK-01)整合検証クラスです
+class TestCliDaemonTelemetryChk01Integration(unittest.TestCase):
+    # CLI起動中daemon.pid.jsonとcollect_raw_telemetry_snapshotのCHK-01真実性検証が一致することを検証します
+    def test_cli_started_daemon_matches_chk01_running_telemetry(self) -> None:
+        # テンプレート複製用ライブラリと同期用スレッドモジュールをインポートします
+        import shutil
+        import threading
+        # 一時作業ディレクトリを作成します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートを設定します
+            root = Path(tmp_dir)
+            # 定時日報・週報テンプレートを一時リポジトリへ配置します
+            (root / "docs" / "templates").mkdir(parents=True, exist_ok=True)
+            shutil.copy2(REPO_ROOT / "docs" / "templates" / "tpl_96_daily_report.md", root / "docs" / "templates" / "tpl_96_daily_report.md")
+            shutil.copy2(REPO_ROOT / "docs" / "templates" / "tpl_97_weekly_report.md", root / "docs" / "templates" / "tpl_97_weekly_report.md")
+            # scriptsディレクトリを作成します
+            (root / "scripts").mkdir(parents=True, exist_ok=True)
+            # daemon状態パス設定を含む設定ファイルを配置します
+            (root / "scripts" / "autonomous_config.json").write_text(
+                json.dumps(
+                    {
+                        "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 1}],
+                        "daemon": {"state_file_path": "docs/reports/daemon_state.json"},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            # 状態ファイルパスを定義します
+            state_path = root / "docs" / "reports" / "daemon_state.json"
+            # 同期用イベントを初期化します
+            entered_evt = threading.Event()
+            # 解放用イベントを初期化します
+            release_evt = threading.Event()
+            # テレメトリスナップショット保持用辞書を初期化します
+            captured: Dict[str, Any] = {}
+
+            # Issue取得フック内でdaemon稼働中のテレメトリ収集を実行します
+            def _fetch_hook() -> List[Dict[str, Any]]:
+                # GUI側の現在ステータスをSSOT経由で取得します
+                curr_daemon_stat = daemon_process_manager.get_daemon_runtime_status(
+                    repo_root=root,
+                    state_json_path=state_path,
+                    now_jst=datetime(2026, 12, 19, 10, 0, tzinfo=JST),
+                )
+                # 生データ監視スナップショットを収集します
+                captured["snapshot"] = raw_telemetry_collector.collect_raw_telemetry_snapshot(
+                    repo_root=root,
+                    state_json_path=state_path,
+                    sections="summary,ai",
+                    daemon_status=curr_daemon_stat,
+                    now_jst=datetime(2026, 12, 19, 10, 0, tzinfo=JST),
+                )
+                # スナップショット保存完了後に開始通知します
+                entered_evt.set()
+                # テスト本体からの続行合図を待ちます
+                release_evt.wait(timeout=5.0)
+                # 空キューを返却します
+                return []
+
+            # スレッドでCLI起動相当デーモンを実行します（定時生成枠外10:00 JSTを固定指定します）
+            t = threading.Thread(
+                target=lambda: autonomous_daemon.run_master_orchestrator_daemon(
+                    repo_root=root,
+                    issues=None,
+                    state_json_path=state_path,
+                    max_iterations=1,
+                    poll_interval_seconds=0.0,
+                    now_jst_provider=lambda _i: datetime(2026, 12, 19, 10, 0, tzinfo=JST),
+                    github_fetcher=_fetch_hook,
+                    allow_builtin_fallback=False,
+                    verbose=False,
+                ),
+                daemon=True,
+            )
+            # デーモンスレッドを起動します
+            t.start()
+            # フック到達を待機します
+            self.assertTrue(entered_evt.wait(timeout=5.0))
+            # 進行合図を出して完了待機します
+            release_evt.set()
+            t.join(timeout=5.0)
+
+            # CHK-01がMATCHかつデーモンPID一致を観測していることを検証します
+            snap = captured["snapshot"]
+            # PIDロック情報・OS実PID生存・GUI状態一致を確認します
+            self.assertEqual(snap["ai_and_git"]["pid_lock"]["pid"], os.getpid())
+            self.assertTrue(snap["ai_and_git"]["live_pid"]["alive"])
+            self.assertTrue(snap["ai_and_git"]["daemon_status_snapshot"]["running"])
+            # truth_checksからCHK-01を抽出します
+            chk01 = next(c for c in snap["truth_checks"] if c["check_id"] == "CHK-01")
+            # MATCH判定を確認します
+            self.assertEqual(chk01["status"], "MATCH")
+
+
 # 単体実行エントリポイントです
 if __name__ == "__main__":
     # unittestランナーを実行します

@@ -57,18 +57,26 @@ from autonomous_daemon import (  # noqa: E402
     validate_provider_model_and_thinking,
     validate_repositories_concurrency_policy,
 )
-# 既存環境監視・サニタイズ・原子的JSON書込・設定パス安全解決関数をインポートします
+# 既存環境監視・サニタイズ・原子的JSON書込・設定パス安全解決関数・PIDロックSSOT関数をインポートします
 from sandbox_monitor import (  # noqa: E402
     # 原子的JSON保存関数です
     _atomic_write_json,
+    # デーモンPID排他ロック獲得関数です
+    acquire_daemon_pid_lock,
     # 実行環境区分判定関数です
     classify_execution_environment,
     # Windows/POSIX両対応の共通PID生存確認関数です
     is_pid_alive,
     # 機密情報マスク関数です
     mask_sensitive_text,
+    # デーモンPIDロック検証読込関数です
+    read_daemon_pid_lock,
+    # 所有者検証付きデーモンPIDロック解放関数です
+    release_daemon_pid_lock,
     # 共通設定パス安全解決関数です
     resolve_configured_repo_path,
+    # デーモンPIDロックパス解決関数です
+    resolve_daemon_pid_lock_path,
     # レスポンスサニタイズ関数です
     sanitize_payload,
 )
@@ -111,22 +119,10 @@ class _DaemonProcessRegistry:
         # 最大200行を保持するマスク済みログリングバッファです
         self.log_buffer: Deque[str] = deque(maxlen=200)
 
-    # 状態ファイルの親ディレクトリにあるPIDロックファイルパスを解決するメソッドです
+    # 状態ファイルの親ディレクトリにあるPIDロックファイルパスを共通SSOT関数へ委譲して解決するメソッドです
     def pid_lock_path(self, repo_root: Path, state_json_path: Optional[Path] = None) -> Path:
-        # 状態ファイルパスが明示されている場合はその親ディレクトリを使用します
-        if state_json_path is not None:
-            # 同一ディレクトリ内のPIDロックファイルパスを返却します
-            return state_json_path.parent / "daemon.pid.json"
-        # 設定ファイルから既定状態ファイル相対パスを取得します
-        cfg = load_autonomous_config(repo_root)
-        # 設定パスをリポジトリ境界検証付きで安全解決します
-        resolved_state = resolve_configured_repo_path(
-            repo_root=repo_root,
-            configured_path=cfg.get("daemon", {}).get("state_file_path"),
-            default_rel_path="docs/reports/daemon_state.json",
-        )
-        # 親ディレクトリにPIDロックファイルを配置するパスを返却します
-        return resolved_state.parent / "daemon.pid.json"
+        # sandbox_monitor側のSSOT解決関数へ委譲してCLI/GUI間のパス定義を統一します
+        return resolve_daemon_pid_lock_path(repo_root=repo_root, state_json_path=state_json_path)
 
     # 停止シグナルファイルパスを解決するメソッドです
     def stop_signal_path(self, repo_root: Path, state_json_path: Optional[Path] = None) -> Path:
@@ -138,36 +134,15 @@ class _DaemonProcessRegistry:
         # 共通下層モジュールのWindows/POSIX両対応生存確認関数へ委譲します
         return is_pid_alive(pid)
 
-    # PIDロックファイルを安全に読み込むメソッドです
+    # PIDロックファイルを共通SSOT関数へ委譲して安全に読み込むメソッドです
     def read_pid_lock(self, lock_path: Path) -> Optional[Dict[str, Any]]:
-        # ロックファイルが存在しない場合はNoneを返却します
-        if not lock_path.is_file():
-            # Noneを返却します
-            return None
-        # JSON読込に失敗した場合は破損ロックとみなしてNoneを返却します
-        try:
-            # UTF-8でJSONを読み込みます
-            raw = json.loads(lock_path.read_text(encoding="utf-8"))
-            # 辞書型かつ整数PIDを持つ場合のみ返却します
-            if isinstance(raw, dict) and isinstance(raw.get("pid"), int):
-                # 読み込んだロック辞書を返却します
-                return raw
-        except Exception:
-            # パース失敗時はNoneへフォールバックします
-            return None
-        # 無効構造の場合はNoneを返却します
-        return None
+        # sandbox_monitor側の厳密検証付き読込関数（bool・非正整数PID除外）へ委譲します
+        return read_daemon_pid_lock(lock_path)
 
-    # 古くなったPIDロックと停止シグナルファイルを安全に掃除するメソッドです
+    # 古くなったPIDロックと停止シグナルファイルを共通SSOT解放関数へ委譲して掃除するメソッドです
     def cleanup_stale_files(self, lock_path: Path, sig_path: Path) -> None:
-        # PIDロックファイルが存在すれば削除します
-        if lock_path.is_file():
-            # ロックファイルを削除します
-            lock_path.unlink(missing_ok=True)
-        # 停止シグナルファイルが存在すれば削除します
-        if sig_path.is_file():
-            # シグナルファイルを削除します
-            sig_path.unlink(missing_ok=True)
+        # stale残骸回収用途として所有者PID無指定でロックおよびシグナルファイルを解放します
+        release_daemon_pid_lock(lock_path, owner_pid=None, stop_signal_path=sig_path)
 
 
 # モジュール全体で共有するプロセス管理レジストリインスタンスです
@@ -766,17 +741,16 @@ def start_managed_daemon(
         # 停止要求JST時刻をクリアします
         _REGISTRY.stop_requested_at_jst = ""
 
-        # PID排他ロックファイルを原子的に永続化します（ホスト絶対パスは含めません）
-        _atomic_write_json(
-            lock_path,
-            {
-                "pid": int(proc.pid),
-                "started_at_jst": _REGISTRY.started_at_jst,
-                "managed_by_gui": True,
-                "execution_mode": _REGISTRY.execution_mode,
-                "options": dict(validated),
-                "stop_requested_at_jst": "",
-            },
+        # 共通SSOT関数を用いてPID排他ロックファイルを原子的に永続化します（ホスト絶対パスは含めません）
+        acquire_daemon_pid_lock(
+            lock_path=lock_path,
+            pid=int(proc.pid),
+            started_at_jst=_REGISTRY.started_at_jst,
+            managed_by_gui=True,
+            execution_mode=_REGISTRY.execution_mode,
+            options=dict(validated),
+            stop_signal_path=sig_path,
+            pid_alive_fn=_REGISTRY.is_pid_alive,
         )
         # GUI起点の起動ログをリングバッファへ記録します
         append_daemon_log_line(
@@ -886,8 +860,8 @@ def start_managed_daemon(
                     _REGISTRY.stop_requested_monotonic = None
                     # 停止要求JST時刻をクリアします
                     _REGISTRY.stop_requested_at_jst = ""
-                    # PIDロックとシグナルファイルを削除します
-                    _REGISTRY.cleanup_stale_files(lock_path, sig_path)
+                    # 終了した子プロセスの所有権を確認した上でPIDロックとシグナルファイルを安全に解放します
+                    release_daemon_pid_lock(lock_path, owner_pid=int(target_proc.pid), stop_signal_path=sig_path)
                     # 通知フラグを有効化します
                     should_notify = True
             # SSE購読者へ終了を通知します
@@ -1019,8 +993,8 @@ def stop_managed_daemon(
             _REGISTRY.stop_requested_monotonic = None
             # 停止要求JST時刻をクリアします
             _REGISTRY.stop_requested_at_jst = ""
-            # PIDロックとシグナルファイルを削除します
-            _REGISTRY.cleanup_stale_files(lock_path, sig_path)
+            # 停止対象プロセスの所有権を確認した上でPIDロックとシグナルファイルを安全に解放します
+            release_daemon_pid_lock(lock_path, owner_pid=target_pid, stop_signal_path=sig_path)
         else:
             # 1. グレースフル停止シグナルファイルを親ディレクトリへ作成します
             sig_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1114,8 +1088,8 @@ def stop_managed_daemon(
                     _REGISTRY.stop_requested_monotonic = None
                     # 停止要求JST時刻をクリアします
                     _REGISTRY.stop_requested_at_jst = ""
-                    # ロックファイルを掃除します
-                    _REGISTRY.cleanup_stale_files(lock_path, sig_path)
+                    # 終了した対象プロセスの所有権を確認した上でロックファイルを解放します
+                    release_daemon_pid_lock(lock_path, owner_pid=target_pid, stop_signal_path=sig_path)
                 except Exception:
                     # まだサイクル処理中の場合はSTOPPINGのまま継続させます
                     pass

@@ -1728,27 +1728,34 @@ def main(argv: Optional[List[str]] = None) -> int:
         )
         # 最大反復回数を決定します
         max_iter = 1 if args.once else args.max_iterations
-        # 常駐デーモンを実行します
-        daemon_res = run_master_orchestrator_daemon(
-            repo_root=repo_root,
-            issues=issues_data,
-            state_json_path=state_path,
-            max_iterations=max_iter,
-            poll_interval_seconds=eff_poll_interval,
-            drafter_role=args.drafter,
-            reviewer_role=args.reviewer,
-            max_concurrent_issues=args.max_concurrent_issues,
-            github_repo=args.github_repo,
-            fetch_github_issues=not args.no_github_fetch,
-            agent_provider=args.agent_provider,
-            model_name=args.model_name,
-            thinking_level=args.thinking_level,
-            allow_builtin_fallback=args.simulate_workers,
-            verbose=not args.quiet,
-            stage_execution_mode=args.stage_execution_mode,
-            require_human_pbi_approval=args.require_human_pbi_approval,
-            branch_strategy=args.branch_strategy,
-        )
+        # 常駐デーモンを検証エラーおよび二重起動競合を捕捉しながら実行します
+        try:
+            # 常駐デーモンを実行します
+            daemon_res = run_master_orchestrator_daemon(
+                repo_root=repo_root,
+                issues=issues_data,
+                state_json_path=state_path,
+                max_iterations=max_iter,
+                poll_interval_seconds=eff_poll_interval,
+                drafter_role=args.drafter,
+                reviewer_role=args.reviewer,
+                max_concurrent_issues=args.max_concurrent_issues,
+                github_repo=args.github_repo,
+                fetch_github_issues=not args.no_github_fetch,
+                agent_provider=args.agent_provider,
+                model_name=args.model_name,
+                thinking_level=args.thinking_level,
+                allow_builtin_fallback=args.simulate_workers,
+                verbose=not args.quiet,
+                stage_execution_mode=args.stage_execution_mode,
+                require_human_pbi_approval=args.require_human_pbi_approval,
+                branch_strategy=args.branch_strategy,
+            )
+        except (ValueError, RuntimeError) as daemon_exc:
+            # 入力検証エラーまたは二重起動競合（ERR-VAL-007）を標準エラー出力へ通知し終了コード2を返却します
+            print(str(daemon_exc), file=sys.stderr, flush=True)
+            # 検証・競合エラー終了コード2を返却します
+            return 2
         # 実行結果をJSON出力します
         print(json.dumps(daemon_res, ensure_ascii=False, indent=2))
         # 正常終了コード0を返します
