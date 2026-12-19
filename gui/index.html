@@ -165,7 +165,17 @@
       <button type="button" class="drawer-close-btn" data-close-drawer aria-label="閉じる">✕ 閉じる <span class="kbd-hint">Esc</span></button>
     </header>
 
-    <div class="drawer-body drawer-split">
+    <!-- SCR-009 モード切替タブ（レポート本文・返答 / 下から順マージキュー） -->
+    <nav class="scr009-mode-tabs" aria-label="日報ドロワー表示切替">
+      <button type="button" id="btn-scr009-mode-report" class="scr009-mode-btn is-active" data-scr009-mode="report" aria-selected="true">
+        日報・週報＆返答
+      </button>
+      <button type="button" id="btn-scr009-mode-stack" class="scr009-mode-btn" data-scr009-mode="stack" aria-selected="false">
+        下から順マージキュー <span id="scr-009-stack-count" class="micro-pill">0件</span>
+      </button>
+    </nav>
+
+    <div id="scr-009-report-panel" class="drawer-body drawer-split">
       <!-- SCR-009-C02: Markdown本文ビューア (左56%) -->
       <section class="report-pane">
         <div class="pane-caption">レポート本文 (<span id="report-rel-path" class="mono-num">-</span>)</div>
@@ -198,6 +208,83 @@
         <div class="sync-preview-box">
           <div class="pane-caption">daemon_state.json 同期プレビュー</div>
           <pre id="scr-009-c05" class="mono-pre">{}</pre>
+        </div>
+      </section>
+    </div>
+
+    <!-- SCR-009-C07: 下から順マージキュー（ローカルスタックDiff・レビュー・Squash公開・Drop・Restack） -->
+    <div id="scr-009-c07" class="drawer-body stack-queue-layout" hidden>
+      <section class="stack-queue-sidebar">
+        <div class="stack-sidebar-header">
+          <span class="pane-caption">公開待機スタック（下から順）</span>
+          <button type="button" id="btn-stack-manual-restack" class="secondary-glass-btn daemon-cta-sm">
+            手動 Restack
+          </button>
+        </div>
+        <div id="stack-queue-list" class="stack-queue-list"></div>
+      </section>
+
+      <section class="stack-detail-pane">
+        <div id="stack-layer-header" class="stack-layer-header">
+          <div class="stack-layer-title-row">
+            <strong id="stack-layer-title">層を選択してください</strong>
+            <span id="stack-layer-status-badge" class="micro-pill">-</span>
+          </div>
+          <div id="stack-layer-meta" class="stack-layer-meta mono-sub">-</div>
+        </div>
+
+        <div class="stack-detail-tabs" role="tablist" aria-label="スタック層詳細タブ">
+          <button type="button" class="stack-tab-btn is-active" data-stack-tab="diff" aria-selected="true">ローカル Diff</button>
+          <button type="button" class="stack-tab-btn" data-stack-tab="review" aria-selected="false">Stage B 4区分</button>
+          <button type="button" class="stack-tab-btn" data-stack-tab="hc" aria-selected="false">HUMAN-CHECK</button>
+          <button type="button" class="stack-tab-btn" data-stack-tab="comment" aria-selected="false">完了コメント案</button>
+        </div>
+
+        <div id="stack-tab-panel-diff" class="stack-tab-panel">
+          <div id="stack-diff-notice" class="stack-notice" hidden></div>
+          <div id="stack-diff-files" class="stack-diff-files"></div>
+          <pre id="stack-diff-text" class="stack-diff-pre"></pre>
+        </div>
+
+        <div id="stack-tab-panel-review" class="stack-tab-panel" hidden>
+          <div id="stack-review-panel" class="stack-review-panel"></div>
+        </div>
+
+        <div id="stack-tab-panel-hc" class="stack-tab-panel" hidden>
+          <div id="stack-hc-panel" class="stack-hc-panel"></div>
+        </div>
+
+        <div id="stack-tab-panel-comment" class="stack-tab-panel" hidden>
+          <pre id="stack-comment-preview" class="stack-comment-pre"></pre>
+        </div>
+
+        <!-- 誤操作防止用のインライン確認ダイアログ領域 -->
+        <div id="stack-confirm-dialog" class="stack-confirm-dialog" hidden>
+          <p id="stack-confirm-message" class="stack-confirm-message"></p>
+          <div class="stack-confirm-actions">
+            <button type="button" id="btn-stack-confirm-cancel" class="secondary-glass-btn">キャンセル</button>
+            <button type="button" id="btn-stack-confirm-ok" class="solid-cta-btn">確認して実行</button>
+          </div>
+        </div>
+
+        <div id="stack-action-bar" class="stack-action-bar">
+          <div class="stack-publish-row">
+            <button type="button" id="btn-stack-publish-bottom" class="solid-cta-btn" disabled>
+              承認して main へ Squash 反映（完了コメント投稿＋自動Restack）
+            </button>
+            <span id="stack-publish-lock-note" class="stack-lock-note"></span>
+          </div>
+          <div class="stack-drop-row">
+            <input type="text" id="stack-drop-reason" class="glass-input" placeholder="差し戻し・隔離理由（任意）" />
+            <label class="stack-checkbox-label">
+              <input type="checkbox" id="chk-stack-drop-delete" />
+              ローカルブランチも完全削除する
+            </label>
+            <button type="button" id="btn-stack-drop" class="danger-glass-btn">
+              差し戻し / 隔離（Drop）
+            </button>
+          </div>
+          <div id="stack-action-feedback" class="submit-feedback"></div>
         </div>
       </section>
     </div>

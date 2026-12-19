@@ -2,7 +2,7 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.28.0
+version: 1.29.0
 status: Approved
 date: 2026-12-19
 author: N-Y-Public
@@ -58,6 +58,7 @@ tags:
 | 1.26.0 | 2026-12-17 | PBI-061 | `needs_review` 状態分離解消（`INT-AUT-172`）、オーナー専用最下層ローカルSquash公開＆Issue完了コメント投稿・クローズ保証（`INT-AUT-173`）、上位自動Restack（`INT-AUT-174`）、および途中Drop/Rework再スタック（`INT-AUT-175`）を追加（Approved） |
 | 1.27.0 | 2026-12-18 | PBI-062 | 日報ローカルスタック順一覧生成（`INT-AUT-176`）および非同期スタック操作ディレクティブ冪等実行（`INT-AUT-177`）を追加し、`INT-AUT-002`/`003`/`011`/`018`/`046`/`172` を更新（Approved） |
 | 1.28.0 | 2026-12-19 | PBI-063 | 共通並行数制約検証（`INT-AUT-178`）を追加し、`INT-AUT-051`/`087`/`100`/`101`/`167` へ唯一変更口ファイル更新・`branch_strategy` リポジトリ単位制約・全有効リポジトリ合算物理上限（`1〜10`）・`SCR-012` 重複入力廃止を更新（Approved） |
+| 1.29.0 | 2026-12-19 | PBI-064 | 非汚染完了コメントプレビュー生成（`INT-AUT-179`）、ローカルスタックGUI集約・Diff照会・操作実行（`INT-AUT-180`〜`182`）、および `SCR-008`/`SCR-009` SPA描画（`INT-AUT-183`〜`184`）を追加し、`INT-AUT-004`/`010`/`071`/`074`/`147` を更新（Approved） |
 
 # 2 内部インターフェース
 
@@ -6683,3 +6684,156 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | `branch_strategy` 不正、`bool`/`float`/非数値、`1〜10` 範囲外、`local_stacked` 時有効リポジトリ `> 1`、または有効リポジトリ合算 `> 10` 時 | `ERR-VAL-006` |
+
+## 2.256 INT-AUT-179 buildIssueCompletionCommentText
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `tpl_95_issue_completion_comment.md` に準拠した6章構成の Issue 完了コメント文字列をディスク書き出しなし（作業ツリー非汚染）で純粋生成する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001`, `MOD-AUT-002` |
+
+### 2.256.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-179-IN01` | 完了コメント構築パラメータ | `repo_root`, `issue_info`, `pbi_id`, `pbi_rel_path`, `pr_number`, `published_commit_sha`, `target_branch`, および各種要約・審査結果引数 | 必須 | [[06_data_structure_specification#2.26 DAT-TYP-026 LocalStackDiffResponse|DAT-TYP-026-F06]] |
+
+### 2.256.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-179-OUT01` | 完了コメントMarkdown文字列 | 全6章プレースホルダ置換済みのMarkdown本文文字列 | 必須 | [[06_data_structure_specification#2.26 DAT-TYP-026 LocalStackDiffResponse|DAT-TYP-026-F06]] |
+
+### 2.256.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| テンプレートパス境界違反または不正設定パス時 | `ERR-VAL-006` |
+
+## 2.257 INT-AUT-180 buildLocalStackGuiItems
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | プライマリ状態ファイルの `local_stack[]`（マルチリポジトリ時は先頭プライマリ状態基準で解決）から層番号・`publishable`・Q-09マスク済み `diff_stat`・Stage B要約・`HUMAN-CHECK` を付与したGUI表示用配列を構築する |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` (`FN-AUT-008`, `FN-AUT-181`, `FN-AUT-182`) |
+
+### 2.257.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-180-IN01` | repo_root / state / diff_runner | リポジトリルート、正規化済み状態辞書、任意のテスト用差分計測関数 | 必須 | [[06_data_structure_specification#2.25 DAT-TYP-025 LocalStackEntry|DAT-TYP-025]] |
+
+### 2.257.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-180-OUT01` | GUI用スタック配列 | `layer_number`, `publishable`, `diff_stat` 付きのマスク済みスタックエントリ配列 | 必須 | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012-F10]] |
+
+### 2.257.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 先頭ハイフン付きGit参照名検知時 | `ERR-VAL-006` |
+
+## 2.258 INT-AUT-181 getLocalStackDiffPayload
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 指定 `issue_number` のローカルスタック層について、変更ファイル一覧（最大200件）・マスク済み統合Diff（最大200KB/2,000行、非Git時200フォールバック）・Stage B 4区分・`HUMAN-CHECK`・非汚染完了コメントプレビューを返す |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` (`FN-AUT-010`) |
+
+### 2.258.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-181-IN01` | repo_root / issue_number / state_json_path | リポジトリルート、正整数 Issue番号、状態ファイルパス、任意 `git_runner` | 必須 | [[06_data_structure_specification#2.26 DAT-TYP-026 LocalStackDiffResponse|DAT-TYP-026]] |
+
+### 2.258.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-181-OUT01` | スタックDiff応答辞書 | `DAT-TYP-026` 準拠のマスク済み応答辞書 | 必須 | [[06_data_structure_specification#2.26 DAT-TYP-026 LocalStackDiffResponse|DAT-TYP-026]] |
+
+### 2.258.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| `issue_number` 不正または先頭ハイフン付きGit参照名時 | `ERR-VAL-006` |
+| 指定 `issue_number` が `local_stack[]` に存在しない場合 | `ERR-NOT-002` |
+
+## 2.259 INT-AUT-182 executeLocalStackGuiAction
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 排他ロック取得下で `publish-bottom`（最下層限定・`confirmed: true` 必須・事前アカウント検証・安全スキャン強制）・`resolve-review`・`drop`（既定 `delete_branch: false`）・`restack` を実行し、状態保存と SSE 更新通知を行う |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` (`FN-AUT-010`) |
+
+### 2.259.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-182-IN01` | action / body_obj / issue_number | 操作種別、リクエストJSON辞書、対象Issue番号（任意）、各種注入フック | 必須 | [[06_data_structure_specification#2.27 DAT-TYP-027 LocalStackActionResult|DAT-TYP-027]] |
+
+### 2.259.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-182-OUT01` | 操作結果辞書 | `DAT-TYP-027` 準拠の操作結果および更新後 `local_stack[]` | 必須 | [[06_data_structure_specification#2.27 DAT-TYP-027 LocalStackActionResult|DAT-TYP-027]] |
+
+### 2.259.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| `confirmed != true`、最下層以外、`ready_to_publish` 以外、または不正指定時 | `ERR-VAL-006` |
+| 並行変更操作による排他ロック取得失敗時（HTTP `409`） | `ERR-VAL-007` |
+| 事前アカウント検証・安全スキャン・Git同期/競合/Push異常時（`[ERR-ENV-005]` 伝播） | `ERR-ENV-005` |
+
+## 2.260 INT-AUT-183 buildLocalStackKanbanGroupHtml
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `SCR-008`「完了・PR」列最上部に表示する「ローカル承認待ちスタック」階層グループ（`Layer 1`→`2`→`3`、依存チェーン、状態バッジ、Diff規模、クリック遷移属性）のHTMLをエスケープ安全に構築する |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` (`FN-AUT-071`) |
+
+### 2.260.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-183-IN01` | localStack | `GET /api/v1/overview` の `local_stack[]` 配列 | 必須 | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012-F10]] |
+
+### 2.260.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-183-OUT01` | スタック階層グループHTML | エスケープ済みHTML文字列（空時は空文字列） | 必須 | [[07_screen_specification#3.8 SCR-008 フルHD常時監視コックピット（計器盤カンバン）|SCR-008-C08]] |
+
+### 2.260.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 不正・非配列入力時（空文字列へ安全フォールバック） | `ERR-VAL-001` |
+
+## 2.261 INT-AUT-184 renderLocalStackQueuePanel
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `SCR-009` 日報ドロワー内の「下から順マージキュー（`SCR-009-C07`）」を描画し、4タブ（Diff / Stage B 4区分 / HUMAN-CHECK / 完了コメントプレビュー）・`Layer 1` 限定確認ダイアログ付き公開・`Layer 2` 以降ロック表示・差し戻し破棄・手動Restackを制御する |
+| 提供元 | `MOD-AUT-002` (`gui/app.js`) |
+| 利用元 | `MOD-AUT-002` (`FN-AUT-069`, `FN-AUT-074`) |
+
+### 2.261.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-184-IN01` | localStack / focusIssueNumber | 現在スナップショットの `local_stack[]` および選択中 Issue番号（任意） | 必須 | [[06_data_structure_specification#2.26 DAT-TYP-026 LocalStackDiffResponse|DAT-TYP-026]] |
+
+### 2.261.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-184-OUT01` | DOM更新結果 | `SCR-009-C07` の一覧・4タブ・ボタン状態DOM更新結果 | 必須 | [[07_screen_specification#3.9 SCR-009 日報・週報閲覧および即時返答ドロワー|SCR-009-C07]] |
+
+### 2.261.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| `/api/v1/stack/*` API呼び出し失敗時（UIフィードバック帯へエラー表示） | `ERR-SYS-999` |

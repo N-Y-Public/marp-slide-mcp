@@ -2,7 +2,7 @@
 id: DOC-DD-007
 title: 画面仕様書
 doc_type: detail_design
-version: 1.11.0
+version: 1.12.0
 status: Approved
 date: 2026-12-19
 author: N-Y-Public
@@ -40,6 +40,7 @@ tags:
 | 1.9.0 | 2026-12-08 | PBI-046 | 生データリアルタイム監視・真実性検証ドロワー（`SCR-013`）および画面遷移（`TRN-016`〜`TRN-018`）を追加（Approved） |
 | 1.10.0 | 2026-12-14 | PBI-055 | `SCR-011-C02` へ `agent_providers_catalog` 動的プロバイダ選択肢（`hermes`/`pi`/`llama-server` 含む）、9工程別 `stage_agents` 設定パネル、および推奨ハイブリッドプリセットワンクリック適用UIを追加（Approved） |
 | 1.11.0 | 2026-12-19 | PBI-063 | `SCR-011` へ `branch_strategy` 選択・ポーリング間隔・合算並行上限（`1〜10`）表示およびリポジトリ単位制約連動UIを追加し、`SCR-012-C03` の重複設定入力欄を廃止して正本設定サマリー＋`SCR-011` 誘導導線へ一本化（Approved） |
+| 1.12.0 | 2026-12-19 | PBI-064 | `SCR-008`「完了・PR」列最上部へ専用「ローカル承認待ちスタック」階層グループ（`SCR-008-C08`）を追加し、`SCR-009` へ「下から順マージキュー（4タブ: Diff / Stage B 4区分 / HUMAN-CHECK / 完了コメントプレビュー）＆最下層限定Squash反映・確認ダイアログ・順序ロック・Drop/Restack操作」（`SCR-009-C07`）を追加（Approved） |
 
 # 2 画面遷移
 
@@ -80,7 +81,7 @@ stateDiagram-v2
 | `TRN-002` | `SCR-001` | `SCR-002` | ページ送り操作 | 目次スライドが存在しない場合 | `FNC-001` |
 | `TRN-003` | `SCR-003` | `SCR-002` | 目次リンク選択 | 該当ページが存在する場合 | `FNC-004` |
 | `TRN-004` | `SCR-002` | `SCR-002` | ページ送り操作 | 次ページが存在する場合 | `FNC-001` |
-| `TRN-005` | `SCR-008` | `SCR-009` | 要対応・日報計器カード（`SCR-008-C02`）の「確認して返答」押下 | GUIサーバー稼働時 | `FNC-014` |
+| `TRN-005` | `SCR-008` | `SCR-009` | 要対応・日報計器カード（`SCR-008-C02`）の「確認して返答」または完了・PR列のローカルスタックカード（`SCR-008-C08`）押下 | GUIサーバー稼働時（スタックカード押下時は該当層を自動選択しキュータブを表示） | `FNC-014` |
 | `TRN-006` | `SCR-009` | `SCR-008` | 返答保存・即時同期完了、閉じるボタン押下、または `Esc` キー押下 | ドロワー表示中 | `FNC-014` |
 | `TRN-007` | `SCR-008` | `SCR-010` | 実行環境・隔離計器カード（`SCR-008-C04`）またはカンバンカード上の環境ラベル押下 | GUIサーバー稼働時 | `FNC-014` |
 | `TRN-008` | `SCR-010` | `SCR-008` | 閉じるボタン押下または `Esc` キー押下 | ドロワー表示中 | `FNC-014` |
@@ -407,6 +408,7 @@ flowchart TB
         G_PIP["SCR-008-C03 稼働パイプライン計器カード (並行数・進捗バー・残存Issue/PR数)"]
         G_SBX["SCR-008-C04 実行環境・隔離計器カード (安全ランプ・Local/Docker/Cloud件数・詳細起動)"]
         KAN8["SCR-008-C05 4列ミニマル計器盤カンバン (待機 / 設計・審査 / 実装・検証 / 完了・PR)"]
+        STK8["SCR-008-C08 完了・PR列上部 ローカル承認待ちスタック階層グループ (Layer 1->2->3)"]
         CRD8["SCR-008-C06 ミニマルIssueカード (最大3行: 状態ドット+番号+経過時間 / タイトル / 進捗バー+モデル・ロール・環境)"]
         SSE8["SCR-008-C07 SSE自動同期制御 (信号ランプ・進捗バー・経過時間の自動更新)"]
     end
@@ -422,6 +424,7 @@ flowchart TB
 | `SCR-008-C05` | 4列ミニマルカンバン | カンバンボード | `待機`・`設計・審査`・`実装・検証`・`完了・PR` の4列と各列件数バッジ | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012-F05]] | 下段メイン領域（4列均等・横スクロールなし） |
 | `SCR-008-C06` | ミニマルIssueカード | カード | 1行目:状態ドット+Issue番号+リポジトリ名+経過時間 / 2行目:タイトル / 3行目:進捗バー+モデル（`default` 以外の思考レベル併用表示）・ロール・環境（最大3行） | [[06_data_structure_specification#2.13 DAT-TYP-013 IssuePipelineCard|DAT-TYP-013]] | 各カンバン列内縦並び（角丸 `12px`, 余白 `16px`） |
 | `SCR-008-C07` | SSE自動同期制御 | 状態インジケータ | 信号ランプ・進捗バー・経過時間のバックグラウンド自動同期制御 | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012-F07]] | 非表示コントローラ（ヘッダーランプ連動） |
+| `SCR-008-C08` | ローカル承認待ちスタック階層グループ | スタック階層カード群 | `Layer 1`→`Layer 2`→`Layer 3` の積上順、依存チェーン（`main ← #xx`）、4値状態バッジ、変更規模、クリック時の `SCR-009` 該当層遷移 | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012-F10]] | `完了・PR` 列（`#lane-cards-done_pr`）最上部 |
 
 ### 3.8.3 表示状態
 | 状態 | 表示条件 | 見た目の差分 |
@@ -458,6 +461,7 @@ flowchart LR
         CHIP9["SCR-009-C03 ワンクリック指示プリセット ([APPROVE]/[REJECT]/[PRIORITY])"]
         FORM9["SCR-009-C04 自由記述コメント・指示タグ入力フォーム & 保存CTAボタン"]
         PREV9["SCR-009-C05 daemon_state.json 同期プレビュー & SCR-009-C06 反映状態バッジ"]
+        QUE9["SCR-009-C07 下から順マージキュー (層一覧 / 4タブ: Diff・Stage B・HC・完了コメントプレビュー / 最下層公開・ロック・Drop・Restack)"]
     end
 ```
 
@@ -470,6 +474,7 @@ flowchart LR
 | `SCR-009-C04` | コメント・返答フォーム | フォーム | 自由記述・指示タグ入力欄と「保存してデーモンへ反映」ボタン | [[06_data_structure_specification#2.14 DAT-TYP-014 ReportSummaryAndReply|DAT-TYP-014-F09]] | ドロワー右列中央 |
 | `SCR-009-C05` | 状態JSON同期プレビュー | コード表示枠 | 送信内容が反映される `approved_ids`・`rejected_ids`・`priority_order` のリアルタイムプレビュー | [[06_data_structure_specification#2.14 DAT-TYP-014 ReportSummaryAndReply|DAT-TYP-014-F06]] | ドロワー右列下部 |
 | `SCR-009-C06` | 返答ステータスバッジ | バッジ | 当該レポートの「判断待ち」「返答済み」「確認済み」状態表示 | [[06_data_structure_specification#2.14 DAT-TYP-014 ReportSummaryAndReply|DAT-TYP-014-F07]] | ヘッダー内 |
+| `SCR-009-C07` | 下から順マージキューパネル | タブ切替＋承認・公開コンソール | 「レポート本文・返答」との切替タブ、`Layer 1`〜一覧、選択層の4タブ（ローカルDiff / Stage B 4区分 / `HUMAN-CHECK` 確認・解消 / 完了コメントプレビュー）、最下層（`publishable === true`）のみ有効な確認ダイアログ付きSquash公開ボタン（`Layer 2` 以降は「Layer 1 反映待ち（ロック中）」）、差し戻し/破棄ボタン（任意削除チェック付き）、および手動Restackボタン | [[06_data_structure_specification#2.26 DAT-TYP-026 LocalStackDiffResponse|DAT-TYP-026]] | ドロワー上部切替タブおよびマージキュー領域 |
 
 ### 3.9.3 表示状態
 | 状態 | 表示条件 | 見た目の差分 |

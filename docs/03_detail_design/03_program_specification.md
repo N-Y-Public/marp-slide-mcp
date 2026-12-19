@@ -2,7 +2,7 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.38.0
+version: 1.39.0
 status: Approved
 date: 2026-12-19
 author: N-Y-Public
@@ -70,6 +70,7 @@ tags:
 | 1.36.0 | 2026-12-17 | PBI-061 | `PRG-SKL-001`（`[Squash]` フック追加・オーナー専用ポリシー）、`PRG-AUT-001`（`FN-AUT-015` サブコマンド拡張、`FN-AUT-146` `issue-comment` 全章 `{{...}}` 検証）、および `PRG-AUT-003`（`FN-AUT-147` 6章拡充、`FN-AUT-172`〜`FN-AUT-175` 状態分離解消・オーナー専用Squash公開・自動Restack・Drop再スタック追加、`FN-AUT-039`/`170` 連携更新）を反映（Approved） |
 | 1.37.0 | 2026-12-18 | PBI-062 | `PRG-AUT-002` へ `FN-AUT-176`（`buildLocalStackDailyRows`）追加および `FN-AUT-004` の `HUMAN-CHECK` 統合・Q-09サニタイズ更新、`PRG-AUT-001`（`FN-AUT-003` `[RESTACK]`/`[DROP]`/`[RESOLVE]` 拡張・`HC-xx-01` プレースホルダ除外）、`PRG-AUT-003` へ `FN-AUT-177`（`applyPendingStackDirectives`）追加および `FN-AUT-022`/`036`/`039`/`172` 更新、`PRG-AUT-004`（`FN-AUT-048`/`DIRECTIVE_TAG_RE` 互換維持）を反映（Approved） |
 | 1.38.0 | 2026-12-19 | PBI-063 | `PRG-AUT-003` へ `FN-AUT-178`（`validateRepositoriesConcurrencyPolicy`）追加および `FN-AUT-007`/`040`/`167`（CLI未指定正本参照・型/境界厳格検証）更新、`PRG-AUT-004`（`FN-AUT-010`/`053` 唯一変更口同期・`daemon`返却・2段階制約）、`PRG-AUT-006`（`FN-AUT-079`/`080`/`086`/`100`/`101` `SCR-011`連動・`SCR-012`重複入力廃止）、`PRG-AUT-007`（`FN-AUT-087`/`090` 合算上限・正本参照）を更新（Approved） |
+| 1.39.0 | 2026-12-19 | PBI-064 | `PRG-AUT-003` へ `FN-AUT-179`（非汚染完了コメントプレビュー生成）追加・`FN-AUT-147` 委譲更新、`PRG-AUT-004` へ `FN-AUT-180`〜`182`（スタック集約・Diff照会・操作実行）追加・`FN-AUT-008`/`010` 更新（エラー伝播・先頭ハイフン参照防止・GET Origin・マルチリポジトリ解決明記）、および `PRG-AUT-006` へ `FN-AUT-183`〜`184` 追加・`FN-AUT-071`/`074` 更新（Approved） |
 
 # 2 プログラム
 
@@ -3761,8 +3762,8 @@ tags:
 | `FN-AUT-147-OUT01` | 実行結果 | 生成された完了コメントのPOSIX相対パス（`str` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.35.3 処理論理
-1. `resolve_configured_repo_path`（`FN-AUT-111`）で `docs/templates/tpl_95_issue_completion_comment.md` と `daemon.pr_drafts_dir`（既定 `docs/reports/pr_drafts`）を安全解決する。
-2. 対象PBIファイルに `## 0. 解説` の4項目が存在する場合はその平易文を抽出し、存在しない場合は管理職向け平易日本語デフォルトを構築する。さらに拡充6章テンプレート（`## 2. 関連成果物・公開情報`〜`## 6. セキュリティ・プライバシー確認事項`）向けに、任意引数（`published_commit_sha`, `target_branch`, `change_summary`, `changed_areas`, `build_status`, `test_summary`, `rtm_summary`, `stage_b_review_decision`, `stage_b_review_counts`, `should_followups`, `q09_compliance_note`）が渡された場合はその実測値・要約を採用し、未指定時はPBI本文または安全な後方互換デフォルト値で補完して全プレースホルダを置換し（未置換 `{{...}}` 0件保証）、`ISSUE_COMMENT_issue_{issue_num}_{pbi_id}.md` をUTF-8で出力して [[02_internal_interface_specification#2.224 INT-AUT-147 generateIssueCompletionCommentFile|INT-AUT-147]] に沿って返却する。
+1. `buildIssueCompletionCommentText`（`FN-AUT-179`）を呼び出して `tpl_95_issue_completion_comment.md` 準拠の6章完了コメント文字列（未置換 `{{...}}` 0件保証）を構築する。
+2. `resolve_configured_repo_path`（`FN-AUT-111`）で `daemon.pr_drafts_dir`（既定 `docs/reports/pr_drafts`）を安全解決し、`ISSUE_COMMENT_issue_{issue_num}_{pbi_id}.md` をUTF-8で出力して [[02_internal_interface_specification#2.224 INT-AUT-147 generateIssueCompletionCommentFile|INT-AUT-147]] に沿って返却する。
 
 #### 2.9.35.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -4348,6 +4349,31 @@ tags:
 | :--- | :--- | :--- |
 | `branch_strategy` 不正、`bool`/`float`/非数値、`1〜10` 範囲外、`local_stacked` 時有効リポジトリ `> 1`、または有効リポジトリ合算 `> 10` 時 | `ERR-VAL-006` | `ValueError('[ERR-VAL-006] ...')` を送出する |
 
+### 2.9.58 FN-AUT-179 buildIssueCompletionCommentText
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.58.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-179-IN01` | 完了コメント構築パラメータ | `repo_root`, `issue_info`, `pbi_id`, `pbi_rel_path`, `pr_number`, `published_commit_sha`, `target_branch`, 各種要約引数 | 必須 | [[06_data_structure_specification#2.26 DAT-TYP-026 LocalStackDiffResponse|DAT-TYP-026-F06]] |
+
+#### 2.9.58.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-179-OUT01` | 完了コメントMarkdown文字列 | 全6章置換済みMarkdownテキスト（ディスク書込なし） | 必須 | [[06_data_structure_specification#2.26 DAT-TYP-026 LocalStackDiffResponse|DAT-TYP-026-F06]] |
+
+#### 2.9.58.3 処理論理
+1. `resolveConfiguredRepoPath`（`FN-AUT-111`）で `docs/templates/tpl_95_issue_completion_comment.md` を安全解決し、PBI `## 0. 解説` の4項目および任意引数（`published_commit_sha`, `target_branch`, `change_summary`, `changed_areas`, `build_status`, `test_summary`, `rtm_summary`, `stage_b_review_decision`, `stage_b_review_counts`, `should_followups`, `q09_compliance_note`）を用いて全プレースホルダを置換し、ディスクへ一切ファイルを書き出さずに [[02_internal_interface_specification#2.256 INT-AUT-179 buildIssueCompletionCommentText|INT-AUT-179]] に従って文字列を返却する（`SHOULD-2` 非汚染プレビュー分離）。
+
+#### 2.9.58.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| テンプレートパス境界違反時 | `ERR-VAL-006` | `ValueError('[ERR-VAL-006] ...')` を送出する |
+
 ## 2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー
 | 項目 | 内容 |
 | :--- | :--- |
@@ -4379,7 +4405,7 @@ tags:
 2. 各リポジトリの `daemon_state.json`（後方互換モード時はルート状態ファイル）から `active_sessions`、`worker_history`、`completed_issues`、`escalated_issues`、`in_progress_issues`、`generated_prs`、`human_check_items`、`stage_b_review_results` を読み取る。`human_check_items` のうち `status == "pending"` の項目を選択フィルタ対象リポジトリ分だけ `pending_human_checks` へ収集し、`kpi_summary.pending_decisions_count = len(pending_reports) + len(pending_human_checks)` とし、`pending_reports` または `pending_human_checks` が存在する場合は `global_signal_level` を `"ACTION_REQUIRED"` とする。また、各 Issue カードごとに `stage_b_review_results`（無ければ `worker_history` の `stage == "stage_b_review"` 最新記録）から `stage_b_review_summary` と `latest_sb_outcome` を抽出し、`escalated_issues` 在籍時は `latest_sb_outcome == "STAGE_B_REVIEW_REJECTED_SKIPPED"` で `stage_b_review_status = "STAGE_B_REVIEW_REJECTED_SKIPPED"` / `display_status = "隔離"`、`latest_sb_outcome == "STAGE_B_REVIEW_ESCALATED"` で `stage_b_review_status = "STAGE_B_REVIEW_ESCALATED"` / `display_status = "要判断"`、それ以外の保留時で `has_pending_hc` が真のときは `stage_b_review_status = ""` のまま `display_status = "要判断"`、それ以外は `"保留・隔離"` とする。`active_sessions` または `in_progress_issues` で `current_stage == "stage_b_review"` のときは `stage_status = "reviewing"` / `display_status = "最終審査中"` とする。
 3. GitHub REST API キャッシュ（TTL 30秒、`kind="issues"`, `"pulls"`, `"closed_issues"`, `"closed_pulls"`）から Open Issue 一覧・Open PR 一覧を取得し、続けて `closed_issues`（`FN-AUT-143`）と `closed_pulls`（`FN-AUT-144`）をそれぞれ独立した `try/except` ブロックで取得する（`closed_pulls` 失敗時でも `closed_issues` 表示を継続する）。オンライン取得成功時（`github_closed_issues_fetcher` がリストを返却した場合、または `fetch_github=True` かつ `enabled=True` かつ `github_issues_fetcher is None` で `FN-AUT-143` 取得が成功した場合）は `closed_issues_online = True` として GitHub Closed Issue（`(closed_at, updated_at, number)` 降順上位 `done_lane_max_items` 件）を完了レーンの一次データソースとし、ローカル `completed_issues` による固定タイトル補完を抑止する（オンライン 0 件時もローカルへフォールバックしない）。通信障害・`fetch_github=False`・無効リポジトリ・既存モックテスト互換（`github_issues_fetcher` 注入かつ `github_closed_issues_fetcher` 未注入）時は `closed_issues_online = False` としてローカル `completed_issues`（直近最大 `done_lane_max_items` 件）へ安全フォールバックする。
 4. Open Issue と Closed Issue の双方に出現した再オープン Issue は Open を優先して `closed_issue_nums` から除外する。一方、`closed_issues_online == True` かつ `issue_no in closed_issue_nums` の GitHub 確認済み Closed Issue については、過去のローカル `escalated_set`・`in_progress_set`・`pr_draft_issues`・`linked_pr` より優先して常に `current_stage = "completed"`・`stage_status = "passed"`・`progress_percent = 100` とし、`linked_pr` 不在時にローカル `pr_drafts` から `pr_state = "draft"` へ誤補完せず `"none"` とする。関連 PR は Open Issue には Open/Draft PR のみ、Closed Issue には Open/Draft PR 優先→Closed PR（`merged` 優先・新しい PR 番号優先）を紐付ける。`kpi_summary.open_prs_count` は Open PR 件数のみ、`repo_open_count` は `state != "closed"` かつ `closed_issue_nums` 外のみを集計する。`done_pr` レーンカードは `dod_pr` の後に `completed` を `(closed_at, updated_at, issue_number)` 降順で整列する。また、`resolveEffectiveSandboxPolicy`（`FN-AUT-109` へ `runtime_daemon["execution_mode"]` を伝搬）と `evaluateSessionsWithAutoQuarantine`（`FN-AUT-110`）を適用して `active_sessions` とアイドル制御層を同一ポリシーで4層検査し、状態変化時のみ `notify_sse_subscribers()` を発火して `sandbox_summary`（後方互換フィールド `quarantined_count` を含む）へ反映する。
-5. ホスト絶対パスとPIIを正規表現でマスクした上で `DAT-TYP-012` 形式のスナップショット辞書を返却する。
+5. `buildLocalStackGuiItems`（`FN-AUT-180`）を呼び出し、プライマリ状態ファイル（`primary_state`、マルチリポジトリ構成時は `repositories[0]` 側の状態ファイルを `local_stack[]` の正本とする — `SHOULD-3`）から層順 `local_stack[]`（`layer_number`, `publishable`, `diff_stat` 付き）を構築して `snapshot["local_stack"]` へ統合し、ホスト絶対パスとPIIを正規表現でマスクした上で `DAT-TYP-012` 形式のスナップショット辞書を返却する。
 
 #### 2.10.1.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -4434,9 +4460,9 @@ tags:
 | `FN-AUT-010-OUT01` | HTTPまたはSSEレスポンス | ステータスコード、JSON/HTML/SSEボディ、およびセキュリティヘッダ | 必須 | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012]] |
 
 #### 2.10.3.3 処理論理
-1. `AUTONOMOUS_GUI_TOKEN` が設定されている場合は `Authorization: Bearer <token>` を定数時間比較で検証し、変更系（`POST` / `PUT`）リクエストに対して `Origin` または `Referer` が `allowed_origins` と一致するか検査する。
+1. `AUTONOMOUS_GUI_TOKEN` が設定されている場合は全 `/api/` リクエストに対して `Authorization: Bearer <token>` を定数時間比較で検証し、変更系（`POST` / `PUT`）リクエストに対して `Origin` または `Referer` が `allowed_origins` と一致するか検査する（`GET` リクエストはブラウザの同一オリジン遷移で `Origin` ヘッダが省略される場合があるため、`Origin`/`Referer` が付与された場合のみ `allowed_origins` と照合する — `SHOULD-3`）。
 2. 静的配信パス（`/`, `/app.js`, `/styles.css`）は `gui/` 配下へ厳格に正規化解決し、ディレクトリ外参照を遮断する。
-3. ルーティング本体 `try:` ブロック内で `/healthz`（稼働確認応答）の直後に `state_json_path` 省略時の `daemon.state_file_path` を `FN-AUT-111` で安全解決し（不正時はHTTP `403` `ERR-VAL-006` JSON、ホスト絶対パス非露出を返却）、`/api/v1/overview`（任意注入 `github_closed_issues_fetcher` / `github_closed_pulls_fetcher` の `buildDashboardSnapshot` 伝播を含む）, `/api/v1/reports`, `/api/v1/reports/{id}/reply`, `/api/v1/environments`, `/api/v1/environments/{id}/quarantine`, `/api/v1/events`, `/api/v1/config`（`GET` は `daemon`［`branch_strategy`, `poll_interval_seconds`, `max_concurrent_issues`, `github_repo`, `active_agent_provider`, `active_model_name`, `active_thinking_level`］・`daemon_running`・`repositories[]`・`agent_providers_catalog`・`standard_workflow_stages`・`recommended_hybrid_preset` を返却し、`PUT /api/v1/config/repositories` は `updateRepositoriesConfig` へ委譲）, `/healthz`, `/api/v1/daemon/*`（`GET /api/v1/daemon/status?provider=` のプロバイダ別プリフライト応答含む）, `/api/v1/server/shutdown`, `/api/v1/server/restart` を各ハンドラ関数へルーティングし、`GET /healthz` は起動時固定 `code_signature`・不可逆 `repo_root_digest`・`pid`・`execution_mode`・`started_at_jst`・`shutdown_supported`（ホスト絶対パス0件）を返却し、`GET /api/v1/environments` では `runtime_daemon["execution_mode"]` を伝搬した `resolveEffectiveSandboxPolicy`（`FN-AUT-109`）と `evaluateSessionsWithAutoQuarantine`（`FN-AUT-110`）を共通実行して `summary.quarantined_count` と最新 `audit_events` を含め、`POST /api/v1/server/{shutdown,restart}` は `requestGuiServerLifecycleAction`（`FN-AUT-114`）へ委譲し、全応答からホスト絶対パスを除去してJSONまたはSSEで返却する。
+3. ルーティング本体 `try:` ブロック内で `/healthz`（稼働確認応答）の直後に `state_json_path` 省略時の `daemon.state_file_path` を `FN-AUT-111` で安全解決し（不正時はHTTP `403` `ERR-VAL-006` JSON、ホスト絶対パス非露出を返却）、`/api/v1/overview`（任意注入 `github_closed_issues_fetcher` / `github_closed_pulls_fetcher` の `buildDashboardSnapshot` 伝播を含む）, `/api/v1/reports`, `/api/v1/reports/{id}/reply`, `/api/v1/environments`, `/api/v1/environments/{id}/quarantine`, `/api/v1/events`, `/api/v1/config`（`GET` は `daemon`［`branch_strategy`, `poll_interval_seconds`, `max_concurrent_issues`, `github_repo`, `active_agent_provider`, `active_model_name`, `active_thinking_level`］・`daemon_running`・`repositories[]`・`agent_providers_catalog`・`standard_workflow_stages`・`recommended_hybrid_preset` を返却し、`PUT /api/v1/config/repositories` は `updateRepositoriesConfig` へ委譲）, `/healthz`, `/api/v1/daemon/*`（`GET /api/v1/daemon/status?provider=` のプロバイダ別プリフライト応答含む）, `/api/v1/server/shutdown`, `/api/v1/server/restart`, ならびにローカルスタックAPI群（`GET /api/v1/stack/{issue_number}/diff` → `getLocalStackDiffPayload` `FN-AUT-181`、`POST /api/v1/stack/publish-bottom`, `POST /api/v1/stack/{issue_number}/resolve-review`, `POST /api/v1/stack/{issue_number}/drop`, `POST /api/v1/stack/restack` → `executeLocalStackGuiAction` `FN-AUT-182`）を各ハンドラ関数へルーティングする。`ValueError` 捕捉時はメッセージ先頭の構造化エラーコードを判定し、`[ERR-ENV-005]` は `error_code: "ERR-ENV-005"`（HTTP `409`）、`[ERR-VAL-005]` は `error_code: "ERR-VAL-005"`（HTTP `400`）、`[ERR-VAL-007]` は `error_code: "ERR-VAL-007"`（HTTP `409`）、それ以外は従来どおり `ERR-VAL-006`（境界外403/その他400）へ正確に写像する（`SHOULD-1`）。全応答からホスト絶対パスを除去してJSONまたはSSEで返却する。
 
 #### 2.10.3.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -5141,6 +5167,89 @@ tags:
 | :--- | :--- | :--- |
 | `REPO_ID_RE` 不適合リポジトリ指定時 | `ERR-VAL-006` | `raise_on_error=True` 時は `ValueError` を送出し、`False` 時は `[]` を返却する |
 | GitHub API 通信失敗・JSON異常時 | `ERR-SYS-999` | `raise_on_error=True` 時は例外を再送出してキャッシュ汚染を防ぎ、`False` 時は `[]` を返却する |
+
+### 2.10.29 FN-AUT-180 buildLocalStackGuiItems
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー|PRG-AUT-004]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.10.29.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-180-IN01` | repo_root / state | リポジトリルート、`primary_state` 辞書、任意 `diff_runner` | 必須 | [[06_data_structure_specification#2.25 DAT-TYP-025 LocalStackEntry|DAT-TYP-025]] |
+
+#### 2.10.29.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-180-OUT01` | GUI表示用スタック配列 | `layer_number`, `publishable`, `diff_stat` 付きマスク済み配列 | 必須 | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012-F10]] |
+
+#### 2.10.29.3 処理論理
+1. `primary_state.get("local_stack", [])` を `stack_index` 昇順で走査し、各要素に `layer_number = idx + 1`、および `publishable = (stack_index == 0 and base_branch == "main" and status == "ready_to_publish" and len(human_checks) == 0)` を付与する。
+2. `diff_stat` は既存事前値または安全検証済みGit参照（先頭 `-`・制御文字を拒否し `git diff --numstat <base>..<head> --` を `shell=False` 実行、非Git/失敗時は `"取得不可"`）から算出し、[[02_internal_interface_specification#2.257 INT-AUT-180 buildLocalStackGuiItems|INT-AUT-180]] に従って `sanitize_payload` 適用後に返却する。
+
+#### 2.10.29.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 不正参照名または非Git時 | `ERR-VAL-006` | 先頭 `-` 参照名は拒否し、非Git/参照不能時は `diff_stat: "取得不可"` へフォールバックする |
+
+### 2.10.30 FN-AUT-181 getLocalStackDiffPayload
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー|PRG-AUT-004]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.10.30.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-181-IN01` | repo_root / issue_number / state_json_path | リポジトリルート、正整数 Issue番号、状態ファイルパス、任意 `git_runner` | 必須 | [[06_data_structure_specification#2.26 DAT-TYP-026 LocalStackDiffResponse|DAT-TYP-026]] |
+
+#### 2.10.30.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-181-OUT01` | スタックDiff詳細辞書 | `DAT-TYP-026` 準拠のマスク済み応答辞書 | 必須 | [[06_data_structure_specification#2.26 DAT-TYP-026 LocalStackDiffResponse|DAT-TYP-026]] |
+
+#### 2.10.30.3 処理論理
+1. `local_stack[]` から `issue_number` 一致エントリを検索し、不在なら `FileNotFoundError('[ERR-NOT-002] ...')`（HTTP `404`）を送出する。
+2. 参照名（`base_sha` または `base_branch`、`head_sha` または `head_branch`）に対して先頭 `-`・空白・制御文字を拒否検証した上で（`SHOULD-2`）、`.git` 存在時は `git diff --numstat`（最大 `200` ファイル、超過時 `files_truncated: true`）および `git diff`（最大 `200 KB` / `2,000` 行上限、超過時 `diff_truncated: true`、バイナリ行は本文スキップ）を `shell=False` で取得し、`mask_sensitive_text()` を全ファイルパス・Diff本文へ適用する。`.git` 不在・参照不能時は例外停止せず `diff_available: false`（`diff_stat: "取得不可"`）の縮退結果を構築する。
+3. 同一応答内で `buildIssueCompletionCommentText`（`FN-AUT-179`）を呼び出して作業ツリー非汚染の6章完了コメントプレビューを生成し、[[02_internal_interface_specification#2.258 INT-AUT-181 getLocalStackDiffPayload|INT-AUT-181]] に従って返却する。
+
+#### 2.10.30.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 対象Issueが `local_stack[]` に不在時 | `ERR-NOT-002` | `FileNotFoundError`（HTTP `404`）を送出する |
+| 先頭 `-` 付き参照名等の不正入力時 | `ERR-VAL-006` | `ValueError`（HTTP `400`）を送出する |
+
+### 2.10.31 FN-AUT-182 executeLocalStackGuiAction
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー|PRG-AUT-004]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.10.31.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-182-IN01` | action / body_obj / issue_number | 操作種別、JSON本文、Issue番号、任意注入ランナー・認証・HTTPオープナー | 必須 | [[06_data_structure_specification#2.27 DAT-TYP-027 LocalStackActionResult|DAT-TYP-027]] |
+
+#### 2.10.31.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-182-OUT01` | 操作実行結果辞書 | `DAT-TYP-027` 準拠の結果辞書 | 必須 | [[06_data_structure_specification#2.27 DAT-TYP-027 LocalStackActionResult|DAT-TYP-027]] |
+
+#### 2.10.31.3 処理論理
+1. プロセス内排他ロック（`_STACK_ACTION_LOCK.acquire(blocking=False)`）を取得し、取得失敗時は `RuntimeError('[ERR-VAL-007] ...')`（HTTP `409`）を送出する。
+2. `publish-bottom` 時は `confirmed is True` および `local_stack[0]`（`stack_index == 0`, `base_branch == "main"`, `status == "ready_to_publish"`, 未解消 `human_checks` 0件、および任意指定 `issue_number`/`head_branch` との一致）を迂回不可で検証し、違反時は `ValueError('[ERR-VAL-006] ...')` で拒否した上で `publish_bottom_stack_branch`（`FN-AUT-173`、事前アカウント検証ゲート・安全スキャン含む）を実行する。
+3. `resolve-review` 時は `resolve_stacked_branch_human_checks`（`FN-AUT-172`）、`drop` 時は `confirmed is True` 検証後に `drop_and_restack_branch`（`FN-AUT-175`、既定 `delete_branch=False`、任意 `mark_rejected` 反映）、`restack` 時は `restack_upper_stack_branches`（`FN-AUT-174`）を呼び出し、状態保存後に `notify_sse_subscribers()` を発火して [[02_internal_interface_specification#2.259 INT-AUT-182 executeLocalStackGuiAction|INT-AUT-182]] に沿って返却する。
+
+#### 2.10.31.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| `confirmed != true`・非最下層・非公開状態時 | `ERR-VAL-006` | HTTP `400` で拒否し `git push`・API呼出を行わない |
+| 排他ロック競合時 | `ERR-VAL-007` | HTTP `409` で拒否する |
+| 事前アカウント検証・安全スキャン・Git競合/Push失敗時 | `ERR-ENV-005` | `[ERR-ENV-005]` をHTTP `409` として伝播する |
 ## 2.11 PRG-AUT-005 エージェント実行環境・脱獄境界監視モジュール
 | 項目 | 内容 |
 | :--- | :--- |
@@ -5628,7 +5737,7 @@ tags:
 | `FN-AUT-071-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.12.9.3 処理論理
-1. 入力パラメータ（`cards`）を受け取り、4列カンバンレーン（SCR-008-C05 / C06）を描画する関数です。
+1. 入力パラメータ（`cards`）を受け取り、`done_pr` 列上部に `buildLocalStackKanbanGroupHtml`（`FN-AUT-183`）で生成した「ローカル承認待ちスタック」階層グループを挿入した上で、4列カンバンレーン（SCR-008-C05 / C06 / C08）を描画し、スタックカード押下時に `SCR-009` の該当層を開くイベントを登録する関数です。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.143 INT-AUT-071 renderKanbanLanes|INT-AUT-071]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.12.9.4 異常系
@@ -5707,7 +5816,7 @@ tags:
 | `FN-AUT-074-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.12.12.3 処理論理
-1. 入力パラメータ（なし）を受け取り、SCR-009 用のレポートデータを読み込んでドロワー内を描画する関数です。
+1. 入力パラメータ（なし）を受け取り、SCR-009 用のレポートデータを読み込んでドロワー内を描画するとともに、`renderLocalStackQueuePanel`（`FN-AUT-184`）を呼び出して下から順マージキュー（`SCR-009-C07`）を同期描画する関数です。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.146 INT-AUT-074 loadAndRenderReportsDrawer|INT-AUT-074]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.12.12.4 異常系
@@ -6462,6 +6571,57 @@ tags:
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | API未取得時 | `ERR-NOT-002` | 内蔵定義へフォールバックする |
+
+### 2.12.42 FN-AUT-183 buildLocalStackKanbanGroupHtml
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.12 PRG-AUT-006 24H365D運用監視GUIフロントエンドSPA|PRG-AUT-006]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.12.42.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-183-IN01` | localStack配列 | `snapshot.local_stack` 配列 | 必須 | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012-F10]] |
+
+#### 2.12.42.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-183-OUT01` | 階層グループHTML | エスケープ済みスタック階層HTML文字列 | 必須 | [[07_screen_specification#3.8 SCR-008 フルHD常時監視コックピット（計器盤カンバン）|SCR-008-C08]] |
+
+#### 2.12.42.3 処理論理
+1. `localStack` の各要素を `Layer 1` → `Layer 2` → ... の昇順でエスケープ整形し、依存チェーン（`base_branch ← #issue`）・4値状態バッジ・`diff_stat`・クリック属性 `data-stack-issue` を含む階層グループ HTML を構築し、[[02_internal_interface_specification#2.260 INT-AUT-183 buildLocalStackKanbanGroupHtml|INT-AUT-183]] に従って返却する。
+
+#### 2.12.42.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 空配列または非配列入力時 | `ERR-VAL-001` | 空文字列を返却する |
+
+### 2.12.43 FN-AUT-184 renderLocalStackQueuePanel
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.12 PRG-AUT-006 24H365D運用監視GUIフロントエンドSPA|PRG-AUT-006]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.12.43.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-184-IN01` | localStack / focusIssueNumber | `local_stack[]` 配列および選択対象Issue番号 | 必須 | [[06_data_structure_specification#2.26 DAT-TYP-026 LocalStackDiffResponse|DAT-TYP-026]] |
+
+#### 2.12.43.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-184-OUT01` | マージキューDOM更新結果 | キュー一覧・4タブ・ボタン活性状態更新結果 | 必須 | [[07_screen_specification#3.9 SCR-009 日報・週報閲覧および即時返答ドロワー|SCR-009-C07]] |
+
+#### 2.12.43.3 処理論理
+1. `SCR-009-C07` のキュー層リストを描画し、選択層について `GET /api/v1/stack/{issue_number}/diff` を呼び出して4タブ（ローカルDiff / Stage B 4区分 / `HUMAN-CHECK` 確認・解消 / 完了コメントプレビュー）を更新する。
+2. 最下層（`publishable === true`）にのみ確認ダイアログ付き「承認して main へ Squash 反映」ボタンを有効化し、`Layer 2` 以降は「Layer 1 反映待ち（ロック中）」表示で無効化する。また「差し戻し / 隔離（Drop）」（`delete_branch` 明示チェックボックス付き）および「手動 Restack」の実行後に `refreshOverview()` / `loadAndRenderReportsDrawer()` を呼び出し、[[02_internal_interface_specification#2.261 INT-AUT-184 renderLocalStackQueuePanel|INT-AUT-184]] に従って反映する。
+
+#### 2.12.43.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| API通信・操作失敗時 | `ERR-SYS-999` | キュー状態フィードバック帯へエラー詳細を表示する |
 
 ## 2.13 PRG-AUT-007 デーモンプロセスライフサイクル管理モジュール
 | 項目 | 内容 |

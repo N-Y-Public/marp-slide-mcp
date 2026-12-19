@@ -2,7 +2,7 @@
 id: DOC-DD-006
 title: データ構造仕様書
 doc_type: detail_design
-version: 1.21.0
+version: 1.22.0
 status: Approved
 date: 2026-12-19
 author: N-Y-Public
@@ -50,6 +50,7 @@ tags:
 | 1.19.0 | 2026-12-17 | PBI-061 | `DAT-TYP-011` へ `published_stack_history`（`DAT-TYP-011-F13`）を追記し、`DAT-TYP-025` へ解消済み過去実績 `resolved_human_checks`（`DAT-TYP-025-F13`）を追加（Approved） |
 | 1.20.0 | 2026-12-18 | PBI-062 | `DAT-TYP-011` へ非同期スタック指示キュー・処理済み冪等台帳フィールド（`DAT-TYP-011-F14`）を追記し、`DAT-TYP-025` へ `dod_summary`（`DAT-TYP-025-F14`）を追加（Approved） |
 | 1.21.0 | 2026-12-19 | PBI-063 | `DAT-TYP-016` へ `daemon`（`DAT-TYP-016-F10`：`branch_strategy`, `poll_interval_seconds`, `max_concurrent_issues`）を追加し、`DAT-TYP-016-F06`・`DAT-TYP-018-F03` のリポジトリ単位制約および全有効リポジトリ合算物理上限（`1〜10`）を追記（Approved） |
+| 1.22.0 | 2026-12-19 | PBI-064 | `DAT-TYP-012` へ `local_stack`（`DAT-TYP-012-F10`）を追加し、ローカルスタックDiff・レビュー応答構造体（`DAT-TYP-026 LocalStackDiffResponse`）およびスタック操作実行結果構造体（`DAT-TYP-027 LocalStackActionResult`）を追加（Approved） |
 
 # 2 データ構造
 
@@ -266,6 +267,7 @@ tags:
 | `DAT-TYP-012-F07` | 総合信号レベル | `global_signal_level` | `string` | 9〜15 | `'ALL_CLEAR' \| 'ACTION_REQUIRED' \| 'ESCAPE_ALERT'`（トップ信号帯3段階ステータス） | `'ALL_CLEAR'` | 必須 |
 | `DAT-TYP-012-F08` | 要対応レポートインボックス配列 | `pending_reports_inbox` | `object[]` | 0〜20 | 未返答の日報・週報および要判断エスカレーション要約配列（`report_id`, `slot_label`, `escalation_count`, `reply_status`） | `[]` | 必須 |
 | `DAT-TYP-012-F09` | 保留HUMAN-CHECK一覧 | `pending_human_checks` | `object[]` | 0〜50 | `status=="pending"` の `HUMAN-CHECK` 要約配列（`id`, `issue_number`, `pbi_id`, `topic`, `reviewer_role`, `created_at_jst`） | `[]` | 任意 |
+| `DAT-TYP-012-F10` | ローカル公開待機スタック一覧 | `local_stack` | `object[]` | 0〜200 | `DAT-TYP-025` 準拠の層順要素へ `layer_number`, `publishable`, `diff_stat` を付与したマスク済み配列 | `[]` | 任意 |
 
 ## 2.13 DAT-TYP-013 IssuePipelineCard
 | 項目 | 内容 |
@@ -540,3 +542,38 @@ tags:
 | `DAT-TYP-025-F12` | 登録JST時刻 | `created_at_jst` | `string` | 19〜25 | ISO8601 JST文字列 | なし | 必須 |
 | `DAT-TYP-025-F13` | 解消済み人間判断履歴配列 | `resolved_human_checks` | `object[]` | 0〜100 | 過去に `HUMAN-CHECK` 解消された履歴配列（`status` の現在値とは分離保持） | `[]` | 任意 |
 | `DAT-TYP-025-F14` | DoD検証結果要約 | `dod_summary` | `string` | 0〜100 | 昇格時点のDoD検証結果表示文字列（未設定時既定 `'PASS'`） | `'PASS'` | 任意 |
+
+## 2.26 DAT-TYP-026 LocalStackDiffResponse
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | なし |
+| 状態 | Approved |
+| 後継ID | なし |
+| 実装上の宣言位置 | `scripts/autonomous_gui_server.py` |
+
+### 2.26.1 フィールド
+| フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `DAT-TYP-026-F01` | 対象スタック要約 | `entry` | `object` | — | `layer_number`, `publishable`, `diff_stat` 付きマスク済み `DAT-TYP-025` 辞書 | `{}` | 必須 |
+| `DAT-TYP-026-F02` | Diff取得可否フラグ | `diff_available` | `boolean` | — | `.git`・参照有効時 `true`、非Git・参照不能時 `false` | `false` | 必須 |
+| `DAT-TYP-026-F03` | 変更ファイル統計配列 | `files` | `object[]` | 0〜200 | `{ path, added, deleted, binary }` オブジェクト配列（超過時 `files_truncated: true`） | `[]` | 必須 |
+| `DAT-TYP-026-F04` | マスク済み統合Diff本文 | `diff_text` | `string` | 0〜204800 | Q-09マスク済み統合Diff（最大200KB / 2,000行、超過時 `diff_truncated: true`） | `""` | 必須 |
+| `DAT-TYP-026-F05` | Stage B独立レビュー・HC情報 | `stage_b_review_summary` | `object` | — | `stage_b_review_summary`, `human_checks[]`, `resolved_human_checks[]` | `{}` | 必須 |
+| `DAT-TYP-026-F06` | 非汚染完了コメントプレビュー | `completion_comment_preview` | `string` | 0〜65536 | `tpl_95_issue_completion_comment.md` 準拠6章プレビュー文字列（作業ツリー書込なし） | `""` | 必須 |
+
+## 2.27 DAT-TYP-027 LocalStackActionResult
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | なし |
+| 状態 | Approved |
+| 後継ID | なし |
+| 実装上の宣言位置 | `scripts/autonomous_gui_server.py` |
+
+### 2.27.1 フィールド
+| フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `DAT-TYP-027-F01` | 操作種別 | `action` | `string` | 4〜20 | `'publish-bottom' \| 'resolve-review' \| 'drop' \| 'restack'` | なし | 必須 |
+| `DAT-TYP-027-F02` | 実行結果ステータス | `status` | `string` | 5〜20 | `'PUBLISHED' \| 'RESOLVED' \| 'DROPPED' \| 'RESTACKED' \| 'CONFLICT' \| 'EMPTY' \| 'SKIPPED_NON_GIT'` | なし | 必須 |
+| `DAT-TYP-027-F03` | 公開コミットSHA | `published_sha` | `string` | 0〜40 | 40桁16進SHA（`publish-bottom` 以外の操作時は `""`） | `""` | 任意 |
+| `DAT-TYP-027-F04` | 完了コメント投稿・クローズ結果 | `comment_posted` | `boolean` | — | `comment_posted` および `issue_closed` の真偽値結果 | `false` | 任意 |
+| `DAT-TYP-027-F05` | 更新後ローカルスタック一覧 | `local_stack` | `object[]` | 0〜200 | 操作・自動Restack反映後のマスク済み `local_stack[]` および `stack_head_branch` | `[]` | 必須 |

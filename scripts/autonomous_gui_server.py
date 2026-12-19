@@ -58,11 +58,16 @@ from autonomous_daemon import (  # noqa: E402
     MAX_TOTAL_CONCURRENT_ISSUES,
     STANDARD_WORKFLOW_STAGES,
     _resolve_github_token,
+    build_issue_completion_comment_text,
+    drop_and_restack_branch,
     fetch_open_issues_from_github,
     get_provider_model_catalog,
     get_recommended_hybrid_stage_agents_preset,
     load_autonomous_config,
     normalize_daemon_state,
+    publish_bottom_stack_branch,
+    resolve_stacked_branch_human_checks,
+    restack_upper_stack_branches,
     validate_branch_strategy_and_concurrency,
     validate_provider_model_and_thinking,
     validate_repositories_concurrency_policy,
@@ -127,6 +132,16 @@ _GITHUB_API_TELEMETRY: Dict[str, Dict[str, Any]] = {}
 
 # SSEクライアントへ即時更新を通知するための条件変数とバージョンカウンタです
 _SSE_COND = threading.Condition()
+# ローカルスタック変更系操作の並行実行を防ぐ排他ロックです
+_STACK_ACTION_LOCK = threading.Lock()
+# ローカルDiff取得で返却する変更ファイル件数の上限です
+MAX_STACK_DIFF_FILES = 200
+# ローカルDiff取得で返却する統合Diff最大バイト数（200KB）です
+MAX_STACK_DIFF_BYTES = 200 * 1024
+# ローカルDiff取得で返却する統合Diff最大行数です
+MAX_STACK_DIFF_LINES = 2000
+# 安全なGit参照名（先頭ハイフン・空白・制御文字・二重ドット除外）の正規表現です
+_SAFE_GIT_REF_RE = re.compile(r"^[A-Za-z0-9._/@^{}~-]+$")
 # 状態変更ごとにインクリメントされるバージョンカウンタ辞書です
 _SSE_STATE = {"version": 0}
 
@@ -2159,9 +2174,816 @@ def build_dashboard_snapshot(
             "by_env_type": by_env_type,
             "recent_events_count": len(recent_sandbox_events),
         },
+        "local_stack": build_local_stack_gui_items(repo_root=repo_root, state=primary_state),
+        "stack_head_branch": str(primary_state.get("stack_head_branch") or ""),
+        "published_stack_history_count": len(primary_state.get("published_stack_history", [])),
     }
     # ホスト固有パス・認証情報をすべてマスクして返却します
     return sanitize_payload(snapshot)
+
+
+# @spec FN-AUT-180 INT-AUT-180 _validateSafeGitRef
+# Git参照名にオプション注入用の先頭ハイフンや危険文字が含まれないか検証する補助関数です
+def _validate_safe_git_ref(ref_name: str, field_label: str = "git_ref") -> str:
+    # 文字列化して前後空白を除去します
+    clean_ref = str(ref_name or "").strip()
+    # 空文字列の場合はそのまま空文字列を返却します
+    if not clean_ref:
+        # 空文字を返却します
+        return ""
+    # 先頭ハイフン（Gitオプション注入）、連続ドット、制御文字、または未許可文字を拒否します
+    if (
+        clean_ref.startswith("-")
+        or ".." in clean_ref
+        or any(ord(ch) < 32 for ch in clean_ref)
+        or not _SAFE_GIT_REF_RE.match(clean_ref)
+    ):
+        # 入力検証違反エラーを送出します
+        raise ValueError(f"[ERR-VAL-006] 不正なGit参照名 ({field_label}) が拒否されました。")
+    # 検証済みGit参照名を返却します
+    return clean_ref
+
+
+# @spec FN-AUT-180 INT-AUT-180 _runStackDiffGit
+# ローカルスタック差分確認用の読み取り専用Gitコマンドまたはテスト注入ランナーを安全実行する補助関数です
+def _run_stack_diff_git(
+    repo_root: Path,
+    args: List[str],
+    git_runner: Optional[Callable[[Path, List[str]], Any]] = None,
+) -> Dict[str, Any]:
+    # テスト注入ランナーが指定されている場合はそのまま委譲します
+    if git_runner is not None:
+        # 注入ランナーの戻り値を正規化します
+        raw_res = git_runner(repo_root, args)
+        # 辞書形式であれば終了コード・標準出力・標準エラーを取り出します
+        if isinstance(raw_res, dict):
+            # 正規化済み結果辞書を返却します
+            return {
+                "returncode": int(raw_res.get("returncode", 1)),
+                "stdout": str(raw_res.get("stdout", "")),
+                "stderr": str(raw_res.get("stderr", "")),
+            }
+        # 不正戻り値時は失敗辞書を返却します
+        return {"returncode": 1, "stdout": "", "stderr": "Invalid mock git_runner response"}
+    # 実リポジトリ上で shell=False の読み取り専用Gitコマンドを実行します
+    proc = subprocess.run(
+        ["git", *args],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+        shell=False,
+        timeout=15,
+    )
+    # 実行結果辞書を返却します
+    return {
+        "returncode": int(proc.returncode),
+        "stdout": str(proc.stdout or ""),
+        "stderr": str(proc.stderr or ""),
+    }
+
+
+# @spec FN-AUT-180 INT-AUT-180 _measureStackDiffStat
+# スタック1層の変更ファイル数と追加・削除行数の要約文字列を取得する補助関数です
+def _measure_stack_diff_stat(
+    repo_root: Path,
+    base_ref: str,
+    head_ref: str,
+    diff_runner: Optional[Callable[[Path, str, str], Any]] = None,
+) -> str:
+    # 比較元・比較先参照を検証します
+    safe_base = _validate_safe_git_ref(base_ref, "base_ref")
+    # 比較先参照を検証します
+    safe_head = _validate_safe_git_ref(head_ref, "head_ref")
+    # いずれかが空の場合は取得不可を返却します
+    if not safe_base or not safe_head:
+        # 取得不可表示を返却します
+        return "取得不可"
+    # 注入ランナー未指定かつ .git 不在の場合は取得不可を返却します
+    if diff_runner is None and not (repo_root / ".git").exists():
+        # 非Gitフォールバック表示を返却します
+        return "取得不可"
+    # Gitコマンドまたは注入ランナーを実行してnumstatを集計します
+    try:
+        # 注入ランナー指定時
+        if diff_runner is not None:
+            # 注入ランナー結果を取得します
+            raw_res = diff_runner(repo_root, safe_base, safe_head)
+            # 文字列直接返却時はマスクして返却します
+            if isinstance(raw_res, str):
+                # サニタイズ済み文字列を返却します
+                return mask_sensitive_text(raw_res).strip() or "取得不可"
+            # 終了コードを取り出します
+            rc = int(raw_res.get("returncode", 1)) if isinstance(raw_res, dict) else 1
+            # 標準出力を取り出します
+            stdout_txt = str(raw_res.get("stdout", "")) if isinstance(raw_res, dict) else ""
+        else:
+            # git diff --numstat を実行します
+            res = _run_stack_diff_git(repo_root, ["diff", "--numstat", f"{safe_base}..{safe_head}", "--"])
+            # 終了コードを取得します
+            rc = int(res["returncode"])
+            # 標準出力を取得します
+            stdout_txt = str(res["stdout"])
+    except Exception:
+        # 計測失敗時は取得不可へフォールバックします
+        return "取得不可"
+    # 非ゼロ終了時は取得不可を返却します
+    if rc != 0:
+        # 取得不可を返却します
+        return "取得不可"
+    # ファイル数・追加行数・削除行数カウンタを初期化します
+    file_count = 0
+    # 追加行数合計です
+    added_total = 0
+    # 削除行数合計です
+    deleted_total = 0
+    # numstat各行を解析します
+    for line in stdout_txt.splitlines():
+        # 空行はスキップします
+        if not line.strip():
+            # 次行へ進みます
+            continue
+        # タブ区切りで3列へ分割します
+        parts = line.split("\t", 2)
+        # 列数不足行はスキップします
+        if len(parts) < 2:
+            # 次行へ進みます
+            continue
+        # ファイル数を加算します
+        file_count += 1
+        # 追加行数が数値であれば合算します
+        if parts[0].strip().isdigit():
+            # 追加行数を加算します
+            added_total += int(parts[0].strip())
+        # 削除行数が数値であれば合算します
+        if parts[1].strip().isdigit():
+            # 削除行数を加算します
+            deleted_total += int(parts[1].strip())
+    # 集計結果文字列を返却します
+    return f"{file_count} files (+{added_total} / -{deleted_total})"
+
+
+# @spec FN-AUT-180 INT-AUT-180 buildLocalStackGuiItems
+# プライマリ状態辞書のlocal_stack[]からGUI表示・公開可否判定用の層順スタック配列を構築する関数です
+def build_local_stack_gui_items(
+    repo_root: Path,
+    state: Dict[str, Any],
+    diff_runner: Optional[Callable[[Path, str, str], Any]] = None,
+) -> List[Dict[str, Any]]:
+    # 状態辞書からlocal_stack配列を取得します
+    raw_stack = state.get("local_stack", []) if isinstance(state, dict) else []
+    # 辞書要素のみ抽出します
+    entries = [dict(x) for x in raw_stack if isinstance(x, dict)] if isinstance(raw_stack, list) else []
+    # stack_index昇順で整列します
+    entries.sort(key=lambda item: int(item.get("stack_index", 0) or 0))
+    # 返却用配列を初期化します
+    gui_items: List[Dict[str, Any]] = []
+    # 各層を順番に整形します
+    for idx, entry in enumerate(entries):
+        # stack_indexを整数で取得します
+        s_idx = int(entry.get("stack_index", idx) if entry.get("stack_index") is not None else idx)
+        # 分岐元ブランチ名を取得します
+        base_branch = str(entry.get("base_branch") or "main").strip()
+        # 作業ブランチ名を取得します
+        head_branch = str(entry.get("head_branch") or "").strip()
+        # 分岐元SHAを取得します
+        base_sha = str(entry.get("base_sha") or "").strip()
+        # 先端SHAを取得します
+        head_sha = str(entry.get("head_sha") or "").strip()
+        # ステータス文字列を取得します
+        st_val = str(entry.get("status") or "waiting_parent").strip()
+        # 未解消HUMAN-CHECK配列を取得します
+        hc_list = [dict(x) for x in (entry.get("human_checks") or []) if isinstance(x, dict)]
+        # 解消済みHUMAN-CHECK履歴配列を取得します
+        resolved_hc_list = [dict(x) for x in (entry.get("resolved_human_checks") or []) if isinstance(x, dict)]
+        # Stage B最終レビュー要約を取得します
+        sb_summary = dict(entry.get("stage_b_review_summary")) if isinstance(entry.get("stage_b_review_summary"), dict) else {}
+        # 事前計算済みdiff_statがあれば採用し、無ければGitから計測します
+        pre_diff = str(entry.get("diff_stat") or "").strip()
+        # 事前計算値が無い場合のみ計測を試みます
+        if pre_diff:
+            # 事前値をマスクして採用します
+            diff_stat = mask_sensitive_text(pre_diff)
+        else:
+            # 比較元参照を決定します
+            b_ref = base_sha or base_branch
+            # 比較先参照を決定します
+            h_ref = head_sha or head_branch
+            # 差分要約を計測します
+            try:
+                # 安全参照検証付きで差分集計を取得します
+                diff_stat = _measure_stack_diff_stat(repo_root, b_ref, h_ref, diff_runner=diff_runner)
+            except ValueError:
+                # 不正参照名が含まれていた場合でもスナップショット全体を落とさず取得不可とします
+                diff_stat = "取得不可"
+        # 最下層かつ公開可能状態かつ未解消HC 0件の場合のみpublishableをTrueとします
+        is_publishable = bool(
+            idx == 0
+            and s_idx == 0
+            and base_branch == "main"
+            and st_val == "ready_to_publish"
+            and len(hc_list) == 0
+        )
+        # GUI向けスタック層辞書を追記します
+        gui_items.append(
+            {
+                "stack_index": s_idx,
+                "layer_number": idx + 1,
+                "issue_number": int(entry.get("issue_number", 0) or 0),
+                "pbi_id": str(entry.get("pbi_id") or ""),
+                "head_branch": head_branch,
+                "base_branch": base_branch,
+                "base_sha": base_sha,
+                "head_sha": head_sha,
+                "status": st_val,
+                "publishable": is_publishable,
+                "diff_stat": diff_stat,
+                "dod_summary": str(entry.get("dod_summary") or "PASS"),
+                "stage_b_review_summary": sb_summary,
+                "human_checks": hc_list,
+                "resolved_human_checks": resolved_hc_list,
+                "pr_draft_path": str(entry.get("pr_draft_path") or ""),
+                "created_at_jst": str(entry.get("created_at_jst") or ""),
+            }
+        )
+    # 全体サニタイズした配列を返却します
+    return sanitize_payload(gui_items)
+
+
+# @spec FN-AUT-181 INT-AUT-181 getLocalStackDiffPayload
+# 指定Issue番号のローカルスタック層についてマスク済みDiff・変更ファイル・レビュー情報・非汚染完了コメントプレビューを返す関数です
+def get_local_stack_diff_payload(
+    repo_root: Path,
+    issue_number: int,
+    state_json_path: Optional[Path] = None,
+    git_runner: Optional[Callable[[Path, List[str]], Any]] = None,
+) -> Dict[str, Any]:
+    # Issue番号が正の整数であることを検証します
+    if isinstance(issue_number, bool) or not isinstance(issue_number, int) or issue_number <= 0:
+        # 不正Issue番号エラーを送出します
+        raise ValueError("[ERR-VAL-006] issue_number は正の整数で指定してください。")
+    # 統合設定を読み込みます
+    cfg = load_gui_config(repo_root)
+    # 状態JSONファイルパスを安全解決します
+    resolved_state_path = (
+        state_json_path
+        if state_json_path is not None
+        else resolve_configured_repo_path(
+            repo_root=repo_root,
+            configured_path=cfg.get("daemon", {}).get("state_file_path"),
+            default_rel_path="docs/reports/daemon_state.json",
+        )
+    )
+    # 状態JSONを読み込みます
+    curr_state = _load_state_file(resolved_state_path)
+    # GUI用スタック配列を構築します
+    gui_items = build_local_stack_gui_items(repo_root=repo_root, state=curr_state)
+    # 一致するIssue番号の層を探索します
+    target_entry: Optional[Dict[str, Any]] = None
+    # 各層を走査します
+    for item in gui_items:
+        # Issue番号が一致した場合
+        if int(item.get("issue_number", 0)) == issue_number:
+            # 対象層を確定します
+            target_entry = item
+            # 探索を終了します
+            break
+    # 対象が見つからない場合は404リソース不在エラーを送出します
+    if target_entry is None:
+        # 不在エラーを送出します
+        raise FileNotFoundError(f"[ERR-NOT-002] Issue #{issue_number} は local_stack[] に登録されていません。")
+
+    # 比較元・比較先Git参照を先頭ハイフン注入検査付きで解決します
+    raw_base_ref = str(target_entry.get("base_sha") or target_entry.get("base_branch") or "main").strip()
+    # 比較先Git参照を取得します
+    raw_head_ref = str(target_entry.get("head_sha") or target_entry.get("head_branch") or "").strip()
+    # 安全検証を実行します（先頭ハイフン等はERR-VAL-006送出）
+    safe_base_ref = _validate_safe_git_ref(raw_base_ref, "base_ref")
+    # 比較先参照も検証します
+    safe_head_ref = _validate_safe_git_ref(raw_head_ref, "head_ref")
+
+    # PBI相対パスおよびタイトルを解決して非汚染完了コメントプレビューを生成します
+    pbi_id = str(target_entry.get("pbi_id") or f"PBI-{issue_number:03d}")
+    # done/配下のPBIファイルを優先探索します
+    done_cands = sorted((repo_root / "docs" / "backlog" / "done").glob(f"{pbi_id}*.md")) if (repo_root / "docs" / "backlog" / "done").is_dir() else []
+    # in_progress/配下も候補とします
+    prog_cands = sorted((repo_root / "docs" / "backlog" / "in_progress").glob(f"{pbi_id}*.md")) if (repo_root / "docs" / "backlog" / "in_progress").is_dir() else []
+    # 見つかったPBI相対パスを採用します
+    pbi_cands = done_cands or prog_cands
+    # デフォルトPBI相対パスを構築します
+    pbi_rel_path = (
+        pbi_cands[0].resolve().relative_to(repo_root.resolve()).as_posix()
+        if pbi_cands
+        else f"docs/backlog/done/{pbi_id}.md"
+    )
+    # 既定タイトルを初期化します
+    issue_title = f"{pbi_id} の実装・検証完了"
+    # PBI実在時はタイトルを抽出します
+    if pbi_cands:
+        # PBI見出しタイトルを抽出します
+        m_title = re.search(r'^title:\s*"?([^"\r\n]+)"?', pbi_cands[0].read_text(encoding="utf-8", errors="replace"), re.MULTILINE)
+        # 取得できた場合のみ上書きします
+        if m_title and m_title.group(1).strip():
+            # タイトルを更新します
+            issue_title = m_title.group(1).strip()
+    # ブランチ種別プレフィックスを解決します
+    branch_prefix = str(target_entry.get("head_branch") or "feat/").split("/", 1)[0].strip().lower()
+    # Stage Bレビュー要約辞書を取得します
+    sb_summary = target_entry.get("stage_b_review_summary") if isinstance(target_entry.get("stage_b_review_summary"), dict) else {}
+    # 4区分件数サマリー文字列を整形します
+    sb_counts_str = (
+        f"MUST: {int(sb_summary.get('must_count', 0) or 0)}件 / "
+        f"HUMAN-CHECK: {int(sb_summary.get('human_check_count', 0) or 0)}件 / "
+        f"SHOULD: {int(sb_summary.get('should_count', 0) or 0)}件 / "
+        f"NITS: {int(sb_summary.get('nits_count', 0) or 0)}件"
+    )
+    # 作業ツリーへ書き出さない純粋文字列関数で完了コメントプレビューを生成します
+    completion_preview = mask_sensitive_text(
+        build_issue_completion_comment_text(
+            repo_root=repo_root,
+            issue_info={"issue_number": issue_number, "title": issue_title, "branch_type": branch_prefix},
+            pbi_id=pbi_id,
+            pbi_rel_path=pbi_rel_path,
+            pr_number="N/A (ローカルSquash公開予定)",
+            published_commit_sha="PREVIEW_PENDING_SQUASH",
+            target_branch="main",
+            stage_b_review_decision=str(sb_summary.get("decision") or "PASS"),
+            stage_b_review_counts=sb_counts_str,
+        )
+    )
+
+    # 差分応答フィールドを初期化します
+    diff_available = False
+    # 変更ファイル統計一覧を初期化します
+    files_list: List[Dict[str, Any]] = []
+    # ファイル件数超過フラグを初期化します
+    files_truncated = False
+    # 統合Diffテキストを初期化します
+    diff_text = ""
+    # Diffサイズ超過フラグを初期化します
+    diff_truncated = False
+    # Diff総行数・総バイト数を初期化します
+    total_diff_lines = 0
+    # 総バイト数です
+    total_diff_bytes = 0
+    # 取得不可時の理由文字列を初期化します
+    unavailable_reason = ""
+
+    # .git存在またはモックランナー指定時のみローカル差分取得を実行します
+    if (git_runner is not None or (repo_root / ".git").exists()) and safe_base_ref and safe_head_ref:
+        # 変更ファイル一覧をgit diff --numstatで取得します
+        num_res = _run_stack_diff_git(
+            repo_root,
+            ["diff", "--numstat", f"{safe_base_ref}..{safe_head_ref}", "--"],
+            git_runner=git_runner,
+        )
+        # numstat取得に成功した場合
+        if num_res["returncode"] == 0:
+            # テキストファイル一覧（バイナリ除外後のgit diff取得用）を収集します
+            parsed_count = 0
+            # 全numstat行の追加・削除行数合計を保持します（200件超過時も正確な合算を表示するため）
+            total_add_all = 0
+            # 全numstat行の削除行数合計を保持します
+            total_del_all = 0
+            # 各行を解析します
+            for ln in str(num_res["stdout"]).splitlines():
+                # 空行はスキップします
+                if not ln.strip():
+                    # 次行へ進みます
+                    continue
+                # タブ区切りで分割します
+                parts = ln.split("\t", 2)
+                # 3列未満は無視します
+                if len(parts) < 3:
+                    # 次行へ進みます
+                    continue
+                # バイナリ判定を行います
+                is_bin = parts[0].strip() == "-" or parts[1].strip() == "-"
+                # 追加行数を取得します
+                add_cnt = int(parts[0].strip()) if parts[0].strip().isdigit() else 0
+                # 削除行数を取得します
+                del_cnt = int(parts[1].strip()) if parts[1].strip().isdigit() else 0
+                # ファイルパスをマスクします
+                safe_path = mask_sensitive_text(parts[2].strip())
+                # 総ファイル数を加算します
+                parsed_count += 1
+                # 全ファイル分の追加行数を合算します
+                total_add_all += add_cnt
+                # 全ファイル分の削除行数を合算します
+                total_del_all += del_cnt
+                # 上限件数以内であれば配列へ追加します
+                if len(files_list) < MAX_STACK_DIFF_FILES:
+                    # ファイル項目辞書を追記します
+                    files_list.append(
+                        {
+                            "path": safe_path,
+                            "added": add_cnt,
+                            "deleted": del_cnt,
+                            "binary": is_bin,
+                        }
+                    )
+                else:
+                    # 件数上限超過フラグを立てます
+                    files_truncated = True
+
+            # 統合Diff本文を取得します
+            raw_diff_res = _run_stack_diff_git(
+                repo_root,
+                ["diff", f"{safe_base_ref}..{safe_head_ref}", "--"],
+                git_runner=git_runner,
+            )
+            # Diff本文取得に成功した場合
+            if raw_diff_res["returncode"] == 0:
+                # 取得成功フラグを立てます
+                diff_available = True
+                # Q-09サニタイズ済みの統合Diff文字列を取得します
+                masked_full = mask_sensitive_text(str(raw_diff_res["stdout"]))
+                # 行配列へ分割します
+                all_lines = masked_full.splitlines()
+                # 総行数を記録します
+                total_diff_lines = len(all_lines)
+                # 総バイト数を記録します
+                total_diff_bytes = len(masked_full.encode("utf-8"))
+                # 行数上限およびバイト数上限で安全に切り詰めます
+                kept_lines: List[str] = []
+                # 累積バイト数を初期化します
+                acc_bytes = 0
+                # 各行を順番に検査します
+                for line in all_lines:
+                    # 行数上限に到達した場合
+                    if len(kept_lines) >= MAX_STACK_DIFF_LINES:
+                        # 切り詰めフラグを立てて中断します
+                        diff_truncated = True
+                        # ループを終了します
+                        break
+                    # 行のUTF-8バイト長を算出します（改行1バイト分を含む）
+                    ln_bytes = len((line + "\n").encode("utf-8"))
+                    # バイト上限を超過する場合
+                    if acc_bytes + ln_bytes > MAX_STACK_DIFF_BYTES:
+                        # 切り詰めフラグを立てて中断します
+                        diff_truncated = True
+                        # ループを終了します
+                        break
+                    # 保持行リストへ追加します
+                    kept_lines.append(line)
+                    # 累積バイト数を更新します
+                    acc_bytes += ln_bytes
+                # 採用行を結合して統合Diff本文とします
+                diff_text = "\n".join(kept_lines)
+                # ファイル総数と全行ベースの増減サマリーを更新します
+                target_entry["diff_stat"] = f"{parsed_count} files (+{total_add_all} / -{total_del_all})"
+            else:
+                # git diff失敗時は縮退理由を設定します
+                unavailable_reason = mask_sensitive_text(raw_diff_res["stderr"].strip() or "git diff の取得に失敗しました。")
+        else:
+            # numstat失敗時は縮退理由を設定します
+            unavailable_reason = mask_sensitive_text(num_res["stderr"].strip() or "git diff --numstat の取得に失敗しました。")
+    else:
+        # 非Gitまたは参照情報不足時の縮退理由を設定します
+        unavailable_reason = "ローカルGitリポジトリまたはブランチ参照が利用できないため差分本文を省略しました。"
+
+    # 構築したDAT-TYP-026応答辞書をサニタイズ返却します
+    return sanitize_payload(
+        {
+            "entry": target_entry,
+            "diff_available": diff_available,
+            "diff_stat": str(target_entry.get("diff_stat") or "取得不可"),
+            "files": files_list,
+            "files_truncated": files_truncated,
+            "diff_text": diff_text,
+            "diff_truncated": diff_truncated,
+            "total_diff_lines": total_diff_lines,
+            "total_diff_bytes": total_diff_bytes,
+            "unavailable_reason": unavailable_reason,
+            "stage_b_review_summary": target_entry.get("stage_b_review_summary", {}),
+            "human_checks": target_entry.get("human_checks", []),
+            "resolved_human_checks": target_entry.get("resolved_human_checks", []),
+            "completion_comment_preview": completion_preview,
+        }
+    )
+
+
+# @spec FN-AUT-182 INT-AUT-182 executeLocalStackGuiAction
+# 排他ロック制御下でGUIからの最下層Squash公開・HC解消・差し戻し破棄・手動Restackを実行する関数です
+def execute_local_stack_gui_action(
+    repo_root: Path,
+    action: str,
+    body_obj: Optional[Dict[str, Any]] = None,
+    issue_number: Optional[int] = None,
+    state_json_path: Optional[Path] = None,
+    git_runner: Optional[Callable[[Path, List[str]], Any]] = None,
+    urlopen_fn: Optional[Callable[..., Any]] = None,
+    identity_fetcher: Optional[Callable[[], Tuple[str, Optional[int]]]] = None,
+    github_token: Optional[str] = None,
+    now_jst: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    # 操作種別文字列を正規化します
+    clean_action = str(action or "").strip().lower()
+    # リクエストボディが辞書であることを確認します
+    if body_obj is not None and not isinstance(body_obj, dict):
+        # 構造不正エラーを送出します
+        raise ValueError("[ERR-VAL-006] リクエストボディはJSONオブジェクトで指定してください。")
+    # リクエスト辞書を取得します
+    req = dict(body_obj or {})
+    # 統合設定を読み込みます
+    cfg = load_gui_config(repo_root)
+    # 状態JSONファイルパスを安全解決します
+    resolved_state_path = (
+        state_json_path
+        if state_json_path is not None
+        else resolve_configured_repo_path(
+            repo_root=repo_root,
+            configured_path=cfg.get("daemon", {}).get("state_file_path"),
+            default_rel_path="docs/reports/daemon_state.json",
+        )
+    )
+    # プロセス内排他ロックを非ブロッキングで取得します
+    if not _STACK_ACTION_LOCK.acquire(blocking=False):
+        # 並行操作競合エラー（409 ERR-VAL-007）を送出します
+        raise RuntimeError("[ERR-VAL-007] 別のローカルスタック操作が進行中です。完了後に再実行してください。")
+    # ロック解放を保証して各操作を実行します
+    try:
+        # 最新状態ファイルを読み込みます
+        curr_state = _load_state_file(resolved_state_path)
+        # 1. 最下層スタックのローカルSquash公開操作
+        if clean_action == "publish-bottom":
+            # 確認ダイアログ通過フラグ（confirmed: true）を必須検証します
+            if req.get("confirmed") is not True:
+                # 確認フラグ欠落エラーを送出します
+                raise ValueError("[ERR-VAL-006] 最下層スタック公開には confirmed: true の明示確認が必須です。")
+            # スタック配列を取得します
+            local_stack = curr_state.get("local_stack", []) if isinstance(curr_state.get("local_stack"), list) else []
+            # スタックが空の場合は拒否します
+            if not local_stack:
+                # 空スタックエラーを送出します
+                raise ValueError("[ERR-VAL-006] 公開対象のスタックエントリが local_stack[] に存在しません。")
+            # 最下層エントリを取得します
+            bottom = local_stack[0] if isinstance(local_stack[0], dict) else {}
+            # 対象Issue番号がリクエスト指定された場合は最下層との一致を強制検証します
+            req_issue = req.get("issue_number")
+            # 指定がある場合
+            if req_issue is not None:
+                # 真偽値または非整数を拒否します
+                if isinstance(req_issue, bool) or not isinstance(req_issue, int) or req_issue <= 0:
+                    # 不正Issue番号エラーを送出します
+                    raise ValueError("[ERR-VAL-006] issue_number は正の整数で指定してください。")
+                # 最下層以外のIssueが指定された場合はAPI層でも確実に拒否します
+                if int(bottom.get("issue_number", 0)) != req_issue:
+                    # 非最下層公開拒否エラーを送出します
+                    raise ValueError(
+                        f"[ERR-VAL-006] Issue #{req_issue} は最下層スタック（Layer 1: Issue #{bottom.get('issue_number')}）ではないため公開できません。"
+                    )
+            # 対象ブランチ名がリクエスト指定された場合も最下層との一致を検証します
+            req_branch = str(req.get("head_branch") or "").strip()
+            # 指定がある場合
+            if req_branch and str(bottom.get("head_branch") or "").strip() != req_branch:
+                # ブランチ不一致非最下層拒否エラーを送出します
+                raise ValueError("[ERR-VAL-006] 指定された head_branch は最下層スタックと一致しません。")
+            # 公開設定フラグを取得します
+            sync_main = bool(req.get("sync_origin_main", cfg.get("daemon", {}).get("sync_origin_main", True)))
+            # #59公開エンジンを呼び出してSquash公開・完了コメント投稿・自動Restackを実行します
+            pub_res = publish_bottom_stack_branch(
+                repo_root=repo_root,
+                state=curr_state,
+                state_json_path=resolved_state_path,
+                sync_origin_main=sync_main,
+                git_runner=git_runner,
+                urlopen_fn=urlopen_fn,
+                identity_fetcher=identity_fetcher,
+                github_token=github_token,
+                now_jst=now_jst,
+                verbose=False,
+            )
+            # SSE購読者へ状態変化を即時配信します
+            notify_sse_subscribers()
+            # Restack結果を取得します
+            restack_res = pub_res.get("restack_result", {}) if isinstance(pub_res.get("restack_result"), dict) else {}
+            # 結果ステータスを決定します
+            res_status = "CONFLICT" if restack_res.get("status") == "CONFLICT" else "PUBLISHED"
+            # 更新後のGUI用スタック一覧を再構築します
+            updated_stack = build_local_stack_gui_items(repo_root=repo_root, state=curr_state)
+            # 応答辞書をサニタイズ返却します
+            return sanitize_payload(
+                {
+                    "action": "publish-bottom",
+                    "status": res_status,
+                    "issue_number": int(pub_res.get("issue_number", 0) or 0),
+                    "published_sha": str(pub_res.get("published_sha") or ""),
+                    "comment_posted": bool(pub_res.get("comment_posted", False)),
+                    "issue_closed": bool(pub_res.get("issue_closed", False)),
+                    "restack_result": restack_res,
+                    "local_stack": updated_stack,
+                    "stack_head_branch": str(pub_res.get("stack_head_branch") or curr_state.get("stack_head_branch") or ""),
+                    "message": (
+                        f"Issue #{pub_res.get('issue_number')} を main へ公開しました（上位Restack競合検知）。"
+                        if res_status == "CONFLICT"
+                        else f"Issue #{pub_res.get('issue_number')} を main へ Squash 公開しました。"
+                    ),
+                }
+            )
+
+        # 2. HUMAN-CHECK 解消操作
+        if clean_action == "resolve-review":
+            # 対象Issue番号を解決・検証します
+            target_issue = issue_number if issue_number is not None else req.get("issue_number")
+            # 正の整数であることを確認します
+            if isinstance(target_issue, bool) or not isinstance(target_issue, int) or target_issue <= 0:
+                # 不正Issue番号エラーを送出します
+                raise ValueError("[ERR-VAL-006] resolve-review には正の整数 issue_number が必須です。")
+            # 個別HC ID集合を構築します
+            raw_hc_ids = req.get("hc_ids")
+            # 指定がある場合は配列型であることを厳格検証します（非リスト型はサイレント全解消を防止）
+            if raw_hc_ids is not None and not isinstance(raw_hc_ids, list):
+                # 不正型エラーを送出します
+                raise ValueError("[ERR-VAL-006] hc_ids は文字列配列で指定してください。")
+            # 有効なHC ID集合へ正規化します
+            hc_id_set = (
+                {str(x).strip() for x in raw_hc_ids if str(x).strip()}
+                if isinstance(raw_hc_ids, list) and raw_hc_ids
+                else None
+            )
+            # 解消理由ノートを取得します
+            note = mask_sensitive_text(str(req.get("resolution_note") or "GUIの日報ドロワーから確認・承認解消済み")).strip()
+            # 解消関数を実行します（対象不在時はValueError送出）
+            try:
+                # 対象層のHCをresolved_human_checksへ分離遷移させます
+                res_hc = resolve_stacked_branch_human_checks(
+                    state=curr_state,
+                    issue_number=target_issue,
+                    resolution_note=note,
+                    now_jst=now_jst,
+                    hc_ids=hc_id_set,
+                )
+            except ValueError as exc:
+                # 対象不在メッセージの場合は404 FileNotFoundErrorへ変換します
+                if "存在しません" in str(exc):
+                    # リソース不在エラーを送出します
+                    raise FileNotFoundError(f"[ERR-NOT-002] Issue #{target_issue} は local_stack[] に存在しません。") from exc
+                # その他の検証エラーはそのまま送出します
+                raise
+            # トップレベルhuman_check_itemsも整合解消します
+            entry_after_hc = res_hc.get("entry", {}) if isinstance(res_hc.get("entry"), dict) else {}
+            # 解消済み履歴配列からID集合を取得します
+            resolved_ids = {
+                str(x.get("id") or "").strip()
+                for x in entry_after_hc.get("resolved_human_checks", [])
+                if isinstance(x, dict)
+            }
+            # トップレベル配列を走査します
+            for top_hc in curr_state.get("human_check_items", []):
+                # 辞書かつ対象Issue/IDに一致する場合
+                if isinstance(top_hc, dict) and int(top_hc.get("issue_number", 0) or 0) == target_issue:
+                    # 個別ID指定がある場合は一致IDのみ更新します
+                    top_id = str(top_hc.get("id") or "").strip()
+                    # 一致する場合はresolvedへ更新しapproved_idsへも記録します
+                    if not hc_id_set or top_id in resolved_ids or top_id in hc_id_set:
+                        # 解消済みに更新します
+                        top_hc["status"] = "resolved"
+                        # 承認済みID配列へ未登録なら追記します
+                        if top_id and top_id not in curr_state.get("approved_ids", []):
+                            # 承認済みIDへ追加します
+                            curr_state.setdefault("approved_ids", []).append(top_id)
+            # 更新状態を原子的保存します
+            _atomic_write_json(resolved_state_path, curr_state)
+            # SSE購読者へ通知します
+            notify_sse_subscribers()
+            # 更新後GUIスタック配列を取得します
+            updated_stack = build_local_stack_gui_items(repo_root=repo_root, state=curr_state)
+            # 遷移後ステータス文字列を取得します
+            new_entry_st = str(res_hc.get("new_entry_status") or entry_after_hc.get("status") or "")
+            # 応答辞書をサニタイズ返却します
+            return sanitize_payload(
+                {
+                    "action": "resolve-review",
+                    "status": "RESOLVED",
+                    "issue_number": target_issue,
+                    "resolved_count": int(res_hc.get("resolved_count", 0) or 0),
+                    "new_entry_status": new_entry_st,
+                    "local_stack": updated_stack,
+                    "stack_head_branch": str(curr_state.get("stack_head_branch") or ""),
+                    "message": f"Issue #{target_issue} の HUMAN-CHECK を解消しました（状態: {new_entry_st}）。",
+                }
+            )
+
+        # 3. 差し戻し・破棄（Drop）操作
+        if clean_action == "drop":
+            # 対象Issue番号を解決・検証します
+            target_issue = issue_number if issue_number is not None else req.get("issue_number")
+            # 正の整数であることを確認します
+            if isinstance(target_issue, bool) or not isinstance(target_issue, int) or target_issue <= 0:
+                # 不正Issue番号エラーを送出します
+                raise ValueError("[ERR-VAL-006] drop には正の整数 issue_number が必須です。")
+            # 確認ダイアログ通過フラグを必須検証します
+            if req.get("confirmed") is not True:
+                # 確認フラグ欠落エラーを送出します
+                raise ValueError("[ERR-VAL-006] 差し戻し・破棄には confirmed: true の明示確認が必須です。")
+            # 対象Issueがlocal_stack[]に存在するか事前確認します
+            local_stack = curr_state.get("local_stack", []) if isinstance(curr_state.get("local_stack"), list) else []
+            # 該当エントリを検索します
+            matched_entry = next(
+                (x for x in local_stack if isinstance(x, dict) and int(x.get("issue_number", 0) or 0) == target_issue),
+                None,
+            )
+            # 存在しない場合は404を送出します
+            if matched_entry is None:
+                # 不在エラーを送出します
+                raise FileNotFoundError(f"[ERR-NOT-002] Issue #{target_issue} は local_stack[] に存在しません。")
+            # ローカル削除フラグ（既定False: 隔離退避のみ）をブール値で取得します
+            delete_branch = bool(req.get("delete_branch", False))
+            # 差し戻し理由をマスク取得します
+            reason = mask_sensitive_text(str(req.get("reason") or "GUIから差し戻し・隔離")).strip()
+            # Drop・後続再スタック関数を実行します
+            drop_res = drop_and_restack_branch(
+                repo_root=repo_root,
+                state=curr_state,
+                issue_number=target_issue,
+                delete_branch=delete_branch,
+                reason=reason,
+                state_json_path=None,
+                git_runner=git_runner,
+                verbose=False,
+                now_jst=now_jst,
+            )
+            # 差し戻しマーク指定時はrejected_idsへも記録します
+            if bool(req.get("mark_rejected", False)):
+                # 対象PBI IDまたはIssue番号トークンを作成します
+                rej_tok = str(matched_entry.get("pbi_id") or f"#{target_issue}")
+                # 未登録ならrejected_idsへ追記します
+                if rej_tok not in curr_state.get("rejected_ids", []):
+                    # 差し戻し配列へ追加します
+                    curr_state.setdefault("rejected_ids", []).append(rej_tok)
+            # 更新状態を原子的保存します
+            _atomic_write_json(resolved_state_path, curr_state)
+            # SSE購読者へ通知します
+            notify_sse_subscribers()
+            # 更新後GUIスタック配列を取得します
+            updated_stack = build_local_stack_gui_items(repo_root=repo_root, state=curr_state)
+            # 応答辞書をサニタイズ返却します
+            return sanitize_payload(
+                {
+                    "action": "drop",
+                    "status": str(drop_res.get("status") or "DROPPED"),
+                    "issue_number": target_issue,
+                    "deleted_branch": bool(drop_res.get("deleted_branch", False)),
+                    "restack_result": drop_res.get("restack_result", {}),
+                    "local_stack": updated_stack,
+                    "stack_head_branch": str(drop_res.get("stack_head_branch") or curr_state.get("stack_head_branch") or ""),
+                    "message": (
+                        f"Issue #{target_issue} をスタックから除外し、ローカルブランチを削除しました。"
+                        if drop_res.get("deleted_branch")
+                        else f"Issue #{target_issue} をスタックから除外し、隔離退避しました。"
+                    ),
+                }
+            )
+
+        # 4. 手動Restack操作
+        if clean_action == "restack":
+            # 開始インデックスを取得・検証します
+            raw_start = req.get("start_index", 0)
+            # 非負整数であることを確認します
+            if isinstance(raw_start, bool) or not isinstance(raw_start, int) or raw_start < 0:
+                # 不正インデックスエラーを送出します
+                raise ValueError("[ERR-VAL-006] start_index は 0 以上の整数で指定してください。")
+            # 手動連鎖Restackを実行します
+            restack_res = restack_upper_stack_branches(
+                repo_root=repo_root,
+                state=curr_state,
+                new_root_base_branch="main",
+                start_index=raw_start,
+                state_json_path=resolved_state_path,
+                git_runner=git_runner,
+                verbose=False,
+                now_jst=now_jst,
+            )
+            # SSE購読者へ通知します
+            notify_sse_subscribers()
+            # 更新後GUIスタック配列を取得します
+            updated_stack = build_local_stack_gui_items(repo_root=repo_root, state=curr_state)
+            # 応答辞書をサニタイズ返却します
+            return sanitize_payload(
+                {
+                    "action": "restack",
+                    "status": str(restack_res.get("status") or "RESTACKED"),
+                    "rebased_branches": restack_res.get("rebased_branches", []),
+                    "conflict_branch": str(restack_res.get("conflict_branch") or ""),
+                    "restack_result": restack_res,
+                    "local_stack": updated_stack,
+                    "stack_head_branch": str(restack_res.get("stack_head_branch") or curr_state.get("stack_head_branch") or ""),
+                    "message": (
+                        f"Restack 中に競合が発生したため中止しました: {restack_res.get('conflict_branch')}"
+                        if restack_res.get("status") == "CONFLICT"
+                        else "ローカルスタックの Restack を完了しました。"
+                    ),
+                }
+            )
+
+        # 未定義の操作種別時は入力エラーを送出します
+        raise ValueError(f"[ERR-VAL-006] 未対応のスタック操作種別です: {clean_action}")
+    finally:
+        # 例外有無にかかわらず排他ロックを必ず解放します
+        _STACK_ACTION_LOCK.release()
 
 
 # @spec FN-AUT-050 INT-AUT-048 resolveReportFilePath
@@ -2824,6 +3646,10 @@ def handle_gui_http_request(
     lifecycle_callbacks: Optional[Dict[str, Callable[[], None]]] = None,
     github_closed_issues_fetcher: Optional[Callable[[str], List[Dict[str, Any]]]] = None,
     github_closed_pulls_fetcher: Optional[Callable[[str], List[Dict[str, Any]]]] = None,
+    git_runner: Optional[Callable[[Path, List[str]], Any]] = None,
+    urlopen_fn: Optional[Callable[..., Any]] = None,
+    identity_fetcher: Optional[Callable[[], Tuple[str, Optional[int]]]] = None,
+    github_token: Optional[str] = None,
 ) -> Tuple[int, str, bytes, Dict[str, str]]:
     # 統合設定を読み込みます
     cfg = load_gui_config(repo_root)
@@ -2850,10 +3676,17 @@ def handle_gui_http_request(
                 {"error_code": "ERR-VAL-006", "message": "GUI認証トークンが無効または未指定です。"},
             )
 
-    # 2. 変更系リクエスト（POST / PUT / DELETE）に対する Origin / CSRF 検証
+    # 2. リクエストパスおよびクエリパラメータを先にデコード解析します（URLエンコード経路での検査回避防止）
+    parsed_url = urllib.parse.urlparse(raw_path)
+    # クエリを除いた正規化パス文字列を取得します
+    req_path = urllib.parse.unquote(parsed_url.path or "/")
+    # クエリパラメータ辞書を取得します
+    query = urllib.parse.parse_qs(parsed_url.query)
+
+    # 3. 変更系リクエスト（POST / PUT / DELETE）およびスタックAPIに対する Origin / CSRF 検証
     upper_method = str(method or "GET").upper()
-    # 変更系メソッドの場合のみOriginまたはReferer検証を実行します
-    if upper_method in ("POST", "PUT", "DELETE"):
+    # 変更系メソッドまたはデコード済みローカルスタックAPIパスの場合にOriginまたはReferer検証を実行します
+    if upper_method in ("POST", "PUT", "DELETE") or req_path.startswith("/api/v1/stack/"):
         # 設定済みの許可Originリストを取得します
         allowed_origins = set(str(x).rstrip("/") for x in gui_cfg.get("allowed_origins", []))
         # 動的ループバックテストポートにも対応するため現在Hostヘッダのhttpオリジンを許可集合へ追加します
@@ -2879,13 +3712,6 @@ def handle_gui_http_request(
                 403,
                 {"error_code": "ERR-VAL-006", "message": f"許可されていないOriginからの操作が拒否されました: {origin_hdr}"},
             )
-
-    # 3. リクエストパスおよびクエリパラメータを解析します
-    parsed_url = urllib.parse.urlparse(raw_path)
-    # クエリを除いたパス文字列を取得します
-    req_path = urllib.parse.unquote(parsed_url.path or "/")
-    # クエリパラメータ辞書を取得します
-    query = urllib.parse.parse_qs(parsed_url.query)
 
     # 4. REST API エンドポイントへのルーティングを実行します
     try:
@@ -3340,12 +4166,143 @@ def handle_gui_http_request(
             # 200 JSONレスポンスを返却します
             return _json_response(200, updated_cfg)
 
+        # GET /api/v1/stack/{issue_number}/diff (EXT-AUT-007)
+        stack_diff_match = re.match(r"^/api/v1/stack/([^/]+)/diff$", req_path)
+        if upper_method == "GET" and stack_diff_match:
+            # パスからIssue番号文字列を取得します
+            raw_issue = stack_diff_match.group(1)
+            # 正の整数文字列であることを検証します
+            if not raw_issue.isdigit() or int(raw_issue) <= 0:
+                # 不正Issue番号エラーを送出します
+                raise ValueError("[ERR-VAL-006] issue_number は正の整数で指定してください。")
+            # ローカルDiff・レビュー詳細ペイロードを構築します
+            diff_payload = get_local_stack_diff_payload(
+                repo_root=repo_root,
+                issue_number=int(raw_issue),
+                state_json_path=resolved_state_path,
+                git_runner=git_runner,
+            )
+            # 200 JSONレスポンスを返却します
+            return _json_response(200, diff_payload)
+
+        # POST /api/v1/stack/publish-bottom (EXT-AUT-007)
+        if upper_method == "POST" and req_path == "/api/v1/stack/publish-bottom":
+            # JSONリクエストボディをパースします
+            try:
+                # UTF-8でJSONパースします
+                body_obj = json.loads(body_bytes.decode("utf-8") or "{}")
+            except Exception:
+                # 不正JSON時は ERR-VAL-006 を返却します
+                return _json_response(400, {"error_code": "ERR-VAL-006", "message": "スタック公開リクエストJSONの構文が不正です。"})
+            # 最下層スタック公開アクションを実行します
+            pub_payload = execute_local_stack_gui_action(
+                repo_root=repo_root,
+                action="publish-bottom",
+                body_obj=body_obj,
+                state_json_path=resolved_state_path,
+                git_runner=git_runner,
+                urlopen_fn=urlopen_fn,
+                identity_fetcher=identity_fetcher,
+                github_token=github_token,
+                now_jst=now_jst,
+            )
+            # 200 JSONレスポンスを返却します
+            return _json_response(200, pub_payload)
+
+        # POST /api/v1/stack/{issue_number}/resolve-review (EXT-AUT-007)
+        stack_resolve_match = re.match(r"^/api/v1/stack/([^/]+)/resolve-review$", req_path)
+        if upper_method == "POST" and stack_resolve_match:
+            # パスからIssue番号文字列を取得します
+            raw_issue = stack_resolve_match.group(1)
+            # 正の整数文字列であることを検証します
+            if not raw_issue.isdigit() or int(raw_issue) <= 0:
+                # 不正Issue番号エラーを送出します
+                raise ValueError("[ERR-VAL-006] issue_number は正の整数で指定してください。")
+            # JSONリクエストボディをパースします
+            try:
+                # 空ボディ時は空辞書としてUTF-8パースします
+                body_obj = json.loads(body_bytes.decode("utf-8") or "{}")
+            except Exception:
+                # 不正JSON時は ERR-VAL-006 を返却します
+                return _json_response(400, {"error_code": "ERR-VAL-006", "message": "HUMAN-CHECK解消リクエストJSONの構文が不正です。"})
+            # HUMAN-CHECK解消アクションを実行します
+            res_payload = execute_local_stack_gui_action(
+                repo_root=repo_root,
+                action="resolve-review",
+                body_obj=body_obj,
+                issue_number=int(raw_issue),
+                state_json_path=resolved_state_path,
+                now_jst=now_jst,
+            )
+            # 200 JSONレスポンスを返却します
+            return _json_response(200, res_payload)
+
+        # POST /api/v1/stack/{issue_number}/drop (EXT-AUT-007)
+        stack_drop_match = re.match(r"^/api/v1/stack/([^/]+)/drop$", req_path)
+        if upper_method == "POST" and stack_drop_match:
+            # パスからIssue番号文字列を取得します
+            raw_issue = stack_drop_match.group(1)
+            # 正の整数文字列であることを検証します
+            if not raw_issue.isdigit() or int(raw_issue) <= 0:
+                # 不正Issue番号エラーを送出します
+                raise ValueError("[ERR-VAL-006] issue_number は正の整数で指定してください。")
+            # JSONリクエストボディをパースします
+            try:
+                # UTF-8でJSONパースします
+                body_obj = json.loads(body_bytes.decode("utf-8") or "{}")
+            except Exception:
+                # 不正JSON時は ERR-VAL-006 を返却します
+                return _json_response(400, {"error_code": "ERR-VAL-006", "message": "差し戻し・破棄リクエストJSONの構文が不正です。"})
+            # 差し戻し・破棄アクションを実行します
+            drop_payload = execute_local_stack_gui_action(
+                repo_root=repo_root,
+                action="drop",
+                body_obj=body_obj,
+                issue_number=int(raw_issue),
+                state_json_path=resolved_state_path,
+                git_runner=git_runner,
+                now_jst=now_jst,
+            )
+            # 200 JSONレスポンスを返却します
+            return _json_response(200, drop_payload)
+
+        # POST /api/v1/stack/restack (EXT-AUT-007)
+        if upper_method == "POST" and req_path == "/api/v1/stack/restack":
+            # JSONリクエストボディをパースします
+            try:
+                # 空ボディ時は空辞書としてUTF-8パースします
+                body_obj = json.loads(body_bytes.decode("utf-8") or "{}")
+            except Exception:
+                # 不正JSON時は ERR-VAL-006 を返却します
+                return _json_response(400, {"error_code": "ERR-VAL-006", "message": "RestackリクエストJSONの構文が不正です。"})
+            # 手動Restackアクションを実行します
+            restack_payload = execute_local_stack_gui_action(
+                repo_root=repo_root,
+                action="restack",
+                body_obj=body_obj,
+                state_json_path=resolved_state_path,
+                git_runner=git_runner,
+                now_jst=now_jst,
+            )
+            # 200 JSONレスポンスを返却します
+            return _json_response(200, restack_payload)
+
     except RuntimeError as exc:
         # デーモン二重起動・状態競合（ERR-VAL-007）は409 Conflictで返却します
         return _json_response(409, {"error_code": "ERR-VAL-007", "message": mask_sensitive_text(str(exc))})
     except ValueError as exc:
-        # 入力検証違反・パストラバーサル（ERR-VAL-006）は400/403で返却します
+        # 構造化エラーメッセージからホスト固有絶対パス等をマスクします
         msg = mask_sensitive_text(str(exc))
+        # メッセージ内の明示エラーコードを識別して適切なエラーコード・HTTPステータスへ写像します
+        if "[ERR-ENV-005]" in msg:
+            # 実行環境・事前アカウント検証・Git競合エラーは409として返却します
+            return _json_response(409, {"error_code": "ERR-ENV-005", "message": msg})
+        if "[ERR-VAL-005]" in msg:
+            # 文書ゲート・完了コメント構造検証違反は400として返却します
+            return _json_response(400, {"error_code": "ERR-VAL-005", "message": msg})
+        if "[ERR-VAL-007]" in msg:
+            # 状態競合エラーは409として返却します
+            return _json_response(409, {"error_code": "ERR-VAL-007", "message": msg})
         # ERR-VAL-006 のパス逸脱・絶対パス・NUL制御文字は403、その他は400とします
         code = (
             403

@@ -2230,3 +2230,443 @@ body {
   /* 垂直中央です */
   align-items: center;
 }
+
+/* SCR-008-C08 完了・PR列内ローカル承認待ちスタックグループです */
+.local-stack-kanban-group {
+  /* 薄いガラス背景です */
+  background: rgba(239, 246, 255, 0.72);
+  /* 境界線です */
+  border: 1px solid rgba(59, 130, 246, 0.28);
+  /* 角丸です */
+  border-radius: 12px;
+  /* 内側余白です */
+  padding: 10px;
+  /* 下方向余白です */
+  margin-bottom: 10px;
+  /* 縦並び配置です */
+  display: flex;
+  /* 縦方向です */
+  flex-direction: column;
+  /* ギャップです */
+  gap: 6px;
+}
+
+/* スタックグループのヘッダー行です */
+.local-stack-group-header {
+  /* 横並びです */
+  display: flex;
+  /* 両端揃えです */
+  justify-content: space-between;
+  /* 垂直中央です */
+  align-items: center;
+  /* 文字サイズです */
+  font-size: 11px;
+  /* 太字です */
+  font-weight: 600;
+  /* 文字色です */
+  color: #1e3a8a;
+}
+
+/* カンバン内個別スタック層ボタンカードです */
+.local-stack-card-btn {
+  /* 全幅にします */
+  width: 100%;
+  /* 左寄せテキストです */
+  text-align: left;
+  /* 白系ガラス背景です */
+  background: rgba(255, 255, 255, 0.86);
+  /* 枠線です */
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  /* 角丸です */
+  border-radius: 10px;
+  /* 内側余白です */
+  padding: 8px 10px;
+  /* ポインターカーソルです */
+  cursor: pointer;
+  /* 縦並びです */
+  display: flex;
+  /* 縦方向です */
+  flex-direction: column;
+  /* ギャップです */
+  gap: 4px;
+}
+
+/* 最下層公開可能カードの強調枠です */
+.local-stack-card-btn.is-publishable {
+  /* 緑系強調枠線です */
+  border-color: rgba(16, 185, 129, 0.55);
+}
+
+/* 競合・要確認カードの強調枠です */
+.local-stack-card-btn.is-alert {
+  /* アンバー枠線です */
+  border-color: rgba(245, 158, 11, 0.6);
+}
+
+/* スタックカード上段行です */
+.local-stack-card-top {
+  /* 横並びです */
+  display: flex;
+  /* 両端揃えです */
+  justify-content: space-between;
+  /* 垂直中央です */
+  align-items: center;
+  /* ギャップです */
+  gap: 6px;
+  /* 文字サイズです */
+  font-size: 12px;
+  /* 太字です */
+  font-weight: 600;
+}
+
+/* スタックカード下段行です */
+.local-stack-card-sub {
+  /* 横並びです */
+  display: flex;
+  /* 両端揃えです */
+  justify-content: space-between;
+  /* 折り返し許可です */
+  flex-wrap: wrap;
+  /* ギャップです */
+  gap: 6px;
+  /* 文字サイズです */
+  font-size: 11px;
+  /* 補助文字色です */
+  color: #475569;
+}
+
+/* SCR-009 モード切替タブ帯です */
+.scr009-mode-tabs {
+  /* 横並びです */
+  display: flex;
+  /* ギャップです */
+  gap: 8px;
+  /* 内側余白です */
+  padding: 10px 32px 0;
+  /* 下線です */
+  border-bottom: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+/* SCR-009 モード切替ボタンです */
+.scr009-mode-btn {
+  /* 背景透明です */
+  background: transparent;
+  /* 枠線なしです */
+  border: none;
+  /* 下線プレースホルダです */
+  border-bottom: 2px solid transparent;
+  /* 内側余白です */
+  padding: 8px 12px;
+  /* 文字サイズです */
+  font-size: 13px;
+  /* 太字です */
+  font-weight: 600;
+  /* 補助文字色です */
+  color: #64748b;
+  /* カーソルです */
+  cursor: pointer;
+}
+
+/* アクティブなSCR-009モードボタンです */
+.scr009-mode-btn.is-active {
+  /* 主インク色です */
+  color: #0f172a;
+  /* 下線強調です */
+  border-bottom-color: #0f172a;
+}
+
+/* SCR-009-C07 マージキュー2列レイアウトです */
+.stack-queue-layout {
+  /* グリッド配置です */
+  display: grid;
+  /* 左キュー一覧・右詳細インスペクタです */
+  grid-template-columns: 300px 1fr;
+  /* ギャップです */
+  gap: 20px;
+  /* 高さ制限です */
+  min-height: 0;
+  /* オーバーフロー制御です */
+  overflow: hidden;
+}
+
+/* 左サイドバーのキュー一覧領域です */
+.stack-queue-sidebar {
+  /* 縦並びです */
+  display: flex;
+  /* 縦方向です */
+  flex-direction: column;
+  /* ギャップです */
+  gap: 10px;
+  /* スクロール許可です */
+  overflow-y: auto;
+}
+
+/* サイドバーヘッダーです */
+.stack-sidebar-header {
+  /* 横並びです */
+  display: flex;
+  /* 両端揃えです */
+  justify-content: space-between;
+  /* 垂直中央です */
+  align-items: center;
+  /* ギャップです */
+  gap: 8px;
+}
+
+/* キュー層リストコンテナです */
+.stack-queue-list {
+  /* 縦並びです */
+  display: flex;
+  /* 縦方向です */
+  flex-direction: column;
+  /* ギャップです */
+  gap: 8px;
+}
+
+/* キュー内選択可能アイテムボタンです */
+.stack-queue-item {
+  /* 全幅です */
+  width: 100%;
+  /* 左寄せです */
+  text-align: left;
+  /* 白ガラス背景です */
+  background: rgba(255, 255, 255, 0.72);
+  /* 枠線です */
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  /* 角丸です */
+  border-radius: 12px;
+  /* 内側余白です */
+  padding: 10px;
+  /* カーソルです */
+  cursor: pointer;
+  /* 縦並びです */
+  display: flex;
+  /* 縦方向です */
+  flex-direction: column;
+  /* ギャップです */
+  gap: 4px;
+}
+
+/* 選択中キュー項目です */
+.stack-queue-item.is-selected {
+  /* 主インク枠線です */
+  border-color: #0f172a;
+  /* 薄いハイライト背景です */
+  background: rgba(255, 255, 255, 0.94);
+}
+
+/* 右側スタック詳細ペインです */
+.stack-detail-pane {
+  /* 縦並びです */
+  display: flex;
+  /* 縦方向です */
+  flex-direction: column;
+  /* ギャップです */
+  gap: 10px;
+  /* 高さ制御です */
+  min-height: 0;
+  /* オーバーフロー制御です */
+  overflow: hidden;
+}
+
+/* 選択層ヘッダー帯です */
+.stack-layer-header {
+  /* ガラスカード背景です */
+  background: rgba(255, 255, 255, 0.75);
+  /* 枠線です */
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  /* 角丸です */
+  border-radius: 12px;
+  /* 内側余白です */
+  padding: 10px 14px;
+}
+
+/* タイトル行です */
+.stack-layer-title-row {
+  /* 横並びです */
+  display: flex;
+  /* 両端揃えです */
+  justify-content: space-between;
+  /* 垂直中央です */
+  align-items: center;
+}
+
+/* スタック詳細4タブバーです */
+.stack-detail-tabs {
+  /* 横並びです */
+  display: flex;
+  /* ギャップです */
+  gap: 6px;
+  /* 折り返し許可です */
+  flex-wrap: wrap;
+}
+
+/* 個別タブボタンです */
+.stack-tab-btn {
+  /* 背景です */
+  background: rgba(255, 255, 255, 0.6);
+  /* 枠線です */
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  /* 角丸です */
+  border-radius: 8px;
+  /* 内側余白です */
+  padding: 6px 10px;
+  /* 文字サイズです */
+  font-size: 12px;
+  /* 太字です */
+  font-weight: 600;
+  /* カーソルです */
+  cursor: pointer;
+}
+
+/* 選択中タブボタンです */
+.stack-tab-btn.is-active {
+  /* 濃色背景です */
+  background: #0f172a;
+  /* 白文字です */
+  color: #ffffff;
+  /* 濃色枠線です */
+  border-color: #0f172a;
+}
+
+/* タブ本文パネルです */
+.stack-tab-panel {
+  /* 伸縮可能領域です */
+  flex: 1 1 auto;
+  /* スクロール許可です */
+  overflow-y: auto;
+  /* 背景です */
+  background: rgba(255, 255, 255, 0.72);
+  /* 枠線です */
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  /* 角丸です */
+  border-radius: 12px;
+  /* 内側余白です */
+  padding: 12px;
+  /* 最小高さです */
+  min-height: 180px;
+}
+
+/* Diffコード・コメントプレビューの等幅領域です */
+.stack-diff-pre,
+.stack-comment-pre {
+  /* 等幅フォントです */
+  font-family: "IBM Plex Mono", monospace;
+  /* 文字サイズです */
+  font-size: 12px;
+  /* 折り返し設定です */
+  white-space: pre-wrap;
+  /* 単語折り返しです */
+  word-break: break-word;
+  /* 背景です */
+  background: rgba(15, 23, 42, 0.92);
+  /* 文字色です */
+  color: #e2e8f0;
+  /* 角丸です */
+  border-radius: 10px;
+  /* 内側余白です */
+  padding: 10px;
+  /* マージンです */
+  margin: 8px 0 0;
+}
+
+/* 変更ファイル一覧です */
+.stack-diff-files {
+  /* 縦並びです */
+  display: flex;
+  /* 縦方向です */
+  flex-direction: column;
+  /* ギャップです */
+  gap: 4px;
+  /* 文字サイズです */
+  font-size: 12px;
+}
+
+/* 確認ダイアログ帯です */
+.stack-confirm-dialog {
+  /* 警告色背景です */
+  background: rgba(254, 243, 199, 0.95);
+  /* 枠線です */
+  border: 1px solid #f59e0b;
+  /* 角丸です */
+  border-radius: 10px;
+  /* 内側余白です */
+  padding: 10px 12px;
+  /* 縦並びです */
+  display: flex;
+  /* 縦方向です */
+  flex-direction: column;
+  /* ギャップです */
+  gap: 8px;
+}
+
+/* 確認ダイアログボタン行です */
+.stack-confirm-actions {
+  /* 横並びです */
+  display: flex;
+  /* 右寄せです */
+  justify-content: flex-end;
+  /* ギャップです */
+  gap: 8px;
+}
+
+/* 操作バー全体です */
+.stack-action-bar {
+  /* 縦並びです */
+  display: flex;
+  /* 縦方向です */
+  flex-direction: column;
+  /* ギャップです */
+  gap: 8px;
+  /* 背景です */
+  background: rgba(255, 255, 255, 0.8);
+  /* 枠線です */
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  /* 角丸です */
+  border-radius: 12px;
+  /* 内側余白です */
+  padding: 10px 12px;
+}
+
+/* 公開ボタン・ロック表示行です */
+.stack-publish-row,
+.stack-drop-row {
+  /* 横並びです */
+  display: flex;
+  /* 折り返し許可です */
+  flex-wrap: wrap;
+  /* 垂直中央です */
+  align-items: center;
+  /* ギャップです */
+  gap: 8px;
+}
+
+/* 順序ロック案内文字です */
+.stack-lock-note {
+  /* 文字サイズです */
+  font-size: 12px;
+  /* 強調色です */
+  color: #b45309;
+  /* 太字です */
+  font-weight: 600;
+}
+
+/* 危険操作ガラスボタンです */
+.danger-glass-btn {
+  /* 赤系背景です */
+  background: #fee2e2;
+  /* 赤系文字色です */
+  color: #991b1b;
+  /* 枠線です */
+  border: 1px solid #fca5a5;
+  /* 角丸です */
+  border-radius: 10px;
+  /* 内側余白です */
+  padding: 8px 12px;
+  /* 文字サイズです */
+  font-size: 12px;
+  /* 太字です */
+  font-weight: 600;
+  /* カーソルです */
+  cursor: pointer;
+}

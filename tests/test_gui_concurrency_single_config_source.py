@@ -60,6 +60,16 @@ def _prepare_temp_repo(tmp_dir: str, overrides: dict | None = None) -> Path:
     (root / "scripts").mkdir(parents=True, exist_ok=True)
     # docs/reports サブディレクトリを作成します
     (root / "docs" / "reports").mkdir(parents=True, exist_ok=True)
+    # docs/templates サブディレクトリを作成します（定時日報枠到達時間帯でのテンプレート不在回避）
+    (root / "docs" / "templates").mkdir(parents=True, exist_ok=True)
+    # 日報・週報テンプレートを一時作業リポジトリへ複製します
+    for tpl_name in ("tpl_96_daily_report.md", "tpl_97_weekly_report.md"):
+        # 正本テンプレートパスを解決します
+        src_tpl = REPO_ROOT / "docs" / "templates" / tpl_name
+        # 正本テンプレートが存在する場合は複製します
+        if src_tpl.is_file():
+            # UTF-8 テキストとして一時ディレクトリへ書き込みます
+            (root / "docs" / "templates" / tpl_name).write_text(src_tpl.read_text(encoding="utf-8"), encoding="utf-8")
     # 既定設定ベース辞書を構築します
     base_cfg = {
         "daily_report": {

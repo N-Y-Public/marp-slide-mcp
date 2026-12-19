@@ -6538,9 +6538,9 @@ def generate_pr_draft_file(
     return pr_path.relative_to(repo_root.resolve()).as_posix()
 
 
-# @spec FN-AUT-147 INT-AUT-147 generateIssueCompletionCommentFile
-# Issue完了コメントテンプレート（tpl_95_issue_completion_comment.md）準拠の完了コメントドラフトを生成する補助関数です
-def generate_issue_completion_comment_file(
+# @spec FN-AUT-179 INT-AUT-179 buildIssueCompletionCommentText
+# Issue完了コメントテンプレート（tpl_95_issue_completion_comment.md）準拠の完了コメント文字列をディスク書出なしで純粋生成する補助関数です
+def build_issue_completion_comment_text(
     repo_root: Path,
     issue_info: Dict[str, Any],
     pbi_id: str,
@@ -6562,16 +6562,6 @@ def generate_issue_completion_comment_file(
     issue_num = int(issue_info["issue_number"])
     # Issueタイトルを取得します
     issue_title = str(issue_info.get("title") or f"Issue #{issue_num}")
-    # 設定ファイルを読み込んで出力先とテンプレートパスを安全解決します
-    cfg = load_autonomous_config(repo_root)
-    # 設定ファイルの daemon.pr_drafts_dir をリポジトリルート配下に検証解決します
-    out_dir = resolve_configured_repo_path(
-        repo_root,
-        cfg.get("daemon", {}).get("pr_drafts_dir"),
-        "docs/reports/pr_drafts",
-    )
-    # 出力先ディレクトリを作成します
-    out_dir.mkdir(parents=True, exist_ok=True)
     # テンプレートパスをリポジトリルート配下に検証解決します
     tpl_path = resolve_configured_repo_path(
         repo_root,
@@ -6709,6 +6699,61 @@ def generate_issue_completion_comment_file(
     }.items():
         # 該当プレースホルダを置換します
         comment_body = comment_body.replace("{{" + key + "}}", val)
+    # 生成済み完了コメント本文文字列を返却します
+    return comment_body
+
+
+# @spec FN-AUT-147 INT-AUT-147 generateIssueCompletionCommentFile
+# Issue完了コメントテンプレート（tpl_95_issue_completion_comment.md）準拠の完了コメントドラフトを生成する補助関数です
+def generate_issue_completion_comment_file(
+    repo_root: Path,
+    issue_info: Dict[str, Any],
+    pbi_id: str,
+    pbi_rel_path: str,
+    pr_number: str = "TBD",
+    published_commit_sha: str = "N/A (未公開ドラフト)",
+    target_branch: str = "main",
+    change_summary: str = "",
+    changed_areas: str = "",
+    build_status: str = "PASS (エラー0件)",
+    test_summary: str = "全件合格 (100%)",
+    rtm_summary: str = "PASS (断絶0件)",
+    stage_b_review_decision: str = "",
+    stage_b_review_counts: str = "",
+    should_followups: str = "",
+    q09_compliance_note: str = "ホスト固有絶対パス・PII・秘密情報・ハングル文字 0件を確認済み",
+) -> str:
+    # Issue番号を整数として取得します
+    issue_num = int(issue_info["issue_number"])
+    # 設定ファイルを読み込んで出力先を安全解決します
+    cfg = load_autonomous_config(repo_root)
+    # 設定ファイルの daemon.pr_drafts_dir をリポジトリルート配下に検証解決します
+    out_dir = resolve_configured_repo_path(
+        repo_root,
+        cfg.get("daemon", {}).get("pr_drafts_dir"),
+        "docs/reports/pr_drafts",
+    )
+    # 出力先ディレクトリを作成します
+    out_dir.mkdir(parents=True, exist_ok=True)
+    # 純粋文字列生成関数から完了コメント本文を取得します
+    comment_body = build_issue_completion_comment_text(
+        repo_root=repo_root,
+        issue_info=issue_info,
+        pbi_id=pbi_id,
+        pbi_rel_path=pbi_rel_path,
+        pr_number=pr_number,
+        published_commit_sha=published_commit_sha,
+        target_branch=target_branch,
+        change_summary=change_summary,
+        changed_areas=changed_areas,
+        build_status=build_status,
+        test_summary=test_summary,
+        rtm_summary=rtm_summary,
+        stage_b_review_decision=stage_b_review_decision,
+        stage_b_review_counts=stage_b_review_counts,
+        should_followups=should_followups,
+        q09_compliance_note=q09_compliance_note,
+    )
     # 完了コメントドラフトファイルパスを構築します
     comment_path = out_dir / f"ISSUE_COMMENT_issue_{issue_num}_{pbi_id}.md"
     # ファイルへUTF-8で書き出します

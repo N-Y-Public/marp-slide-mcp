@@ -47,6 +47,16 @@ const appState = {
   rawTelemetryTab: "commands",
   // SCR-013の自動更新タイマーIDです
   rawTelemetryTimerId: null,
+  // SCR-009の現在表示モード（reportまたはstack）です
+  scr009Mode: "report",
+  // SCR-009マージキューで現在選択中のIssue番号です
+  selectedStackIssue: null,
+  // SCR-009マージキュー詳細パネルで現在選択中のタブ（diff/review/hc/comment）です
+  localStackTab: "diff",
+  // 確認ダイアログで実行待機中のスタック操作情報です
+  pendingStackConfirm: null,
+  // 取得済みスタックDiff詳細のIssue別キャッシュです
+  stackDiffByIssue: {},
 };
 
 // @spec FN-AUT-063 INT-AUT-063 escapeHtml
@@ -308,8 +318,21 @@ function renderDashboardOverview(snapshot) {
   document.getElementById("gauge-env-counts").textContent =
     `Local: ${Number(byEnv.local || 0)} · Docker: ${Number(byEnv.local_vm || 0)} · Cloud: ${Number(byEnv.cloud || 0)}`;
 
-  // 4. SCR-008-C05 4列ミニマルカンバンを描画します
-  renderKanbanLanes(snapshot.issue_cards || []);
+  // 4. SCR-008-C05 4列ミニマルカンバンおよび完了・PR列のスタック階層グループを描画します
+  renderKanbanLanes(snapshot.issue_cards || [], snapshot.local_stack || []);
+
+  // 4.5 SCR-009が開いている場合はマージキュー件数と表示もリアルタイム同期します
+  const stackCountEl = document.getElementById("scr-009-stack-count");
+  // 件数バッジ要素が存在する場合のみ更新します
+  if (stackCountEl) {
+    // スタック層数を表示します
+    stackCountEl.textContent = `${(snapshot.local_stack || []).length}件`;
+  }
+  // 日報ドロワーを開いている最中にSSE更新を受信した場合はキュー表示も最新化します
+  if (appState.activeDrawerId === "scr-009" && appState.scr009Mode === "stack") {
+    // 最新のスタック配列でキュー一覧を再描画します
+    renderLocalStackQueuePanel(snapshot.local_stack || [], appState.selectedStackIssue, { skipFetch: true });
+  }
 
   // 5. ヘッダーおよび計器のデーモン稼働状態表示を最新化します
   renderDaemonControlStatus(snapshot.daemon_status || {});
@@ -342,9 +365,82 @@ function renderRepoFilterOptions(repositories) {
   selectEl.value = prevVal;
 }
 
+// @spec FN-AUT-183 INT-AUT-183 buildLocalStackKanbanGroupHtml
+// SCR-008-C08「完了・PR」列最上部に表示するローカル承認待ちスタック階層グループHTMLを構築する関数です
+function buildLocalStackKanbanGroupHtml(localStack) {
+  // 配列でないか空の場合は空文字列を返却します
+  if (!Array.isArray(localStack) || localStack.length === 0) {
+    // 空文字列を返却します
+    return "";
+  }
+  // 層ごとのカードHTMLを組み立てます
+  const rowsHtml = localStack
+    .map((layer, idx) => {
+      // 層番号を決定します
+      const layerNo = Number(layer.layer_number || idx + 1);
+      // Issue番号を取得します
+      const issueNo = Number(layer.issue_number || 0);
+      // 分岐元ブランチ名を取得します
+      const baseBr = String(layer.base_branch || "main");
+      // スタックステータスを取得します
+      const st = String(layer.status || "waiting_parent");
+      // 公開可能判定フラグを取得します
+      const isPub = Boolean(layer.publishable);
+      // 状態に応じた日本語バッジ文字列を決定します
+      let statusLabel = "Layer 1 反映待ち";
+      // 状態別の強調クラスを決定します
+      let cardClass = "";
+      // 公開可能かつ最下層の場合
+      if (isPub) {
+        // 最下層公開可能ラベルを設定します
+        statusLabel = "READY TO SQUASH";
+        // 公開可能強調クラスを付与します
+        cardClass = "is-publishable";
+      } else if (st === "needs_review") {
+        // 要確認ラベルを設定します
+        statusLabel = "要確認 (HC)";
+        // 警告強調クラスを付与します
+        cardClass = "is-alert";
+      } else if (st === "conflict") {
+        // 競合ラベルを設定します
+        statusLabel = "CONFLICT";
+        // 警告強調クラスを付与します
+        cardClass = "is-alert";
+      }
+      // 依存チェーン表示を組み立てます
+      const chainText = `${baseBr} ← #${issueNo}`;
+      // 変更規模文字列を取得します
+      const diffStat = String(layer.diff_stat || "取得不可");
+      // 1層分のクリック可能スタックカードHTMLを返却します
+      return `
+        <button type="button" class="local-stack-card-btn ${cardClass}" data-stack-issue="${escapeHtml(issueNo)}" title="日報ドロワーのマージキューで詳細確認">
+          <div class="local-stack-card-top">
+            <span>Layer ${escapeHtml(layerNo)} · #${escapeHtml(issueNo)}</span>
+            <span class="micro-pill">${escapeHtml(statusLabel)}</span>
+          </div>
+          <div class="local-stack-card-sub">
+            <span>${escapeHtml(chainText)}</span>
+            <span class="mono-num">${escapeHtml(diffStat)}</span>
+          </div>
+        </button>
+      `;
+    })
+    .join("");
+  // スタック階層グループ全体をラップして返却します
+  return `
+    <div id="scr-008-c08" class="local-stack-kanban-group" data-stack-group="1">
+      <div class="local-stack-group-header">
+        <span>ローカル承認待ちスタック (下から順)</span>
+        <span class="mono-num">${escapeHtml(localStack.length)}層</span>
+      </div>
+      ${rowsHtml}
+    </div>
+  `;
+}
+
 // @spec FN-AUT-071 INT-AUT-071 renderKanbanLanes
-// 4列カンバンレーン（SCR-008-C05 / C06）を描画する関数です
-function renderKanbanLanes(cards) {
+// 4列カンバンレーン（SCR-008-C05 / C06 / C08）を描画する関数です
+function renderKanbanLanes(cards, localStack = []) {
   // 4つのレーンごとにカードを振り分けます
   const grouped = {
     waiting: [],
@@ -359,6 +455,9 @@ function renderKanbanLanes(cards) {
     // 配列へ追加します
     grouped[laneKey].push(card);
   }
+
+  // 完了・PR列のスタック階層グループHTMLを生成します
+  const stackGroupHtml = buildLocalStackKanbanGroupHtml(localStack);
 
   // 4列を順番にDOM反映します
   for (const laneKey of Object.keys(grouped)) {
@@ -378,15 +477,23 @@ function renderKanbanLanes(cards) {
       // 次列へ進みます
       continue;
     }
-    // カードが0件の場合は空メッセージを表示します
+    // カードが0件の場合は空メッセージ（完了・PR列でスタックがある場合はグループのみ）を表示します
     if (laneItems.length === 0) {
-      // プレースホルダを出力します
-      boxEl.innerHTML = '<div class="lane-empty">該当Issueなし</div>';
+      // 完了・PR列にローカルスタックが存在する場合は階層グループを表示します
+      if (laneKey === "done_pr" && stackGroupHtml) {
+        // 階層グループHTMLを出力します
+        boxEl.innerHTML = stackGroupHtml;
+      } else {
+        // プレースホルダを出力します
+        boxEl.innerHTML = '<div class="lane-empty">該当Issueなし</div>';
+      }
       // 次列へ進みます
       continue;
     }
     // 各カードのHTML（最大3行構成）を生成して結合します
-    boxEl.innerHTML = laneItems.map((card) => buildMinimalCardHtml(card)).join("");
+    const cardsHtml = laneItems.map((card) => buildMinimalCardHtml(card)).join("");
+    // 完了・PR列の場合は最上部にスタック階層グループを挿入します
+    boxEl.innerHTML = laneKey === "done_pr" && stackGroupHtml ? `${stackGroupHtml}${cardsHtml}` : cardsHtml;
   }
 
   // カード内の環境ラベルボタンへクリック詳細遷移をバインドします
@@ -397,6 +504,21 @@ function renderKanbanLanes(cards) {
       evt.stopPropagation();
       // 実行環境詳細ドロワーを開きます
       openDrawer("scr-010");
+    });
+  });
+
+  // スタック階層カードクリック時にSCR-009の該当層へ遷移するイベントを登録します
+  document.querySelectorAll(".local-stack-card-btn[data-stack-issue]").forEach((btn) => {
+    // クリック時に該当Issueを選択してマージキュータブを開きます
+    btn.addEventListener("click", () => {
+      // 対象Issue番号を取得します
+      const issueNo = Number(btn.getAttribute("data-stack-issue") || 0);
+      // 選択Issueを更新します
+      appState.selectedStackIssue = issueNo > 0 ? issueNo : null;
+      // キュー表示モードへ切り替えてドロワーを開きます
+      appState.scr009Mode = "stack";
+      // SCR-009を開きます
+      openDrawer("scr-009").catch(() => {});
     });
   });
 }
@@ -551,8 +673,21 @@ function renderSafeMarkdown(mdText) {
 }
 
 // @spec FN-AUT-074 INT-AUT-074 loadAndRenderReportsDrawer
-// SCR-009 用のレポートデータを読み込んでドロワー内を描画する関数です
+// SCR-009 用のレポートデータおよびローカルスタックマージキューを読み込んでドロワー内を描画する関数です
 async function loadAndRenderReportsDrawer() {
+  // モードタブ表示を現在状態に合わせて同期します
+  switchScr009Mode(appState.scr009Mode || "report");
+  // スナップショットのローカルスタックをキューパネルへ反映します
+  const currentStack = (appState.overview && appState.overview.local_stack) || [];
+  // キュー件数バッジを更新します
+  const stackCountEl = document.getElementById("scr-009-stack-count");
+  // 要素が存在する場合のみ件数を設定します
+  if (stackCountEl) {
+    // 層数を表示します
+    stackCountEl.textContent = `${currentStack.length}件`;
+  }
+  // キュー描画を呼び出します（非同期でDiffも読み込みます）
+  const queuePromise = renderLocalStackQueuePanel(currentStack, appState.selectedStackIssue);
   // APIからレポート一覧と現在状態を取得します
   const data = await apiFetchJson("/api/v1/reports?type=all");
   // レポート一覧を保持します
@@ -569,6 +704,8 @@ async function loadAndRenderReportsDrawer() {
     document.getElementById("report-rel-path").textContent = "-";
     // 同期プレビューを更新します
     updateReplySyncPreview(data.synced_state || {});
+    // キュー描画の完了を待機します
+    await queuePromise;
     // 終了します
     return;
   }
@@ -594,6 +731,498 @@ async function loadAndRenderReportsDrawer() {
   selEl.value = appState.selectedReportId;
   // 選択中レポート本文を描画します
   renderSelectedReportBody(data.synced_state || {});
+  // キュー描画の完了を待機します
+  await queuePromise;
+}
+
+// @spec FN-AUT-184 INT-AUT-184 switchScr009Mode
+// SCR-009内の表示モード（reportまたはstack）を切り替える補助関数です
+function switchScr009Mode(modeName) {
+  // 許可モードを判定します
+  const target = modeName === "stack" ? "stack" : "report";
+  // 状態を更新します
+  appState.scr009Mode = target;
+  // レポートペインとスタックキューペインを取得します
+  const repPanel = document.getElementById("scr-009-report-panel");
+  // スタックキューペインを取得します
+  const stackPanel = document.getElementById("scr-009-c07");
+  // レポートペイン表示を切り替えます
+  if (repPanel) {
+    // stack時は非表示にします
+    repPanel.hidden = target !== "report";
+  }
+  // スタックキューペイン表示を切り替えます
+  if (stackPanel) {
+    // report時は非表示にします
+    stackPanel.hidden = target !== "stack";
+  }
+  // タブボタンのアクティブ状態を更新します
+  document.querySelectorAll(".scr009-mode-btn").forEach((btn) => {
+    // モード一致を確認します
+    const active = btn.getAttribute("data-scr009-mode") === target;
+    // is-activeクラスを更新します
+    btn.classList.toggle("is-active", active);
+    // aria-selected属性を更新します
+    btn.setAttribute("aria-selected", active ? "true" : "false");
+  });
+}
+
+// @spec FN-AUT-184 INT-AUT-184 switchLocalStackDetailTab
+// SCR-009-C07内の4詳細タブ（diff / review / hc / comment）を切り替える補助関数です
+function switchLocalStackDetailTab(tabName) {
+  // 許可されたタブ一覧を定義します
+  const allowed = ["diff", "review", "hc", "comment"];
+  // 未知値時はdiffへフォールバックします
+  const target = allowed.includes(tabName) ? tabName : "diff";
+  // 選択タブを状態へ保存します
+  appState.localStackTab = target;
+  // タブボタンのアクティブ表示を更新します
+  document.querySelectorAll(".stack-tab-btn").forEach((btn) => {
+    // 一致有無を判定します
+    const active = btn.getAttribute("data-stack-tab") === target;
+    // is-activeクラスを切り替えます
+    btn.classList.toggle("is-active", active);
+    // アクセシビリティ属性を更新します
+    btn.setAttribute("aria-selected", active ? "true" : "false");
+  });
+  // タブパネル要素マップを走査します
+  for (const key of allowed) {
+    // 対象パネル要素を取得します
+    const panelEl = document.getElementById(`stack-tab-panel-${key}`);
+    // 存在する場合のみ表示を切り替えます
+    if (panelEl) {
+      // 選択タブのみ表示します
+      panelEl.hidden = key !== target;
+    }
+  }
+}
+
+// @spec FN-AUT-184 INT-AUT-184 renderLocalStackQueuePanel
+// SCR-009-C07の下から順マージキュー一覧・4タブ・公開ロック・Drop・Restackを描画制御する関数です
+async function renderLocalStackQueuePanel(localStack, focusIssueNumber = null, options = {}) {
+  // キューリスト要素を取得します
+  const listEl = document.getElementById("stack-queue-list");
+  // タイトル要素を取得します
+  const titleEl = document.getElementById("stack-layer-title");
+  // ステータスバッジ要素を取得します
+  const badgeEl = document.getElementById("stack-layer-status-badge");
+  // メタ行要素を取得します
+  const metaEl = document.getElementById("stack-layer-meta");
+  // 公開ボタン要素を取得します
+  const pubBtn = document.getElementById("btn-stack-publish-bottom");
+  // ロック説明要素を取得します
+  const lockNoteEl = document.getElementById("stack-publish-lock-note");
+  // 差し戻しボタン要素を取得します
+  const dropBtn = document.getElementById("btn-stack-drop");
+  // 確認ダイアログ要素を取得します
+  const confirmBox = document.getElementById("stack-confirm-dialog");
+  // キューUI要素が存在しない環境では早期終了します
+  if (!listEl) {
+    // 終了します
+    return;
+  }
+  // 確認ダイアログを初期非表示にします
+  if (confirmBox) {
+    // 非表示化します
+    confirmBox.hidden = true;
+  }
+  // 待機確認アクションをクリアします
+  appState.pendingStackConfirm = null;
+  // スタック配列を正規化します
+  const stackArr = Array.isArray(localStack) ? localStack : [];
+  // 空スタック時の表示を設定します
+  if (stackArr.length === 0) {
+    // 空メッセージを表示します
+    listEl.innerHTML = '<div class="lane-empty">待機中のローカルスタックはありません。</div>';
+    // タイトルを更新します
+    if (titleEl) {
+      // 待機なし表示にします
+      titleEl.textContent = "ローカルスタックなし";
+    }
+    // バッジを更新します
+    if (badgeEl) {
+      // バッジをクリアします
+      badgeEl.textContent = "-";
+    }
+    // メタ行をクリアします
+    if (metaEl) {
+      // メタ行をクリアします
+      metaEl.textContent = "すべてのスタックが公開済みまたは未登録です。";
+    }
+    // 公開ボタンを無効化します
+    if (pubBtn) {
+      // 無効化します
+      pubBtn.disabled = true;
+    }
+    // 差し戻しボタンを無効化します
+    if (dropBtn) {
+      // 無効化します
+      dropBtn.disabled = true;
+    }
+    // ロック案内を更新します
+    if (lockNoteEl) {
+      // 空文字にします
+      lockNoteEl.textContent = "";
+    }
+    // 詳細4タブ表示をクリアします
+    renderLocalStackDetailTabs(null, null);
+    // 終了します
+    return;
+  }
+
+  // フォーカス対象Issueを決定します（未指定または不在時は先頭Layer 1を選択）
+  const candIssue = Number(focusIssueNumber || appState.selectedStackIssue || 0);
+  // 配列内で一致する層を探索します
+  const selectedLayer = stackArr.find((x) => Number(x.issue_number) === candIssue) || stackArr[0];
+  // 選択中Issue番号を状態へ保存します
+  appState.selectedStackIssue = Number(selectedLayer.issue_number);
+
+  // 左側キュー一覧HTMLを構築します
+  listEl.innerHTML = stackArr
+    .map((layer, idx) => {
+      // 層番号を取得します
+      const lNo = Number(layer.layer_number || idx + 1);
+      // Issue番号を取得します
+      const iNo = Number(layer.issue_number || 0);
+      // 選択状態クラスを判定します
+      const selCls = iNo === appState.selectedStackIssue ? "is-selected" : "";
+      // 公開可否ラベルを決定します
+      const stateTag = layer.publishable
+        ? "READY TO SQUASH"
+        : layer.status === "needs_review"
+          ? "HUMAN-CHECK待ち"
+          : layer.status === "conflict"
+            ? "CONFLICT"
+            : "Layer 1 反映待ち";
+      // キュー項目ボタンHTMLを返却します
+      return `
+        <button type="button" class="stack-queue-item ${selCls}" data-queue-issue="${escapeHtml(iNo)}">
+          <div class="local-stack-card-top">
+            <span>Layer ${escapeHtml(lNo)} · #${escapeHtml(iNo)}</span>
+            <span class="micro-pill">${escapeHtml(stateTag)}</span>
+          </div>
+          <div class="local-stack-card-sub">
+            <span>${escapeHtml(layer.pbi_id || "-")}</span>
+            <span class="mono-num">${escapeHtml(layer.diff_stat || "取得不可")}</span>
+          </div>
+        </button>
+      `;
+    })
+    .join("");
+
+  // キュー項目クリックイベントをバインドします
+  listEl.querySelectorAll(".stack-queue-item[data-queue-issue]").forEach((btn) => {
+    // クリック時に選択層を切り替えて再描画します
+    btn.addEventListener("click", () => {
+      // 対象Issue番号を取得します
+      const targetNo = Number(btn.getAttribute("data-queue-issue") || 0);
+      // 選択Issueを更新します
+      appState.selectedStackIssue = targetNo;
+      // パネルを再描画します
+      renderLocalStackQueuePanel(stackArr, targetNo);
+    });
+  });
+
+  // 選択中層のヘッダー情報とボタン活性・ロック表示を更新します
+  const selLayerNo = Number(selectedLayer.layer_number || 1);
+  // タイトルを更新します
+  if (titleEl) {
+    // 層番号・Issue・PBIを表示します
+    titleEl.textContent = `Layer ${selLayerNo} · Issue #${selectedLayer.issue_number} (${selectedLayer.pbi_id || "-"})`;
+  }
+  // ステータスバッジを更新します
+  if (badgeEl) {
+    // ステータス文字列を設定します
+    badgeEl.textContent = selectedLayer.publishable ? "READY TO SQUASH" : String(selectedLayer.status || "waiting_parent");
+  }
+  // メタ行を更新します
+  if (metaEl) {
+    // ブランチ親子関係と差分統計を表示します
+    metaEl.textContent = `${selectedLayer.base_branch || "main"} ← ${selectedLayer.head_branch || "-"} · ${selectedLayer.diff_stat || "取得不可"}`;
+  }
+  // 差し戻しボタンを有効化します
+  if (dropBtn) {
+    // 有効化します
+    dropBtn.disabled = false;
+  }
+  // 最下層かつ公開可能状態のみ公開ボタンを有効化します
+  if (pubBtn) {
+    // publishableのみ有効化します
+    pubBtn.disabled = !Boolean(selectedLayer.publishable);
+  }
+  // 順序ロック案内文言を設定します
+  if (lockNoteEl) {
+    // 公開可能な最下層の場合
+    if (selectedLayer.publishable) {
+      // 公開可能ガイダンスを表示します
+      lockNoteEl.textContent = "最下層（Layer 1）のため確認ダイアログ後に main へ Squash 反映できます。";
+    } else if (selectedLayer.status === "needs_review") {
+      // HUMAN-CHECK解消待ち案内を表示します
+      lockNoteEl.textContent = "HUMAN-CHECK 解消待ち（ロック中）: HUMAN-CHECK タブで確認・解消してください。";
+    } else if (selectedLayer.status === "conflict") {
+      // 競合案内を表示します
+      lockNoteEl.textContent = "競合解消待ち（ロック中）: 手動 Restack または差し戻しを行ってください。";
+    } else {
+      // Layer 2以降の順序ロック案内を表示します
+      lockNoteEl.textContent = "Layer 1 反映待ち（ロック中）: 順序逆転を防ぐため下位層の公開完了まで実行できません。";
+    }
+  }
+
+  // タブ表示状態を最新化します
+  switchLocalStackDetailTab(appState.localStackTab || "diff");
+
+  // キャッシュ済みDiffまたはAPIからDiff詳細を取得します
+  const issueKey = String(selectedLayer.issue_number);
+  // キャッシュ済みの詳細データを取得します
+  let detailData = appState.stackDiffByIssue[issueKey] || null;
+  // 先に既存キャッシュまたは選択層メタで描画します
+  renderLocalStackDetailTabs(selectedLayer, detailData);
+  // skipFetch未指定時のみAPIへ詳細取得します
+  if (!options.skipFetch) {
+    // Diff APIから最新詳細を取得します
+    try {
+      // GET /api/v1/stack/{issue_number}/diff を呼び出します
+      detailData = await apiFetchJson(`/api/v1/stack/${encodeURIComponent(issueKey)}/diff`);
+      // キャッシュへ保存します
+      appState.stackDiffByIssue[issueKey] = detailData;
+      // 取得中に別層へ切り替わっていなければ再描画します
+      if (Number(appState.selectedStackIssue) === Number(selectedLayer.issue_number)) {
+        // 4タブ詳細表示を更新します
+        renderLocalStackDetailTabs(selectedLayer, detailData);
+      }
+    } catch (err) {
+      // Diff取得失敗時は注意欄へエラーを表示します
+      const noticeEl = document.getElementById("stack-diff-notice");
+      // 注意要素が存在する場合
+      if (noticeEl) {
+        // 表示します
+        noticeEl.hidden = false;
+        // エラーメッセージを設定します
+        noticeEl.textContent = `差分詳細の取得に失敗しました: ${err.message || err}`;
+      }
+    }
+  }
+}
+
+// @spec FN-AUT-184 INT-AUT-184 renderLocalStackDetailTabs
+// SCR-009-C07の4タブ（ローカルDiff / Stage B 4区分 / HUMAN-CHECK / 完了コメント案）の中身を描画する補助関数です
+function renderLocalStackDetailTabs(layer, detailData) {
+  // Diff注意欄要素を取得します
+  const noticeEl = document.getElementById("stack-diff-notice");
+  // 変更ファイル一覧要素を取得します
+  const filesEl = document.getElementById("stack-diff-files");
+  // Diff本文要素を取得します
+  const diffPreEl = document.getElementById("stack-diff-text");
+  // レビューパネル要素を取得します
+  const revEl = document.getElementById("stack-review-panel");
+  // HUMAN-CHECKパネル要素を取得します
+  const hcEl = document.getElementById("stack-hc-panel");
+  // 完了コメントプレビュー要素を取得します
+  const cmtEl = document.getElementById("stack-comment-preview");
+  // 層が未選択の場合は全タブを空表示にします
+  if (!layer) {
+    // 警告通知要素がある場合は非表示化して本文を消去します
+    if (noticeEl) {
+      // 通知枠を非表示にします
+      noticeEl.hidden = true;
+      // 通知文言を空にします
+      noticeEl.textContent = "";
+    }
+    // 変更ファイル一覧要素がある場合は一覧HTMLを消去します
+    if (filesEl) {
+      // ファイル一覧HTMLを空にします
+      filesEl.innerHTML = "";
+    }
+    // Diff本文要素がある場合はテキストを消去します
+    if (diffPreEl) {
+      // Diffテキストを空にします
+      diffPreEl.textContent = "";
+    }
+    // レビューパネル要素がある場合はHTMLを消去します
+    if (revEl) {
+      // レビューHTMLを空にします
+      revEl.innerHTML = "";
+    }
+    // HUMAN-CHECKパネル要素がある場合はHTMLを消去します
+    if (hcEl) {
+      // HC一覧HTMLを空にします
+      hcEl.innerHTML = "";
+    }
+    // 完了コメントプレビュー要素がある場合は本文を消去します
+    if (cmtEl) {
+      // プレビュー文言を空にします
+      cmtEl.textContent = "";
+    }
+    // 終了します
+    return;
+  }
+
+  // 1. ローカルDiffタブを描画します
+  if (noticeEl) {
+    // 注意メッセージを組み立てます
+    const notes = [];
+    // 非Gitまたは差分取得不可の場合
+    if (detailData && detailData.diff_available === false) {
+      // 理由を追加します
+      notes.push(detailData.unavailable_reason || "ローカル差分を取得できませんでした。");
+    }
+    // ファイル上限超過時
+    if (detailData && detailData.files_truncated) {
+      // 上限省略注記を追加します
+      notes.push("変更ファイル一覧は上限（200件）で省略されています。");
+    }
+    // Diffサイズ上限超過時
+    if (detailData && detailData.diff_truncated) {
+      // サイズ省略注記を追加します
+      notes.push(`統合Diffは上限（200KB / 2,000行）で省略されています（全 ${detailData.total_diff_lines || 0} 行）。`);
+    }
+    // 注記有無で表示を切り替えます
+    noticeEl.hidden = notes.length === 0;
+    // 注記文言を設定します
+    noticeEl.textContent = notes.join(" ");
+  }
+  // 変更ファイル一覧を描画します
+  if (filesEl) {
+    // ファイル配列を取得します
+    const files = (detailData && Array.isArray(detailData.files)) ? detailData.files : [];
+    // ファイル行HTMLを出力します
+    filesEl.innerHTML = files.length > 0
+      ? files
+          .map((f) => {
+            // バイナリ表記か行増減表記かを決定します
+            const statTxt = f.binary ? "binary" : `+${Number(f.added || 0)} / -${Number(f.deleted || 0)}`;
+            // ファイル行を返却します
+            return `<div class="mono-num"><span>${escapeHtml(f.path)}</span> (<span>${escapeHtml(statTxt)}</span>)</div>`;
+          })
+          .join("")
+      : "<div>変更ファイル詳細なし（取得中または非Git環境）</div>";
+  }
+  // 統合Diff本文を描画します
+  if (diffPreEl) {
+    // Diff本文または代替メッセージを設定します
+    diffPreEl.textContent = detailData
+      ? (detailData.diff_text || "(差分テキストなし)")
+      : "差分を読み込み中...";
+  }
+
+  // 2. Stage B 独立レビュー4区分タブを描画します
+  if (revEl) {
+    // サマリー辞書を取得します
+    const sb = (detailData && detailData.stage_b_review_summary) || layer.stage_b_review_summary || {};
+    // 判定文字列を取得します
+    const dec = String(sb.decision || "未実施");
+    // 4区分件数と要約を描画します
+    revEl.innerHTML = `
+      <p><strong>最終独立レビュー判定:</strong> <span class="micro-pill">${escapeHtml(dec)}</span></p>
+      <ul>
+        <li>MUST（ブロッカー）: ${escapeHtml(Number(sb.must_count || 0))} 件</li>
+        <li>HUMAN-CHECK（要確認）: ${escapeHtml(Number(sb.human_check_count || 0))} 件</li>
+        <li>SHOULD（推奨改善）: ${escapeHtml(Number(sb.should_count || 0))} 件</li>
+        <li>NITS（軽微）: ${escapeHtml(Number(sb.nits_count || 0))} 件</li>
+      </ul>
+      <p>${escapeHtml(sb.summary || "サマリー記載なし")}</p>
+    `;
+  }
+
+  // 3. HUMAN-CHECK 確認・解消タブを描画します
+  if (hcEl) {
+    // 未解消HC配列を取得します
+    const pendingHcs = (detailData && Array.isArray(detailData.human_checks))
+      ? detailData.human_checks
+      : (Array.isArray(layer.human_checks) ? layer.human_checks : []);
+    // 解消済みHC履歴配列を取得します
+    const resolvedHcs = (detailData && Array.isArray(detailData.resolved_human_checks))
+      ? detailData.resolved_human_checks
+      : (Array.isArray(layer.resolved_human_checks) ? layer.resolved_human_checks : []);
+    // 未解消HCカードHTMLを構築します
+    const pendingHtml = pendingHcs.length > 0
+      ? pendingHcs
+          .map((hc) => {
+            // 選択肢一覧を整形します
+            const opts = Array.isArray(hc.options) ? hc.options.map((o) => escapeHtml(o)).join(" / ") : "-";
+            // カードHTMLを返却します
+            return `
+              <article class="raw-inspector-card">
+                <p><strong>${escapeHtml(hc.id || "HC")}</strong>: ${escapeHtml(hc.topic || "")}</p>
+                <p>選択肢: ${opts}</p>
+                <p>AI推奨案: ${escapeHtml(hc.recommendation || "-")}</p>
+                <p>未決定時の影響: ${escapeHtml(hc.impact_if_undecided || "-")}</p>
+              </article>
+            `;
+          })
+          .join("") + `<button type="button" id="btn-stack-resolve-hc" class="solid-cta-btn" data-resolve-issue="${escapeHtml(layer.issue_number)}">未解消 HUMAN-CHECK を承認して解消する</button>`
+      : "<p>未解消の HUMAN-CHECK はありません。</p>";
+    // 解消済み履歴HTMLを構築します
+    const resolvedHtml = resolvedHcs.length > 0
+      ? `<hr /><p><strong>解消済み履歴 (${escapeHtml(resolvedHcs.length)}件)</strong></p><ul>${resolvedHcs.map((h) => `<li>${escapeHtml(h.id || "HC")}: ${escapeHtml(h.resolution_note || h.topic || "解消済み")}</li>`).join("")}</ul>`
+      : "";
+    // HCパネルへ反映します
+    hcEl.innerHTML = `${pendingHtml}${resolvedHtml}`;
+    // 解消ボタンイベントをバインドします
+    const resolveBtn = document.getElementById("btn-stack-resolve-hc");
+    // ボタンが存在する場合のみイベント登録します
+    if (resolveBtn) {
+      // クリック時にresolve-review APIを実行します
+      resolveBtn.addEventListener("click", async () => {
+        // 対象Issue番号を取得します
+        const targetNo = Number(resolveBtn.getAttribute("data-resolve-issue") || 0);
+        // 解消APIを実行します
+        await executeStackGuiOperation(`/api/v1/stack/${encodeURIComponent(String(targetNo))}/resolve-review`, {
+          resolution_note: "GUIの日報ドロワーから確認・承認解消",
+        });
+      });
+    }
+  }
+
+  // 4. 完了コメント案プレビュータブを描画します
+  if (cmtEl) {
+    // 非汚染プレビュー文字列または読み込み中メッセージを設定します
+    cmtEl.textContent = detailData
+      ? (detailData.completion_comment_preview || "(完了コメントプレビューなし)")
+      : "完了コメントプレビューを読み込み中...";
+  }
+}
+
+// @spec FN-AUT-184 INT-AUT-184 executeStackGuiOperation
+// スタック操作APIを実行してフィードバック・キャッシュ・画面全体を更新する共通補助関数です
+async function executeStackGuiOperation(apiPath, payloadObj) {
+  // フィードバック表示要素を取得します
+  const fbEl = document.getElementById("stack-action-feedback");
+  // API呼び出しを実行します
+  try {
+    // POSTリクエストを送信します
+    const res = await apiFetchJson(apiPath, {
+      method: "POST",
+      body: JSON.stringify(payloadObj || {}),
+    });
+    // Diffキャッシュをクリアして最新化を促します
+    appState.stackDiffByIssue = {};
+    // フィードバック要素があれば成功メッセージを表示します
+    if (fbEl) {
+      // 成功クラスを設定します
+      fbEl.className = "submit-feedback";
+      // 結果メッセージを設定します
+      fbEl.textContent = res.message || `操作を完了しました (${res.status || "OK"})`;
+    }
+    // 概要とレポート/キュー画面を再取得・再描画します
+    await refreshOverview();
+    // 最新のスタック一覧でキューパネルを再描画します
+    const latestStack = (appState.overview && appState.overview.local_stack) || [];
+    // キューパネルを再描画します
+    await renderLocalStackQueuePanel(latestStack, appState.selectedStackIssue);
+    // 操作結果オブジェクトを返却します
+    return res;
+  } catch (err) {
+    // フィードバック要素があればエラーを表示します
+    if (fbEl) {
+      // エラークラスを設定します
+      fbEl.className = "submit-feedback is-error";
+      // エラーメッセージを設定します
+      fbEl.textContent = err.message || "スタック操作に失敗しました";
+    }
+    // nullを返却します
+    return null;
+  }
 }
 
 // @spec FN-AUT-075 INT-AUT-075 renderSelectedReportBody
@@ -2038,6 +2667,179 @@ function initAutonomousOpsGui() {
       statusEl.textContent = err.message || "送信に失敗しました";
     }
   });
+
+  // SCR-009 モード切替タブ（日報本文・返答 / 下から順マージキュー）を登録します
+  document.querySelectorAll(".scr009-mode-btn[data-scr009-mode]").forEach((btn) => {
+    // クリック時に表示モードを切り替えます
+    btn.addEventListener("click", () => {
+      // 対象モードを取得します
+      const modeName = btn.getAttribute("data-scr009-mode") || "report";
+      // モードを切り替えます
+      switchScr009Mode(modeName);
+      // マージキュー選択時は最新スタック描画を実行します
+      if (modeName === "stack") {
+        // 現在スナップショットのスタックを取得します
+        const stackNow = (appState.overview && appState.overview.local_stack) || [];
+        // キューパネルを描画します
+        renderLocalStackQueuePanel(stackNow, appState.selectedStackIssue);
+      }
+    });
+  });
+
+  // SCR-009-C07 詳細4タブ切替イベントを登録します
+  document.querySelectorAll(".stack-tab-btn[data-stack-tab]").forEach((btn) => {
+    // クリック時に該当詳細タブを表示します
+    btn.addEventListener("click", () => {
+      // タブ名を取得して切り替えます
+      switchLocalStackDetailTab(btn.getAttribute("data-stack-tab") || "diff");
+    });
+  });
+
+  // SCR-009-C07 最下層Squash公開ボタン（確認ダイアログ起動）を登録します
+  const pubBottomBtn = document.getElementById("btn-stack-publish-bottom");
+  // ボタンが存在する場合のみイベント登録します
+  if (pubBottomBtn) {
+    // クリック時に誤操作防止の確認ダイアログを表示します
+    pubBottomBtn.addEventListener("click", () => {
+      // 選択中のスタック層を確認します
+      const stackNow = (appState.overview && appState.overview.local_stack) || [];
+      // 選択Issueの一致層を検索します
+      const layer = stackNow.find((x) => Number(x.issue_number) === Number(appState.selectedStackIssue));
+      // 公開可能状態でない場合は何もしません
+      if (!layer || !layer.publishable) {
+        // 終了します
+        return;
+      }
+      // 確認待機アクションを設定します
+      appState.pendingStackConfirm = {
+        apiPath: "/api/v1/stack/publish-bottom",
+        payload: {
+          confirmed: true,
+          issue_number: Number(layer.issue_number),
+          head_branch: String(layer.head_branch || ""),
+        },
+      };
+      // 確認ダイアログメッセージを設定します
+      const msgEl = document.getElementById("stack-confirm-message");
+      // ダイアログコンテナを取得します
+      const dlgEl = document.getElementById("stack-confirm-dialog");
+      // メッセージを設定します
+      if (msgEl) {
+        // 公開対象と影響内容を明記します
+        msgEl.textContent = `Layer 1 (Issue #${layer.issue_number} / ${layer.head_branch}) を main へ Squash マージして公開し、完了コメント自動投稿および上位自動Restackを実行します。よろしいですか？`;
+      }
+      // ダイアログを表示します
+      if (dlgEl) {
+        // hiddenを解除します
+        dlgEl.hidden = false;
+      }
+    });
+  }
+
+  // SCR-009-C07 差し戻し / 隔離（Drop）ボタン（確認ダイアログ起動）を登録します
+  const dropLayerBtn = document.getElementById("btn-stack-drop");
+  // ボタンが存在する場合のみイベント登録します
+  if (dropLayerBtn) {
+    // クリック時に確認ダイアログを表示します
+    dropLayerBtn.addEventListener("click", () => {
+      // 対象Issue番号を取得します
+      const issueNo = Number(appState.selectedStackIssue || 0);
+      // 対象が無効なら終了します
+      if (issueNo <= 0) {
+        // 終了します
+        return;
+      }
+      // ローカルブランチ削除チェック状態を取得します
+      const delChk = document.getElementById("chk-stack-drop-delete");
+      // 削除フラグを決定します
+      const delBranch = Boolean(delChk && delChk.checked);
+      // 理由入力値を取得します
+      const reasonEl = document.getElementById("stack-drop-reason");
+      // 理由文字列を決定します
+      const reasonTxt = (reasonEl && reasonEl.value ? reasonEl.value.trim() : "") || "GUIから差し戻し・隔離";
+      // 確認待機アクションを設定します
+      appState.pendingStackConfirm = {
+        apiPath: `/api/v1/stack/${encodeURIComponent(String(issueNo))}/drop`,
+        payload: {
+          confirmed: true,
+          delete_branch: delBranch,
+          reason: reasonTxt,
+          mark_rejected: true,
+        },
+      };
+      // 確認ダイアログメッセージを設定します
+      const msgEl = document.getElementById("stack-confirm-message");
+      // ダイアログコンテナを取得します
+      const dlgEl = document.getElementById("stack-confirm-dialog");
+      // メッセージを設定します
+      if (msgEl) {
+        // 削除有無を明記した確認メッセージを表示します
+        msgEl.textContent = delBranch
+          ? `Issue #${issueNo} をスタックから破棄し、ローカルブランチも完全削除して後続をRestackします。よろしいですか？`
+          : `Issue #${issueNo} をスタックから除外・隔離退避（ローカルブランチは保持）して後続をRestackします。よろしいですか？`;
+      }
+      // ダイアログを表示します
+      if (dlgEl) {
+        // hiddenを解除します
+        dlgEl.hidden = false;
+      }
+    });
+  }
+
+  // SCR-009-C07 確認ダイアログ「キャンセル」「確認して実行」イベントを登録します
+  const confirmCancelBtn = document.getElementById("btn-stack-confirm-cancel");
+  // キャンセルボタンが存在する場合
+  if (confirmCancelBtn) {
+    // クリック時にダイアログを閉じて待機操作を破棄します
+    confirmCancelBtn.addEventListener("click", () => {
+      // 待機操作をクリアします
+      appState.pendingStackConfirm = null;
+      // ダイアログを隠します
+      const dlgEl = document.getElementById("stack-confirm-dialog");
+      // 要素が存在すれば非表示にします
+      if (dlgEl) {
+        // hiddenを設定します
+        dlgEl.hidden = true;
+      }
+    });
+  }
+  // 確定実行ボタンを取得します
+  const confirmOkBtn = document.getElementById("btn-stack-confirm-ok");
+  // 確定ボタンが存在する場合
+  if (confirmOkBtn) {
+    // クリック時に待機中スタック操作を実行します
+    confirmOkBtn.addEventListener("click", async () => {
+      // 待機中の操作を取得します
+      const pending = appState.pendingStackConfirm;
+      // 待機状態をリセットします
+      appState.pendingStackConfirm = null;
+      // ダイアログを閉じます
+      const dlgEl = document.getElementById("stack-confirm-dialog");
+      // 要素が存在すれば非表示にします
+      if (dlgEl) {
+        // hiddenを設定します
+        dlgEl.hidden = true;
+      }
+      // 待機操作が無ければ終了します
+      if (!pending) {
+        // 終了します
+        return;
+      }
+      // スタック操作APIを実行します
+      await executeStackGuiOperation(pending.apiPath, pending.payload);
+    });
+  }
+
+  // SCR-009-C07 手動Restackボタンイベントを登録します
+  const manualRestackBtn = document.getElementById("btn-stack-manual-restack");
+  // ボタンが存在する場合のみイベント登録します
+  if (manualRestackBtn) {
+    // クリック時に手動Restack APIを実行します
+    manualRestackBtn.addEventListener("click", async () => {
+      // 手動Restackを実行します
+      await executeStackGuiOperation("/api/v1/stack/restack", { start_index: 0 });
+    });
+  }
 
   // SCR-010 フィルタ変更時に環境一覧を再取得します
   document.getElementById("env-filter-type").addEventListener("change", () => {

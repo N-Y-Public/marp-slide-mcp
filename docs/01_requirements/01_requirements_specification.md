@@ -2,7 +2,7 @@
 id: DOC-REQ-001
 title: 要件定義書
 doc_type: requirements
-version: 1.39.0
+version: 1.40.0
 status: Approved
 date: 2026-12-19
 author: N-Y-Public
@@ -70,6 +70,7 @@ tags:
 | 1.37.0 | 2026-12-17 | PBI-061 | Issue完了コメントテンプレート要素拡充・オーナー専用最下層スタックローカルSquashマージ＆main公開・上位自動Restack要件（REQ-FNC-013-AC25〜AC27）の追加およびREQ-NFR-005拡充（Approved） |
 | 1.38.0 | 2026-12-18 | PBI-062 | 日報テンプレートおよびレポート生成へのローカルスタック順一覧・`git diff` 差分サマリー・`HUMAN-CHECK` 統合計上・非同期スタック操作ディレクティブ冪等連携要件（REQ-FNC-011-AC08, REQ-FNC-013-AC28, REQ-FNC-014-AC18）の追加およびREQ-NFR-005拡充（Approved） |
 | 1.39.0 | 2026-12-19 | PBI-063 | GUIからの並行数・`branch_strategy`変更対応、唯一の変更口ファイル（`scripts/autonomous_config.json`）更新一本化、`SCR-012`重複入力廃止、リポジトリ単位制約および全有効リポジトリ合算物理リソース上限（`1〜10`）要件（REQ-FNC-013-AC29, REQ-FNC-014-AC19, REQ-FNC-015-AC09）の追加（Approved） |
+| 1.40.0 | 2026-12-19 | PBI-064 | 24H365D監視GUI（`SCR-008` カンバン・`SCR-009` 日報ドロワー）でのローカルスタック階層可視化・マスク済みDiff確認・非汚染完了コメントプレビュー・最下層限定Squash反映・`HUMAN-CHECK`解消・差し戻し/破棄・手動Restack要件（REQ-FNC-013-AC30, REQ-FNC-014-AC20）およびREQ-NFR-009拡充の追加（Approved） |
 
 # 2 業務要件
 
@@ -365,6 +366,7 @@ tags:
 | `REQ-FNC-013-AC27` | 公開後または途中削除・差し戻し対象を含む `local_stack[]`（`b2`, `b3` 等）が存在する環境、および `.githooks/commit-msg`・統制文書群 | 上位自動連鎖リベース（`restack-stack` / 公開後自動実行）、途中ブランチ破棄再スタック（`drop-stack-branch`）、および `.githooks/commit-msg` 検証を実行 | 競合なし時は `git rebase --onto` により残存ブランチが新親基準へ連鎖追従して `stack_index`/`base_branch`/`base_sha`/`head_sha`/`status`/`stack_head_branch` が更新され、コンフリクト時は即座に `git rebase --abort` で原状復帰して `status: "conflict"` を記録し後続を停止すること。`drop-stack-branch` 時は対象ブランチを既定で `escalated_stack_branches` へ隔離退避（`--delete-branch` 時のみ削除）して後続を親へ再接続し、`.githooks/commit-msg` は7区分と `[Squash]` を許可（不正書式・不正 `N/A` は拒否）し、`AGENTS.md == GEMINI.md` および `ipa-process-gate.md <= 24,000` バイトが維持されること |
 | `REQ-FNC-013-AC28` | 日報コメント欄またはフィードバックテキストへ `[RESTACK]` / `[RESTACK: #xx]`・`[DROP: #xx]`・`[RESOLVE: <ID>]`・`[APPROVE: HC-xxx]` が記入された状態（HTMLコメント・引用行・インラインコード・プレースホルダ `HC-xx-01` 等混在を含む） | `apply_maintainer_feedback` および `execute_master_daemon_cycle` を連続実行 | テンプレート例示・プレースホルダは誤検出0件で実指示のみが抽出・正規化され、サイクル開始時の日報スキャン直後にレポート単位＋指示指紋粒度の `processed_stack_directives` により1回限り冪等実行（`[DROP: #xx]` は安全既定 `delete_branch=False` で `escalated_stack_branches` 隔離＋後続再スタック、`[APPROVE: HC-xxx]` / `[RESOLVE: ...]` は `hc_id` 個別指定で解消し残存0件時のみ `needs_review` 解除、不在対象・競合時は安全フォールバック停止）されること |
 | `REQ-FNC-013-AC29` | `scripts/autonomous_config.json` に `daemon.branch_strategy`（`"local_stacked"` または `"current_branch"`）および `daemon.max_concurrent_issues`（`1〜10`）が保存されている環境 | `scripts/autonomous_daemon.py` の `main()` または `run_master_orchestrator_daemon()` をCLI引数（`--max-concurrent-issues`, `--poll-interval`, `--agent-provider`, `--model-name`, `--thinking-level`, `--github-repo`, `--branch-strategy`）未指定で起動 | CLI既定値 `1` による暗黙の上書きを発生させず `scripts/autonomous_config.json` の `daemon.*` 値を正本参照して動作し、`branch_strategy == "local_stacked"` かつ `max_concurrent_issues > 1` あるいは `max_concurrent_issues` が `1〜10` 範囲外・型不正の場合は `[ERR-VAL-006]`（CLI終了コード `2`）で起動を拒否すること |
+| `REQ-FNC-013-AC30` | `scripts/autonomous_daemon.py` の公開エンジン（`publish_bottom_stack_branch`, `resolve_stacked_branch_human_checks`, `restack_upper_stack_branches`, `drop_and_restack_branch`）および完了コメント生成ヘルパーが構成された状態 | GUI サーバー経由から非汚染完了コメントプレビュー生成（ファイル書き出しなし）、`HUMAN-CHECK` 解消、Drop（既定 `delete_branch=False` 隔離退避、明示時削除）、手動 Restack、および最下層公開を実行 | プレビュー生成が作業ツリーや `git status` を一切汚染せず `tpl_95_issue_completion_comment.md` 準拠の6章文字列を返却し、GUI 経由の公開操作でも `verify_github_identity_gate`（事前アカウント検証）および公開前安全スキャンが迂回不可で強制され、`[ERR-ENV-005]` / `[ERR-VAL-005]` / `[ERR-VAL-006]` が呼び出し元へ正確に伝播されること |
 
 ## 3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能
 | 項目 | 内容 |
@@ -397,6 +399,7 @@ tags:
 | `REQ-FNC-014-AC17` | 監視GUIサーバー（`autonomous_gui_server.py`）が `repositories` 未定義・空配列、`model_name` 省略または `null`（`None`）指定、あるいはプロバイダカタログに存在しない未知プロバイダを含む設定を読み込む環境 | `load_gui_config`、およびカンバンカード生成（`build_dashboard_snapshot`）を実行 | ハードコードされた旧モデル名 `"Gemini 3.8"` ではなく、現行デフォルトプロバイダ（`get_default_agent_providers` / `scripts/autonomous_config.json`）のカタログに存在する有効な既定モデル名（`default_model` 相当）で補完され、未知プロバイダや `null` 指定時も例外を送出せず安全にフォールバック（`""`）し、既存単体テストが全件合格すること |
 | `REQ-FNC-014-AC18` | 監視GUIサーバー（`autonomous_gui_server.py`）が `tpl_96_daily_report.md` 拡張後の空スタック・未決 `HUMAN-CHECK` 0件日報および `[RESTACK]` / `[DROP: #xx]` / `[RESOLVE: ...]` を含むコメント返答を処理する状態 | `_parse_report_file` および `append_report_reply_and_sync_state` を実行 | 空スタック・保留0件の拡張日報は引き続き `reply_status == "acknowledged"` かつ `escalation_count == 0` と判定され、`DIRECTIVE_TAG_RE` が引数なし `[RESTACK]` を含む新規ディレクティブを捕捉して `daemon_state.json` へ即時同期すること |
 | `REQ-FNC-014-AC19` | `GET /api/v1/config`、`PUT /api/v1/config/repositories`、および運用設定画面 `SCR-011` が稼働し、正本ファイル `scripts/autonomous_config.json` に `daemon.*` と `repositories[]` が管理されている環境 | `branch_strategy`（`"local_stacked"` / `"current_branch"`）、`poll_interval_seconds`、および各リポジトリ設定（`max_concurrent_issues` 含む）の参照・保存、ならびに `SCR-011` UI 操作を実行 | 唯一の変更窓口 `PUT /api/v1/config/repositories` が単一設定更新ヘルパー経由で `scripts/autonomous_config.json`（`daemon.*` と `repositories[0].*` 同期）を原子的更新し、`local_stacked` 時は全有効リポジトリ（`enabled: true`）各 `1`（別リポジトリ間は各 `1` で並行可）、`current_branch` 時は各 `1〜10` かつ**全有効リポジトリ合算 `1〜10`** を強制し、違反・未定義戦略・`bool`/`float`/非数値・境界外は HTTP `400`（`ERR-VAL-006`）でファイル非破壊拒否、不正JSONは `400`、想定外例外は `500`（`ERR-SYS-999`）を返却し、デーモン `RUNNING`/`STOPPING` 中の正当保存（`200`）は `#cfg-save-feedback` へ次回サイクル／再起動後反映案内を表示し、`SCR-011` UI が `branch_strategy` と並行数制約を連動制御すること |
+| `REQ-FNC-014-AC20` | `daemon_state.json` の `local_stack[]` に複数層（`ready_to_publish` / `waiting_parent` / `needs_review` / `conflict`）が記録され、監視GUI（`SCR-008` / `SCR-009` / `/api/v1/stack/*`）が稼働している状態 | `GET /api/v1/overview`、`GET /api/v1/stack/{issue_number}/diff`、`POST /api/v1/stack/publish-bottom`、`POST /api/v1/stack/{issue_number}/resolve-review`、`POST /api/v1/stack/{issue_number}/drop`、`POST /api/v1/stack/restack`、および `SCR-008` / `SCR-009` の画面操作を実行 | `GET /api/v1/overview` に層順 `local_stack[]`（`publishable` は最下層かつ `ready_to_publish` かつ未解消 `human_checks` 0件のみ `true`）が統合され、`GET /api/v1/stack/{issue_number}/diff` が最大200ファイル/200KB/2,000行上限・Q-09マスク済み差分（非Git時は `diff_available: false` の200フォールバック、未登録Issueは404 `ERR-NOT-002`）・Stage B 4区分・`HUMAN-CHECK`・非汚染完了コメントプレビューを返し、`POST /api/v1/stack/publish-bottom` が `confirmed: true` かつ最下層以外の要求を HTTP `400`（`ERR-VAL-006`）で拒否しつつ最下層のみ公開＋完了コメント投稿＋自動Restack＋SSE更新通知を行い、排他競合時は HTTP `409`（`ERR-VAL-007`）、`SCR-008`「完了・PR」列上部へ階層グループを表示しクリックで `SCR-009` マージキュー（4タブ・`Layer 1` のみ確認ダイアログ付き公開ボタン有効・`Layer 2` 以降は「Layer 1 反映待ち（ロック中）」）へ遷移できること |
 
 ## 3.15 REQ-FNC-015 監視GUIデスクトップアプリ風ワンクリック起動およびGUIからのデーモン起動・終了制御機能
 | 項目 | 内容 |
@@ -528,7 +531,7 @@ tags:
 | 状態 | Approved |
 | 後継ID | なし |
 | 大分類 | セキュリティ |
-| 要求レベル | GUIサーバーは既定でローカルループバック（`127.0.0.1:8787`）に限定バインドし、Origin/CSRF検証、パストラバーサル防止、任意トークン認証（`AUTONOMOUS_GUI_TOKEN`）、ホスト絶対パスおよびPII非出力を100%強制する（確定済み仕様: ASM-002）。環境外脱獄検知時は該当ワーカーを即時停止・隔離する（確定済み仕様: ASM-003）。GUIからのデーモン制御APIはホワイトリスト検証済み引数のみを `shell=False` で起動してPID排他ロックにより二重起動を拒否し、リアルタイムログはホスト絶対パス・認証情報をマスクした上で最大200行のみ保持する（確定済み仕様: ASM-008）。加えて生データ監視機能（`SCR-013` / `GET /api/v1/raw-telemetry`）は完全読み取り専用の固定許可リストコマンド（`shell=False`・5秒タイムアウト）のみを実行し、`.gitignore` 対象の永続生ログ（コマンド500件・コンソール1,000行上限ローテーション）およびAPI応答のすべてからホスト絶対パス・認証トークン・シークレット値を常時マスク除去する。また新規依存パッケージはすべてMIT・Apache-2.0・BSD・ISCの商用利用可能OSSのみに限定し、組み込みフォント資産はSIL OFL 1.1（`IBM Plex Sans JP`・`IBM Plex Mono`・`Zen Kaku Gothic New`）に限定して外部DBを要求しない（確定済み仕様: ASM-001） |
+| 要求レベル | GUIサーバーは既定でローカルループバック（`127.0.0.1:8787`）に限定バインドし、Origin/CSRF検証、パストラバーサル防止、任意トークン認証（`AUTONOMOUS_GUI_TOKEN`）、ホスト絶対パスおよびPII非出力を100%強制する（確定済み仕様: ASM-002）。環境外脱獄検知時は該当ワーカーを即時停止・隔離する（確定済み仕様: ASM-003）。GUIからのデーモン制御APIはホワイトリスト検証済み引数のみを `shell=False` で起動してPID排他ロックにより二重起動を拒否し、リアルタイムログはホスト絶対パス・認証情報をマスクした上で最大200行のみ保持する（確定済み仕様: ASM-008）。加えて生データ監視機能（`SCR-013` / `GET /api/v1/raw-telemetry`）は完全読み取り専用の固定許可リストコマンド（`shell=False`・5秒タイムアウト）のみを実行し、`.gitignore` 対象の永続生ログ（コマンド500件・コンソール1,000行上限ローテーション）およびAPI応答のすべてからホスト絶対パス・認証トークン・シークレット値を常時マスク除去する。さらにローカルスタックDiff・操作API（`/api/v1/stack/*`）ではOrigin/Bearer認証境界・Git参照名の先頭ハイフン（オプション注入）防止・`shell=False`・差分200ファイル/200KB/2,000行上限・Q-09マスク・最下層以外公開拒否（`ERR-VAL-006`）・事前アカウント検証ゲート・並行操作排他ロック（`ERR-VAL-007`）・作業ツリー非汚染プレビューを強制する。また新規依存パッケージはすべてMIT・Apache-2.0・BSD・ISCの商用利用可能OSSのみに限定し、組み込みフォント資産はSIL OFL 1.1（`IBM Plex Sans JP`・`IBM Plex Mono`・`Zen Kaku Gothic New`）に限定して外部DBを要求しない（確定済み仕様: ASM-001） |
 | 検証基準 | 異常系セキュリティ単体テスト（パストラバーサル・Origin不正・脱獄検知隔離）およびライセンス監査 |
 
 # 5 制約事項

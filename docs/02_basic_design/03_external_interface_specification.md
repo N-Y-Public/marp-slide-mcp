@@ -2,7 +2,7 @@
 id: DOC-BD-003
 title: 外部I/F仕様書
 doc_type: basic_design
-version: 1.18.0
+version: 1.19.0
 status: Approved
 date: 2026-12-19
 author: N-Y-Public
@@ -50,6 +50,7 @@ tags:
 | 1.16.0 | 2026-12-17 | PBI-061 | EXT-CLI-003 へオーナー専用最下層スタック公開・Restack・Drop/Rework・`needs_review` 解消コマンド（`publish-stack`, `restack-stack`, `drop-stack-branch`, `resolve-stack-review`）と `validate-doc` 全章検査を追記し、`ERR-VAL-005`/`006`・`ERR-ENV-005` 発生条件を更新（Approved） |
 | 1.17.0 | 2026-12-18 | PBI-062 | EXT-CLI-003・EXT-CLI-004・EXT-CLI-005・EXT-CLI-006 へ日報 `local_stack[]` / `git diff` 出力・非同期スタック操作ディレクティブ（`[RESTACK]` / `[DROP: #xx]` / `[RESOLVE: ...]`）・冪等実行台帳・GUI判定互換を追記（Approved） |
 | 1.18.0 | 2026-12-19 | PBI-063 | EXT-CLI-005・EXT-AUT-004・EXT-AUT-005 へ唯一の変更口設定ファイル（`scripts/autonomous_config.json`）更新一本化、CLI未指定時正本参照、`branch_strategy` 参照/更新、リポジトリ単位制約＋全有効リポジトリ合算物理上限（`1〜10`）、および `ERR-VAL-006` 条件拡充を追記（Approved） |
+| 1.19.0 | 2026-12-19 | PBI-064 | ローカルスタックGUI API（`EXT-AUT-007`: `GET /api/v1/stack/{issue_number}/diff`, `POST /api/v1/stack/publish-bottom`, `POST /api/v1/stack/{issue_number}/resolve-review`, `POST /api/v1/stack/{issue_number}/drop`, `POST /api/v1/stack/restack`）の新設、`EXT-AUT-001` への `local_stack[]` 出力明記、および `# 3 エラー体系` への `ERR-NOT-002` / `ERR-VAL-005` / `ERR-VAL-006` / `ERR-VAL-007` / `ERR-ENV-005` 連携拡充を追記（Approved） |
 
 # 2 外部インターフェース
 
@@ -346,7 +347,7 @@ tags:
 ### 2.15.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `EXT-AUT-001-OUT01` | 運用オーバービューJSON | KPIサマリー、リポジトリ一覧、およびIssue・PRパイプラインカード配列 | 必須 | [[06_data_structure_specification#2.13 DAT-TYP-013 IssuePipelineCard|DAT-TYP-013]] |
+| `EXT-AUT-001-OUT01` | 運用オーバービューJSON | KPIサマリー、リポジトリ一覧、Issue・PRパイプラインカード配列、および層順ローカル公開待機スタック配列（`local_stack[]`） | 必須 | [[06_data_structure_specification#2.13 DAT-TYP-013 IssuePipelineCard|DAT-TYP-013]] |
 
 ## 2.16 EXT-AUT-002 reports_and_reply_api
 | 項目 | 内容 |
@@ -466,18 +467,41 @@ tags:
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-AUT-006-OUT01` | 生データ統合スナップショット | 7軸真実性クロスチェック配列（`DAT-TYP-021`）、コマンド台帳、生コンソールログ、Docker/AI/Git/GitHub API/ホストPC生データ、およびプローブ実行証跡（ホスト絶対パス・シークレットは常時マスク済み） | 必須 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020]] |
 
+## 2.22 EXT-AUT-007 local_stack_gui_api
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `FNC-014` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `GET /api/v1/stack/{issue_number}/diff` によりローカルスタック各層のマスク済み変更差分・Stage B 独立レビュー4区分・`HUMAN-CHECK`・非汚染完了コメントプレビューを取得し、`POST /api/v1/stack/publish-bottom`、`POST /api/v1/stack/{issue_number}/resolve-review`、`POST /api/v1/stack/{issue_number}/drop`、および `POST /api/v1/stack/restack` によりGUIからの最下層限定Squash公開・確認解消・差し戻し破棄・手動Restackを実行する |
+| 前提条件 | GUIサーバーが稼働し、変更系APIではOrigin検証・任意Bearerトークン認証・排他ロックを通過し、`publish-bottom` 時は `confirmed: true`、最下層状態（`stack_index == 0`, `base_branch == "main"`, `status == "ready_to_publish"`, 未解消 `human_checks` 0件）、および事前アカウント検証ゲートを通過していること |
+
+### 2.22.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `EXT-AUT-007-IN01` | 対象スタックIssue番号 | パスパラメータ `issue_number`（正の整数）および任意の `repo_id` クエリ（マルチリポジトリ時はプライマリ状態解決） | 必須 | [[06_data_structure_specification#2.25 DAT-TYP-025 LocalStackEntry|DAT-TYP-025]] |
+| `EXT-AUT-007-IN02` | 最下層Squash公開要求 | `POST /api/v1/stack/publish-bottom` の JSON 本文（`confirmed: true`, 任意照合用 `issue_number`, `head_branch`, `sync_origin_main`） | 必須 | [[06_data_structure_specification#2.27 DAT-TYP-027 LocalStackActionResult|DAT-TYP-027]] |
+| `EXT-AUT-007-IN03` | `HUMAN-CHECK` 解消要求 | `POST /api/v1/stack/{issue_number}/resolve-review` の JSON 本文（`hc_ids`, `resolution_note`） | 任意 | [[06_data_structure_specification#2.25 DAT-TYP-025 LocalStackEntry|DAT-TYP-025]] |
+| `EXT-AUT-007-IN04` | 差し戻し・破棄・Restack要求 | `POST /api/v1/stack/{issue_number}/drop`（`confirmed: true`, `delete_branch`［既定 `false`］, `reason`, `mark_rejected`）および `POST /api/v1/stack/restack`（`start_index`［既定 `0`］） | 必須 | [[06_data_structure_specification#2.27 DAT-TYP-027 LocalStackActionResult|DAT-TYP-027]] |
+
+### 2.22.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `EXT-AUT-007-OUT01` | スタックDiff・レビュー詳細応答 | `diff_available`・変更ファイル一覧（最大200件）・マスク済みDiff本文（最大200KB/2,000行、`diff_truncated`）・Stage B 4区分・`HUMAN-CHECK`・非汚染完了コメントプレビュー | 必須 | [[06_data_structure_specification#2.26 DAT-TYP-026 LocalStackDiffResponse|DAT-TYP-026]] |
+| `EXT-AUT-007-OUT02` | スタック操作実行結果 | 操作ステータス（`PUBLISHED` / `RESOLVED` / `DROPPED` / `RESTACKED` / `CONFLICT` / `EMPTY`）・公開SHA・コメント投稿/クローズ成否・更新後 `local_stack[]`・`stack_head_branch` | 必須 | [[06_data_structure_specification#2.27 DAT-TYP-027 LocalStackActionResult|DAT-TYP-027]] |
+
 # 3 エラー体系
 
 ## 3.1 エラーコード表
 | エラーコード | 名称 | 発生条件 | 利用者への表示 | 対象I/F |
 | :--- | :--- | :--- | :--- | :--- |
 | `ERR-VAL-001` | 入力検証エラー | Zodスキーマ検証失敗、必須項目欠落、またはMCPツール引数（`fileId`・`filenamePrefix`・`markdownPath`）の不正識別子・パストラバーサル・許可ディレクトリ外参照・シンボリックリンク脱出・非許可拡張子・排他引数違反 | バリデーション詳細メッセージ（ホスト絶対パス・PII非露出） | 全MCPツール |
-| `ERR-NOT-002` | リソース不在エラー | 指定されたファイルIDまたはスライドが存在しない | 対象ファイルが見つかりません | 全MCPツール |
+| `ERR-NOT-002` | リソース不在エラー | 指定されたファイルIDまたはスライドが存在しない、あるいは `GET /api/v1/stack/{issue_number}/diff` やスタック操作APIで指定された `issue_number` が `local_stack[]` に存在しない | 対象ファイルまたは対象スタックが見つかりません | 全MCPツール, `EXT-AUT-007` |
 | `ERR-RNG-003` | 範囲外エラー | ページ番号がスライド総数を超過または2未満 | ページ番号が範囲外です | `insert_slide`, `update_slide`, `delete_slide` |
 | `ERR-ENV-004` | 環境実行エラー | Chromiumバイナリの探索失敗 | ブラウザ実行環境が見つかりません | `export_to_pdf`, `EXT-CLI-002` |
-| `ERR-VAL-005` | 自己承認・ゲート審査違反エラー | Stage A起票エージェントとStage A→B審査エージェントが同一、PBI審査基準不適合、または5種ドキュメントの解説章・4項目欠落・空欄・未置換プレースホルダ（実 `issue-comment` では全章 `{{...}}` 対象）・低水準実装詳細混入（`[EXP-*]`） | 独立レビュアーによるゲート審査または文書解説章検査の要件を満たしていません | `EXT-CLI-003` |
-| `ERR-VAL-006` | GUIアクセス・入力検証違反エラー | 認証トークン不一致、不許可Origin/CSRF検出、不正JSON・不正クエリ値、レポートID・設定パスへのトラバーサル試行、不正な `stage_execution_mode` / `branch_strategy`（未定義文字列・空文字・非文字列）指定、`branch_strategy == "local_stacked"` 時の有効リポジトリ・起動パラメータにおける `max_concurrent_issues > 1` 指定、単一または全有効リポジトリ合算での `max_concurrent_issues` 範囲外（`< 1` または `> 10`）・型不正（`bool`/`float`/非数値）、最下層以外・空スタック・`ready_to_publish` 以外（`needs_review`/`waiting_parent`/`conflict`）への公開要求・対象不在、または工程別 `stage_agents` 設定の未知工程キー・未登録プロバイダ・未許可モデル/思考レベル・危険文字・不正 `endpoint_url`・範囲外/型不正オプション | アクセスが拒否されました（認証または入力値が不正です） | `EXT-AUT-001`〜`EXT-AUT-006`, `EXT-CLI-003`, `EXT-CLI-005` |
-| `ERR-ENV-005` | 実行環境境界逸脱・脱獄検知エラー | Worktree外パス参照、Docker隔離不整合、危険コマンド検知、アカウント検証ゲート違反（`IDENTITY-GATE-ABORT`）・GitHubトークン不在・`noreply`メール未設定・差分/コメントQ-09/秘密情報検知、またはローカルスタック分岐・公開・Restack・ロールバック時のGit異常（`sync_origin_main` 非FF・`merge --squash` 競合・`push` 失敗・`rebase --onto` 競合・作業ツリー未コミット汚染） | 実行環境の境界逸脱を検知したため処理を停止・隔離しました | `EXT-CLI-003`, `EXT-CLI-005`, `EXT-AUT-003` |
-| `ERR-VAL-007` | デーモン二重起動・状態競合エラー | デーモン稼働中または停止処理中に `POST /api/v1/daemon/start` で重複起動が要求された場合、またはデーモン稼働中に確認フラグなしで `POST /api/v1/server/shutdown`・`POST /api/v1/server/restart` が要求された場合 | デーモンが既に稼働中のため操作が競合しました（確認フラグが必要です） | `EXT-AUT-005` |
+| `ERR-VAL-005` | 自己承認・ゲート審査違反エラー | Stage A起票エージェントとStage A→B審査エージェントが同一、PBI審査基準不適合、または5種ドキュメントの解説章・4項目欠落・空欄・未置換プレースホルダ（実 `issue-comment` では全章 `{{...}}` 対象）・低水準実装詳細混入（`[EXP-*]`）、あるいはGUI公開時の完了コメント事後/事前検証不合格（HTTP `400` 伝播） | 独立レビュアーによるゲート審査または文書解説章検査の要件を満たしていません | `EXT-CLI-003`, `EXT-AUT-007` |
+| `ERR-VAL-006` | GUIアクセス・入力検証違反エラー | 認証トークン不一致、不許可Origin/CSRF検出、不正JSON・不正クエリ値、レポートID・設定パスへのトラバーサル試行、不正な `stage_execution_mode` / `branch_strategy`（未定義文字列・空文字・非文字列）指定、`branch_strategy == "local_stacked"` 時の有効リポジトリ・起動パラメータにおける `max_concurrent_issues > 1` 指定、単一または全有効リポジトリ合算での `max_concurrent_issues` 範囲外（`< 1` または `> 10`）・型不正（`bool`/`float`/非数値）、最下層以外・空スタック・`ready_to_publish` 以外（`needs_review`/`waiting_parent`/`conflict`）・`confirmed: true` 欠落への公開/破棄要求・先頭ハイフン付き不正Git参照名、または工程別 `stage_agents` 設定の未知工程キー・未登録プロバイダ・未許可モデル/思考レベル・危険文字・不正 `endpoint_url`・範囲外/型不正オプション | アクセスが拒否されました（認証または入力値が不正です） | `EXT-AUT-001`〜`EXT-AUT-007`, `EXT-CLI-003`, `EXT-CLI-005` |
+| `ERR-ENV-005` | 実行環境境界逸脱・脱獄検知エラー | Worktree外パス参照、Docker隔離不整合、危険コマンド検知、アカウント検証ゲート違反（`IDENTITY-GATE-ABORT`）・GitHubトークン不在・`noreply`メール未設定・差分/コメントQ-09/秘密情報検知、またはローカルスタック分岐・公開・Restack・ロールバック時のGit異常（`sync_origin_main` 非FF・`merge --squash` 競合・`push` 失敗・`rebase --onto` 競合・作業ツリー未コミット汚染・GUI APIからの `[ERR-ENV-005]` HTTP `409`/`422`/`500` 相当伝播〔公開競合/環境不備は HTTP `409`〕） | 実行環境の境界逸脱を検知したため処理を停止・隔離しました | `EXT-CLI-003`, `EXT-CLI-005`, `EXT-AUT-003`, `EXT-AUT-007` |
+| `ERR-VAL-007` | デーモン二重起動・状態競合エラー | デーモン稼働中または停止処理中に `POST /api/v1/daemon/start` で重複起動が要求された場合、デーモン稼働中に確認フラグなしで `POST /api/v1/server/shutdown`・`POST /api/v1/server/restart` が要求された場合、または同一GUIサーバー内でローカルスタック変更系操作（`publish-bottom` / `drop` / `restack` / `resolve-review`）が並行実行されて排他ロック取得に失敗した場合（HTTP `409`） | 操作が既に進行中または稼働状態と競合しました | `EXT-AUT-005`, `EXT-AUT-007` |
 | `ERR-VAL-008` | AI独立レビュー出力不正・根拠欠落エラー | 独立AIレビュアー出力のJSON解析失敗、Stage A→B 6観点のいずれかの欠落、確認根拠の定型句のみ（具体ファイル・箇所根拠なし）、`HUMAN-CHECK` 4点セット欠落、`review_phase="stage_b_final"` での7観点のいずれかの欠落、または `review_ai` / `stage_b_review` ワーカー非ゼロ終了 | 独立AIレビューの出力形式または確認根拠が審査要件を満たさないためゲート審査を差し戻しました | `EXT-CLI-003`, `EXT-CLI-005` |
 | `ERR-SYS-999` | 上記以外（未定義エラー） | 上記のいずれにも該当しない想定外の例外 | 内部エラーが発生しました | 全I/F |
