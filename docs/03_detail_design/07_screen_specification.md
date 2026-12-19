@@ -2,9 +2,9 @@
 id: DOC-DD-007
 title: 画面仕様書
 doc_type: detail_design
-version: 1.10.0
+version: 1.11.0
 status: Approved
-date: 2026-12-14
+date: 2026-12-19
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -39,6 +39,7 @@ tags:
 | 1.8.0 | 2026-12-07 | PBI-043 | `SCR-012-C03` および `SCR-011-C02` へのプロバイダ連動AIモデル・思考レベル選択UI追加、`SCR-008-C06` の思考レベル併記表示を反映（Approved） |
 | 1.9.0 | 2026-12-08 | PBI-046 | 生データリアルタイム監視・真実性検証ドロワー（`SCR-013`）および画面遷移（`TRN-016`〜`TRN-018`）を追加（Approved） |
 | 1.10.0 | 2026-12-14 | PBI-055 | `SCR-011-C02` へ `agent_providers_catalog` 動的プロバイダ選択肢（`hermes`/`pi`/`llama-server` 含む）、9工程別 `stage_agents` 設定パネル、および推奨ハイブリッドプリセットワンクリック適用UIを追加（Approved） |
+| 1.11.0 | 2026-12-19 | PBI-063 | `SCR-011` へ `branch_strategy` 選択・ポーリング間隔・合算並行上限（`1〜10`）表示およびリポジトリ単位制約連動UIを追加し、`SCR-012-C03` の重複設定入力欄を廃止して正本設定サマリー＋`SCR-011` 誘導導線へ一本化（Approved） |
 
 # 2 画面遷移
 
@@ -559,7 +560,7 @@ flowchart TB
 | 部品ID | 名称 | 種別 | 表示内容の意味 | 形式参照 | 配置 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `SCR-011-C01` | ドロワー操作ヘッダー | ヘッダー | タイトル「運用設定」と `✕ 閉じる Esc` ボタン | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016-F06]] | ドロワー最上部 |
-| `SCR-011-C02` | 監視リポジトリ設定群 | カードリスト | `owner/repo`、有効トグル、`max_concurrent_issues` 数値指定、`agent_providers_catalog` 動的生成CLI/HTTPプロバイダ・連動モデル・連動思考レベル、9工程別 `stage_agents` 設定パネル（プロバイダ・モデル・思考レベル・`endpoint_url`・`context_window_tokens`・Docker隔離・エスカレーション先）、推奨ハイブリッドプリセット適用ボタン、環境ポリシー、アカウント検証ピル | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016-F06]] | 第1セクション |
+| `SCR-011-C02` | 監視リポジトリ設定群 | カードリスト＋統制バー | `daemon.branch_strategy` 選択（`local_stacked` [既定・各リポジトリ1固定] / `current_branch` [各1〜10可]）、`poll_interval_seconds`（`5〜3600`）、全有効リポジトリ合算並行上限メータ（`N / 10`）、各リポジトリの `owner/repo`・有効トグル・`max_concurrent_issues` 数値指定（`local_stacked` 時は `1` 制約＋注記）、`agent_providers_catalog` 動的生成CLI/HTTPプロバイダ・連動モデル・連動思考レベル、9工程別 `stage_agents` 設定パネル（プロバイダ・モデル・思考レベル・`endpoint_url`・`context_window_tokens`・Docker隔離・エスカレーション先）、推奨ハイブリッドプリセット適用ボタン、環境ポリシー、アカウント検証ピル | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016-F06]] | 第1セクション |
 | `SCR-011-C03` | レポートスケジュール群 | 情報ブロック | 日報3枠（`07:30`/`11:50`/`18:00`）・週報（水曜`16:00`）とテンプレート相対パス | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile|DAT-FIL-005-F01]] | 第2セクション |
 | `SCR-011-C04` | セキュリティ統制設定群 | フォームブロック | バインドアドレス（`127.0.0.1:8787`）、Origin検証トグル、`AUTONOMOUS_GUI_TOKEN` 状態、脱獄時自動隔離トグル | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016-F01]] | 第3セクション |
 | `SCR-011-C05` | スティッキーフッター | 操作帯 | 最終同期時刻、キャンセルボタン、「保存して反映」主CTAボタン | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012-F02]] | ドロワー最下部固定 |
@@ -567,8 +568,8 @@ flowchart TB
 ### 3.11.3 表示状態
 | 状態 | 表示条件 | 見た目の差分 |
 | :--- | :--- | :--- |
-| 単一リポジトリ既定構成 | `repositories[]` が `N-Y-Public/marp-slide-mcp` の1件かつ `max_concurrent_issues = 1` | 既定行に「既定リポジトリ」ピルを表示 |
-| マルチリポジトリ構成 | `repositories[]` が2件以上または `max_concurrent_issues >= 2` | 全リポジトリ行の並行上限合計値を表示 |
+| 単一リポジトリ既定構成 | `repositories[]` が `N-Y-Public/marp-slide-mcp` の1件かつ `branch_strategy = 'local_stacked'`（`max_concurrent_issues = 1`） | 既定行に「既定リポジトリ」ピルを表示し、並行数入力を `1` 制約・単一スタック制約メッセージを表示 |
+| マルチリポジトリ・並行許容構成 | `repositories[]` が2件以上または `branch_strategy = 'current_branch'`（`max_concurrent_issues >= 2`） | 全有効リポジトリ行の並行上限合算値（`N / 10`）を表示し、稼働中保存時は `#cfg-save-feedback` へ次回サイクル／再起動後反映案内を表示 |
 
 ## 3.12 SCR-012 デーモン起動前プリフライト確認・制御・リアルタイムログドロワー
 | 項目 | 内容 |
@@ -594,7 +595,7 @@ flowchart TB
     subgraph S12 ["SCR-012 デーモン起動前プリフライト確認・制御ドロワー (右66%幅)"]
         HDR12["SCR-012-C01 ドロワーヘッダー (実状態バッジ / 閉じるEsc)"]
         PRE12["SCR-012-C02 起動前プリフライト安心チェックカード (CLI検出・アカウント検証・安全上限)"]
-        OPT12["SCR-012-C03 起動パラメータ設定フォーム (プロバイダ・モデル・思考レベル・間隔・並行数・シミュレーション)"]
+        OPT12["SCR-012-C03 起動パラメータサマリー (正本読取専用表示 + SCR-011誘導 + 実行時フラグ)"]
         ACT12["SCR-012-C04 1クリック制御ボタン帯 (開始 / 安全終了 / タイムアウト時確認付き強制終了)"]
         INF12["SCR-012-C05 バックグラウンド継続稼働案内バナー"]
         SRV12["SCR-012-C07 監視GUIサーバー本体制御パネル (PID / コード世代 / 停止・再起動)"]
@@ -607,7 +608,7 @@ flowchart TB
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `SCR-012-C01` | ドロワー操作ヘッダー | ヘッダー | タイトル「24H365D デーモン起動・終了管理」、実稼働状態バッジ、`✕ 閉じる Esc` ボタン | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017-F02]] | ドロワー最上部（高さ `56px`） |
 | `SCR-012-C02` | プリフライト安心診断群 | カードグリッド | 実行環境モード、事前アカウント検証ゲート状態、CLIプロバイダ検出状態・未導入ガイド、Docker DoDブリッジ、安全上限表示 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017-F08]] | 第1セクション |
-| `SCR-012-C03` | 起動パラメータフォーム | フォーム | CLIプロバイダ選択（`#daemon-opt-provider`）、プロバイダ連動AIモデル選択（`#daemon-opt-model`）、モデル連動思考レベル選択（`#daemon-opt-thinking`：非対応時は「CLI既定（非対応）」固定）、ポーリング間隔秒数、最大並行Issue数、シミュレーション試験モード切替、GitHub監視有無 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] | 第2セクション |
+| `SCR-012-C03` | 起動設定サマリー・実行時フラグ | サマリー＋フォーム | 唯一の変更口設定ファイル（`scripts/autonomous_config.json`）から読込んだ正本設定サマリー（プロバイダ・モデル・思考レベル・ポーリング間隔・`branch_strategy`・並行数・`SCR-011` 設定画面を開く誘導ボタン）と、実行時フラグ（シミュレーション試験モード切替・GitHub監視有無）のみを配置し、重複設定入力欄は持たない | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] | 第2セクション |
 | `SCR-012-C04` | 制御アクション帯 | ボタン群 | 「24H365D デーモンを開始」「安全に終了（グレースフル停止）」「強制終了（15秒超過確認後）」 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017-F01]] | 第3セクション |
 | `SCR-012-C05` | バックグラウンド継続案内 | 情報バナー | GUIウィンドウを閉じてもバックグラウンドデーモンが稼働継続し、アイコン再クリックで再接続できる旨の案内 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017-F04]] | 第4セクション |
 | `SCR-012-C07` | 監視GUIサーバー本体制御パネル | 制御セクション | GUIサーバーのPID・`code_signature`・`execution_mode` 表示、デーモン稼働中確認チェック、デーモン先行停止チェック、「GUIサーバーを再起動」「GUIサーバーを終了」ボタン | [[06_data_structure_specification#2.19 DAT-TYP-019 GuiServerHealthStatus|DAT-TYP-019]] | 第5セクション |

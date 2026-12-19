@@ -54,6 +54,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 # 自律開発オーケストレーターの状態正規化・モデルカタログ・GitHub Issue取得関数をインポートします
 from autonomous_daemon import (  # noqa: E402
+    ALLOWED_BRANCH_STRATEGIES,
+    MAX_TOTAL_CONCURRENT_ISSUES,
     STANDARD_WORKFLOW_STAGES,
     _resolve_github_token,
     fetch_open_issues_from_github,
@@ -61,7 +63,9 @@ from autonomous_daemon import (  # noqa: E402
     get_recommended_hybrid_stage_agents_preset,
     load_autonomous_config,
     normalize_daemon_state,
+    validate_branch_strategy_and_concurrency,
     validate_provider_model_and_thinking,
+    validate_repositories_concurrency_policy,
     validate_stage_agents_config,
 )
 # メンテナー指示フィードバック解析関数をインポートします
@@ -145,6 +149,16 @@ def load_gui_config(repo_root: Path) -> Dict[str, Any]:
     raw_cfg = load_autonomous_config(repo_root)
     # 既存daemonセクションを取得します
     daemon_cfg = dict(raw_cfg.get("daemon", {}))
+    # ブランチ戦略が未設定または空文字の場合は既定値 local_stacked を補完します
+    raw_bs = daemon_cfg.get("branch_strategy")
+    # 文字列でないか空白のみの場合は既定値を設定します
+    if not isinstance(raw_bs, str) or not raw_bs.strip():
+        # 既定のローカルスタック戦略を補完します
+        daemon_cfg["branch_strategy"] = "local_stacked"
+    # ポーリング間隔が未設定の場合は既定値30秒を補完します
+    if "poll_interval_seconds" not in daemon_cfg:
+        # 既定値30秒を補完します
+        daemon_cfg["poll_interval_seconds"] = 30
     # 既定の単一リポジトリIDを解決します
     default_repo_id = str(daemon_cfg.get("github_repo", "N-Y-Public/marp-slide-mcp"))
     # 既定の最大同時並行Issue数を解決します
@@ -2396,12 +2410,105 @@ def _json_response(status_code: int, payload: Any) -> Tuple[int, str, bytes, Dic
 
 
 # @spec FN-AUT-053 INT-AUT-051 updateRepositoriesConfig
-# リポジトリ設定配列（PUT /api/v1/config/repositories）を検証・保存する補助関数です
-def _update_repositories_config(repo_root: Path, body_obj: Any) -> Dict[str, Any]:
+# リポジトリ設定およびdaemon全体ポリシー（PUT /api/v1/config/repositories）を検証・保存する補助関数です
+def _update_repositories_config(
+    repo_root: Path,
+    body_obj: Any,
+    state_json_path: Optional[Path] = None,
+) -> Dict[str, Any]:
     # ペイロードが辞書でないか repositories リストを含まない場合は検証エラーとします
     if not isinstance(body_obj, dict) or not isinstance(body_obj.get("repositories"), list) or not body_obj["repositories"]:
         # ERR-VAL-006 エラーを送出します
         raise ValueError("[ERR-VAL-006] repositories 配列は1件以上のオブジェクト配列である必要があります。")
+
+    # 既存設定ファイル全体を読み込みます
+    full_cfg = load_gui_config(repo_root)
+    # 既存daemonセクションを取得します
+    existing_daemon = full_cfg.get("daemon", {})
+    # 任意の daemon 設定オブジェクトが渡された場合は型を検証します
+    raw_daemon_patch = body_obj.get("daemon")
+    # daemon キーが存在するのに辞書型でない場合は拒否します
+    if raw_daemon_patch is not None and not isinstance(raw_daemon_patch, dict):
+        # 構造違反エラーを送出します
+        raise ValueError("[ERR-VAL-006] daemon 設定はJSONオブジェクトで指定してください。")
+    # 辞書として取り出します
+    daemon_patch: Dict[str, Any] = raw_daemon_patch if isinstance(raw_daemon_patch, dict) else {}
+
+    # ブランチ戦略を取得・検証します（daemon配下またはトップレベル指定を受け付け、明示指定時の空文字も厳格拒否します）
+    has_daemon_bs = "branch_strategy" in daemon_patch
+    # トップレベルでの branch_strategy 指定有無を確認します
+    has_top_bs = "branch_strategy" in body_obj
+    # 両方が指定された場合は値の競合がないか検査します
+    if has_daemon_bs and has_top_bs and daemon_patch.get("branch_strategy") != body_obj.get("branch_strategy"):
+        # 指定値の矛盾エラーを送出します
+        raise ValueError("[ERR-VAL-006] daemon.branch_strategy とトップレベル branch_strategy の指定値が競合しています。")
+    # いずれかが指定された場合は厳格検証を実行します
+    if has_daemon_bs or has_top_bs:
+        # 指定された戦略文字列を取得します
+        raw_strategy = daemon_patch.get("branch_strategy") if has_daemon_bs else body_obj.get("branch_strategy")
+        # 文字列型かつ非空であることを必須検証します
+        if not isinstance(raw_strategy, str) or not raw_strategy.strip():
+            # 未指定・空文字違反エラーを送出します
+            raise ValueError(
+                f"[ERR-VAL-006] branch_strategy は {list(ALLOWED_BRANCH_STRATEGIES)} のいずれかを文字列で指定してください。"
+            )
+        # ホワイトリスト検証関数で正規化します
+        target_branch_strategy = validate_branch_strategy_and_concurrency(
+            branch_strategy=raw_strategy.strip(),
+            max_concurrent_issues=1,
+        )
+    else:
+        # 省略時は既存設定ファイル上の戦略を引き継ぎます
+        existing_strategy = str(existing_daemon.get("branch_strategy", "local_stacked") or "local_stacked").strip()
+        # 既存設定の戦略を正規化します
+        target_branch_strategy = validate_branch_strategy_and_concurrency(
+            branch_strategy=existing_strategy,
+            max_concurrent_issues=1,
+        )
+
+    # ポーリング間隔秒数を取得・検証します（daemon配下またはトップレベル指定を受け付けます）
+    has_daemon_poll = "poll_interval_seconds" in daemon_patch
+    # トップレベルでの poll_interval_seconds 指定有無を確認します
+    has_top_poll = "poll_interval_seconds" in body_obj
+    # 両方が指定された場合は値の競合がないか検査します
+    if has_daemon_poll and has_top_poll and daemon_patch.get("poll_interval_seconds") != body_obj.get("poll_interval_seconds"):
+        # 指定値の矛盾エラーを送出します
+        raise ValueError("[ERR-VAL-006] daemon.poll_interval_seconds とトップレベル poll_interval_seconds の指定値が競合しています。")
+    # いずれかが指定された場合は範囲・型検証を実行します
+    if has_daemon_poll or has_top_poll:
+        # 指定されたポーリング間隔を取得します
+        raw_poll = daemon_patch.get("poll_interval_seconds") if has_daemon_poll else body_obj.get("poll_interval_seconds")
+        # 真偽値およびNoneを除外します
+        if isinstance(raw_poll, bool) or raw_poll is None:
+            # 型違反エラーを送出します
+            raise ValueError("[ERR-VAL-006] poll_interval_seconds は 5〜3600 の数値で指定してください。")
+        # 数値変換を試行します
+        try:
+            # 浮動小数へパースします
+            poll_val = float(raw_poll)
+        except (TypeError, ValueError):
+            # 変換失敗エラーを送出します
+            raise ValueError("[ERR-VAL-006] poll_interval_seconds は 5〜3600 の数値で指定してください。")
+        # 許容範囲（5〜3600秒）を検証します
+        if poll_val < 5.0 or poll_val > 3600.0:
+            # 範囲外エラーを送出します
+            raise ValueError("[ERR-VAL-006] poll_interval_seconds は 5〜3600 秒の範囲で指定してください。")
+        # 整数表記可能であれば整数として確定します
+        resolved_poll_seconds: Any = int(poll_val) if poll_val.is_integer() else round(poll_val, 1)
+    else:
+        # 省略時は既存設定のポーリング間隔を維持します
+        raw_existing_poll = existing_daemon.get("poll_interval_seconds", 30)
+        # 既存値を数値へ正規化します
+        try:
+            # 既存値を浮動小数変換します
+            existing_poll_val = float(raw_existing_poll)
+            # 範囲内であればそのまま保持します
+            resolved_poll_seconds = (
+                int(existing_poll_val) if existing_poll_val.is_integer() else round(existing_poll_val, 1)
+            )
+        except (TypeError, ValueError):
+            # 不正時のみ既定値30秒へフォールバックします
+            resolved_poll_seconds = 30
 
     # プロバイダ別モデル・思考レベルカタログを読み込みます
     provider_catalog = get_provider_model_catalog(repo_root)
@@ -2427,12 +2534,12 @@ def _update_repositories_config(repo_root: Path, body_obj: Any) -> Dict[str, Any
         resolve_configured_repo_path(repo_root=repo_root, configured_path=local_rel, default_rel_path=".")
         # state_file_path をリポジトリ境界検証付きで検査します
         resolve_configured_repo_path(repo_root=repo_root, configured_path=state_rel, default_rel_path="docs/reports/daemon_state.json")
-        # 並行上限を整数として検証します
-        max_conc = int(item.get("max_concurrent_issues", 1))
-        # 1未満の値は拒否します
-        if max_conc < 1 or max_conc > 20:
-            # 範囲違反エラーを送出します
-            raise ValueError("[ERR-VAL-006] max_concurrent_issues は 1〜20 の整数で指定してください。")
+        # 並行上限の厳密整数型・範囲（1〜MAX_TOTAL_CONCURRENT_ISSUES）を共通検証関数で検査します
+        raw_conc = item.get("max_concurrent_issues", 1) if "max_concurrent_issues" in item else 1
+        # 単体要素としての整数・範囲検査を実行します
+        validate_branch_strategy_and_concurrency(branch_strategy="current_branch", max_concurrent_issues=raw_conc)
+        # 検証済み並行上限を整数へ確定します
+        max_conc = int(raw_conc)
         # CLIエージェントプロバイダ名を取得してカタログ存在を検証します
         provider_val = str(item.get("active_agent_provider", "antigravity")).strip() or "antigravity"
         # カタログ未登録プロバイダは拒否します
@@ -2480,13 +2587,17 @@ def _update_repositories_config(repo_root: Path, body_obj: Any) -> Dict[str, Any
             }
         )
 
-    # 既存設定ファイル全体を読み込みます
+    # 全有効リポジトリのブランチ戦略単位制約（local_stacked=1）およびPC物理リソース保護合算上限（<=10）を検証します
+    resolved_strategy, total_enabled_concurrency = validate_repositories_concurrency_policy(
+        branch_strategy=target_branch_strategy,
+        repositories=normalized_repos,
+    )
+
+    # 設定ファイルパスを取得します
     cfg_path = repo_root / "scripts" / "autonomous_config.json"
-    # 最新設定を取得します
-    full_cfg = load_gui_config(repo_root)
     # repositories 配列を更新します
     full_cfg["repositories"] = normalized_repos
-    # 先頭リポジトリの並行上限やターゲット・使用AI設定も後方互換のため daemon セクションへ同期します
+    # 先頭リポジトリの並行上限やターゲット・使用AI設定と全体ポリシーを daemon セクションへ同期します
     first_repo = normalized_repos[0]
     # 既定リポジトリ名を同期します
     full_cfg["daemon"]["github_repo"] = first_repo["repo_id"]
@@ -2498,6 +2609,10 @@ def _update_repositories_config(repo_root: Path, body_obj: Any) -> Dict[str, Any
     full_cfg["daemon"]["active_model_name"] = first_repo["model_name"]
     # 既定思考レベルを同期します
     full_cfg["daemon"]["active_thinking_level"] = first_repo["thinking_level"]
+    # ブランチ戦略を同期します
+    full_cfg["daemon"]["branch_strategy"] = resolved_strategy
+    # ポーリング間隔秒数を同期します
+    full_cfg["daemon"]["poll_interval_seconds"] = resolved_poll_seconds
     # 任意で sandbox_monitor 設定の更新があれば反映します
     if isinstance(body_obj.get("sandbox_monitor"), dict):
         # 許可キーのみ更新します
@@ -2511,8 +2626,44 @@ def _update_repositories_config(repo_root: Path, body_obj: Any) -> Dict[str, Any
     _atomic_write_json(cfg_path, full_cfg)
     # SSE購読者へ設定変更を通知します
     notify_sse_subscribers()
+    # デーモンが現在稼働中かどうかを取得して保存後の適用タイミング案内を構築します
+    resolved_state_for_check = state_json_path or resolve_configured_repo_path(
+        repo_root=repo_root,
+        configured_path=full_cfg.get("daemon", {}).get("state_file_path"),
+        default_rel_path="docs/reports/daemon_state.json",
+    )
+    # 現在のランタイム状態を確認します
+    runtime_stat = get_daemon_runtime_status(repo_root=repo_root, state_json_path=resolved_state_for_check)
+    # 稼働中フラグを取り出します
+    daemon_running = bool(runtime_stat.get("running", False))
+    # 状況に応じた適用タイミング案内文言を設定します
+    apply_notice = (
+        "設定を保存しました。現在デーモンが稼働中のため、変更内容の反映には次サイクルまたはデーモン再起動が必要です。"
+        if daemon_running
+        else "設定を保存しました。次回デーモン起動時からこの設定が適用されます。"
+    )
     # サニタイズ済み設定サマリーを返却します
-    return sanitize_payload({"repositories": normalized_repos, "sandbox_monitor": full_cfg["sandbox_monitor"]})
+    return sanitize_payload(
+        {
+            "repositories": normalized_repos,
+            "daemon": {
+                "github_repo": full_cfg["daemon"]["github_repo"],
+                "branch_strategy": resolved_strategy,
+                "poll_interval_seconds": resolved_poll_seconds,
+                "max_concurrent_issues": first_repo["max_concurrent_issues"],
+                "active_agent_provider": first_repo["active_agent_provider"],
+                "active_model_name": first_repo["model_name"],
+                "active_thinking_level": first_repo["thinking_level"],
+                "total_enabled_concurrency": total_enabled_concurrency,
+                "max_total_concurrent_issues": MAX_TOTAL_CONCURRENT_ISSUES,
+            },
+            "total_enabled_concurrency": total_enabled_concurrency,
+            "daemon_running": daemon_running,
+            "restart_required": daemon_running,
+            "apply_notice": apply_notice,
+            "sandbox_monitor": full_cfg["sandbox_monitor"],
+        }
+    )
 
 
 # @spec FN-AUT-112 INT-AUT-112 computeGuiServerCodeSignature
@@ -3110,7 +3261,21 @@ def handle_gui_http_request(
 
         # GET /api/v1/config (EXT-AUT-004)
         if upper_method == "GET" and req_path == "/api/v1/config":
-            # トークン実値は露出させず設定有無のみを返却します
+            # 有効リポジトリの合算並行数を算出します
+            total_enabled_conc = sum(
+                int(r.get("max_concurrent_issues", 1))
+                for r in cfg.get("repositories", [])
+                if isinstance(r, dict) and bool(r.get("enabled", True))
+            )
+            # 現在のデーモン稼働状態を取得します
+            daemon_runtime = get_daemon_runtime_status(
+                repo_root=repo_root,
+                state_json_path=resolved_state_path,
+                now_jst=now_jst,
+            )
+            # daemonセクション辞書を取得します
+            d_cfg = cfg.get("daemon", {})
+            # トークン実値は露出させず設定有無および正本daemon設定サマリーを返却します
             sanitized_cfg = {
                 "gui_server": {
                     "host": gui_cfg["host"],
@@ -3121,6 +3286,21 @@ def handle_gui_http_request(
                     "sse_heartbeat_seconds": gui_cfg["sse_heartbeat_seconds"],
                     "github_cache_ttl_seconds": gui_cfg["github_cache_ttl_seconds"],
                 },
+                "daemon": {
+                    "github_repo": str(d_cfg.get("github_repo", "N-Y-Public/marp-slide-mcp")),
+                    "branch_strategy": str(d_cfg.get("branch_strategy", "local_stacked") or "local_stacked"),
+                    "poll_interval_seconds": d_cfg.get("poll_interval_seconds", 30),
+                    "max_concurrent_issues": int(d_cfg.get("max_concurrent_issues", 1)),
+                    "active_agent_provider": str(d_cfg.get("active_agent_provider", "antigravity")),
+                    "active_model_name": str(d_cfg.get("active_model_name", "")),
+                    "active_thinking_level": str(d_cfg.get("active_thinking_level", "default")),
+                    "stage_execution_mode": str(d_cfg.get("stage_execution_mode", "split")),
+                    "sync_origin_main": bool(d_cfg.get("sync_origin_main", True)),
+                    "total_enabled_concurrency": total_enabled_conc,
+                    "max_total_concurrent_issues": MAX_TOTAL_CONCURRENT_ISSUES,
+                },
+                "daemon_running": bool(daemon_runtime.get("running", False)),
+                "daemon_status": str(daemon_runtime.get("status", "STOPPED")),
                 "repositories": cfg["repositories"],
                 "agent_providers_catalog": get_provider_model_catalog(repo_root),
                 "standard_workflow_stages": list(STANDARD_WORKFLOW_STAGES),
@@ -3152,7 +3332,11 @@ def handle_gui_http_request(
                 # 不正JSON時は ERR-VAL-006 を返却します
                 return _json_response(400, {"error_code": "ERR-VAL-006", "message": "設定更新JSONの構文が不正です。"})
             # リポジトリ設定検証・保存関数を実行します
-            updated_cfg = _update_repositories_config(repo_root=repo_root, body_obj=body_obj)
+            updated_cfg = _update_repositories_config(
+                repo_root=repo_root,
+                body_obj=body_obj,
+                state_json_path=resolved_state_path,
+            )
             # 200 JSONレスポンスを返却します
             return _json_response(200, updated_cfg)
 

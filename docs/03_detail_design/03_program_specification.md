@@ -2,9 +2,9 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.37.0
+version: 1.38.0
 status: Approved
-date: 2026-12-18
+date: 2026-12-19
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -69,6 +69,7 @@ tags:
 | 1.35.0 | 2026-12-16 | PBI-060 | `PRG-AUT-003` へ `FN-AUT-167`〜`FN-AUT-171`（ローカル完結Stacked Branch制約検証・自動分岐・`done/` コミット確定・スタック台帳昇格・失敗時残置隔離ロールバック）を追加し、`FN-AUT-007`/`022`/`024`/`039` の連携仕様を更新（Approved） |
 | 1.36.0 | 2026-12-17 | PBI-061 | `PRG-SKL-001`（`[Squash]` フック追加・オーナー専用ポリシー）、`PRG-AUT-001`（`FN-AUT-015` サブコマンド拡張、`FN-AUT-146` `issue-comment` 全章 `{{...}}` 検証）、および `PRG-AUT-003`（`FN-AUT-147` 6章拡充、`FN-AUT-172`〜`FN-AUT-175` 状態分離解消・オーナー専用Squash公開・自動Restack・Drop再スタック追加、`FN-AUT-039`/`170` 連携更新）を反映（Approved） |
 | 1.37.0 | 2026-12-18 | PBI-062 | `PRG-AUT-002` へ `FN-AUT-176`（`buildLocalStackDailyRows`）追加および `FN-AUT-004` の `HUMAN-CHECK` 統合・Q-09サニタイズ更新、`PRG-AUT-001`（`FN-AUT-003` `[RESTACK]`/`[DROP]`/`[RESOLVE]` 拡張・`HC-xx-01` プレースホルダ除外）、`PRG-AUT-003` へ `FN-AUT-177`（`applyPendingStackDirectives`）追加および `FN-AUT-022`/`036`/`039`/`172` 更新、`PRG-AUT-004`（`FN-AUT-048`/`DIRECTIVE_TAG_RE` 互換維持）を反映（Approved） |
+| 1.38.0 | 2026-12-19 | PBI-063 | `PRG-AUT-003` へ `FN-AUT-178`（`validateRepositoriesConcurrencyPolicy`）追加および `FN-AUT-007`/`040`/`167`（CLI未指定正本参照・型/境界厳格検証）更新、`PRG-AUT-004`（`FN-AUT-010`/`053` 唯一変更口同期・`daemon`返却・2段階制約）、`PRG-AUT-006`（`FN-AUT-079`/`080`/`086`/`100`/`101` `SCR-011`連動・`SCR-012`重複入力廃止）、`PRG-AUT-007`（`FN-AUT-087`/`090` 合算上限・正本参照）を更新（Approved） |
 
 # 2 プログラム
 
@@ -2866,7 +2867,7 @@ tags:
 7b. 審査 `PASS`（または無効化時）かつ `verify_github_identity_gate` 合格後に `finalizePbiToDone`（`FN-AUT-152`）で PBI を `done/` へ移動する。
 8. DoD 合格時は `.github/pull_request_template.md` 準拠のPRドラフトを生成して当該Issueを `completed_issues` に記録し、停止せず次の未対応Issueのサイクルへ遷移する。
 9. `state_json_path` 不在時は例外なく空状態辞書から `normalize_daemon_state({})` で初期化し、初回保存時に親ディレクトリを含めて原子的生成する。また `state_json_path` 未指定時の `stop_signal_path` 解決も `daemon.state_file_path` 設定親ディレクトリ基準で行う。
-10. 起動時の状態読込・正規化直後（`while` ループ開始前）に `recoverStaleActiveSessions`（`FN-AUT-142`, `trigger="startup"`）を呼び出し、終了済みPID・不正PIDの孤立セッションと紐づく `in_progress_issues` を自動回収・原子的保存し、テスト注入用の任意引数 `pid_alive_fn` を各サイクルへも伝播する。また起動直後に `validateBranchStrategyAndConcurrency`（`FN-AUT-167`）で `daemon.branch_strategy` と `max_concurrent_issues` の整合を検証する。
+10. 起動時の状態読込・正規化直後（`while` ループ開始前）に `recoverStaleActiveSessions`（`FN-AUT-142`, `trigger="startup"`）を呼び出し、終了済みPID・不正PIDの孤立セッションと紐づく `in_progress_issues` を自動回収・原子的保存し、テスト注入用の任意引数 `pid_alive_fn` を各サイクルへも伝播する。また起動直後に `max_concurrent_issues` が `None` の場合は `cfg["daemon"]["max_concurrent_issues"]` を正本参照し、`validateBranchStrategyAndConcurrency`（`FN-AUT-167`）および設定内 `repositories[]` に対する `validateRepositoriesConcurrencyPolicy`（`FN-AUT-178`）で `daemon.branch_strategy` と単体・全有効リポジトリ合算並行上限（`1〜10`）の整合を検証する。
 
 #### 2.9.3.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -3451,7 +3452,7 @@ tags:
 | `FN-AUT-040-OUT01` | 実行結果 | 返却値（`int` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.9.24.3 処理論理
-1. 入力パラメータ（`argv`）を受け取り、`--model-name`・`--thinking-level` 引数（および環境変数フォールバック）を含むCLIエントリポイント関数です。`--state-json` 省略時は `load_autonomous_config(repo_root)` から `daemon.state_file_path`（既定 `"docs/reports/daemon_state.json"`）を取得し、`resolve_configured_repo_path`（`FN-AUT-111`）で安全解決する。
+1. 入力パラメータ（`argv`）を受け取り、CLI引数（`--max-concurrent-issues`, `--poll-interval`, `--agent-provider`, `--model-name`, `--thinking-level`, `--github-repo`, `--branch-strategy`）はいずれも `default=None` として明示指定時のみ上書きし、未指定時は `load_autonomous_config(repo_root)` の `daemon.*` 値を正本参照する（`default=1` による設定ファイル値の暗黙上書きを行わない）。`--state-json` 省略時は `daemon.state_file_path`（既定 `"docs/reports/daemon_state.json"`）を取得し、`resolve_configured_repo_path`（`FN-AUT-111`）で安全解決する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.110 INT-AUT-035 autonomousDaemonMain|INT-AUT-035]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.9.24.4 異常系
@@ -4072,12 +4073,12 @@ tags:
 | `FN-AUT-167-OUT01` | 正規化戦略名 | `'local_stacked'` または `'current_branch'` | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile|DAT-FIL-005-F04]] |
 
 #### 2.9.47.3 処理論理
-1. `branch_strategy` を正規化し、許可集合 `('local_stacked', 'current_branch')` に含まれること、および `'local_stacked'` 時に `max_concurrent_issues == 1` であることを検証して [[02_internal_interface_specification#2.244 INT-AUT-167 validateBranchStrategyAndConcurrency|INT-AUT-167]] に従って返却する。
+1. `branch_strategy` を正規化して許可集合 `('local_stacked', 'current_branch')` に含まれることを検証し、`max_concurrent_issues` に対して `bool`・`float`・非整数を `[ERR-VAL-006]` で拒否した上で `1〜10` の整数範囲を検証し、`'local_stacked'` 時に `max_concurrent_issues > 1` であれば `[ERR-VAL-006]` を送出して [[02_internal_interface_specification#2.244 INT-AUT-167 validateBranchStrategyAndConcurrency|INT-AUT-167]] に従って返却する。
 
 #### 2.9.47.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
-| 未定義 `branch_strategy` 指定時、または `'local_stacked'` 時 `max_concurrent_issues > 1` 指定時 | `ERR-VAL-006` | `ValueError('[ERR-VAL-006] ...')` を送出する |
+| 未定義 `branch_strategy`・型不正（`bool`/`float`/非整数）・範囲外（`1〜10` 外）指定時、または `'local_stacked'` 時 `max_concurrent_issues > 1` 指定時 | `ERR-VAL-006` | `ValueError('[ERR-VAL-006] ...')` を送出する |
 
 ### 2.9.48 FN-AUT-168 prepareLocalStackedBranch
 | 項目 | 内容 |
@@ -4320,6 +4321,33 @@ tags:
 | :--- | :--- | :--- |
 | 対象Issue/ブランチ不在またはリベース競合時 | `ERR-VAL-006` | デーモンを異常終了させず警告記録・`conflict` 保存の上で処理済み指紋を記録する |
 
+### 2.9.57 FN-AUT-178 validateRepositoriesConcurrencyPolicy
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン|PRG-AUT-003]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.9.57.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-178-IN01` | branch_strategy / repositories | ブランチ戦略文字列およびリポジトリ設定配列 | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile|DAT-FIL-005-F06]] |
+
+#### 2.9.57.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-178-OUT01` | 検証済み戦略・合算並行数 | `(resolved_strategy, total_enabled_concurrency)` タプル | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016-F10]] |
+
+#### 2.9.57.3 処理論理
+1. `validateBranchStrategyAndConcurrency`（`FN-AUT-167`）で `branch_strategy` を検証し、`repositories` の全要素について `max_concurrent_issues` が `bool`/`float`/非整数でない `1〜10` の整数であることを検査する。
+2. `enabled` が真である各要素について、`resolved_strategy == 'local_stacked'` かつ `conc > 1` ならリポジトリ単位制約違反として `[ERR-VAL-006]` を送出し、さらに有効リポジトリ合算値 `total_enabled_concurrency` が `10` を超過する場合もPC物理リソース保護のため `[ERR-VAL-006]` を送出する（別リポジトリ間は `local_stacked` 時も各 `1` ずつ並行可、合算最大 `10`）。
+3. `(resolved_strategy, total_enabled_concurrency)` を [[02_internal_interface_specification#2.255 INT-AUT-178 validateRepositoriesConcurrencyPolicy|INT-AUT-178]] に沿って返却する。
+
+#### 2.9.57.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| `branch_strategy` 不正、`bool`/`float`/非数値、`1〜10` 範囲外、`local_stacked` 時有効リポジトリ `> 1`、または有効リポジトリ合算 `> 10` 時 | `ERR-VAL-006` | `ValueError('[ERR-VAL-006] ...')` を送出する |
+
 ## 2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー
 | 項目 | 内容 |
 | :--- | :--- |
@@ -4408,7 +4436,7 @@ tags:
 #### 2.10.3.3 処理論理
 1. `AUTONOMOUS_GUI_TOKEN` が設定されている場合は `Authorization: Bearer <token>` を定数時間比較で検証し、変更系（`POST` / `PUT`）リクエストに対して `Origin` または `Referer` が `allowed_origins` と一致するか検査する。
 2. 静的配信パス（`/`, `/app.js`, `/styles.css`）は `gui/` 配下へ厳格に正規化解決し、ディレクトリ外参照を遮断する。
-3. ルーティング本体 `try:` ブロック内で `/healthz`（稼働確認応答）の直後に `state_json_path` 省略時の `daemon.state_file_path` を `FN-AUT-111` で安全解決し（不正時はHTTP `403` `ERR-VAL-006` JSON、ホスト絶対パス非露出を返却）、`/api/v1/overview`（任意注入 `github_closed_issues_fetcher` / `github_closed_pulls_fetcher` の `buildDashboardSnapshot` 伝播を含む）, `/api/v1/reports`, `/api/v1/reports/{id}/reply`, `/api/v1/environments`, `/api/v1/environments/{id}/quarantine`, `/api/v1/events`, `/api/v1/config`（`agent_providers_catalog` 含む）, `/healthz`, `/api/v1/daemon/*`（`GET /api/v1/daemon/status?provider=` のプロバイダ別プリフライト応答含む）, `/api/v1/server/shutdown`, `/api/v1/server/restart` を各ハンドラ関数へルーティングし、`GET /healthz` は起動時固定 `code_signature`・不可逆 `repo_root_digest`・`pid`・`execution_mode`・`started_at_jst`・`shutdown_supported`（ホスト絶対パス0件）を返却し、`GET /api/v1/environments` では `runtime_daemon["execution_mode"]` を伝搬した `resolveEffectiveSandboxPolicy`（`FN-AUT-109`）と `evaluateSessionsWithAutoQuarantine`（`FN-AUT-110`）を共通実行して `summary.quarantined_count` と最新 `audit_events` を含め、`POST /api/v1/server/{shutdown,restart}` は `requestGuiServerLifecycleAction`（`FN-AUT-114`）へ委譲し、全応答からホスト絶対パスを除去してJSONまたはSSEで返却する。
+3. ルーティング本体 `try:` ブロック内で `/healthz`（稼働確認応答）の直後に `state_json_path` 省略時の `daemon.state_file_path` を `FN-AUT-111` で安全解決し（不正時はHTTP `403` `ERR-VAL-006` JSON、ホスト絶対パス非露出を返却）、`/api/v1/overview`（任意注入 `github_closed_issues_fetcher` / `github_closed_pulls_fetcher` の `buildDashboardSnapshot` 伝播を含む）, `/api/v1/reports`, `/api/v1/reports/{id}/reply`, `/api/v1/environments`, `/api/v1/environments/{id}/quarantine`, `/api/v1/events`, `/api/v1/config`（`GET` は `daemon`［`branch_strategy`, `poll_interval_seconds`, `max_concurrent_issues`, `github_repo`, `active_agent_provider`, `active_model_name`, `active_thinking_level`］・`daemon_running`・`repositories[]`・`agent_providers_catalog`・`standard_workflow_stages`・`recommended_hybrid_preset` を返却し、`PUT /api/v1/config/repositories` は `updateRepositoriesConfig` へ委譲）, `/healthz`, `/api/v1/daemon/*`（`GET /api/v1/daemon/status?provider=` のプロバイダ別プリフライト応答含む）, `/api/v1/server/shutdown`, `/api/v1/server/restart` を各ハンドラ関数へルーティングし、`GET /healthz` は起動時固定 `code_signature`・不可逆 `repo_root_digest`・`pid`・`execution_mode`・`started_at_jst`・`shutdown_supported`（ホスト絶対パス0件）を返却し、`GET /api/v1/environments` では `runtime_daemon["execution_mode"]` を伝搬した `resolveEffectiveSandboxPolicy`（`FN-AUT-109`）と `evaluateSessionsWithAutoQuarantine`（`FN-AUT-110`）を共通実行して `summary.quarantined_count` と最新 `audit_events` を含め、`POST /api/v1/server/{shutdown,restart}` は `requestGuiServerLifecycleAction`（`FN-AUT-114`）へ委譲し、全応答からホスト絶対パスを除去してJSONまたはSSEで返却する。
 
 #### 2.10.3.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -4773,13 +4801,13 @@ tags:
 | `FN-AUT-053-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.10.16.3 処理論理
-1. 入力パラメータ（`repo_root`, `body_obj`）を受け取り、リポジトリ設定配列（PUT /api/v1/config/repositories）を検証・保存する補助関数です。`local_rel_path`・`state_file_path` に対して `resolveConfiguredRepoPath`（`FN-AUT-111`）でクロスプラットフォーム＆リポジトリ境界検証を実施し、`active_agent_provider`・`model_name`（省略時はプロバイダ既定へ正規化）・`thinking_level`（省略時はモデル既定へ正規化）をカタログホワイトリスト検証し、`stage_agents` 指定時は `validateStageAgentsConfig`（`FN-AUT-153`）で9工程設定を検証し、先頭リポジトリの選択値を `daemon` セクションへも同期します。
-2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.123 INT-AUT-051 updateRepositoriesConfig|INT-AUT-051]] の仕様に沿って呼び出し元へ返却する。
+1. 入力パラメータ（`repo_root`, `body_obj`）を受け取り、唯一の変更窓口（`PUT /api/v1/config/repositories`）として `scripts/autonomous_config.json` を検証・原子的更新する補助関数です。`body_obj["daemon"]`（またはトップレベル `branch_strategy` / `poll_interval_seconds`）が指定された場合、`branch_strategy`（非文字列・空文字・`'local_stacked'`/`'current_branch'` 外は `[ERR-VAL-006]`）と `poll_interval_seconds`（`5〜3600`、`bool` 不可）を検証します。各リポジトリ要素について `local_rel_path`・`state_file_path` に対して `resolveConfiguredRepoPath`（`FN-AUT-111`）で境界検証し、`max_concurrent_issues` に対する `bool`/`float`/非数値・範囲外を排除しつつ `validateRepositoriesConcurrencyPolicy`（`FN-AUT-178`）でリポジトリ単位制約（`local_stacked` 時は全有効リポジトリ各 `1`）と全有効リポジトリ合算物理上限（`1〜10`）を検証します。`active_agent_provider`・`model_name`・`thinking_level`・`stage_agents`（`FN-AUT-153`）を検証した後、`daemon.*`（`branch_strategy`, `poll_interval_seconds`, `github_repo`, `max_concurrent_issues`, `active_*`）と `repositories[0].*` を同期して `_atomic_write_json` で正本ファイルを更新し（検証失敗時はファイルを書き換えず `ERR-VAL-006`、想定外例外時は親ハンドラで HTTP 500 `ERR-SYS-999` 捕捉）、`daemon`・`repositories`・`sandbox_monitor` サマリーを返却します。
 
 #### 2.10.16.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
-| リポジトリ設定書式・並行上限・パス検証違反時 | `ERR-VAL-006` | 例外送出または異常ステータス返却により呼び出し元へ通知する |
+| リポジトリ設定書式・`branch_strategy`・型不正（`bool`/`float`）・リポジトリ単位/合算並行上限・パス検証違反時 | `ERR-VAL-006` | `ValueError` を送出してHTTP 400返却し設定ファイルを非破壊とする |
+| 原子的ファイル書込等で想定外例外発生時 | `ERR-SYS-999` | 上位ハンドラがHTTP 500構造化JSONで捕捉する |
 
 ### 2.10.17 FN-AUT-054 createGuiHttpServer
 | 項目 | 内容 |
@@ -5809,7 +5837,7 @@ tags:
 | `FN-AUT-079-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.12.17.3 処理論理
-1. 入力パラメータ（なし）を受け取り、`GET /api/v1/config` から `agent_providers_catalog` を取得・保持した上で SCR-011 運用設定ドロワーを取得・描画する関数です。
+1. 入力パラメータ（なし）を受け取り、`GET /api/v1/config` から `daemon`（`branch_strategy`, `poll_interval_seconds`, `max_concurrent_issues`）・`repositories`・`agent_providers_catalog` を取得・保持した上で SCR-011 運用設定ドロワー（`branch_strategy` 選択、`poll_interval_seconds` 入力、合算並行メータ `N / 10`、および保存時の稼働中反映タイミング案内を含む）を描画する関数です。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.151 INT-AUT-079 loadAndRenderSettingsDrawer|INT-AUT-079]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.12.17.4 異常系
@@ -5835,7 +5863,7 @@ tags:
 | `FN-AUT-080-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.12.18.3 処理論理
-1. 入力パラメータ（`repos`）を受け取り、SCR-011-C02 のリポジトリ設定カード群（`custom` プロバイダ含む `.cfg-repo-provider`・連動 `.cfg-repo-model`・連動 `.cfg-repo-thinking` を含む）を描画する関数です。
+1. 入力パラメータ（`repos`）を受け取り、SCR-011-C02 のリポジトリ設定カード群（`max_concurrent_issues` の `min="1"`・`local_stacked` 時は `1` 固定および `disabled`/制約注記、`current_branch` 時は `max="10"` 編集有効化＋合算上限表示、`custom` プロバイダ含む `.cfg-repo-provider`・連動 `.cfg-repo-model`・連動 `.cfg-repo-thinking` を含む）を描画する関数です。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.152 INT-AUT-080 renderRepoSettingsList|INT-AUT-080]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.12.18.4 異常系
@@ -5991,7 +6019,7 @@ tags:
 | `FN-AUT-086-OUT01` | 実行結果 | 処理結果またはDOM／構造データ更新 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.12.24.3 処理論理
-1. 入力パラメータ（なし）を受け取り、SCR-011 DOM上から編集中のリポジトリ設定配列（`model_name`, `thinking_level` 含む）を収集する補助関数です。
+1. 入力パラメータ（なし）を受け取り、SCR-011 DOM上から編集中の `daemon` 設定（`branch_strategy`, `poll_interval_seconds`）およびリポジトリ設定配列（`max_concurrent_issues`, `model_name`, `thinking_level`, `stage_agents` 含む）を収集して唯一変更口 `PUT /api/v1/config/repositories` 用ペイロードを構築する補助関数です。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.158 INT-AUT-086 collectRepoSettingsFromDom|INT-AUT-086]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.12.24.4 異常系
@@ -6043,7 +6071,7 @@ tags:
 | `FN-AUT-100-OUT01` | 実行結果 | SCR-012 ドロワー描画結果 | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
 
 #### 2.12.26.3 処理論理
-1. `GET /api/v1/daemon/status`（任意 `?provider=` クエリ含む）と `GET /healthz` を呼び出し、`preflight.provider_catalog` を保持した上でプリフライト診断カード、起動設定フォーム（プロバイダ・モデル・思考レベルの復元および連動表示含む）、ボタン活性状態、監視GUIサーバー本体情報（PID・コード世代署名・実行モード）、およびマスク済み最新ログ（最大200行）を描画する。
+1. `GET /api/v1/daemon/status` と `GET /api/v1/config`・`GET /healthz` を呼び出し、プリフライト診断カード、唯一変更口設定ファイル `scripts/autonomous_config.json` に基づく読み取り専用設定サマリー（プロバイダ・モデル・思考レベル・ポーリング間隔・`branch_strategy`・並行数）および `SCR-011` 設定画面を開く誘導ボタン、実行時フラグ（シミュレーション・GitHub監視）、ボタン活性状態、監視GUIサーバー本体情報（PID・コード世代署名・実行モード）、およびマスク済み最新ログ（最大200行）を描画する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.173 INT-AUT-100 loadAndRenderDaemonDrawer|INT-AUT-100]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.12.26.4 異常系
@@ -6069,7 +6097,7 @@ tags:
 | `FN-AUT-101-OUT01` | 実行結果 | デーモン起動結果および画面更新 | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
 
 #### 2.12.27.3 処理論理
-1. SCR-012 の起動パラメータフォームからプロバイダ・モデル名（`#daemon-opt-model`）・思考レベル（`#daemon-opt-thinking`）・ポーリング間隔・並行上限・シミュレーション設定を収集し、`POST /api/v1/daemon/start` へ送信してドロワーとコックピットを再描画する。
+1. SCR-012 の実行時トグル（`#daemon-opt-simulate`, `#daemon-opt-fetch-github`）のみを収集して `POST /api/v1/daemon/start` へ送信し（設定値はサーバー側で正本 `scripts/autonomous_config.json` を参照）、ドロワーとコックピットを再描画する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.174 INT-AUT-101 handleDaemonStartSubmit|INT-AUT-101]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.12.27.4 異常系
@@ -6151,6 +6179,7 @@ tags:
 #### 2.12.30.3 処理論理
 1. `appState.providerCatalog[providerId]` から対象プロバイダのモデル一覧を取得し、`#daemon-opt-model` の `<option>` を構築して `selectedModel` または `default_model` を選択する。
 2. 選択中モデルの `thinking_levels` から `#daemon-opt-thinking` の `<option>` を構築し、`["default"]` のみの場合は「CLI既定（非対応）」を表示して非活性固定化（`disabled = true`）し、[[02_internal_interface_specification#2.194 INT-AUT-121 populateDaemonModelAndThinkingSelectors|INT-AUT-121]] に従う。
+3. ※ `PBI-063` 以降、`SCR-012` 上の重複セレクト（`#daemon-opt-provider` / `#daemon-opt-model` / `#daemon-opt-thinking`）は読み取り専用サマリーへ統合廃止されたため、後方互換維持目的の残置関数（要素不在時は `ERR-NOT-002` 防御により安全終了し、通常フローからは非呼出）として保持する。
 
 #### 2.12.30.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -6462,7 +6491,7 @@ tags:
 | `FN-AUT-087-OUT01` | 検証済みパラメータ | ホワイトリスト通過後の正規化辞書 | 必須 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
 
 #### 2.13.1.3 処理論理
-1. 設定ファイルの登録プロバイダ、プロバイダ別モデル・思考レベルカタログホワイトリスト（`validateProviderModelAndThinking` 呼出による未登録値・非対応思考レベル・メタ文字/クォート拒否）、数値範囲（`poll_interval_seconds`: 5〜3600、`max_concurrent_issues`: 1〜10）、リポジトリ書式、およびシェルメタ文字非混入を検証する。
+1. 設定ファイル `scripts/autonomous_config.json` を正本参照し、省略されたパラメータは `daemon.*` / `repositories[]` の設定値を採用する。登録プロバイダ、プロバイダ別モデル・思考レベルカタログホワイトリスト（`validateProviderModelAndThinking`）、数値範囲（`poll_interval_seconds`: 5〜3600、`max_concurrent_issues`: `1〜10` 整数、`bool`/`float` 拒否）、`validateBranchStrategyAndConcurrency`（`FN-AUT-167`：`local_stacked` 時 `1` 固定）および全有効リポジトリ合算上限（`1〜10`、プライマリ変更時は他有効リポジトリとの合算検査を含む `FN-AUT-178` 整合）、リポジトリ書式、およびシェルメタ文字非混入を検証する。
 2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.160 INT-AUT-087 validateDaemonStartParams|INT-AUT-087]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.13.1.4 異常系

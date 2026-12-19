@@ -578,11 +578,12 @@ class TestGuiHttpServerAndDaemonIntegration(unittest.TestCase):
                     # 隔離状態になったことを確認します
                     self.assertTrue(q_out["quarantined"])
 
-                # 7. 設定参照とリポジトリ設定PUT更新を検証します
+                # 7. 設定参照とリポジトリ設定PUT更新を検証します（HC-69-03 案A: current_branch 指定時のみ並行数2が許可されます）
                 put_req = urllib.request.Request(
                     f"{base_url}/api/v1/config/repositories",
                     data=json.dumps(
                         {
+                            "daemon": {"branch_strategy": "current_branch"},
                             "repositories": [
                                 {
                                     "repo_id": "N-Y-Public/marp-slide-mcp",
@@ -591,7 +592,7 @@ class TestGuiHttpServerAndDaemonIntegration(unittest.TestCase):
                                     "active_agent_provider": "antigravity",
                                     "env_policy": "local-vm",
                                 }
-                            ]
+                            ],
                         }
                     ).encode("utf-8"),
                     headers={"Content-Type": "application/json", "Origin": base_url},
@@ -602,6 +603,7 @@ class TestGuiHttpServerAndDaemonIntegration(unittest.TestCase):
                     # 200応答を確認します
                     cfg_out = json.loads(resp.read().decode("utf-8"))
                     self.assertEqual(cfg_out["repositories"][0]["max_concurrent_issues"], 2)
+                    self.assertEqual(cfg_out["daemon"]["branch_strategy"], "current_branch")
 
                 # 8. SSEストリーム（?once=1）が正しいフレーミングを返すことを検証します
                 with urllib.request.urlopen(f"{base_url}/api/v1/events?once=1", timeout=5) as resp:
@@ -2006,27 +2008,45 @@ class TestGuiHttpModelAndThinkingSelectionIntegration(unittest.TestCase):
 # @test TEST-ST-028
 # GUIフロントエンド要素・設定非破壊・Q-09衛生の総合テストクラスです
 class TestGuiModelAndThinkingUiAndSecuritySystem(unittest.TestCase):
-    # SCR-012-C03・SCR-011-C02・SCR-008-C06のDOM/JS実装、DoD不変性、およびQ-09違反ゼロを検証します
+    # SCR-012-C03・SCR-011-C02・SCR-008-C06のDOM/JS実装、唯一設定入口への一本化、DoD不変性、およびQ-09違反ゼロを検証します
     def test_frontend_ui_elements_dod_immutability_and_q09_hygiene(self) -> None:
-        # 1. gui/index.html にモデル・思考レベル用セレクト要素が存在することを検証します
+        # 1. gui/index.html にSCR-011運用ポリシー要素とSCR-012読み取り専用サマリー要素が存在し、重複編集欄が廃止されていることを検証します（HC-69-01 / HC-69-03 案A）
         html_body = (REPO_ROOT / "gui" / "index.html").read_text(encoding="utf-8")
         # 必須HTML要素IDが含まれることを確認します
-        for elem_id in ("daemon-opt-provider", "daemon-opt-model", "daemon-opt-thinking"):
+        for elem_id in (
+            "cfg-branch-strategy",
+            "cfg-poll-interval",
+            "cfg-total-concurrency-badge",
+            "daemon-summary-repo",
+            "daemon-summary-branch-strategy",
+            "daemon-summary-conc",
+            "daemon-summary-poll",
+            "daemon-summary-provider",
+            "daemon-summary-model",
+            "daemon-summary-thinking",
+            "btn-open-settings-from-daemon",
+        ):
             # HTML内の存在を確認します
             self.assertIn(elem_id, html_body)
+        # 重複していたSCR-012編集入力要素が廃止されていることを確認します
+        for removed_id in ("daemon-opt-provider", "daemon-opt-model", "daemon-opt-thinking", "daemon-opt-poll", "daemon-opt-conc"):
+            # 重複入力が存在しないことを確認します
+            self.assertNotIn(removed_id, html_body)
 
         # 2. gui/app.js に連動関数群とリポジトリカード設定要素が含まれることを検証します
         js_body = (REPO_ROOT / "gui" / "app.js").read_text(encoding="utf-8")
         # 必須シンボル文字列が含まれることを確認します
         for sym in (
-            "populateDaemonModelAndThinkingSelectors",
+            "syncConcurrencyPolicyConstraints",
             "syncRepoCardModelAndThinkingSelects",
             "providerCatalog",
             "agent_providers_catalog",
-            "/api/v1/daemon/status?provider=",
+            "/api/v1/config",
             "cfg-repo-model",
             "cfg-repo-thinking",
             "thinking_level",
+            "loadAndRenderDaemonDrawer",
+            "handleDaemonStartSubmit",
         ):
             # JS内の存在を確認します
             self.assertIn(sym, js_body)

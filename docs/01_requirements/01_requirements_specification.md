@@ -2,9 +2,9 @@
 id: DOC-REQ-001
 title: 要件定義書
 doc_type: requirements
-version: 1.38.0
+version: 1.39.0
 status: Approved
-date: 2026-12-18
+date: 2026-12-19
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -69,6 +69,7 @@ tags:
 | 1.36.0 | 2026-12-16 | PBI-060 | 24H365Dデーモンのローカル完結Stacked Branch連鎖管理・`local_stack[]` 台帳永続化・失敗時非昇格隔離ロールバック要件（REQ-FNC-013-AC23, REQ-FNC-013-AC24）の追加およびREQ-NFR-005拡充（Approved） |
 | 1.37.0 | 2026-12-17 | PBI-061 | Issue完了コメントテンプレート要素拡充・オーナー専用最下層スタックローカルSquashマージ＆main公開・上位自動Restack要件（REQ-FNC-013-AC25〜AC27）の追加およびREQ-NFR-005拡充（Approved） |
 | 1.38.0 | 2026-12-18 | PBI-062 | 日報テンプレートおよびレポート生成へのローカルスタック順一覧・`git diff` 差分サマリー・`HUMAN-CHECK` 統合計上・非同期スタック操作ディレクティブ冪等連携要件（REQ-FNC-011-AC08, REQ-FNC-013-AC28, REQ-FNC-014-AC18）の追加およびREQ-NFR-005拡充（Approved） |
+| 1.39.0 | 2026-12-19 | PBI-063 | GUIからの並行数・`branch_strategy`変更対応、唯一の変更口ファイル（`scripts/autonomous_config.json`）更新一本化、`SCR-012`重複入力廃止、リポジトリ単位制約および全有効リポジトリ合算物理リソース上限（`1〜10`）要件（REQ-FNC-013-AC29, REQ-FNC-014-AC19, REQ-FNC-015-AC09）の追加（Approved） |
 
 # 2 業務要件
 
@@ -363,6 +364,7 @@ tags:
 | `REQ-FNC-013-AC26` | `local_stack[]` にエントリが積まれ、`verify_github_identity_gate`・トークン確認・`noreply` メール確認・公開前差分/コメントスキャンが構成されたリポジトリオーナー環境 | 最下層スタック公開（`publish-stack`）および `needs_review` 解消（`resolve-stack-review`）を実行 | `stack_index == 0` かつ `base_branch == "main"` かつ `status == "ready_to_publish"` 以外の公開要求（上位層・`waiting_parent`・`needs_review`・`conflict`・空スタック・作業ツリー汚染・認証/トークン/Q-09違反）を迂回フラグなしで拒否すること（`needs_review` は `resolve-stack-review` で未解消 `human_checks` を `resolved_human_checks` 履歴へ分離し `status` を `"ready_to_publish"` へ遷移させた後のみ公開許可）。公開成功時は `[Squash]{性質記号}: ...`＋`Closes #{issue}` の単一コミットで `git push origin main` し、完了コメント投稿と Issue クローズ保証の後に公開済みローカル `b1` 削除と台帳先頭除去を行うこと（`merge --squash` 競合時は `reset --hard`＋`conflict` 記録、`push` 失敗時は公開前SHAへロールバック、`push` 後API失敗時は二重公開を防止） |
 | `REQ-FNC-013-AC27` | 公開後または途中削除・差し戻し対象を含む `local_stack[]`（`b2`, `b3` 等）が存在する環境、および `.githooks/commit-msg`・統制文書群 | 上位自動連鎖リベース（`restack-stack` / 公開後自動実行）、途中ブランチ破棄再スタック（`drop-stack-branch`）、および `.githooks/commit-msg` 検証を実行 | 競合なし時は `git rebase --onto` により残存ブランチが新親基準へ連鎖追従して `stack_index`/`base_branch`/`base_sha`/`head_sha`/`status`/`stack_head_branch` が更新され、コンフリクト時は即座に `git rebase --abort` で原状復帰して `status: "conflict"` を記録し後続を停止すること。`drop-stack-branch` 時は対象ブランチを既定で `escalated_stack_branches` へ隔離退避（`--delete-branch` 時のみ削除）して後続を親へ再接続し、`.githooks/commit-msg` は7区分と `[Squash]` を許可（不正書式・不正 `N/A` は拒否）し、`AGENTS.md == GEMINI.md` および `ipa-process-gate.md <= 24,000` バイトが維持されること |
 | `REQ-FNC-013-AC28` | 日報コメント欄またはフィードバックテキストへ `[RESTACK]` / `[RESTACK: #xx]`・`[DROP: #xx]`・`[RESOLVE: <ID>]`・`[APPROVE: HC-xxx]` が記入された状態（HTMLコメント・引用行・インラインコード・プレースホルダ `HC-xx-01` 等混在を含む） | `apply_maintainer_feedback` および `execute_master_daemon_cycle` を連続実行 | テンプレート例示・プレースホルダは誤検出0件で実指示のみが抽出・正規化され、サイクル開始時の日報スキャン直後にレポート単位＋指示指紋粒度の `processed_stack_directives` により1回限り冪等実行（`[DROP: #xx]` は安全既定 `delete_branch=False` で `escalated_stack_branches` 隔離＋後続再スタック、`[APPROVE: HC-xxx]` / `[RESOLVE: ...]` は `hc_id` 個別指定で解消し残存0件時のみ `needs_review` 解除、不在対象・競合時は安全フォールバック停止）されること |
+| `REQ-FNC-013-AC29` | `scripts/autonomous_config.json` に `daemon.branch_strategy`（`"local_stacked"` または `"current_branch"`）および `daemon.max_concurrent_issues`（`1〜10`）が保存されている環境 | `scripts/autonomous_daemon.py` の `main()` または `run_master_orchestrator_daemon()` をCLI引数（`--max-concurrent-issues`, `--poll-interval`, `--agent-provider`, `--model-name`, `--thinking-level`, `--github-repo`, `--branch-strategy`）未指定で起動 | CLI既定値 `1` による暗黙の上書きを発生させず `scripts/autonomous_config.json` の `daemon.*` 値を正本参照して動作し、`branch_strategy == "local_stacked"` かつ `max_concurrent_issues > 1` あるいは `max_concurrent_issues` が `1〜10` 範囲外・型不正の場合は `[ERR-VAL-006]`（CLI終了コード `2`）で起動を拒否すること |
 
 ## 3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能
 | 項目 | 内容 |
@@ -394,6 +396,7 @@ tags:
 | `REQ-FNC-014-AC16` | 工程分割リレーの各段階（`B1-Req`〜`B6-RTM`, `PBI_APPROVAL_PENDING`）のテレメトリ（工程別実使用プロバイダ/モデル/思考レベルおよびDocker隔離検証証跡）を保持する `daemon_state.json` と `sandbox_monitor` が稼働する環境 | `_map_stage_to_kanban`、`build_dashboard_snapshot`、および `inspect_worker_environment` を実行 | 分割各工程（`B1-Req`〜`B6-RTM`）および `PBI_APPROVAL_PENDING` が適切なカンバン列・進捗率へ写像されて実使用エージェント/モデル情報が維持され、二層Docker隔離ポリシー下での正規ホストCLI＋Docker委譲検証セッションが `ERR-ENV-005` 誤隔離を起こさず Worktree・危険コマンド・アカウント検証の境界監視は継続すること |
 | `REQ-FNC-014-AC17` | 監視GUIサーバー（`autonomous_gui_server.py`）が `repositories` 未定義・空配列、`model_name` 省略または `null`（`None`）指定、あるいはプロバイダカタログに存在しない未知プロバイダを含む設定を読み込む環境 | `load_gui_config`、およびカンバンカード生成（`build_dashboard_snapshot`）を実行 | ハードコードされた旧モデル名 `"Gemini 3.8"` ではなく、現行デフォルトプロバイダ（`get_default_agent_providers` / `scripts/autonomous_config.json`）のカタログに存在する有効な既定モデル名（`default_model` 相当）で補完され、未知プロバイダや `null` 指定時も例外を送出せず安全にフォールバック（`""`）し、既存単体テストが全件合格すること |
 | `REQ-FNC-014-AC18` | 監視GUIサーバー（`autonomous_gui_server.py`）が `tpl_96_daily_report.md` 拡張後の空スタック・未決 `HUMAN-CHECK` 0件日報および `[RESTACK]` / `[DROP: #xx]` / `[RESOLVE: ...]` を含むコメント返答を処理する状態 | `_parse_report_file` および `append_report_reply_and_sync_state` を実行 | 空スタック・保留0件の拡張日報は引き続き `reply_status == "acknowledged"` かつ `escalation_count == 0` と判定され、`DIRECTIVE_TAG_RE` が引数なし `[RESTACK]` を含む新規ディレクティブを捕捉して `daemon_state.json` へ即時同期すること |
+| `REQ-FNC-014-AC19` | `GET /api/v1/config`、`PUT /api/v1/config/repositories`、および運用設定画面 `SCR-011` が稼働し、正本ファイル `scripts/autonomous_config.json` に `daemon.*` と `repositories[]` が管理されている環境 | `branch_strategy`（`"local_stacked"` / `"current_branch"`）、`poll_interval_seconds`、および各リポジトリ設定（`max_concurrent_issues` 含む）の参照・保存、ならびに `SCR-011` UI 操作を実行 | 唯一の変更窓口 `PUT /api/v1/config/repositories` が単一設定更新ヘルパー経由で `scripts/autonomous_config.json`（`daemon.*` と `repositories[0].*` 同期）を原子的更新し、`local_stacked` 時は全有効リポジトリ（`enabled: true`）各 `1`（別リポジトリ間は各 `1` で並行可）、`current_branch` 時は各 `1〜10` かつ**全有効リポジトリ合算 `1〜10`** を強制し、違反・未定義戦略・`bool`/`float`/非数値・境界外は HTTP `400`（`ERR-VAL-006`）でファイル非破壊拒否、不正JSONは `400`、想定外例外は `500`（`ERR-SYS-999`）を返却し、デーモン `RUNNING`/`STOPPING` 中の正当保存（`200`）は `#cfg-save-feedback` へ次回サイクル／再起動後反映案内を表示し、`SCR-011` UI が `branch_strategy` と並行数制約を連動制御すること |
 
 ## 3.15 REQ-FNC-015 監視GUIデスクトップアプリ風ワンクリック起動およびGUIからのデーモン起動・終了制御機能
 | 項目 | 内容 |
@@ -415,6 +418,7 @@ tags:
 | `REQ-FNC-015-AC06` | `PBI-028` の設計書・実装・テスト・運用取扱説明書更新が完了した状態 | Dockerコンテナ内で `npm run build`、自動テスト、および `verify_rtm.py` を実行 | ビルドエラー0件、追加・既存テスト全件合格、トレーサビリティ断絶0件・構文違反0件で終了コード0となること |
 | `REQ-FNC-015-AC07` | 旧世代または別リポジトリの常駐GUIサーバーが稼働中の状態、および Origin検証・Bearer認証・24H365Dデーモン稼働状態管理が有効な監視GUI環境 | `ensure_gui_server_running` による起動、ならびに `POST /api/v1/server/shutdown` / `POST /api/v1/server/restart`・`gui_desktop_launcher.py stop` / `launch --restart`・`dev.ps1` / `dev.sh` の `gui-stop` / `gui-restart`・`SCR-012` 制御UIを実行 | `GET /healthz` がホスト絶対パス非露出の `code_signature`・`repo_root_digest`・`pid`・`execution_mode` を返却し、旧世代・別リポジトリ検知時は安全停止後に最新サーバーへ自動再起動され、不許可Origin（`403`）・無効Bearerトークン（`401`）・デーモン稼働中未確認要求（`409` `ERR-VAL-007`）を遮断した上で確認済み停止・再起動が安全に完了すること |
 | `REQ-FNC-015-AC08` | 監視GUIのデーモン制御ドロワー（`SCR-012-C03`）、`GET /api/v1/daemon/status`、および `POST /api/v1/daemon/start` が稼働中の環境 | プロバイダ・モデル・思考レベルの連動選択、任意 `?provider=` 付きプリフライト取得、および `model_name` / `thinking_level` を含む起動リクエストを実行 | `GET /api/v1/daemon/status` が `preflight.provider_catalog` を返却（不正 `?provider=` は `400 ERR-VAL-006`）し、`SCR-012-C03` の `#daemon-opt-model` と `#daemon-opt-thinking` が選択プロバイダ・モデルへ動的連動し、`POST /api/v1/daemon/start` がカタログホワイトリスト検証通過後に `shell=False` で `--model-name`・`--thinking-level` を伝播して `started_options` に記録し、未登録値やメタ文字混入時は HTTP `400`（`ERR-VAL-006`）で遮断すること |
+| `REQ-FNC-015-AC09` | 監視GUIのデーモン制御ドロワー（`SCR-012`）および起動API（`POST /api/v1/daemon/start` / `validate_daemon_start_params`）が構成され、設定正本が `scripts/autonomous_config.json` へ一本化された環境 | `SCR-012` の表示、および実行時フラグ（`simulate_workers`, `fetch_github`）またはAPI後方互換パラメータ（`agent_provider`, `model_name`, `thinking_level`, `poll_interval_seconds`, `max_concurrent_issues`, `github_repo`）付きの起動要求を実行 | `SCR-012` から重複設定入力欄を廃止して正本設定の読み取り専用サマリー＋`SCR-011` 誘導導線へ一本化し、`POST /api/v1/daemon/start` は省略時 `scripts/autonomous_config.json` の正本値を参照して起動するとともに、指定値・省略値の双方に対して `branch_strategy` リポジトリ単位制約（`local_stacked` 時は `1` 固定）および全有効リポジトリ合算物理上限（`1〜10`、`bool`/`float`/境界外拒否）を適用して違反時は HTTP `400`（`ERR-VAL-006`）でサブプロセス起動を阻止すること |
 
 ## 3.16 REQ-FNC-016 24H365D運用監視GUI生データリアルタイム監視・真実性検証機能
 | 項目 | 内容 |

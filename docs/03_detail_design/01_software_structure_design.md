@@ -2,9 +2,9 @@
 id: DOC-DD-001
 title: ソフトウェア構造設計書
 doc_type: detail_design
-version: 1.24.0
+version: 1.25.0
 status: Approved
-date: 2026-12-17
+date: 2026-12-19
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -55,6 +55,7 @@ tags:
 | 1.22.0 | 2026-12-16 | PBI-059 | `MOD-AUT-001` 検証テストにおけるDocker＋Git worktree到達不能 `.git` ポインタ（`gitdir:` 相対/絶対解決・プレフィックス不在時異常系維持）判定仕様の追記（Approved） |
 | 1.23.0 | 2026-12-16 | PBI-060 | `MOD-AUT-001` へローカル完結Stacked Branch連鎖管理・制約検証・`done/` コミット確定・`local_stack[]` 台帳昇格・失敗時残置隔離ロールバック（`FN-AUT-167`〜`FN-AUT-171`）の責務追記（Approved） |
 | 1.24.0 | 2026-12-17 | PBI-061 | `MOD-AUT-001` へ Issue完了コメント6章拡充（`FN-AUT-147`）・`issue-comment` 全章プレースホルダ検証（`FN-AUT-146`）・`needs_review` 解消状態分離遷移（`FN-AUT-172`）・オーナー専用最下層ローカルSquash公開（`FN-AUT-173`）・上位自動Restack/Drop再スタック（`FN-AUT-174`, `FN-AUT-175`）の責務追記、および `MOD-SKL-001` へ `[Squash]` フック仕様追記（Approved） |
+| 1.25.0 | 2026-12-19 | PBI-063 | `MOD-AUT-001` へ CLI未指定時正本参照・リポジトリ単位 `branch_strategy` 制約＋全有効リポジトリ合算物理上限（`1〜10`）共通検証（`FN-AUT-178`）を追記し、`MOD-AUT-002` へ唯一変更口ファイル更新一本化・`SCR-012` 重複入力廃止・`SCR-011` `branch_strategy` UI連動の責務を追記（Approved） |
 
 # 2 モジュール構成
 
@@ -172,7 +173,7 @@ flowchart LR
 | 状態 | Approved |
 | 後継ID | なし |
 | 主要ファイル | `scripts/autonomous_daemon.py`, `scripts/autonomous_dev_loop.py`, `scripts/generate_reports.py`, `scripts/autonomous_config.json`, `docs/templates/tpl_95_issue_completion_comment.md`, `docs/templates/tpl_96_daily_report.md`, `docs/templates/tpl_97_weekly_report.md` |
-| 責務 | 常駐監視デーモンループ、時計監視による日報（1日3回）・週報（毎週水曜16:00）自動生成（`## 0. 解説` 4項目および保留中 `human_check_items` の日報セクション2計上含む）、非同期フィードバック定期スキャン、Issue優先度選定、工程別ステートレスAIワーカー呼び出し（7区分コミット規約・平易解説章連動・Q-09安全 `review_ai` プロンプト統制を含む）、Stage A→B別エージェント静的審査・独立AI多観点レビュー併用ゲートおよび構造化レビュー結果解析（`FN-AUT-148`）、Stage A/B 共通のレビュー結果評価・HUMAN-CHECK登録・プロンプト生成（`FN-AUT-149`〜`FN-AUT-151`）、DoD後の Stage B 最終独立レビュー（`stage_b_review`・専用審査ロール `stage_b_reviewer_role`）と PBI `done/` 移動の後置（`FN-AUT-152`）、5種ドキュメント平易「解説」章単体検証（`FN-AUT-145`, `FN-AUT-146`）、DoD自動検証、PRドラフト・Issue完了コメントドラフト生成（`FN-AUT-147`）、工程別エージェント設定検証・解決・推奨ハイブリッドプリセット（`FN-AUT-153`〜`FN-AUT-155`）および `execution_mode: "http"` 向けOpenAI互換チャット直接実行（`FN-AUT-156`、ローカルLLM `hermes` / `pi` / `llama-server` 対応）、工程分割リレー実行（`stage_execution_mode` 既定 `"split"`・明示退避 `"legacy_single"`, `FN-AUT-162`）・ハンドオフ生成/検証（`FN-AUT-163`, `FN-AUT-164`）・`B5-Test` ローカル自己デバッグ反復＆条件付きクラウドエスカレーション（`FN-AUT-165`）・二層Docker隔離コマンドルーティング（`FN-AUT-166`）・任意人間PBI承認ゲート（`require_human_pbi_approval`）・`B-Review` 差し戻し先工程リレー、ローカル完結Stacked Branch連鎖管理・制約検証・`done/` コミット確定・`local_stack[]` 台帳永続化・失敗時残置隔離ロールバック（`FN-AUT-167`〜`FN-AUT-171`）、`needs_review` 状態分離解消（`FN-AUT-172`）、オーナー専用最下層ローカルSquash公開＆Issue完了コメント自動投稿・クローズ保証（`FN-AUT-173`）、上位自動連鎖Restack＆Drop/Rework再スタック（`FN-AUT-174`, `FN-AUT-175`）、ならびに起動時・サイクル開始時の終了済みPID孤立セッションおよび `in_progress_issues` 自動回収（`FN-AUT-142`） |
+| 責務 | 常駐監視デーモンループ、時計監視による日報（1日3回）・週報（毎週水曜16:00）自動生成（`## 0. 解説` 4項目および保留中 `human_check_items` の日報セクション2計上含む）、非同期フィードバック定期スキャン、Issue優先度選定、工程別ステートレスAIワーカー呼び出し（7区分コミット規約・平易解説章連動・Q-09安全 `review_ai` プロンプト統制を含む）、Stage A→B別エージェント静的審査・独立AI多観点レビュー併用ゲートおよび構造化レビュー結果解析（`FN-AUT-148`）、Stage A/B 共通のレビュー結果評価・HUMAN-CHECK登録・プロンプト生成（`FN-AUT-149`〜`FN-AUT-151`）、DoD後の Stage B 最終独立レビュー（`stage_b_review`・専用審査ロール `stage_b_reviewer_role`）と PBI `done/` 移動の後置（`FN-AUT-152`）、5種ドキュメント平易「解説」章単体検証（`FN-AUT-145`, `FN-AUT-146`）、DoD自動検証、PRドラフト・Issue完了コメントドラフト生成（`FN-AUT-147`）、工程別エージェント設定検証・解決・推奨ハイブリッドプリセット（`FN-AUT-153`〜`FN-AUT-155`）および `execution_mode: "http"` 向けOpenAI互換チャット直接実行（`FN-AUT-156`、ローカルLLM `hermes` / `pi` / `llama-server` 対応）、工程分割リレー実行（`stage_execution_mode` 既定 `"split"`・明示退避 `"legacy_single"`, `FN-AUT-162`）・ハンドオフ生成/検証（`FN-AUT-163`, `FN-AUT-164`）・`B5-Test` ローカル自己デバッグ反復＆条件付きクラウドエスカレーション（`FN-AUT-165`）・二層Docker隔離コマンドルーティング（`FN-AUT-166`）・任意人間PBI承認ゲート（`require_human_pbi_approval`）・`B-Review` 差し戻し先工程リレー、ローカル完結Stacked Branch連鎖管理・制約検証・`done/` コミット確定・`local_stack[]` 台帳永続化・失敗時残置隔離ロールバック（`FN-AUT-167`〜`FN-AUT-171`）、`needs_review` 状態分離解消（`FN-AUT-172`）、オーナー専用最下層ローカルSquash公開＆Issue完了コメント自動投稿・クローズ保証（`FN-AUT-173`）、上位自動連鎖Restack＆Drop/Rework再スタック（`FN-AUT-174`, `FN-AUT-175`）、CLI引数未指定時の `scripts/autonomous_config.json` 正本参照およびリポジトリ単位 `branch_strategy` 制約・全有効リポジトリ合算物理上限（`1〜10`）共通検証（`FN-AUT-167`, `FN-AUT-178`）、ならびに起動時・サイクル開始時の終了済みPID孤立セッションおよび `in_progress_issues` 自動回収（`FN-AUT-142`） |
 
 ### 2.8.1 依存関係
 ```mermaid
@@ -189,7 +190,7 @@ flowchart LR
 | 状態 | Approved |
 | 後継ID | なし |
 | 主要ファイル | `scripts/autonomous_gui_server.py`, `scripts/daemon_process_manager.py`, `scripts/gui_desktop_launcher.py`, `scripts/sandbox_monitor.py`, `scripts/raw_telemetry_collector.py`, `scripts/install_desktop_shortcut.ps1`, `scripts/install_desktop_shortcut.sh`, `scripts/launch_gui_desktop.ps1`, `scripts/launch_gui_desktop.vbs`, `scripts/launch_gui_desktop.sh`, `gui/index.html`, `gui/app.js`, `gui/styles.css`, `gui/manifest.json`, `gui/icons/` |
-| 責務 | マルチリポジトリテレメトリ集約、GitHub Closed Issue・Closed/Merged PRのTTLキャッシュ取得（`FN-AUT-143`, `FN-AUT-144`）による「完了・PR」レーン整合化とオフライン安全フォールバック、Stage B最終独立レビュー工程（`stage_b_review` / `STAGE_B_REVIEW_*`）および保留 `HUMAN-CHECK`（`pending_human_checks`）の識別・表示制御、HTTP/SSE APIおよびWeb SPA配信、日報・週報GUI返答と状態即時同期、実行環境3区分・4層脱獄境界検査と自動隔離統制、デスクトップアプリ風ワンクリック起動・ショートカット導入、GUIからのデーモン起動・安全終了・プリフライト診断制御、共通リポジトリ内設定パス安全解決（`FN-AUT-111`）・Windows/POSIX両対応の共通PID生存確認（`FN-AUT-141`）、運用設定画面（`SCR-011-C02`）での動的プロバイダ一覧・9工程別 `stage_agents` 編集・推奨ハイブリッドプリセット適用・保存検証、工程分割各段階（`B1-Req`〜`B6-RTM`, `PBI_APPROVAL_PENDING`）のカンバン写像・二層Docker隔離整合判定、ならびに実実行コマンド台帳・生コンソール出力・Docker/AI/Git/GitHub API/ホストPC生データ収集と7軸真実性検証（`PRG-AUT-009` / `SCR-013`）の提供 |
+| 責務 | マルチリポジトリテレメトリ集約、GitHub Closed Issue・Closed/Merged PRのTTLキャッシュ取得（`FN-AUT-143`, `FN-AUT-144`）による「完了・PR」レーン整合化とオフライン安全フォールバック、Stage B最終独立レビュー工程（`stage_b_review` / `STAGE_B_REVIEW_*`）および保留 `HUMAN-CHECK`（`pending_human_checks`）の識別・表示制御、HTTP/SSE APIおよびWeb SPA配信、日報・週報GUI返答と状態即時同期、実行環境3区分・4層脱獄境界検査と自動隔離統制、デスクトップアプリ風ワンクリック起動・ショートカット導入、GUIからのデーモン起動・安全終了・プリフライト診断制御、共通リポジトリ内設定パス安全解決（`FN-AUT-111`）・Windows/POSIX両対応の共通PID生存確認（`FN-AUT-141`）、運用設定画面（`SCR-011-C02`）での動的プロバイダ一覧・9工程別 `stage_agents` 編集・推奨ハイブリッドプリセット適用・`branch_strategy`（`"local_stacked"`/`"current_branch"`）および `poll_interval_seconds` 編集・リポジトリ単位制約＋全有効リポジトリ合算上限（`1〜10`）の唯一正本ファイル（`scripts/autonomous_config.json`）原子更新（`FN-AUT-053`）・稼働中保存案内、ならびに `SCR-012` 重複設定入力廃止（読み取り専用正本サマリー＋`SCR-011` 誘導導線化）と `POST /api/v1/daemon/start` 正本参照・共通制約検証（`FN-AUT-087`）、工程分割各段階（`B1-Req`〜`B6-RTM`, `PBI_APPROVAL_PENDING`）のカンバン写像・二層Docker隔離整合判定、ならびに実実行コマンド台帳・生コンソール出力・Docker/AI/Git/GitHub API/ホストPC生データ収集と7軸真実性検証（`PRG-AUT-009` / `SCR-013`）の提供 |
 
 ### 2.9.1 依存関係
 ```mermaid

@@ -250,6 +250,8 @@ SPLIT_STAGE_B_SEQUENCE: Tuple[str, ...] = (
 ALLOWED_STAGE_EXECUTION_MODES: Tuple[str, ...] = ("split", "legacy_single")
 # ローカルStacked Branch戦略の許可値タプルを定義します（既定: local_stacked、明示退避: current_branch）
 ALLOWED_BRANCH_STRATEGIES: Tuple[str, ...] = ("local_stacked", "current_branch")
+# PC物理リソース保護用の全有効リポジトリ合算最大並行Issue数上限を定義します
+MAX_TOTAL_CONCURRENT_ISSUES: int = 10
 # 標準9工程キーからワーカーコマンドキーへの対応表を定義します
 WORKFLOW_STAGE_TO_WORKER_STAGE: Dict[str, str] = {
     "A-Plan": "stage_a",
@@ -2910,7 +2912,7 @@ def finalize_pbi_to_done(
 # ブランチ戦略設定値と並行Issue上限の整合性を検証する関数です
 def validate_branch_strategy_and_concurrency(
     branch_strategy: Optional[str],
-    max_concurrent_issues: int = 1,
+    max_concurrent_issues: Any = 1,
 ) -> str:
     # 未指定時は既定のローカルスタック戦略を採用します
     if branch_strategy is None:
@@ -2932,12 +2934,25 @@ def validate_branch_strategy_and_concurrency(
         raise ValueError(
             f"[ERR-VAL-006] 不正な branch_strategy '{normalized}' が指定されました。許可値: {list(ALLOWED_BRANCH_STRATEGIES)}"
         )
-    # 真偽値など不正な型を排除して並行上限整数を検証します
-    if isinstance(max_concurrent_issues, bool):
+    # 真偽値・小数・Noneなど整数以外の不正な型を排除します
+    if isinstance(max_concurrent_issues, (bool, float)) or max_concurrent_issues is None:
         # 型違反エラーを送出します
-        raise ValueError("[ERR-VAL-006] max_concurrent_issues は整数で指定してください。")
+        raise ValueError("[ERR-VAL-006] max_concurrent_issues は 1〜10 の整数で指定してください。")
+    # 文字列入力の場合は符号付き整数書式であるかを事前検査します
+    if isinstance(max_concurrent_issues, str) and not re.match(r"^-?\d+$", max_concurrent_issues.strip()):
+        # 非整数文字列エラーを送出します
+        raise ValueError("[ERR-VAL-006] max_concurrent_issues は 1〜10 の整数で指定してください。")
     # 整数へ変換して値を取得します
-    conc_val = int(max_concurrent_issues)
+    try:
+        # 整数変換を実行します
+        conc_val = int(max_concurrent_issues)
+    except (TypeError, ValueError):
+        # 変換失敗時は入力検証エラーを送出します
+        raise ValueError("[ERR-VAL-006] max_concurrent_issues は 1〜10 の整数で指定してください。")
+    # 許可範囲（1〜MAX_TOTAL_CONCURRENT_ISSUES）を検証します
+    if conc_val < 1 or conc_val > MAX_TOTAL_CONCURRENT_ISSUES:
+        # 範囲外エラーを送出します
+        raise ValueError(f"[ERR-VAL-006] max_concurrent_issues は 1〜{MAX_TOTAL_CONCURRENT_ISSUES} の範囲で指定してください。")
     # ローカルスタック有効時は単一スタック直列（1件）のみ許可します
     if normalized == "local_stacked" and conc_val > 1:
         # 並行実行禁止制約エラーを送出します
@@ -2946,6 +2961,54 @@ def validate_branch_strategy_and_concurrency(
         )
     # 検証済みブランチ戦略文字列を返却します
     return normalized
+
+
+# @spec FN-AUT-178 INT-AUT-178 validateRepositoriesConcurrencyPolicy
+# ブランチ戦略のリポジトリ単位制約と全有効リポジトリ合算物理リソース上限（1〜10）を検証する関数です
+def validate_repositories_concurrency_policy(
+    branch_strategy: Optional[str],
+    repositories: List[Dict[str, Any]],
+) -> Tuple[str, int]:
+    # ブランチ戦略文字列を共通検証関数で正規化します
+    resolved_strategy = validate_branch_strategy_and_concurrency(branch_strategy=branch_strategy, max_concurrent_issues=1)
+    # リポジトリ一覧が非空のリストであることを検証します
+    if not isinstance(repositories, list) or not repositories:
+        # 構造違反エラーを送出します
+        raise ValueError("[ERR-VAL-006] repositories 配列は1件以上のオブジェクト配列である必要があります。")
+    # 有効リポジトリの合算並行数を初期化します
+    total_enabled_concurrency = 0
+    # 登録済み各リポジトリ設定を走査して個別制約と合算上限を検査します
+    for idx, repo_entry in enumerate(repositories):
+        # エントリが辞書型であることを検証します
+        if not isinstance(repo_entry, dict):
+            # 不正エントリエラーを送出します
+            raise ValueError("[ERR-VAL-006] リポジトリ設定エントリの形式が不正です。")
+        # リポジトリ識別子文字列を取得します
+        repo_label = str(repo_entry.get("repo_id", f"index:{idx}"))
+        # 対象リポジトリの並行上限値を取得します
+        raw_conc = repo_entry.get("max_concurrent_issues", 1) if "max_concurrent_issues" in repo_entry else 1
+        # 個別値が1〜10の厳密整数であることを検証します
+        validate_branch_strategy_and_concurrency(branch_strategy="current_branch", max_concurrent_issues=raw_conc)
+        # 検証済み整数値を取得します
+        conc_val = int(raw_conc)
+        # 有効リポジトリの場合は戦略別単位制約チェックと合算加算を行います
+        if bool(repo_entry.get("enabled", True)):
+            # local_stacked 有効時は有効な各リポジトリの同時処理数を1件のみ許可します
+            if resolved_strategy == "local_stacked" and conc_val > 1:
+                # リポジトリ単位制約違反を送出します
+                raise ValueError(
+                    f"[ERR-VAL-006] branch_strategy='local_stacked' の場合、有効リポジトリ ({repo_label}) の max_concurrent_issues は 1 のみ許可されます (指定値: {conc_val})。"
+                )
+            # 合算並行数へ加算します
+            total_enabled_concurrency += conc_val
+    # 全有効リポジトリの合算値が物理リソース保護上限を超過していないか検証します
+    if total_enabled_concurrency > MAX_TOTAL_CONCURRENT_ISSUES:
+        # 合算上限超過エラーを送出します
+        raise ValueError(
+            f"[ERR-VAL-006] PC物理リソース保護のため、全有効リポジトリの max_concurrent_issues 合計は {MAX_TOTAL_CONCURRENT_ISSUES} 以下である必要があります (現在合計: {total_enabled_concurrency})。"
+        )
+    # 検証済みブランチ戦略と全有効リポジトリ合算並行数を返却します
+    return resolved_strategy, total_enabled_concurrency
 
 
 # @spec FN-AUT-168 INT-AUT-168 _runLocalGitCmd
@@ -6841,7 +6904,8 @@ def execute_master_daemon_cycle(
     reviewer_role: str = "ROLE-ARCH",
     developer_role: str = "ROLE-DEV",
     max_stage_a_retry: int = 2,
-    max_concurrent_issues: int = 1,
+    # 省略時は設定ファイルの daemon.max_concurrent_issues を正本参照するため None とします
+    max_concurrent_issues: Optional[int] = None,
     actual_github_login: str = "N-Y-Public",
     actual_github_id: int = 330902043,
     worker_runner: Optional[Callable[[str, Dict[str, Any], Path, str, Optional[Path]], Dict[str, Any]]] = None,
@@ -6923,8 +6987,16 @@ def execute_master_daemon_cycle(
                     except ValueError:
                         # 数値変換不能キーは無視します
                         pass
-    # 同時並行Issue数の上限値（1以上、デフォルト1）を正規化して状態へ保存します
-    max_concurrent = max(1, int(max_concurrent_issues))
+    # 設定から監視リポジトリID・プロバイダ・モデル名・思考レベル・実行環境区分を解決します
+    daemon_cfg = load_autonomous_config(repo_root)
+    # 設定ファイルの並行Issue上限値を取得します
+    cfg_max_conc_raw = daemon_cfg.get("daemon", {}).get("max_concurrent_issues", 1)
+    # 引数が省略された場合は設定ファイルの正本値を採用します
+    eff_cycle_conc_raw = cfg_max_conc_raw if max_concurrent_issues is None else max_concurrent_issues
+    # 型不正や範囲外を検出しつつ同時並行Issue数上限を確定します
+    validate_branch_strategy_and_concurrency(branch_strategy="current_branch", max_concurrent_issues=eff_cycle_conc_raw)
+    # 確定した整数並行数を取得します
+    max_concurrent = int(eff_cycle_conc_raw)
     # 状態辞書に最大同時並行数を記録します
     curr_state["max_concurrent_issues"] = max_concurrent
     # 最終サイクル番号とJST更新時刻を状態へ記録します
@@ -6933,8 +7005,6 @@ def execute_master_daemon_cycle(
     curr_state["last_cycle_number"] = int(cycle_number)
     # 最終更新JST時刻を記録します
     curr_state["last_updated_at_jst"] = cycle_dt.isoformat(timespec="seconds")
-    # 設定から監視リポジトリID・プロバイダ・モデル名・思考レベル・実行環境区分を解決します
-    daemon_cfg = load_autonomous_config(repo_root)
     # Stage B の工程実行モード（既定: split、退避経路: legacy_single）を検証・確定します
     raw_exec_mode_val = (
         stage_execution_mode
@@ -6949,8 +7019,10 @@ def execute_master_daemon_cycle(
         if branch_strategy is not None
         else daemon_cfg.get("daemon", {}).get("branch_strategy", "local_stacked")
     )
-    # 設定および引数の最大並行Issue数の大きい方を検査対象として取得します
-    cfg_max_conc = int(daemon_cfg.get("daemon", {}).get("max_concurrent_issues", 1))
+    # 設定側の並行上限値も検証して大きい方を検査対象とします
+    validate_branch_strategy_and_concurrency(branch_strategy="current_branch", max_concurrent_issues=cfg_max_conc_raw)
+    # 設定側整数並行数を取得します
+    cfg_max_conc = int(cfg_max_conc_raw)
     # ブランチ戦略と並行上限（local_stacked時は1固定）を検証します
     resolved_branch_strategy = validate_branch_strategy_and_concurrency(
         branch_strategy=raw_branch_strategy_val,
@@ -9081,7 +9153,8 @@ def run_master_orchestrator_daemon(
     reviewer_role: str = "ROLE-ARCH",
     developer_role: str = "ROLE-DEV",
     max_stage_a_retry: int = 2,
-    max_concurrent_issues: int = 1,
+    # 未指定時は設定ファイルの daemon.max_concurrent_issues を正本参照するため None とします
+    max_concurrent_issues: Optional[int] = None,
     github_repo: Optional[str] = None,
     fetch_github_issues: bool = True,
     github_fetcher: Optional[Callable[[], List[Dict[str, Any]]]] = None,
@@ -9129,13 +9202,51 @@ def run_master_orchestrator_daemon(
         if branch_strategy is not None
         else cfg.get("daemon", {}).get("branch_strategy", "local_stacked")
     )
-    # 引数および設定ファイルの並行上限の大きい方を取得します
-    eff_max_conc = max(int(max_concurrent_issues), int(cfg.get("daemon", {}).get("max_concurrent_issues", 1)))
+    # 設定ファイル側の並行Issue上限を取得します
+    cfg_max_conc_raw = cfg.get("daemon", {}).get("max_concurrent_issues", 1)
+    # 引数が省略された場合は設定ファイルの正本値を採用します
+    eff_conc_raw = cfg_max_conc_raw if max_concurrent_issues is None else max_concurrent_issues
+    # 引数側・設定側の双方が1〜10の厳密整数であることを検証します
+    validate_branch_strategy_and_concurrency(branch_strategy="current_branch", max_concurrent_issues=eff_conc_raw)
+    # 設定ファイル側の値も厳密整数検証します
+    validate_branch_strategy_and_concurrency(branch_strategy="current_branch", max_concurrent_issues=cfg_max_conc_raw)
+    # 有効な整数並行数を確定します
+    resolved_max_concurrent = int(eff_conc_raw)
+    # 設定側の整数並行数を取得します
+    cfg_max_conc_int = int(cfg_max_conc_raw)
     # ブランチ戦略と並行上限の整合を起動直後に検証します（違反時は ERR-VAL-006）
     validate_branch_strategy_and_concurrency(
         branch_strategy=eff_branch_strategy,
-        max_concurrent_issues=eff_max_conc,
+        max_concurrent_issues=max(resolved_max_concurrent, cfg_max_conc_int),
     )
+    # 設定内に repositories 配列が存在する場合は合算物理上限および全有効リポジトリ単位制約を検証します
+    if isinstance(cfg.get("repositories"), list) and cfg["repositories"]:
+        # 対象リポジトリへ実行時上書きを反映した一時配列で整合検証します
+        check_repos = [dict(r) for r in cfg["repositories"] if isinstance(r, dict)]
+        # 明示的に max_concurrent_issues が指定された場合は対象 github_repo に一致するリポジトリ（未一致時は先頭有効）へ反映します
+        if check_repos and max_concurrent_issues is not None:
+            # 対象リポジトリIDを決定します
+            target_repo_id = str(github_repo or cfg.get("daemon", {}).get("github_repo", "N-Y-Public/marp-slide-mcp")).strip()
+            # 対象リポジトリ一致フラグを初期化します
+            matched_repo = False
+            # target_repo_id と repo_id が一致する全エントリを更新します
+            for repo_item in check_repos:
+                # 識別子が一致する場合に実行時並行数を仮反映します
+                if str(repo_item.get("repo_id", "")).strip() == target_repo_id:
+                    # 指定された並行上限を設定します
+                    repo_item["max_concurrent_issues"] = resolved_max_concurrent
+                    # 一致済みフラグを立てます
+                    matched_repo = True
+            # いずれのリポジトリにも一致しなかった場合は先頭有効エントリ（無ければ先頭）へ仮反映します
+            if not matched_repo:
+                # 有効リポジトリの先頭インデックスを探索します
+                target_entry = next((r for r in check_repos if bool(r.get("enabled", True))), check_repos[0])
+                # 指定された並行上限を設定します
+                target_entry["max_concurrent_issues"] = resolved_max_concurrent
+        # 共通ポリシー検証を実行します
+        if check_repos:
+            # リポジトリ単位制約と全有効合算上限10を検証します
+            validate_repositories_concurrency_policy(branch_strategy=eff_branch_strategy, repositories=check_repos)
     # GUI制御用の停止シグナルファイルパスを決定します
     stop_signal_path = (
         state_json_path.parent / "daemon.stop.signal"
@@ -9175,7 +9286,7 @@ def run_master_orchestrator_daemon(
     # 状態辞書を正規化します
     state = normalize_daemon_state(loaded_state)
     # 同時並行Issue数上限を設定します
-    state["max_concurrent_issues"] = max(1, int(max_concurrent_issues))
+    state["max_concurrent_issues"] = resolved_max_concurrent
 
     # 監視対象のGitHubリポジトリ名文字列を決定します
     resolved_repo = github_repo or str(cfg.get("daemon", {}).get("github_repo", "N-Y-Public/marp-slide-mcp"))
@@ -9334,7 +9445,7 @@ def run_master_orchestrator_daemon(
             reviewer_role=reviewer_role,
             developer_role=developer_role,
             max_stage_a_retry=max_stage_a_retry,
-            max_concurrent_issues=max_concurrent_issues,
+            max_concurrent_issues=resolved_max_concurrent,
             actual_github_login=actual_github_login,
             actual_github_id=actual_github_id,
             worker_runner=worker_runner,
@@ -9473,12 +9584,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         action="store_true",
         help="GitHub REST APIからのIssue自動取得を無効化します（オフライン検証用）",
     )
-    # 1度に並行して取り組む最大Issue数引数を追加します（デフォルト: 1）
+    # 1度に並行して取り組む最大Issue数引数を追加します（未指定時は設定ファイル正本参照）
     parser.add_argument(
         "--max-concurrent-issues",
         type=int,
-        default=1,
-        help="1度に並行して取り組む最大Issue数（デフォルト: 1）",
+        default=None,
+        help="1度に並行して取り組む最大Issue数（省略時は scripts/autonomous_config.json の値を参照）",
     )
     # CLIエージェントプロバイダ指定引数を追加します
     parser.add_argument(
@@ -9513,8 +9624,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--max-iterations", type=int, default=None, help="最大サイクル反復回数（未指定時は無制限常駐）")
     # 1サイクルのみ実行するフラグ引数を追加します
     parser.add_argument("--once", action="store_true", help="1サイクルのみ実行して終了します")
-    # ポーリング間隔秒数引数を追加します
-    parser.add_argument("--poll-interval", type=float, default=0.0, help="サイクル間の待機秒数")
+    # ポーリング間隔秒数引数を追加します（未指定時は設定ファイル正本参照）
+    parser.add_argument("--poll-interval", type=float, default=None, help="サイクル間の待機秒数（省略時は設定ファイル値を参照）")
     # 起票ロールID引数を追加します
     parser.add_argument("--drafter", type=str, default="ROLE-PM", help="Stage A起票エージェントロールID")
     # 独立審査ロールID引数を追加します
@@ -9559,19 +9670,25 @@ def main(argv: Optional[List[str]] = None) -> int:
         if (args.issues_json and args.issues_json.is_file())
         else None
     )
+    # 設定ファイルを読み込んで省略引数の正本値を参照します
+    cfg = load_autonomous_config(repo_root)
     # 引数で明示指定された場合はそのまま使用し、未指定時は設定ファイルから安全解決します
     if args.state_json is not None:
         # CLI引数で指定された状態ファイルパスを設定します
         state_path = args.state_json
     else:
-        # 設定ファイルを読み込んで状態ファイルパスを安全解決します
-        cfg = load_autonomous_config(repo_root)
         # daemon.state_file_path をリポジトリルート配下へ検証解決します
         state_path = resolve_configured_repo_path(
             repo_root,
             cfg.get("daemon", {}).get("state_file_path"),
             "docs/reports/daemon_state.json",
         )
+    # ポーリング間隔が未指定の場合は設定ファイルの daemon.poll_interval_seconds を正本参照します
+    eff_poll_interval = (
+        float(args.poll_interval)
+        if args.poll_interval is not None
+        else float(cfg.get("daemon", {}).get("poll_interval_seconds", 30))
+    )
     # 反復回数上限を決定します（--once 指定時は1回）
     max_iter = 1 if args.once else args.max_iterations
 
@@ -9583,7 +9700,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             issues=issues_data,
             state_json_path=state_path,
             max_iterations=max_iter,
-            poll_interval_seconds=args.poll_interval,
+            poll_interval_seconds=eff_poll_interval,
             drafter_role=args.drafter,
             reviewer_role=args.reviewer,
             max_concurrent_issues=args.max_concurrent_issues,

@@ -559,8 +559,9 @@ class TestGuiPerStageConfigApiAndFrontend(unittest.TestCase):
             }
             # B5-Test を pi に変更します
             preset_payload["B5-Test"]["agent_provider"] = "pi"
-            # 保存用ペイロードを構築します
+            # 保存用ペイロードを構築します（HC-69-03 案A: current_branch 指定下で並行数2を検証します）
             put_body = {
+                "daemon": {"branch_strategy": "current_branch"},
                 "repositories": [
                     {
                         "repo_id": "N-Y-Public/marp-slide-mcp",
@@ -572,7 +573,7 @@ class TestGuiPerStageConfigApiAndFrontend(unittest.TestCase):
                         "env_policy": "local-vm",
                         "stage_agents": preset_payload,
                     }
-                ]
+                ],
             }
             # PUT API を実行します
             st_put, _ct_p, body_put, _hdr_p = handle_gui_http_request(

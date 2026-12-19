@@ -2,9 +2,9 @@
 id: DOC-DD-006
 title: データ構造仕様書
 doc_type: detail_design
-version: 1.20.0
+version: 1.21.0
 status: Approved
-date: 2026-12-18
+date: 2026-12-19
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -49,6 +49,7 @@ tags:
 | 1.18.0 | 2026-12-16 | PBI-060 | `DAT-TYP-011` へ `local_stack`・`stack_head_branch`・`escalated_stack_branches`（`DAT-TYP-011-F10`〜`F12`）および `STACK_BRANCH_FAILED_SKIPPED` 状態を追記し、`DAT-TYP-025 LocalStackEntry` を追加（Approved） |
 | 1.19.0 | 2026-12-17 | PBI-061 | `DAT-TYP-011` へ `published_stack_history`（`DAT-TYP-011-F13`）を追記し、`DAT-TYP-025` へ解消済み過去実績 `resolved_human_checks`（`DAT-TYP-025-F13`）を追加（Approved） |
 | 1.20.0 | 2026-12-18 | PBI-062 | `DAT-TYP-011` へ非同期スタック指示キュー・処理済み冪等台帳フィールド（`DAT-TYP-011-F14`）を追記し、`DAT-TYP-025` へ `dod_summary`（`DAT-TYP-025-F14`）を追加（Approved） |
+| 1.21.0 | 2026-12-19 | PBI-063 | `DAT-TYP-016` へ `daemon`（`DAT-TYP-016-F10`：`branch_strategy`, `poll_interval_seconds`, `max_concurrent_issues`）を追加し、`DAT-TYP-016-F06`・`DAT-TYP-018-F03` のリポジトリ単位制約および全有効リポジトリ合算物理上限（`1〜10`）を追記（Approved） |
 
 # 2 データ構造
 
@@ -353,10 +354,11 @@ tags:
 | `DAT-TYP-016-F03` | トークン認証有効フラグ | `auth_token_enabled` | `boolean` | 4〜5 | 環境変数 `AUTONOMOUS_GUI_TOKEN` 設定時に `true` | `false` | 必須 |
 | `DAT-TYP-016-F04` | 許可Origin一覧 | `allowed_origins` | `string[]` | 1〜20 | `http://127.0.0.1:8787`, `http://localhost:8787` 配列 | `['http://127.0.0.1:8787']` | 必須 |
 | `DAT-TYP-016-F05` | SSEハートビート秒数 | `sse_heartbeat_sec` | `number` | 1〜3 | `5`〜`60` 秒 | `15` | 必須 |
-| `DAT-TYP-016-F06` | 監視対象リポジトリ設定配列 | `repositories` | `object[]` | 1〜50 | `owner/repo`・並行上限・プロバイダ・`model_name`・`thinking_level`・環境ポリシー・任意の工程別 `stage_agents`（[[#2.23 DAT-TYP-023 StageAgentOverride|DAT-TYP-023]]）一覧（`GET /api/v1/config` では `agent_providers_catalog` を併せて返却） | なし | 必須 |
+| `DAT-TYP-016-F06` | 監視対象リポジトリ設定配列 | `repositories` | `object[]` | 1〜50 | `owner/repo`・`max_concurrent_issues`（`1〜10` 整数、`branch_strategy == 'local_stacked'` 時は全有効リポジトリ各 `1`、`current_branch` 時は各 `1〜10`、かつ全有効リポジトリ合算 `1〜10`）・プロバイダ・`model_name`・`thinking_level`・環境ポリシー・任意の工程別 `stage_agents`（[[#2.23 DAT-TYP-023 StageAgentOverride|DAT-TYP-023]]）一覧（`GET /api/v1/config` では `agent_providers_catalog` を併せて返却） | なし | 必須 |
 | `DAT-TYP-016-F07` | 脱獄自動隔離ポリシー | `sandbox_policy` | `object` | — | `auto_quarantine_on_escape`（既定 `true`）、`allow_host_local_mode`（既定 `false`）、`allow_host_hybrid_mode`（既定 `true`） | なし | 必須 |
 | `DAT-TYP-016-F08` | 完了レーン最大表示件数 | `done_lane_max_items` | `number` | 1〜2 | `1`〜`50` の整数 | `10` | 任意 |
 | `DAT-TYP-016-F09` | 推奨ハイブリッドプリセット・工程定義 | `recommended_hybrid_preset` | `object` | — | `HC-55-02` 案A準拠の9工程推奨設定マップおよび `standard_workflow_stages` 配列 | `{}` | 任意 |
+| `DAT-TYP-016-F10` | デーモン統合設定サマリー | `daemon` | `object` | — | `branch_strategy`（`'local_stacked' \| 'current_branch'`）、`poll_interval_seconds`（`5〜3600`）、`max_concurrent_issues`（`1〜10`）、`github_repo`、`active_agent_provider`、`active_model_name`、`active_thinking_level`（`scripts/autonomous_config.json` 正本値） | `{}` | 任意 |
 
 ## 2.17 DAT-TYP-017 DaemonControlStatus
 | 項目 | 内容 |
@@ -392,7 +394,7 @@ tags:
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `DAT-TYP-018-F01` | CLIプロバイダ名 | `agent_provider` | `string` | 1〜30 | `'antigravity' \| 'claude-code' \| 'github-copilot' \| 'local-llm' \| 'custom'` | `'antigravity'` | 任意 |
 | `DAT-TYP-018-F02` | ポーリング間隔秒数 | `poll_interval_seconds` | `number` | 1〜4 | `5`〜`3600` 秒 | `30` | 任意 |
-| `DAT-TYP-018-F03` | 最大並行Issue数 | `max_concurrent_issues` | `number` | 1〜2 | `1`〜`10` の整数 | `1` | 任意 |
+| `DAT-TYP-018-F03` | 最大並行Issue数 | `max_concurrent_issues` | `number` | 1〜2 | `1`〜`10` の整数（`bool`/`float` 不可、`branch_strategy == 'local_stacked'` 時は `1` 固定、全有効リポジトリ合算 `<= 10`） | `1` | 任意 |
 | `DAT-TYP-018-F04` | シミュレーション許可 | `simulate_workers` | `boolean` | 4〜5 | `true` または `false` | `false` | 任意 |
 | `DAT-TYP-018-F05` | GitHub監視有効 | `fetch_github` | `boolean` | 4〜5 | `true` または `false` | `true` | 任意 |
 | `DAT-TYP-018-F06` | 強制終了・確認フラグ | `force_and_confirmed` | `object` | — | `force`（真偽値）および `confirmed`（真偽値） | `false` | 任意 |

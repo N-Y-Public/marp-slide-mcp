@@ -1515,8 +1515,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_daemon.add_argument("--github-repo", type=str, default=None, help="監視対象のGitHubリポジトリ（例: N-Y-Public/marp-slide-mcp）")
     # GitHub API自動取得を無効化するフラグ引数を追加します
     p_daemon.add_argument("--no-github-fetch", action="store_true", help="GitHub REST APIからのIssue自動取得を無効化します")
-    # 1度に並行して取り組む最大Issue数引数を追加します（デフォルト: 1）
-    p_daemon.add_argument("--max-concurrent-issues", type=int, default=1, help="1度に並行して取り組む最大Issue数（デフォルト: 1）")
+    # 1度に並行して取り組む最大Issue数引数を追加します（未指定時は設定ファイル正本参照）
+    p_daemon.add_argument("--max-concurrent-issues", type=int, default=None, help="1度に並行して取り組む最大Issue数（省略時は設定ファイル参照）")
     # 使用するCLIエージェントプロバイダ名引数を追加します
     p_daemon.add_argument(
         "--agent-provider",
@@ -1550,12 +1550,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_daemon.add_argument("--max-iterations", type=int, default=None, help="最大サイクル反復回数")
     # 1サイクル実行フラグを追加します
     p_daemon.add_argument("--once", action="store_true", help="1サイクルのみ実行して終了します")
-    # ポーリング間隔秒数引数を追加します
-    p_daemon.add_argument("--poll-interval", type=float, default=0.0, help="サイクル間の待機秒数")
+    # ポーリング間隔秒数引数を追加します（未指定時は設定ファイル正本参照）
+    p_daemon.add_argument("--poll-interval", type=float, default=None, help="サイクル間の待機秒数（省略時は設定ファイル参照）")
     # 起票ロールID引数を追加します
     p_daemon.add_argument("--drafter", type=str, default="ROLE-PM", help="Stage A起票エージェントロールID")
     # 審査ロールID引数を追加します
     p_daemon.add_argument("--reviewer", type=str, default="ROLE-ARCH", help="Stage A→B独立審査エージェントロールID")
+    # ブランチ戦略上書き引数を追加します（未指定時は設定ファイル正本参照）
+    p_daemon.add_argument("--branch-strategy", type=str, default=None, help="ブランチ戦略の上書き指定（省略時は設定ファイル参照）")
     # 進捗ログ出力を抑制するフラグを追加します
     p_daemon.add_argument("--quiet", action="store_true", help="リアルタイム進捗ログ出力を抑制します")
     # 工程分割実行モード指定引数を追加します（既定: split、退避: legacy_single）
@@ -1705,19 +1707,25 @@ def main(argv: Optional[List[str]] = None) -> int:
             if (args.issues_json and args.issues_json.is_file())
             else None
         )
+        # 設定ファイルを読み込んで省略引数の正本値を参照します
+        cfg = load_autonomous_config(repo_root)
         # 引数で明示指定された場合はそのまま使用し、未指定時は設定ファイルから安全解決します
         if args.state_json is not None:
             # CLI引数で指定された状態ファイルパスを設定します
             state_path = args.state_json
         else:
-            # 設定ファイルを読み込んで状態ファイルパスを安全解決します
-            cfg = load_autonomous_config(repo_root)
             # daemon.state_file_path をリポジトリルート配下へ検証解決します
             state_path = resolve_configured_repo_path(
                 repo_root,
                 cfg.get("daemon", {}).get("state_file_path"),
                 "docs/reports/daemon_state.json",
             )
+        # ポーリング間隔未指定時は設定ファイルの daemon.poll_interval_seconds を正本参照します
+        eff_poll_interval = (
+            float(args.poll_interval)
+            if args.poll_interval is not None
+            else float(cfg.get("daemon", {}).get("poll_interval_seconds", 30))
+        )
         # 最大反復回数を決定します
         max_iter = 1 if args.once else args.max_iterations
         # 常駐デーモンを実行します
@@ -1726,7 +1734,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             issues=issues_data,
             state_json_path=state_path,
             max_iterations=max_iter,
-            poll_interval_seconds=args.poll_interval,
+            poll_interval_seconds=eff_poll_interval,
             drafter_role=args.drafter,
             reviewer_role=args.reviewer,
             max_concurrent_issues=args.max_concurrent_issues,
@@ -1739,6 +1747,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             verbose=not args.quiet,
             stage_execution_mode=args.stage_execution_mode,
             require_human_pbi_approval=args.require_human_pbi_approval,
+            branch_strategy=args.branch_strategy,
         )
         # 実行結果をJSON出力します
         print(json.dumps(daemon_res, ensure_ascii=False, indent=2))

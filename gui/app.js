@@ -1063,7 +1063,7 @@ function getFallbackRecommendedHybridPreset() {
 }
 
 // @spec FN-AUT-121 INT-AUT-121 populateDaemonModelAndThinkingSelectors
-// SCR-012 のモデル選択肢および思考レベル選択肢をプロバイダカタログから連動生成する関数です
+// SCR-012 のモデル選択肢および思考レベル選択肢をプロバイダカタログから連動生成する互換残置関数です（PBI-063でSCR-012重複入力は廃止されたため要素不在時は安全終了します）
 function populateDaemonModelAndThinkingSelectors(provider, preferredModel, preferredThinking) {
   // プロバイダ選択要素を取得します
   const providerSelect = document.getElementById("daemon-opt-provider");
@@ -1346,8 +1346,26 @@ async function loadAndRenderSettingsDrawer() {
     // プリセット辞書を更新します
     appState.recommendedHybridPreset = cfg.recommended_hybrid_preset;
   }
+  // デーモン全体運用ポリシー（ブランチ戦略・ポーリング間隔）を取得します
+  const daemonCfg = (cfg && cfg.daemon) || {};
+  // ブランチ戦略セレクト要素を取得します
+  const strategySel = document.getElementById("cfg-branch-strategy");
+  // 要素が存在する場合のみ保存済みブランチ戦略を反映します
+  if (strategySel) {
+    // ブランチ戦略を設定します（既定: local_stacked）
+    strategySel.value = String(daemonCfg.branch_strategy || "local_stacked");
+  }
+  // ポーリング間隔入力要素を取得します
+  const pollInput = document.getElementById("cfg-poll-interval");
+  // 要素が存在する場合のみ保存済みポーリング間隔を反映します
+  if (pollInput) {
+    // ポーリング間隔秒数を設定します
+    pollInput.value = String(daemonCfg.poll_interval_seconds !== undefined ? daemonCfg.poll_interval_seconds : 30);
+  }
   // リポジトリ設定カード一覧を描画します
   renderRepoSettingsList(cfg.repositories || []);
+  // ブランチ戦略・合算上限のUI制約を同期適用します
+  syncConcurrencyPolicyConstraints();
 
   // 日報・週報スケジュールとアカウント検証表示を更新します
   const dailyArr = (cfg.daily_report && cfg.daily_report.schedules_jst) || ["07:30", "11:50", "18:00"];
@@ -1380,6 +1398,88 @@ async function loadAndRenderSettingsDrawer() {
   document.getElementById("cfg-save-feedback").textContent = "";
 }
 
+// @spec FN-AUT-178 INT-AUT-178 syncConcurrencyPolicyConstraints
+// SCR-011のブランチ戦略と有効リポジトリ合算並行上限（1〜10）に応じてカード入力制約と表示バッジを同期する補助関数です
+function syncConcurrencyPolicyConstraints() {
+  // ブランチ戦略セレクト要素を取得します
+  const strategySel = document.getElementById("cfg-branch-strategy");
+  // 現在のブランチ戦略文字列を確定します
+  const strategy = strategySel ? String(strategySel.value || "local_stacked") : "local_stacked";
+  // 合計並行数バッジ要素を取得します
+  const badgeEl = document.getElementById("cfg-total-concurrency-badge");
+  // 戦略説明ノート要素を取得します
+  const noteEl = document.getElementById("cfg-branch-strategy-note");
+  // 全リポジトリカード要素を取得します
+  const cards = Array.from(document.querySelectorAll(".repo-setting-card"));
+  // 有効リポジトリ合算並行数を初期化します
+  let totalEnabledConc = 0;
+
+  // 各カードへ戦略別の最大値・ロック状態および合算計算を適用します
+  cards.forEach((card) => {
+    // 並行上限入力要素を取得します
+    const concEl = card.querySelector(".cfg-repo-conc");
+    // 有効フラグチェックボックス要素を取得します
+    const enabledEl = card.querySelector(".cfg-repo-enabled");
+    // 並行入力要素が存在しない場合はスキップします
+    if (!concEl) {
+      // 次のカードへ進みます
+      return;
+    }
+    // 当該リポジトリが有効かどうかを判定します
+    const isEnabled = enabledEl ? Boolean(enabledEl.checked) : true;
+    // ローカルスタック戦略かつ有効リポジトリの場合は各リポジトリ1件固定とします
+    if (strategy === "local_stacked" && isEnabled) {
+      // 最大値属性を1へ制限します
+      concEl.max = "1";
+      // 値を1へ固定します
+      concEl.value = "1";
+      // 編集不可状態へ切り替えます
+      concEl.disabled = true;
+      // ロック理由をツールチップで案内します
+      concEl.title = "local_stacked 有効時は連番・RTM衝突防止のため 1 固定です";
+    } else {
+      // current_branch 戦略または無効リポジトリ時は 1〜10 編集を許可します
+      concEl.max = "10";
+      // 入力制限を解除します
+      concEl.disabled = false;
+      // 範囲説明ツールチップを設定します
+      concEl.title = "最大並行Issue数 (1〜10、全有効リポジトリ合計最大10)";
+    }
+    // 有効リポジトリのみ合算並行数へ加算します
+    if (isEnabled) {
+      // 入力数値を整数として取得します
+      const val = Number(concEl.value || "1");
+      // 有効な正数の場合のみ合算します
+      if (Number.isFinite(val) && val > 0) {
+        // 合算カウンターへ加算します
+        totalEnabledConc += Math.trunc(val);
+      }
+    }
+  });
+
+  // 合算並行数バッジがDOMに存在する場合は表示を更新します
+  if (badgeEl) {
+    // 合算値とPC保護上限10を表示します
+    badgeEl.textContent = `有効合計並行数: ${totalEnabledConc} / 10`;
+    // 上限超過時はエラー警告スタイルを付与します
+    badgeEl.className = totalEnabledConc > 10 ? "micro-pill mono-num is-error" : "micro-pill mono-num";
+  }
+  // 説明ノート要素が存在する場合は状況別メッセージを更新します
+  if (noteEl) {
+    // 合算上限超過時は即時修正を促します
+    if (totalEnabledConc > 10) {
+      // 上限超過警告を表示します
+      noteEl.textContent = `警告: 全有効リポジトリの並行数合計 (${totalEnabledConc}) が PC 物理リソース保護上限 10 を超過しています。保存前に 10 以下へ調整してください。`;
+    } else if (strategy === "local_stacked") {
+      // ローカルスタック時の仕様を案内します
+      noteEl.textContent = "local_stacked 有効時は各有効リポジトリ内で同時処理できるのは 1 Issue までです（異なる有効リポジトリ間は合算最大 10 まで並行可能）。";
+    } else {
+      // current_branch 時の仕様を案内します
+      noteEl.textContent = "current_branch 有効時は各有効リポジトリで 1〜10 並行を設定できます（全有効リポジトリ合算で最大 10 まで）。";
+    }
+  }
+}
+
 // @spec FN-AUT-080 INT-AUT-080 renderRepoSettingsList
 // SCR-011-C02 のリポジトリ設定カード群を描画する関数です
 function renderRepoSettingsList(repos) {
@@ -1391,7 +1491,7 @@ function renderRepoSettingsList(repos) {
       (repo, idx) => `
       <div class="repo-setting-card" data-repo-idx="${idx}">
         <input type="text" class="glass-input cfg-repo-id" value="${escapeHtml(repo.repo_id)}" placeholder="owner/repo" />
-        <input type="number" class="glass-input cfg-repo-conc" min="1" max="20" value="${escapeHtml(repo.max_concurrent_issues)}" title="最大並行Issue数" />
+        <input type="number" class="glass-input cfg-repo-conc" min="1" max="10" value="${escapeHtml(repo.max_concurrent_issues)}" title="最大並行Issue数 (1〜10)" />
         <select class="glass-select cfg-repo-provider" aria-label="CLIエージェントプロバイダ">
           ${buildProviderOptionsHtml(repo.active_agent_provider || "antigravity", false)}
         </select>
@@ -1428,6 +1528,10 @@ function renderRepoSettingsList(repos) {
     const modelSel = card.querySelector(".cfg-repo-model");
     // 思考レベルselectを取得します
     const thinkingSel = card.querySelector(".cfg-repo-thinking");
+    // 並行数入力要素を取得します
+    const concEl = card.querySelector(".cfg-repo-conc");
+    // 有効チェックボックス要素を取得します
+    const enabledEl = card.querySelector(".cfg-repo-enabled");
     // プロバイダ要素が存在する場合はchangeリスナーを登録します
     if (providerSel) {
       // プロバイダ変更時の連動ハンドラです
@@ -1444,7 +1548,25 @@ function renderRepoSettingsList(repos) {
         syncRepoCardModelAndThinkingSelects(card, modelSel.value, thinkingSel ? thinkingSel.value : undefined);
       });
     }
+    // 並行数入力値変更時に合計値と戦略制約を再計算します
+    if (concEl) {
+      // 並行数入力変更ハンドラを登録します
+      concEl.addEventListener("input", () => {
+        // 合算ゲージと戦略制約を即時再評価します
+        syncConcurrencyPolicyConstraints();
+      });
+    }
+    // 有効フラグ切替時に戦略制約と合算値を再計算します
+    if (enabledEl) {
+      // 有効状態変更ハンドラを登録します
+      enabledEl.addEventListener("change", () => {
+        // 合算ゲージと戦略制約を即時再評価します
+        syncConcurrencyPolicyConstraints();
+      });
+    }
   });
+  // カード描画直後に現在のブランチ戦略制約と合算バッジを反映します
+  syncConcurrencyPolicyConstraints();
 }
 
 // @spec FN-AUT-081 INT-AUT-081 openDrawer
@@ -1664,36 +1786,24 @@ function initAutonomousOpsGui() {
       loadAndRenderDaemonDrawer().catch(() => {});
     });
   }
-  // SCR-012 CLIプロバイダ変更時にモデル・思考レベル候補とプリフライト診断を即時再取得します
-  const daemonProviderSel = document.getElementById("daemon-opt-provider");
-  // セレクト要素が存在する場合のみイベント登録します
-  if (daemonProviderSel) {
-    // プロバイダ変更時の連動ハンドラを登録します
-    daemonProviderSel.addEventListener("change", (evt) => {
-      // 選択された新プロバイダ識別子を取得します
-      const nextProvider = String(evt.target.value || "antigravity");
-      // 既存カタログからモデル・思考レベルを即時切り替えます
-      populateDaemonModelAndThinkingSelectors(nextProvider, undefined, undefined);
-      // サーバー側のプリフライト診断と最新カタログを非同期再取得します
-      loadAndRenderDaemonDrawer(nextProvider).catch(() => {});
+  // SCR-011 ブランチ戦略切替時に各リポジトリ並行上限ロック状態と合算バッジを即時同期します
+  const cfgStrategySel = document.getElementById("cfg-branch-strategy");
+  // セレクト要素が存在する場合のみ変更リスナーを登録します
+  if (cfgStrategySel) {
+    // 戦略変更時の同期ハンドラを登録します
+    cfgStrategySel.addEventListener("change", () => {
+      // 制約と合算バッジを即時再計算します
+      syncConcurrencyPolicyConstraints();
     });
   }
-  // SCR-012 AIモデル変更時に思考レベル選択肢をモデル対応範囲へ絞り込みます
-  const daemonModelSel = document.getElementById("daemon-opt-model");
-  // モデルselect要素が存在する場合のみイベント登録します
-  if (daemonModelSel) {
-    // モデル変更時の連動ハンドラを登録します
-    daemonModelSel.addEventListener("change", (evt) => {
-      // 現在のプロバイダ選択値を取得します
-      const curProvider = daemonProviderSel ? String(daemonProviderSel.value || "antigravity") : "antigravity";
-      // 現在の思考レベル要素を取得します
-      const thinkingEl = document.getElementById("daemon-opt-thinking");
-      // 選択モデルに対応する思考レベル一覧へ更新します
-      populateDaemonModelAndThinkingSelectors(
-        curProvider,
-        String(evt.target.value || ""),
-        thinkingEl ? thinkingEl.value : undefined
-      );
+  // SCR-012 正本設定サマリーからSCR-011運用設定ドロワーへ直接遷移するボタンを登録します
+  const btnOpenSettingsFromDaemon = document.getElementById("btn-open-settings-from-daemon");
+  // ボタンが存在する場合のみクリックイベントを登録します
+  if (btnOpenSettingsFromDaemon) {
+    // クリック時に唯一の編集画面 SCR-011 を開きます
+    btnOpenSettingsFromDaemon.addEventListener("click", () => {
+      // SCR-011 運用設定ドロワーを開きます
+      openDrawer("scr-011").catch(() => {});
     });
   }
 
@@ -1969,9 +2079,66 @@ function initAutonomousOpsGui() {
       // sessionStorageへ保存します
       window.sessionStorage.setItem("autonomous_gui_token", tokInput);
     }
-    // フォームからリポジトリ配列および環境ポリシーを収集します
+    // ブランチ戦略およびポーリング間隔入力値を取得します
+    const strategySel = document.getElementById("cfg-branch-strategy");
+    // 選択中のブランチ戦略文字列を確定します
+    const branchStrategy = strategySel ? String(strategySel.value || "local_stacked") : "local_stacked";
+    // ポーリング間隔入力要素を取得します
+    const pollInput = document.getElementById("cfg-poll-interval");
+    // ポーリング間隔数値を取得します
+    const pollSeconds = Number(pollInput ? pollInput.value : "30");
+    // フォームからリポジトリ配列を収集します
+    const reposPayload = collectRepoSettingsFromDom();
+    // 有効リポジトリの合算並行数を計算します
+    const totalEnabled = reposPayload
+      .filter((r) => Boolean(r.enabled))
+      .reduce((acc, r) => acc + Number(r.max_concurrent_issues || 0), 0);
+    // クライアント側でも即時フィードバック用事前検証（範囲・戦略単位・合算10上限）を実施します
+    if (!Number.isFinite(pollSeconds) || pollSeconds < 5 || pollSeconds > 3600) {
+      // エラー状態を設定します
+      fbEl.className = "submit-feedback is-error";
+      // ポーリング間隔範囲エラーを表示します
+      fbEl.textContent = "[ERR-VAL-006] poll_interval_seconds は 5〜3600 の数値で指定してください。";
+      // 送信を中断します
+      return;
+    }
+    // 各リポジトリの並行数整数・範囲および local_stacked 制約を検査します
+    for (const repoEntry of reposPayload) {
+      // 厳密整数および 1〜10 範囲を検査します
+      if (!Number.isInteger(repoEntry.max_concurrent_issues) || repoEntry.max_concurrent_issues < 1 || repoEntry.max_concurrent_issues > 10) {
+        // エラー状態を設定します
+        fbEl.className = "submit-feedback is-error";
+        // 個別範囲エラーを表示します
+        fbEl.textContent = "[ERR-VAL-006] 各リポジトリの max_concurrent_issues は 1〜10 の整数で指定してください。";
+        // 送信を中断します
+        return;
+      }
+      // local_stacked 有効時は有効な各リポジトリの並行数を 1 のみに制限します
+      if (branchStrategy === "local_stacked" && repoEntry.enabled && repoEntry.max_concurrent_issues > 1) {
+        // エラー状態を設定します
+        fbEl.className = "submit-feedback is-error";
+        // 戦略違反エラーを表示します
+        fbEl.textContent = "[ERR-VAL-006] branch_strategy='local_stacked' の場合、有効リポジトリの max_concurrent_issues は 1 のみ許可されます。";
+        // 送信を中断します
+        return;
+      }
+    }
+    // 全有効リポジトリ合算上限（10）超過時は保存を抑止して即時警告します
+    if (totalEnabled > 10) {
+      // エラー状態を設定します
+      fbEl.className = "submit-feedback is-error";
+      // 物理リソース保護上限超過エラーを表示します
+      fbEl.textContent = `[ERR-VAL-006] PC物理リソース保護のため、全有効リポジトリの max_concurrent_issues 合計 (${totalEnabled}) は 10 以下にしてください。`;
+      // 送信を中断します
+      return;
+    }
+    // フォームからリポジトリ配列・daemon共通設定および環境ポリシーを組み立てます
     const payload = {
-      repositories: collectRepoSettingsFromDom(),
+      daemon: {
+        branch_strategy: branchStrategy,
+        poll_interval_seconds: pollSeconds,
+      },
+      repositories: reposPayload,
       sandbox_monitor: {
         require_docker_isolation: document.getElementById("cfg-require-docker").checked,
         allow_host_local_mode: document.getElementById("cfg-allow-host-local").checked,
@@ -1981,14 +2148,18 @@ function initAutonomousOpsGui() {
     // PUT API で設定を永続化します
     try {
       // 更新リクエストを実行します
-      await apiFetchJson("/api/v1/config/repositories", {
+      const res = await apiFetchJson("/api/v1/config/repositories", {
         method: "PUT",
         body: JSON.stringify(payload),
       });
       // 成功フィードバックを表示します
       fbEl.className = "submit-feedback";
-      // 完了文言を設定します
-      fbEl.textContent = "設定を保存しリアルタイム反映しました";
+      // デーモン稼働有無に応じたサーバー返却案内文言または標準完了文言を設定します
+      fbEl.textContent =
+        (res && res.apply_notice) ||
+        (appState.daemonRunning
+          ? "設定を保存しました。現在デーモンが稼働中のため、変更内容の反映には次サイクルまたはデーモン再起動が必要です。"
+          : "設定を保存しリアルタイム反映しました。");
       // コックピット全体を更新します
       await refreshOverview();
     } catch (err) {
@@ -2174,7 +2345,7 @@ function renderDaemonControlStatus(daemonStatus) {
 }
 
 // @spec FN-AUT-100 INT-AUT-100 loadAndRenderDaemonDrawer
-// SCR-012 デーモン起動前プリフライト診断・制御フォーム・マスク済みログを描画する関数です
+// SCR-012 デーモン起動前プリフライト診断・正本設定サマリー（読み取り専用）・マスク済みログを描画する関数です
 async function loadAndRenderDaemonDrawer(overrideProvider) {
   // プレビュー対象プロバイダ指定がある場合はクエリ付きURLを組み立てます
   const hasOverride = typeof overrideProvider === "string" && overrideProvider.trim().length > 0;
@@ -2182,11 +2353,17 @@ async function loadAndRenderDaemonDrawer(overrideProvider) {
   const statusUrl = hasOverride
     ? `/api/v1/daemon/status?provider=${encodeURIComponent(overrideProvider.trim())}`
     : "/api/v1/daemon/status";
-  // デーモン制御ステータスAPIおよびGUIサーバーヘルス情報を並列取得します
-  const [data, healthData] = await Promise.all([
+  // デーモン制御ステータス・正本設定サマリー・GUIサーバーヘルス情報を並列取得します
+  const [data, cfgData, healthData] = await Promise.all([
     apiFetchJson(statusUrl),
+    apiFetchJson("/api/v1/config").catch(() => null),
     apiFetchJson("/healthz").catch(() => null),
   ]);
+  // 取得した最新設定をクライアント状態へキャッシュします
+  if (cfgData && typeof cfgData === "object") {
+    // 設定データを保持します
+    appState.configData = cfgData;
+  }
   // プリフライト辞書にモデルカタログが含まれていればクライアント状態へ同期します
   const preForCatalog = data.preflight || {};
   // カタログが辞書であれば保持します
@@ -2295,46 +2472,104 @@ async function loadAndRenderDaemonDrawer(overrideProvider) {
   // 強制終了ボタンを活性化します
   forceBtn.disabled = !canForce;
 
-  // 起動中オプションまたは推奨シミュレーション値をフォームへ反映します
+  // 正本設定ファイル（GET /api/v1/config）および稼働中オプションから読み取り専用サマリーを描画します
   const opts = data.started_options || {};
-  // プレビュー指定プロバイダ、起動オプション、プリフライト順で有効プロバイダを決定します
-  const overrideVal = typeof overrideProvider === "string" && overrideProvider.trim() ? overrideProvider.trim() : "";
-  // フォームへ適用するプロバイダ名を決定します
-  const selectedProvider = overrideVal || (opts.agent_provider ? String(opts.agent_provider) : String(pre.agent_provider || "antigravity"));
-  // プロバイダ選択値を更新します
-  document.getElementById("daemon-opt-provider").value = selectedProvider;
-  // 現在設定されているリポジトリ既定値を取得します
+  // 正本daemon設定セクションを取得します
+  const cfgDaemon = (cfgData && cfgData.daemon) || {};
+  // 先頭リポジトリ設定を取得します
   const primaryRepoCfg =
+    (cfgData && Array.isArray(cfgData.repositories) && cfgData.repositories[0]) ||
     (appState.overview && Array.isArray(appState.overview.repositories) && appState.overview.repositories[0]) ||
-    (appState.configData && Array.isArray(appState.configData.repositories) && appState.configData.repositories[0]) ||
     null;
-  // プロバイダ切替直後はプロバイダ既定を採用し、それ以外は起動オプションまたはリポジトリ設定を優先します
-  const prefModel = overrideVal
-    ? undefined
-    : (opts.model_name !== undefined ? opts.model_name : (primaryRepoCfg && primaryRepoCfg.active_agent_provider === selectedProvider ? primaryRepoCfg.model_name : undefined));
-  // 思考レベル優先値も同様に決定します
-  const prefThinking = overrideVal
-    ? undefined
-    : (opts.thinking_level || (primaryRepoCfg && primaryRepoCfg.active_agent_provider === selectedProvider ? primaryRepoCfg.thinking_level : undefined));
-  // プロバイダに対応するモデルおよび思考レベル選択肢をフォームへ連動反映します
-  populateDaemonModelAndThinkingSelectors(selectedProvider, prefModel, prefThinking);
-  // ポーリング間隔が設定されていれば反映します
-  if (opts.poll_interval_seconds) {
-    // 間隔値を反映します
-    document.getElementById("daemon-opt-poll").value = String(opts.poll_interval_seconds);
+  // 有効な監視対象リポジトリ名を取得します
+  const summaryRepo = String(cfgDaemon.github_repo || opts.github_repo || (primaryRepoCfg && primaryRepoCfg.repo_id) || "N-Y-Public/marp-slide-mcp");
+  // 有効なブランチ戦略を取得します
+  const summaryStrategy = String(cfgDaemon.branch_strategy || "local_stacked");
+  // 有効合算並行数および単一上限を取得します
+  const summaryTotalConc =
+    cfgDaemon.total_enabled_concurrency !== undefined
+      ? Number(cfgDaemon.total_enabled_concurrency)
+      : Number(opts.max_concurrent_issues || cfgDaemon.max_concurrent_issues || (primaryRepoCfg && primaryRepoCfg.max_concurrent_issues) || 1);
+  // 全体物理上限を取得します
+  const summaryMaxCap = Number(cfgDaemon.max_total_concurrent_issues || 10);
+  // ポーリング間隔秒数を取得します
+  const summaryPoll = Number(opts.poll_interval_seconds || cfgDaemon.poll_interval_seconds || 30);
+  // プロバイダ名を取得します
+  const summaryProvider = String(opts.agent_provider || cfgDaemon.active_agent_provider || (primaryRepoCfg && primaryRepoCfg.active_agent_provider) || pre.agent_provider || "antigravity");
+  // モデル名を取得します
+  const summaryModel = String((opts.model_name !== undefined ? opts.model_name : (cfgDaemon.active_model_name !== undefined ? cfgDaemon.active_model_name : (primaryRepoCfg && primaryRepoCfg.model_name))) || "(CLI既定)");
+  // 思考レベルを取得します
+  const summaryThinking = String(opts.thinking_level || cfgDaemon.active_thinking_level || (primaryRepoCfg && primaryRepoCfg.thinking_level) || "default");
+
+  // 各読み取り専用サマリー要素を取得して更新します
+  const sumRepoEl = document.getElementById("daemon-summary-repo");
+  // 戦略表示要素を取得します
+  const sumStratEl = document.getElementById("daemon-summary-branch-strategy");
+  // 並行数表示要素を取得します
+  const sumConcEl = document.getElementById("daemon-summary-conc");
+  // ポーリング間隔表示要素を取得します
+  const sumPollEl = document.getElementById("daemon-summary-poll");
+  // プロバイダ表示要素を取得します
+  const sumProvEl = document.getElementById("daemon-summary-provider");
+  // モデル表示要素を取得します
+  const sumModelEl = document.getElementById("daemon-summary-model");
+  // 思考レベル表示要素を取得します
+  const sumThinkEl = document.getElementById("daemon-summary-thinking");
+  // 要素が存在する場合のみテキストを更新します
+  if (sumRepoEl) {
+    // リポジトリ名を設定します
+    sumRepoEl.textContent = summaryRepo;
   }
-  // 最大並行数が設定されていれば反映します
-  if (opts.max_concurrent_issues) {
-    // 並行上限値を反映します
-    document.getElementById("daemon-opt-conc").value = String(opts.max_concurrent_issues);
+  // 戦略要素が存在する場合のみテキストを更新します
+  if (sumStratEl) {
+    // ブランチ戦略を設定します
+    sumStratEl.textContent = summaryStrategy;
   }
+  // 並行数要素が存在する場合のみテキストを更新します
+  if (sumConcEl) {
+    // 合算並行数と全体上限を表示します
+    sumConcEl.textContent = `${summaryTotalConc} (全体上限 ${summaryMaxCap})`;
+  }
+  // ポーリング間隔要素が存在する場合のみテキストを更新します
+  if (sumPollEl) {
+    // ポーリング間隔を設定します
+    sumPollEl.textContent = `${summaryPoll}秒`;
+  }
+  // プロバイダ要素が存在する場合のみテキストを更新します
+  if (sumProvEl) {
+    // プロバイダ名を設定します
+    sumProvEl.textContent = summaryProvider;
+  }
+  // モデル要素が存在する場合のみテキストを更新します
+  if (sumModelEl) {
+    // モデル名を設定します
+    sumModelEl.textContent = summaryModel;
+  }
+  // 思考レベル要素が存在する場合のみテキストを更新します
+  if (sumThinkEl) {
+    // 思考レベルを設定します
+    sumThinkEl.textContent = summaryThinking;
+  }
+
   // 停止中かつCLI未検出の場合はシミュレーション試験モードを推奨選択します
-  if (!data.running && typeof opts.simulate_workers !== "boolean" && pre.simulate_recommended) {
-    // シミュレーションモードをオンにします
-    document.getElementById("daemon-opt-simulate").checked = true;
-  } else if (typeof opts.simulate_workers === "boolean") {
-    // 起動中オプションを反映します
-    document.getElementById("daemon-opt-simulate").checked = Boolean(opts.simulate_workers);
+  const simEl = document.getElementById("daemon-opt-simulate");
+  // シミュレーションチェック要素が存在する場合のみ更新します
+  if (simEl) {
+    // 未稼働かつ推奨フラグが立っている場合はONにします
+    if (!data.running && typeof opts.simulate_workers !== "boolean" && pre.simulate_recommended) {
+      // シミュレーションモードをオンにします
+      simEl.checked = true;
+    } else if (typeof opts.simulate_workers === "boolean") {
+      // 起動中オプションを反映します
+      simEl.checked = Boolean(opts.simulate_workers);
+    }
+  }
+  // GitHub監視フラグ要素を取得します
+  const fetchEl = document.getElementById("daemon-opt-fetch-github");
+  // 起動中オプションに値があればチェック状態へ反映します
+  if (fetchEl && typeof opts.fetch_github === "boolean") {
+    // GitHub監視フラグを設定します
+    fetchEl.checked = Boolean(opts.fetch_github);
   }
 
   // マスク済みリアルタイムログ（最大200行）を表示します
@@ -2346,7 +2581,7 @@ async function loadAndRenderDaemonDrawer(overrideProvider) {
 }
 
 // @spec FN-AUT-101 INT-AUT-101 handleDaemonStartSubmit
-// SCR-012からホワイトリスト起動パラメータを送信しデーモンを開始する関数です
+// SCR-012から今回実行フラグのみを送信し正本設定ファイル値でデーモンを開始する関数です
 async function handleDaemonStartSubmit(evt) {
   // デフォルトのフォーム送信を抑止します
   if (evt && typeof evt.preventDefault === "function") {
@@ -2355,15 +2590,14 @@ async function handleDaemonStartSubmit(evt) {
   }
   // フィードバック表示要素を取得します
   const fbEl = document.getElementById("daemon-control-feedback");
-  // フォーム入力値を収集します
+  // シミュレーションチェック要素を取得します
+  const simEl = document.getElementById("daemon-opt-simulate");
+  // GitHub監視フラグ要素を取得します
+  const fetchEl = document.getElementById("daemon-opt-fetch-github");
+  // 正本設定ファイル（scripts/autonomous_config.json）を上書きせず今回実行フラグのみを送信します
   const payload = {
-    agent_provider: document.getElementById("daemon-opt-provider").value,
-    model_name: document.getElementById("daemon-opt-model") ? document.getElementById("daemon-opt-model").value : "",
-    thinking_level: document.getElementById("daemon-opt-thinking") ? document.getElementById("daemon-opt-thinking").value : "default",
-    poll_interval_seconds: Number(document.getElementById("daemon-opt-poll").value || "30"),
-    max_concurrent_issues: Number(document.getElementById("daemon-opt-conc").value || "1"),
-    simulate_workers: document.getElementById("daemon-opt-simulate").checked,
-    fetch_github: document.getElementById("daemon-opt-fetch-github").checked,
+    simulate_workers: Boolean(simEl && simEl.checked),
+    fetch_github: Boolean(fetchEl ? fetchEl.checked : true),
   };
   // デーモン起動APIを呼び出します
   try {

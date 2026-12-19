@@ -2,9 +2,9 @@
 id: DOC-BD-001
 title: システム方式設計書
 doc_type: basic_design
-version: 1.14.0
+version: 1.15.0
 status: Approved
-date: 2026-12-17
+date: 2026-12-19
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -45,6 +45,7 @@ tags:
 | 1.12.0 | 2026-12-15 | PBI-058 | 工程分割ハイブリッドリレー・二層Docker隔離・条件付きクラウドエスカレーション方式（ADR-013）の追加（Approved） |
 | 1.13.0 | 2026-12-16 | PBI-060 | ローカル完結Stacked Branch連鎖管理・`local_stack[]` 台帳永続化・非昇格隔離ロールバック方式（ADR-014）の追加（Approved） |
 | 1.14.0 | 2026-12-17 | PBI-061 | オーナー専用最下層スタックローカルSquashマージ＆`main`公開・拡充完了コメント自動投稿・上位自動Restack方式（ADR-015）の追加（Approved） |
+| 1.15.0 | 2026-12-19 | PBI-063 | 唯一の変更口設定ファイル更新一本化およびGUI/デーモン間2段階並行数制約方式（ADR-016）の追加（Approved） |
 
 # 2 システム構成
 
@@ -305,3 +306,14 @@ flowchart TB
 | 判断 | 確定方針（HC-61-01〜03, SHOULD-1〜3）に基づき以下を採用する。（1）24H365D自律サイクル中の `git push` 全面遮断を維持したまま、メンテナー起動の公開コマンド/エンジンを分離し、GitHub REST API (`GET /user`) ＋ `verify_github_identity_gate` によるオーナー限定認証（外部コラボレーターはPR経由のみ）と公開前差分/コメント/コミッタメール安全スキャン通過時のみ公開を許可する。（2）`local_stack[]` 先頭（`stack_index == 0`, `base_branch == "main"`, `status == "ready_to_publish"`）のみを公開対象とし、`needs_review` の直接公開は迂回不可で拒否する（過去 `HUMAN-CHECK` 実績は `resolved_human_checks` / `human_check_items[].status="resolved"` へ分離記録し、`resolve-stack-review` または自動判定で `status` を `"ready_to_publish"` へ遷移後のみ公開）。（3）`git merge --squash`（競合時 `reset --hard`＋`conflict` 更新）→ `[Squash]{性質記号}: ...`＋`Closes #xx` 単一コミット → `git push origin main`（失敗時公開前SHAへロールバック・成功後API失敗時は公開済みSHA記録で二重公開防止）→ `tpl_95_issue_completion_comment.md`（6章拡充版・`validate-doc` 全章検査合格済み）自動投稿＆クローズ保証 → `b1` 削除と残存 `b2`, `b3` 順次 `git rebase --onto`（競合時 `git rebase --abort`＋`conflict` 停止）を実行し、途中ブランチ `drop-stack-branch` 再接続も提供する。（4）`.githooks/commit-msg` に `[Squash]` を追加許可する。Python標準ライブラリと既存 `git` CLI のみで実装し新規外部パッケージは導入しない |
 | 代替案 | GitHub 上にPRをPushしてから Squash Merge API を呼ぶ案（Push 時点で試行錯誤コミットが外部へ露出するため却下）、および `needs_review` をフラグで素通り公開する案（未解決状態のまま公開される矛盾を防ぐため却下） |
 | 影響 | 試行錯誤の外部露出ゼロ・公開順序誤り防止・分かりやすい完了コメント自動投稿・競合時安全原状復帰を両立した公開運用を実現できる |
+
+## 3.16 ADR-016 唯一の変更口設定ファイル更新一本化およびGUI/デーモン間2段階並行数制約方式
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `REQ-FNC-013` `REQ-FNC-014` `REQ-FNC-015` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 背景 | `ADR-014` で `branch_strategy: "local_stacked"`（既定）時の `max_concurrent_issues = 1` 制約がデーモン本体へ導入された一方、GUI 側では `SCR-011` 設定保存（`1..20`）と `SCR-012` 起動入力（`1..10`）の2系統に分離し、かつ `autonomous_daemon.py` のCLI既定値 `1` 上書きや `daemon.*` と `repositories[0].*` の分散による不整合課題が残っていた |
+| 判断 | 確定方針（`HC-69-01`〜`06` すべて案A、`SHOULD-1`/`2`・`NITS-1`/`2` 全件対応）に基づき以下を採用する。（1）GUI からの設定変更は `SCR-011` → `PUT /api/v1/config/repositories` → `scripts/autonomous_config.json`（単一設定更新ヘルパー経由で `daemon.*` と `repositories[0].*` を原子的同期）を唯一の変更口へ一本化し、`SCR-012` の重複入力欄を廃止して読み取り専用正本サマリー＋`SCR-011` 誘導導線へ整理する。（2）`POST /api/v1/daemon/start` および `autonomous_daemon.py` CLI 引数（`--max-concurrent-issues`, `--poll-interval`, `--agent-provider`, `--model-name`, `--thinking-level`, `--github-repo`, `--branch-strategy`）は未指定時に `scripts/autonomous_config.json` を正本参照し、API後方互換入力にも共通検証規則を適用する。（3）`branch_strategy` 制約はリポジトリ単位（`local_stacked` 時は全有効リポジトリ各 `1`、別リポジトリ間は各 `1` 並行可）とし、PC物理リソース保護のため全有効リポジトリ合算の `max_concurrent_issues` 上限を全経路で `1〜10` に統一する（`bool`/`float`/境界外/未定義戦略は `[ERR-VAL-006]` 拒否、稼働中保存は `200` 許可＋UI案内）。Python標準ライブラリと既存 Web SPA のみで実現し新規外部パッケージは導入しない |
+| 代替案 | `SCR-011` と `SCR-012` の双方に入力フォームを残して個別にパッチ同期し続ける案（変更口分散による再発リスクが高いため却下）、および `max_concurrent_issues` 上限 `10` をリポジトリ個別のみに適用する案（複数リポジトリ同時稼働時にPC物理リソース保護目的を果たせないため却下） |
+| 影響 | 唯一の設定ファイルを起点としたGUI・起動制御・デーモン間の完全な設定一貫性と、リポジトリ単位・合算リソース上限の二段階安全統制を実現できる |

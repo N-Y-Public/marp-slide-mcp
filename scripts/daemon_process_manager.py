@@ -47,12 +47,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 # 既存デーモンの設定読込・CLI検出・モデル検証・トークン解決関数をインポートします
 from autonomous_daemon import (  # noqa: E402
+    MAX_TOTAL_CONCURRENT_ISSUES,
     _resolve_github_token,
     get_provider_model_catalog,
     is_running_in_container,
     load_autonomous_config,
     resolve_agent_cli_executable,
+    validate_branch_strategy_and_concurrency,
     validate_provider_model_and_thinking,
+    validate_repositories_concurrency_policy,
 )
 # 既存環境監視・サニタイズ・原子的JSON書込・設定パス安全解決関数をインポートします
 from sandbox_monitor import (  # noqa: E402
@@ -268,23 +271,21 @@ def validate_daemon_start_params(
         # 範囲外エラーを送出します
         raise ValueError("[ERR-VAL-006] poll_interval_seconds は 5〜3600 秒の範囲で指定してください。")
 
-    # 最大並行Issue数を取得して範囲検査（1〜10件）を行います
+    # ブランチ戦略と最大並行Issue数の整合性（厳密整数 1〜10・local_stacked時1固定）を共通検証関数で検査します
+    raw_strategy = daemon_cfg.get("branch_strategy", "local_stacked")
+    # 最大並行Issue数を取得して型・範囲・戦略整合性を検証します
     raw_conc = params.get("max_concurrent_issues", daemon_cfg.get("max_concurrent_issues", 1))
-    # 真偽値または小数を除外し整数へ変換します
-    if isinstance(raw_conc, bool) or isinstance(raw_conc, float):
-        # 型違反エラーを送出します
-        raise ValueError("[ERR-VAL-006] max_concurrent_issues は 1〜10 の整数で指定してください。")
-    # 整数変換を試行します
-    try:
-        # 整数値へパースします
-        max_conc = int(raw_conc)
-    except (TypeError, ValueError):
-        # 変換失敗時はエラーを送出します
-        raise ValueError("[ERR-VAL-006] max_concurrent_issues は 1〜10 の整数で指定してください。")
-    # 許容範囲（1〜10）を検証します
-    if max_conc < 1 or max_conc > 10:
+    # ブランチ戦略と単一リポジトリ並行上限の整合性を検証します
+    resolved_strategy = validate_branch_strategy_and_concurrency(
+        branch_strategy=raw_strategy,
+        max_concurrent_issues=raw_conc,
+    )
+    # 検証済み並行上限を整数へ確定します
+    max_conc = int(raw_conc)
+    # 念のため全体上限定数でも上下限を防御的に確認します
+    if max_conc < 1 or max_conc > MAX_TOTAL_CONCURRENT_ISSUES:
         # 範囲外エラーを送出します
-        raise ValueError("[ERR-VAL-006] max_concurrent_issues は 1〜10 の範囲で指定してください。")
+        raise ValueError(f"[ERR-VAL-006] max_concurrent_issues は 1〜{MAX_TOTAL_CONCURRENT_ISSUES} の範囲で指定してください。")
 
     # シミュレーションモードおよびGitHub自動監視フラグを取得します
     raw_sim = params.get("simulate_workers", False)
@@ -308,6 +309,36 @@ def validate_daemon_start_params(
         # リポジトリ書式違反エラーを送出します
         raise ValueError(f"[ERR-VAL-006] github_repo の形式が不正です: {mask_sensitive_text(github_repo)}")
 
+    # 設定内に repositories 配列が存在する場合は全有効リポジトリ単位制約と合算上限（1〜10）も検証します
+    raw_repos = cfg.get("repositories")
+    # 1件以上のリポジトリ配列が定義されている場合のみ全リポジトリ横断検証を実行します
+    if isinstance(raw_repos, list) and raw_repos:
+        # 既存エントリの浅いコピー配列を構築します
+        effective_repos: List[Dict[str, Any]] = [dict(entry) for entry in raw_repos if isinstance(entry, dict)]
+        # 配列内に有効な辞書が存在する場合に整合性を検査します
+        if effective_repos:
+            # 後方互換API経由で max_concurrent_issues が明示上書きされた場合は対象リポジトリへ仮反映して検証します
+            if "max_concurrent_issues" in params:
+                # 対象リポジトリ一致フラグを初期化します
+                matched = False
+                # 対象 github_repo に一致するエントリの並行上限を更新します
+                for entry in effective_repos:
+                    # repo_id が一致したエントリを更新します
+                    if str(entry.get("repo_id", "")).strip() == github_repo:
+                        # 明示指定された並行上限値を設定します
+                        entry["max_concurrent_issues"] = max_conc
+                        # 一致済みフラグを立てます
+                        matched = True
+                # 一致するエントリがない場合は先頭リポジトリへ仮反映します
+                if not matched:
+                    # 先頭エントリの並行上限値を更新します
+                    effective_repos[0]["max_concurrent_issues"] = max_conc
+            # 全有効リポジトリの local_stacked 制約と合算上限（<= 10）を検証します
+            validate_repositories_concurrency_policy(
+                branch_strategy=resolved_strategy,
+                repositories=effective_repos,
+            )
+
     # ホワイトリスト検証通過済みの正規化オプション辞書を返却します
     return {
         "agent_provider": provider,
@@ -318,6 +349,7 @@ def validate_daemon_start_params(
         "simulate_workers": raw_sim,
         "fetch_github": raw_fetch,
         "github_repo": github_repo,
+        "branch_strategy": resolved_strategy,
     }
 
 
@@ -652,6 +684,8 @@ def start_managed_daemon(
             str(validated["poll_interval_seconds"]),
             "--max-concurrent-issues",
             str(validated["max_concurrent_issues"]),
+            "--branch-strategy",
+            str(validated["branch_strategy"]),
             "--agent-provider",
             str(validated["agent_provider"]),
             "--github-repo",

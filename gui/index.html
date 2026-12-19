@@ -290,7 +290,28 @@
     </header>
 
     <div class="drawer-body drawer-stack">
-      <!-- SCR-011-C02: 監視リポジトリ設定群 -->
+      <!-- SCR-011-C02: デーモン共通運用ポリシーおよび監視リポジトリ設定群 -->
+      <section class="settings-section">
+        <div class="settings-section-head">
+          <h3>デーモン全体運用ポリシー（ブランチ戦略・PCリソース保護）</h3>
+          <span id="cfg-total-concurrency-badge" class="micro-pill mono-num">有効合計並行数: 1 / 10</span>
+        </div>
+        <div class="daemon-options-grid">
+          <label class="token-row">
+            <span class="field-label">ブランチ戦略 (`daemon.branch_strategy`)</span>
+            <select id="cfg-branch-strategy" class="glass-select">
+              <option value="local_stacked">local_stacked（各有効リポジトリ1並行・Stacked PR）</option>
+              <option value="current_branch">current_branch（並行Worktree・合算上限10）</option>
+            </select>
+          </label>
+          <label class="token-row">
+            <span class="field-label">ポーリング間隔秒数 (`5〜3600`)</span>
+            <input type="number" id="cfg-poll-interval" class="glass-input mono-num" min="5" max="3600" value="30" />
+          </label>
+        </div>
+        <p id="cfg-branch-strategy-note" class="mono-sub">local_stacked 有効時は各有効リポジトリの並行数を 1 に固定し、全有効リポジトリの合算並行数は PC 物理リソース保護のため最大 10 に制限されます。</p>
+      </section>
+
       <section class="settings-section">
         <div class="settings-section-head">
           <h3>監視リポジトリ一覧 (`repositories[]`)</h3>
@@ -400,43 +421,31 @@
         <div id="preflight-guidance-banner" class="guidance-banner"></div>
       </section>
 
-      <!-- SCR-012-C03: 起動パラメータ設定フォーム -->
+      <!-- SCR-012-C03: 起動前正本設定サマリーおよび今回実行オプション -->
       <section id="scr-012-c03" class="settings-section">
-        <h3>起動設定（ホワイトリスト検証済みパラメータのみ受付）</h3>
+        <div class="settings-section-head">
+          <h3>適用される設定サマリー（正本: scripts/autonomous_config.json）</h3>
+          <button type="button" id="btn-open-settings-from-daemon" class="secondary-glass-btn">運用設定を開く（SCR-011）</button>
+        </div>
+        <div class="preflight-grid" aria-label="正本設定サマリー（読み取り専用）">
+          <div class="info-tile">
+            <span class="info-tile-label">監視リポジトリ / ブランチ戦略</span>
+            <span class="mono-num"><span id="daemon-summary-repo">-</span> · <span id="daemon-summary-branch-strategy">-</span></span>
+          </div>
+          <div class="info-tile">
+            <span class="info-tile-label">並行Issue上限 (有効合算 / 全体上限)</span>
+            <span id="daemon-summary-conc" class="mono-num">-</span>
+          </div>
+          <div class="info-tile">
+            <span class="info-tile-label">ポーリング間隔</span>
+            <span id="daemon-summary-poll" class="mono-num">-</span>
+          </div>
+          <div class="info-tile">
+            <span class="info-tile-label">CLIプロバイダ / AIモデル / 思考レベル</span>
+            <span class="mono-num"><span id="daemon-summary-provider">-</span> / <span id="daemon-summary-model">-</span> / <span id="daemon-summary-thinking">-</span></span>
+          </div>
+        </div>
         <form id="daemon-start-form" class="daemon-options-grid">
-          <label class="token-row">
-            <span class="field-label">CLIエージェントプロバイダ</span>
-            <select id="daemon-opt-provider" class="glass-select">
-              <option value="antigravity">Google Antigravity CLI (agy)</option>
-              <option value="hermes">Hermes Agent CLI (hermes / ローカルLLM)</option>
-              <option value="pi">Pi Coding Agent CLI (pi / ローカルLLM)</option>
-              <option value="llama-server">llama-server HTTP API (OpenAI互換直接接続)</option>
-              <option value="claude-code">Anthropic Claude Code CLI (claude)</option>
-              <option value="github-copilot">GitHub Copilot CLI (gh)</option>
-              <option value="local-llm">Local LLM CLI (ollama / aider)</option>
-              <option value="custom">Custom CLI</option>
-            </select>
-          </label>
-          <label class="token-row">
-            <span class="field-label">AIモデル</span>
-            <select id="daemon-opt-model" class="glass-select">
-              <option value="">CLI既定モデル</option>
-            </select>
-          </label>
-          <label class="token-row">
-            <span class="field-label">思考レベル</span>
-            <select id="daemon-opt-thinking" class="glass-select">
-              <option value="default">既定 (default)</option>
-            </select>
-          </label>
-          <label class="token-row">
-            <span class="field-label">ポーリング間隔 (5〜3600秒)</span>
-            <input type="number" id="daemon-opt-poll" class="glass-input mono-num" min="5" max="3600" value="30" />
-          </label>
-          <label class="token-row">
-            <span class="field-label">最大同時並行Issue数 (1〜10)</span>
-            <input type="number" id="daemon-opt-conc" class="glass-input mono-num" min="1" max="10" value="1" />
-          </label>
           <label class="check-row">
             <input type="checkbox" id="daemon-opt-simulate" />
             <span>シミュレーション試験モード（外部AI CLIを呼ばず安全に動作確認）</span>

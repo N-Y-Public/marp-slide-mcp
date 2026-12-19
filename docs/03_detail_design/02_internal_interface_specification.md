@@ -2,9 +2,9 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.27.0
+version: 1.28.0
 status: Approved
-date: 2026-12-18
+date: 2026-12-19
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -57,6 +57,7 @@ tags:
 | 1.25.0 | 2026-12-16 | PBI-060 | ローカル完結Stacked Branch制約検証・自動分岐・`done/` コミット確定・スタック台帳昇格・残置隔離ロールバックI/F（`INT-AUT-167`〜`INT-AUT-171`）を追加（Approved） |
 | 1.26.0 | 2026-12-17 | PBI-061 | `needs_review` 状態分離解消（`INT-AUT-172`）、オーナー専用最下層ローカルSquash公開＆Issue完了コメント投稿・クローズ保証（`INT-AUT-173`）、上位自動Restack（`INT-AUT-174`）、および途中Drop/Rework再スタック（`INT-AUT-175`）を追加（Approved） |
 | 1.27.0 | 2026-12-18 | PBI-062 | 日報ローカルスタック順一覧生成（`INT-AUT-176`）および非同期スタック操作ディレクティブ冪等実行（`INT-AUT-177`）を追加し、`INT-AUT-002`/`003`/`011`/`018`/`046`/`172` を更新（Approved） |
+| 1.28.0 | 2026-12-19 | PBI-063 | 共通並行数制約検証（`INT-AUT-178`）を追加し、`INT-AUT-051`/`087`/`100`/`101`/`167` へ唯一変更口ファイル更新・`branch_strategy` リポジトリ単位制約・全有効リポジトリ合算物理上限（`1〜10`）・`SCR-012` 重複入力廃止を更新（Approved） |
 
 # 2 内部インターフェース
 
@@ -3255,7 +3256,7 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | リポジトリ設定配列（PUT /api/v1/config/repositories）の `model_name`・`thinking_level` カタログホワイトリスト検証および9工程別 `stage_agents`（`validateStageAgentsConfig`）検証を含めて検証・保存する補助関数です |
+| 目的 | リポジトリ設定配列および `daemon` 統合設定（PUT /api/v1/config/repositories）の `branch_strategy`（`"local_stacked"`/`"current_branch"`）、`poll_interval_seconds`（`5〜3600`）、`model_name`・`thinking_level` カタログホワイトリスト、9工程別 `stage_agents`、ならびに `validateRepositoriesConcurrencyPolicy`（`INT-AUT-178`：有効リポジトリ単位 `local_stacked=1` 制約および全有効リポジトリ合算 `1〜10`、`bool`/`float`/非数値拒否）を検証し、唯一の変更口設定ファイル `scripts/autonomous_config.json`（`daemon.*` と `repositories[0].*` 同期）を原子的更新する補助関数です |
 | 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
 | 利用元 | `MOD-AUT-002` |
 
@@ -3273,7 +3274,7 @@ tags:
 ### 2.123.3 例外
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
-| リポジトリ設定書式・並行上限・パス検証違反時 | `ERR-VAL-006` |
+| リポジトリ設定書式・`branch_strategy`（未定義・非文字列・空文字 `""` 含む）・型不正（`bool`/`float`/非整数）・リポジトリ単位/合算並行上限（`1〜10`）・パス検証違反時 | `ERR-VAL-006` |
 
 ## 2.124 INT-AUT-055 handleGuiHttpRequest
 | 項目 | 内容 |
@@ -4220,7 +4221,7 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | デーモン起動リクエストの入力パラメータ（`agent_provider`, `model_name`, `thinking_level` 含む）をカタログホワイトリスト方式で厳格検証し、シェルメタ文字・クォート・未登録値を拒否する |
+| 目的 | デーモン起動リクエストの入力パラメータ（`agent_provider`, `model_name`, `thinking_level`, `poll_interval_seconds`, `max_concurrent_issues`, `github_repo`, `simulate_workers`, `fetch_github`）を `scripts/autonomous_config.json` 正本参照の下でカタログホワイトリスト・`validateBranchStrategyAndConcurrency`（`INT-AUT-167`）・`validateRepositoriesConcurrencyPolicy`（`INT-AUT-178`：全有効リポジトリ合算 `1〜10`、`bool`/`float` 拒否）により厳格検証し、シェルメタ文字・クォート・未登録値・制約違反を拒否する |
 | 提供元 | `MOD-AUT-002` (`scripts/daemon_process_manager.py`) |
 | 利用元 | `MOD-AUT-002` |
 
@@ -4551,7 +4552,7 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | `GET /api/v1/daemon/status`（任意 `?provider=` クエリ含む）を呼び出し、SCR-012のプリフライト診断、起動フォーム（プロバイダ連動モデル・思考レベル含む）、ボタン活性制御、およびマスク済みログを描画する |
+| 目的 | `GET /api/v1/daemon/status`（任意 `?provider=` クエリ含む）と `GET /api/v1/config`・`GET /healthz` を呼び出し、SCR-012のプリフライト診断、正本ファイル `scripts/autonomous_config.json` に基づく読み取り専用設定サマリー＋`SCR-011` 誘導導線、実行時トグル、ボタン活性制御、およびマスク済みログを描画する |
 | 提供元 | `MOD-AUT-002` (`gui/app.js`) |
 | 利用元 | `MOD-AUT-002` |
 
@@ -4576,7 +4577,7 @@ tags:
 | 上位ID | `MOD-AUT-002` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | SCR-012のフォーム入力（`agent_provider`, `model_name`, `thinking_level` 含む）を収集して `POST /api/v1/daemon/start` へ送信し、起動結果とスナップショットを即時反映する |
+| 目的 | SCR-012の実行時フラグ（`simulate_workers`, `fetch_github`）のみを送信して正本 `scripts/autonomous_config.json` 設定で `POST /api/v1/daemon/start` を実行し、起動結果とスナップショットを即時反映する |
 | 提供元 | `MOD-AUT-002` (`gui/app.js`) |
 | 利用元 | `MOD-AUT-002` |
 
@@ -6401,7 +6402,7 @@ tags:
 ### 2.244.3 例外
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
-| 未定義 `branch_strategy` 指定時、または `'local_stacked'` かつ `max_concurrent_issues > 1` 指定時 | `ERR-VAL-006` |
+| 未定義 `branch_strategy`・非文字列指定時（`""` および `None` は `'local_stacked'` へフォールバック）、`bool`/`float`/非整数・範囲外（`1〜10` 外）指定時、または `'local_stacked'` かつ `max_concurrent_issues > 1` 指定時 | `ERR-VAL-006` |
 
 ## 2.245 INT-AUT-168 prepareLocalStackedBranch
 | 項目 | 内容 |
@@ -6657,3 +6658,28 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | 対象不在またはリベース競合時（サイクル停止せず警告記録・`conflict` 保存へフォールバック） | `ERR-VAL-006` |
+
+## 2.255 INT-AUT-178 validateRepositoriesConcurrencyPolicy
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `daemon.branch_strategy` と `repositories[]` 全要素の `max_concurrent_issues` を検証し、リポジトリ単位制約（`local_stacked` 時は全有効リポジトリ各 `1`、`current_branch` 時は各 `1〜10`）およびPC物理リソース保護用の全有効リポジトリ合算上限（`1〜10`、`bool`/`float`/非数値拒否）を判定する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001`, `MOD-AUT-002` |
+
+### 2.255.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-178-IN01` | branch_strategy / repositories | ブランチ戦略文字列およびリポジトリ設定オブジェクト配列 | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile|DAT-FIL-005-F06]] |
+
+### 2.255.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-178-OUT01` | 検証済み戦略・合算並行数 | `(resolved_strategy, total_enabled_concurrency)` タプル | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016-F10]] |
+
+### 2.255.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| `branch_strategy` 不正、`bool`/`float`/非数値、`1〜10` 範囲外、`local_stacked` 時有効リポジトリ `> 1`、または有効リポジトリ合算 `> 10` 時 | `ERR-VAL-006` |
