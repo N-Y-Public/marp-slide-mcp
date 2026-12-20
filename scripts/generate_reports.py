@@ -39,6 +39,36 @@ from sandbox_monitor import mask_sensitive_text, resolve_configured_repo_path  #
 _REPORT_PRIVATE_KEY_RE = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
 # ハングル文字の混入を検出する正規表現です
 _REPORT_HANGUL_RE = re.compile(r"[\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f]")
+# 未記入プレースホルダの単一正本トークンです
+UNFILLED_MARKER_TOKEN = "【未記入】"
+# レポート種別ごとのコメント欄ラベル（読者別表現を維持した単一正本）です
+REPORT_FEEDBACK_LABELS: Dict[str, str] = {
+    # 日報（メンテナー向け）のコメント欄ラベルです
+    "daily": "メンテナー指示",
+    # 週報（上位マネジメント向け）のコメント欄ラベルです
+    "weekly": "返答・指示メモ",
+}
+# 日報スロット名から（コード, 短縮ラベル, 正規化時刻, GUI表示ラベル）への4要素単一正本定義です
+DEFAULT_DAILY_SLOT_DEFS: Dict[str, Tuple[str, str, str, str]] = {
+    # 07:30 JST 朝刊スロット定義です
+    "morning": ("AM", "朝刊", "07:30", "朝刊 07:30 JST"),
+    # 11:50 JST 昼刊スロット定義です
+    "midday": ("MD", "昼刊", "11:50", "昼刊 11:50 JST"),
+    # 18:00 JST 夕刊スロット定義です
+    "evening": ("PM", "夕刊", "18:00", "夕刊 18:00 JST"),
+}
+# GUIサーバー互換の2要素逆引き辞書（スロットコード -> (スロット名, GUI表示ラベル)）です
+DAILY_SLOT_MAP: Dict[str, Tuple[str, str]] = {
+    # 4要素正本定義から2要素逆引きエントリを導出します
+    code: (slot_name, display_label)
+    for slot_name, (code, _short_label, _norm_time, display_label) in DEFAULT_DAILY_SLOT_DEFS.items()
+}
+# コメント記入欄セクション見出し（日報第5章／週報第6章）の行頭一致正規表現です
+_FEEDBACK_HEADING_RE = re.compile(r"^##\s+(?:5\.\s*メンテナーコメント記入欄|6\.\s*メンテナー・マネジメントコメント記入欄)")
+# レベル2セクション見出しの行頭一致正規表現です
+_SECTION_HEADING_RE = re.compile(r"^##\s+")
+# スケジュール時刻（HH:MM）形式の厳密照合正規表現です
+_TIME_HHMM_RE = re.compile(r"^(\d{1,2}):(\d{2})$")
 # スタック状態値から日報表示用公開可否ラベルへの対応辞書です
 _STACK_PUBLISH_LABEL_MAP: Dict[str, str] = {
     # 先頭かつ公開準備完了時のラベルです
@@ -331,32 +361,254 @@ def render_template_text(template_text: str, replacements: Dict[str, str]) -> st
     return rendered
 
 
+# @spec FN-AUT-189 INT-AUT-189 getUnfilledFeedbackMarker
+# レポート種別に応じた正規の未記入マーカー行文字列を単一正本から返却する関数です
+def get_unfilled_feedback_marker(report_type: str) -> str:
+    # 種別文字列を正規化します
+    clean_type = str(report_type or "").strip()
+    # 未定義のレポート種別は入力検証エラー（ERR-VAL-006）として拒否します
+    if clean_type not in REPORT_FEEDBACK_LABELS:
+        # 不正種別例外を送出します
+        raise ValueError(f"[ERR-VAL-006] 未定義のレポート種別です: {clean_type}")
+    # 種別別ラベルと未記入トークンを組み合わせた正規行を返却します
+    return f"- **{REPORT_FEEDBACK_LABELS[clean_type]}:** {UNFILLED_MARKER_TOKEN}"
+
+
+# @spec FN-AUT-190 INT-AUT-190 getFilledFeedbackMarker
+# レポート種別に応じたGUI記録済み見出し行文字列を単一正本から返却する関数です
+def get_filled_feedback_marker(report_type: str) -> str:
+    # 種別文字列を正規化します
+    clean_type = str(report_type or "").strip()
+    # 未定義のレポート種別は入力検証エラー（ERR-VAL-006）として拒否します
+    if clean_type not in REPORT_FEEDBACK_LABELS:
+        # 不正種別例外を送出します
+        raise ValueError(f"[ERR-VAL-006] 未定義のレポート種別です: {clean_type}")
+    # 種別別ラベルと記録済み文言を組み合わせた正規行を返却します
+    return f"- **{REPORT_FEEDBACK_LABELS[clean_type]}:** GUI経由で記録済み"
+
+
+# @spec FN-AUT-191 INT-AUT-191 findFeedbackSectionSpan
+# コメント記入欄セクション本体の文字オフセット範囲（start, end）を特定する関数です
+def find_feedback_section_span(raw_text: str) -> Optional[Tuple[int, int]]:
+    # 非文字列または空文字の場合は該当なしを返却します
+    if not isinstance(raw_text, str) or not raw_text:
+        # 該当なしを返却します
+        return None
+    # 現在の文字オフセット位置を初期化します
+    pos = 0
+    # 検出したコメント欄セクション本体の開始オフセットです
+    start_offset: Optional[int] = None
+    # コードフェンスブロック内かどうかの状態フラグです
+    in_fence = False
+    # HTML複数行コメント内かどうかの状態フラグです
+    in_html_comment = False
+    # 改行文字を保持したまま各行を順番に走査します
+    for line in raw_text.splitlines(keepends=True):
+        # 比較用に前後の空白・改行を除去します
+        stripped = line.strip()
+        # コードフェンス開始・終了行を検出して状態を反転します
+        if not in_html_comment and stripped.startswith("```"):
+            # フェンス内外フラグを切り替えます
+            in_fence = not in_fence
+            # オフセットを進めて次行へ進みます
+            pos += len(line)
+            # 次の行へ進みます
+            continue
+        # フェンス外の場合のみHTMLコメント状態を同一行複数出現まで含めて追跡します
+        if not in_fence:
+            # 行開始時点でコメント内だったかコメント行頭で始まるかを記録します
+            started_in_comment = in_html_comment or stripped.startswith("<!--")
+            # 行内のHTMLコメント開始・終了タグを先頭から末尾まで順番に走査します
+            cursor = 0
+            # 行末に達するまで開閉タグペアを追跡します
+            while cursor < len(line):
+                # 現在コメント内の場合は閉じタグを探索します
+                if in_html_comment:
+                    # 現在位置以降の閉じタグ位置を取得します
+                    close_idx = line.find("-->", cursor)
+                    # 同一行内に閉じタグがなければ次行へ状態を引き継ぎます
+                    if close_idx == -1:
+                        # 探索ループを抜けます
+                        break
+                    # 閉じタグ通過後はコメント外へ遷移します
+                    in_html_comment = False
+                    # 閉じタグ直後へ走査位置を進めます
+                    cursor = close_idx + 3
+                else:
+                    # 現在位置以降の開始タグ位置を取得します
+                    open_idx = line.find("<!--", cursor)
+                    # 同一行内に開始タグがなければ探索を終了します
+                    if open_idx == -1:
+                        # 探索ループを抜けます
+                        break
+                    # 開始タグ通過後はコメント内へ遷移します
+                    in_html_comment = True
+                    # 開始タグ直後へ走査位置を進めます
+                    cursor = open_idx + 4
+            # コメント開始行またはコメント継続行は見出し判定せず次行へ進みます
+            if started_in_comment:
+                # オフセットを進めて次行へ進みます
+                pos += len(line)
+                # 次の行へ進みます
+                continue
+            # コメント・フェンス外の有効行で開始見出しを探します
+            if start_offset is None:
+                # 行頭がコメント記入欄見出しに一致するか確認します
+                if _FEEDBACK_HEADING_RE.match(stripped):
+                    # 見出し行直後の文字オフセットを開始位置として記録します
+                    start_offset = pos + len(line)
+            else:
+                # セクション開始後に後続のレベル2見出しを検出したら終了位置を確定します
+                if _SECTION_HEADING_RE.match(stripped):
+                    # 文字オフセット範囲を返却します
+                    return (start_offset, pos)
+        # 次の行の先頭オフセットへ進めます
+        pos += len(line)
+    # 開始見出しが見つからなかった場合は None を返却します
+    if start_offset is None:
+        # 該当なしを返却します
+        return None
+    # ファイル末尾までをセクション範囲として返却します
+    return (start_offset, len(raw_text))
+
+
+# @spec FN-AUT-192 INT-AUT-192 extractFeedbackSection
+# コメント記入欄からコードフェンス・HTMLコメント・Markdown引用ガイド行を除外した実本文を返す関数です
+def extract_feedback_section(raw_text: str) -> str:
+    # コメント記入欄セクションの文字オフセット範囲を特定します
+    span = find_feedback_section_span(raw_text)
+    # セクションが存在しない場合は空文字を返却します
+    if span is None:
+        # 空文字を返却します
+        return ""
+    # 対象セクションの生テキストを切り出します
+    section_raw = raw_text[span[0]:span[1]]
+    # コードフェンスブロックを除外します
+    no_fences = re.sub(r"```[\s\S]*?```", "", section_raw)
+    # 単一行および複数行HTMLコメントを除外します
+    no_comments = re.sub(r"<!--[\s\S]*?-->", "", no_fences)
+    # 閉じタグ欠落コメント行およびMarkdown引用ガイド行を除外した実本文行リストを構築します
+    cleaned_lines = [
+        # 実本文の行をそのまま保持します
+        line
+        for line in no_comments.splitlines()
+        if not line.strip().startswith("<!--") and not line.lstrip().startswith(">")
+    ]
+    # 除外済み実本文を改行連結して返却します
+    return "\n".join(cleaned_lines)
+
+
+# @spec FN-AUT-193 INT-AUT-193 reportHasReply
+# レポートのコメント記入欄にGUI返答または手動返答が存在するかを単一正本基準で判定する関数です
+def report_has_reply(raw_text: str, report_type: str) -> bool:
+    # 種別妥当性を正本ヘルパーで検証します（不正時は ERR-VAL-006 送出）
+    get_unfilled_feedback_marker(report_type)
+    # 除外済みコメント記入欄実本文を抽出します
+    feedback_body = extract_feedback_section(raw_text)
+    # コメント記入欄が存在しないまたは実質空の場合は未返答を返却します
+    if not feedback_body.strip():
+        # 未返答を返却します
+        return False
+    # 全種別の未記入マーカー行および空ラベル行の完全一致無視集合を構築します
+    ignored_lines = {
+        # 各レポート種別の正規未記入マーカー行です
+        get_unfilled_feedback_marker(rt)
+        for rt in REPORT_FEEDBACK_LABELS
+    } | {
+        # 各レポート種別の空ラベル行です
+        f"- **{lbl}:**"
+        for lbl in REPORT_FEEDBACK_LABELS.values()
+    }
+    # 実本文を1行ずつ検証します
+    for line in feedback_body.splitlines():
+        # 前後空白を除去した行文字列を取得します
+        stripped = line.strip()
+        # 空行はスキップします
+        if not stripped:
+            # 次の行へ進みます
+            continue
+        # GUI返答行が含まれていれば返答済みと判定します
+        if "GUI返答" in stripped:
+            # 返答ありを返却します
+            return True
+        # 未記入マーカー行・空ラベル行以外の非空行が存在すれば返答ありと判定します
+        if stripped not in ignored_lines:
+            # 返答ありを返却します
+            return True
+    # すべての非空行が未記入マーカー行または空ラベル行のみの場合は未返答を返却します
+    return False
+
+
 # @spec FN-AUT-018 INT-AUT-014 resolveDailySlot
 # 指定時刻（07:30 / 11:50 / 18:00 等）から日報スロット情報を解決する補助関数です
 def resolve_daily_slot(time_jst: str, config: Dict[str, Any]) -> Tuple[str, str, str, str]:
+    # 非文字列または空文字は不正スケジュール時刻として ERR-VAL-006 を送出します
+    if not isinstance(time_jst, str) or not time_jst.strip():
+        # 入力検証エラーを送出します
+        raise ValueError(f"[ERR-VAL-006] 不正なスケジュール時刻形式です: {time_jst!r}")
+    # 前後空白を除去した時刻文字列を取得します
+    clean_time = time_jst.strip()
     # 設定ファイル内のスロットマッピングを取得します
-    slot_map = config.get("daily_report", {}).get("slot_mapping", {})
-    # 時刻がマッピングに定義されている場合はその定義を返します
-    if time_jst in slot_map:
+    slot_map = config.get("daily_report", {}).get("slot_mapping", {}) if isinstance(config, dict) else {}
+    # 時刻がマッピングに定義されている場合は型・必須キーを検証して返します
+    if isinstance(slot_map, dict) and clean_time in slot_map:
         # 定義エントリを取得します
-        entry = slot_map[time_jst]
+        entry = slot_map[clean_time]
+        # エントリが辞書型でない場合は設定不正として ERR-VAL-006 を送出します
+        if not isinstance(entry, dict):
+            # 入力検証エラーを送出します
+            raise ValueError(f"[ERR-VAL-006] slot_mapping エントリが不正です: {clean_time}")
+        # 必須キー値を取得して非空文字列であることを検証します
+        slot_val = entry.get("slot")
+        # コード値を取得します
+        code_val = entry.get("code")
+        # ラベル値を取得します
+        label_val = entry.get("label")
+        # いずれかが非文字列または空文字の場合は ERR-VAL-006 を送出します
+        if (
+            not isinstance(slot_val, str)
+            or not slot_val.strip()
+            or not isinstance(code_val, str)
+            or not code_val.strip()
+            or not isinstance(label_val, str)
+            or not label_val.strip()
+        ):
+            # 必須キー欠落・不正型エラーを送出します
+            raise ValueError(f"[ERR-VAL-006] slot_mapping 必須キー（slot/code/label）が不正です: {clean_time}")
         # スロット名、コード、ラベル、正規化時刻を返却します
-        return str(entry["slot"]), str(entry["code"]), str(entry["label"]), time_jst
-    # 時刻の「時（hour）」を整数で取得します
-    hour = int(time_jst.split(":")[0]) if ":" in time_jst else 7
+        return slot_val.strip(), code_val.strip(), label_val.strip(), clean_time
+    # HH:MM 形式を厳密検証します
+    m_time = _TIME_HHMM_RE.match(clean_time)
+    # 形式不一致の場合は ERR-VAL-006 を送出します
+    if not m_time:
+        # 不正時刻形式エラーを送出します
+        raise ValueError(f"[ERR-VAL-006] 不正なスケジュール時刻形式です: {clean_time}")
+    # 時（hour）を整数で取得します
+    hour = int(m_time.group(1))
+    # 分（minute）を整数で取得します
+    minute = int(m_time.group(2))
+    # 範囲外時刻（00:00〜23:59 外）の場合は ERR-VAL-006 を送出します
+    if not (0 <= hour <= 23 and 0 <= minute <= 59):
+        # 範囲外時刻エラーを送出します
+        raise ValueError(f"[ERR-VAL-006] スケジュール時刻が範囲外です: {clean_time}")
     # 10時未満は朝刊（07:30枠）として扱います
     if hour < 10:
-        # 朝刊スロット情報を返します
-        return "morning", "AM", "朝刊", "07:30"
+        # 正本定義から朝刊スロット情報を返します
+        code, short_lbl, norm_t, _disp = DEFAULT_DAILY_SLOT_DEFS["morning"]
+        # 朝刊スロットタプルを返却します
+        return "morning", code, short_lbl, norm_t
     # 15時未満は昼刊（11:50枠）として扱います
     if hour < 15:
-        # 昼刊スロット情報を返します
-        return "midday", "MD", "昼刊", "11:50"
+        # 正本定義から昼刊スロット情報を返します
+        code, short_lbl, norm_t, _disp = DEFAULT_DAILY_SLOT_DEFS["midday"]
+        # 昼刊スロットタプルを返却します
+        return "midday", code, short_lbl, norm_t
     # 15時以降は夕刊（18:00枠）として扱います
-    return "evening", "PM", "夕刊", "18:00"
+    code, short_lbl, norm_t, _disp = DEFAULT_DAILY_SLOT_DEFS["evening"]
+    # 夕刊スロットタプルを返却します
+    return "evening", code, short_lbl, norm_t
 
 
-# @spec FN-AUT-004 INT-AUT-002 generateDailyAndWeeklyReports
 # @spec FN-AUT-004 INT-AUT-002 generateDailyAndWeeklyReports
 # スケジュール設定と正本テンプレートに基づき日報および週報を生成する関数です
 def generate_daily_and_weekly_reports(
@@ -409,15 +661,20 @@ def generate_daily_and_weekly_reports(
     # 週報の指定時刻（既定: 16:00）を取得します
     weekly_time = str(weekly_cfg.get("time_jst", "16:00"))
 
-    # 日報を生成すべきか判定します
+    # 週報同時日報生成フラグを取得します（既定: True）
+    also_emit_daily = bool(weekly_cfg.get("also_emit_daily_report", True))
+    # autoモードで週報タイミングに一致するか判定します
+    is_weekly_trigger = current_day_code == weekly_day and time_jst == weekly_time
+
+    # 日報を生成すべきか判定します（autoモードの週報タイミング時は also_emit_daily_report を尊重）
     should_emit_daily = report_mode in ("daily", "both") or (
-        # autoモード時は常時日報を生成します（週報タイミングでも日報を同時提示）
-        report_mode == "auto"
+        # autoモード時は通常日報を生成し、週報タイミングでは設定値に従います
+        report_mode == "auto" and (not is_weekly_trigger or also_emit_daily)
     )
     # 週報を生成すべきか判定します（weekly/both指定時、またはautoモードで水曜16:00一致時）
     should_emit_weekly = report_mode in ("weekly", "both") or (
         # autoモードかつ曜日と時刻が週報設定（WED 16:00）に一致する場合
-        report_mode == "auto" and current_day_code == weekly_day and time_jst == weekly_time
+        report_mode == "auto" and is_weekly_trigger
     )
 
     # バックログの状態別PBI一覧を収集します
@@ -431,6 +688,14 @@ def generate_daily_and_weekly_reports(
 
     # 生成されたファイルパスのリストを初期化します
     generated_files: List[str] = []
+    # 呼び出し元SSOT参照用の日報スロット戻り値変数を初期化します
+    emitted_daily_slot: Optional[str] = None
+    # 日報スロットコード戻り値変数を初期化します
+    emitted_daily_code: Optional[str] = None
+    # 日報正規化スケジュール時刻戻り値変数を初期化します
+    emitted_daily_time: Optional[str] = None
+    # 日報ID戻り値変数を初期化します
+    emitted_daily_id: Optional[str] = None
 
     # -----------------------------------------------------------------------
     # 1. 日報（Daily Report）のテンプレート生成処理
@@ -455,6 +720,14 @@ def generate_daily_and_weekly_reports(
         compact_date = target_date.replace("-", "")
         # 日報IDを構築します
         daily_id = f"DR-{compact_date}-{slot_code}"
+        # 戻り値SSOT用のスロット情報を記録します
+        emitted_daily_slot = slot_name
+        # 戻り値SSOT用のスロットコードを記録します
+        emitted_daily_code = slot_code
+        # 戻り値SSOT用の正規化スケジュール時刻を記録します
+        emitted_daily_time = norm_time
+        # 戻り値SSOT用の日報IDを記録します
+        emitted_daily_id = daily_id
 
         # 直近完了PBI（最大5件）のテーブル行を構築します
         recent_done = done_pbis[-5:] if done_pbis else []
@@ -665,8 +938,8 @@ def generate_daily_and_weekly_reports(
             "SLOT": slot_name,
             # スロット日本語ラベルです
             "SLOT_LABEL": slot_label,
-            # スケジュール時刻（JST）です
-            "SCHEDULE_TIME_JST": time_jst if time_jst in ("07:30", "11:50", "18:00") else norm_time,
+            # スケジュール時刻（JST）です（resolve_daily_slot 正規化値を単一正本として使用）
+            "SCHEDULE_TIME_JST": norm_time,
             # 稼働ステータスです
             "SYSTEM_STATUS": str(ctx.get("system_status", "正常稼働中 (24H365D Multi-Agent Mode)")),
             # 完了PBI件数です
@@ -695,8 +968,8 @@ def generate_daily_and_weekly_reports(
             "LOCAL_STACK_ROWS": local_stack_rows,
             # 次回着手キューです
             "UPCOMING_QUEUE_LINES": upcoming_lines,
-            # メンテナーフィードバック初期値です
-            "MAINTAINER_FEEDBACK": str(ctx.get("maintainer_feedback", "【未記入】")),
+            # メンテナーフィードバック初期値です（単一正本トークンを使用）
+            "MAINTAINER_FEEDBACK": str(ctx.get("maintainer_feedback", UNFILLED_MARKER_TOKEN)),
         }
 
         # 日報テンプレートを読み込んで置換を実行します
@@ -711,10 +984,16 @@ def generate_daily_and_weekly_reports(
         daily_out_dir.mkdir(parents=True, exist_ok=True)
         # 日報ファイルパスを構築します
         daily_out_path = daily_out_dir / f"{target_date}_{slot_name}.md"
-        # 日報Markdownを書き出します
-        daily_out_path.write_text(daily_md, encoding="utf-8")
+        # 書込前にシンボリックリンク脱出を含め許可ディレクトリ配下であることを検証します
+        resolved_daily_out = daily_out_path.resolve()
+        # 許可出力ディレクトリ外へ脱出する場合は書込を遮断します
+        if not resolved_daily_out.is_relative_to(daily_out_dir):
+            # 入力検証違反エラーを送出します
+            raise ValueError("[ERR-VAL-006] 日報出力パスが許可ディレクトリ外です。")
+        # 境界検証済みのパスで日報Markdownを書き出します
+        resolved_daily_out.write_text(daily_md, encoding="utf-8")
         # 正規化済みリポジトリルート基準の相対パスを追加します
-        generated_files.append(daily_out_path.resolve().relative_to(resolved_root).as_posix())
+        generated_files.append(resolved_daily_out.relative_to(resolved_root).as_posix())
 
     # -----------------------------------------------------------------------
     # 2. 週報（Weekly Report: プロジェクトとりまとめ／上司向け）のテンプレート生成処理
@@ -845,8 +1124,8 @@ def generate_daily_and_weekly_reports(
             "MANAGEMENT_ESCALATION": str(
                 ctx.get("management_escalation", "特になし（計画通り自律運用中）")
             ),
-            # メンテナー・マネジメントコメント初期値です
-            "MAINTAINER_FEEDBACK": str(ctx.get("maintainer_feedback", "【未記入】")),
+            # メンテナー・マネジメントコメント初期値です（単一正本トークンを使用）
+            "MAINTAINER_FEEDBACK": str(ctx.get("maintainer_feedback", UNFILLED_MARKER_TOKEN)),
         }
 
         # 週報テンプレートを読み込んで置換を実行します
@@ -861,10 +1140,16 @@ def generate_daily_and_weekly_reports(
         weekly_out_dir.mkdir(parents=True, exist_ok=True)
         # 週報ファイルパスを構築します
         weekly_out_path = weekly_out_dir / f"{year_week}_weekly_report.md"
-        # 週報Markdownを書き出します
-        weekly_out_path.write_text(weekly_md, encoding="utf-8")
+        # 書込前にシンボリックリンク脱出を含め許可ディレクトリ配下であることを検証します
+        resolved_weekly_out = weekly_out_path.resolve()
+        # 許可出力ディレクトリ外へ脱出する場合は書込を遮断します
+        if not resolved_weekly_out.is_relative_to(weekly_out_dir):
+            # 入力検証違反エラーを送出します
+            raise ValueError("[ERR-VAL-006] 週報出力パスが許可ディレクトリ外です。")
+        # 境界検証済みのパスで週報Markdownを書き出します
+        resolved_weekly_out.write_text(weekly_md, encoding="utf-8")
         # 正規化済みリポジトリルート基準の相対パスを追加します
-        generated_files.append(weekly_out_path.resolve().relative_to(resolved_root).as_posix())
+        generated_files.append(resolved_weekly_out.relative_to(resolved_root).as_posix())
 
     # 生成結果辞書を返却します
     return {
@@ -878,6 +1163,14 @@ def generate_daily_and_weekly_reports(
         "daily_emitted": should_emit_daily,
         # 週報生成有無です
         "weekly_emitted": should_emit_weekly,
+        # 呼び出し元SSOT参照用の日報スロット名です
+        "daily_slot": emitted_daily_slot,
+        # 呼び出し元SSOT参照用の日報スロットコードです
+        "daily_slot_code": emitted_daily_code,
+        # 呼び出し元SSOT参照用の正規化スケジュール時刻（JST）です
+        "daily_schedule_time_jst": emitted_daily_time,
+        # 呼び出し元SSOT参照用の日報IDです
+        "daily_report_id": emitted_daily_id,
         # 生成されたファイルパス配列です
         "generated_files": generated_files,
     }

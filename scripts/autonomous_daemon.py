@@ -78,8 +78,15 @@ from autonomous_dev_loop import (  # noqa: E402
     # GitHub事前アカウント検証ゲート関数です
     verify_github_identity_gate,
 )
-# テンプレート駆動の日報・週報生成関数をインポートします
-from generate_reports import generate_daily_and_weekly_reports  # noqa: E402
+# テンプレート駆動の日報・週報生成関数およびSSOTスロット/返答判定ヘルパーをインポートします
+from generate_reports import (  # noqa: E402
+    # 日報・週報生成関数です
+    generate_daily_and_weekly_reports,
+    # 返答有無判定SSOTヘルパーです
+    report_has_reply,
+    # 日報スロット解決SSOTヘルパーです
+    resolve_daily_slot,
+)
 # 実行環境区分判定および境界隔離監視・共通設定パス安全解決・PIDロックSSOT関数をインポートします
 from sandbox_monitor import (  # noqa: E402
     # 原子的JSON保存関数です
@@ -5581,10 +5588,29 @@ def check_and_emit_scheduled_reports(
     config = load_autonomous_config(repo_root)
     # 日報スケジュール時刻配列を取得します
     daily_schedules: List[str] = list(config.get("daily_report", {}).get("schedules_jst", ["07:30", "11:50", "18:00"]))
+    # 日報出力ディレクトリをリポジトリ境界検証付きで安全解決します
+    daily_dir = resolve_configured_repo_path(
+        repo_root=repo_root.resolve(),
+        configured_path=config.get("daily_report", {}).get("output_dir"),
+        default_rel_path="docs/reports/daily",
+    )
     # 週報対象曜日を取得します
     weekly_day = str(config.get("weekly_report", {}).get("day_of_week", "WED")).upper()
     # 週報対象時刻を取得します
     weekly_time = str(config.get("weekly_report", {}).get("time_jst", "16:00"))
+    # 週報時の付随日報生成フラグを取得します（既定: True）
+    also_emit_daily = bool(config.get("weekly_report", {}).get("also_emit_daily_report", True))
+
+    # 指定スロットの既存ファイルが境界内で実在かつ返答済みかを安全検査するローカル補助関数です
+    def _has_replied_daily_file(slot_name_val: str) -> bool:
+        # 想定日報ファイルパスを正規化して解決します
+        cand_path = (daily_dir / f"{date_str}_{slot_name_val}.md").resolve()
+        # 許可ディレクトリ外または不在の場合は未返答（保護不要）を返却します
+        if not cand_path.is_relative_to(daily_dir) or not cand_path.is_file():
+            # Falseを返却します
+            return False
+        # 既存日報本文を読み込んでSSOT返答検出ヘルパーで判定します
+        return report_has_reply(cand_path.read_text(encoding="utf-8", errors="replace"), "daily")
 
     # 発行済み識別子集合を取得します
     emitted_set: Set[str] = set(norm_state["emitted_reports"])
@@ -5597,33 +5623,50 @@ def check_and_emit_scheduled_reports(
         if time_str >= sched_time:
             # スロット識別キーを構築します
             slot_key = f"{date_str}_{sched_time}_daily"
-            # まだ当該スロットを発行していない場合のみ生成を実行します
+            # まだ当該スロットを発行していない場合のみ処理します
             if slot_key not in emitted_set:
-                # テンプレートから日報を直接生成します（保留中HUMAN-CHECK計上のため状態辞書も渡します）
-                res = generate_daily_and_weekly_reports(
-                    repo_root=repo_root,
-                    target_date=date_str,
-                    time_jst=sched_time,
-                    report_mode="daily",
-                    state_dict=norm_state,
-                )
-                # 生成されたファイルパスを記録します
-                newly_generated.extend(res.get("generated_files", []))
-                # 発行済み集合へスロットキーを追加して二重出力を防止します
-                emitted_set.add(slot_key)
+                # 対象時刻から正規スロット名を解決します
+                sched_slot_name, _, _, _ = resolve_daily_slot(sched_time, config)
+                # 既存ファイルが既に返答済みであれば上書きせず発行済みキーだけ補完登録します
+                if _has_replied_daily_file(sched_slot_name):
+                    # 既返答ファイル保護のためスロットキーのみ記録してスキップします
+                    emitted_set.add(slot_key)
+                else:
+                    # テンプレートから日報を直接生成します（保留中HUMAN-CHECK計上のため状態辞書も渡します）
+                    res = generate_daily_and_weekly_reports(
+                        repo_root=repo_root,
+                        target_date=date_str,
+                        time_jst=sched_time,
+                        report_mode="daily",
+                        state_dict=norm_state,
+                    )
+                    # 生成されたファイルパスを記録します
+                    newly_generated.extend(res.get("generated_files", []))
+                    # 発行済み集合へスロットキーを追加して二重出力を防止します
+                    emitted_set.add(slot_key)
 
-    # 2. 毎週水曜 16:00 の週報枠（日報同時出力含む）の到達判定を行います
+    # 2. 毎週水曜 16:00 の週報枠（付随日報は正規夕刊キーへ統合管理）の到達判定を行います
     if day_code == weekly_day and time_str >= weekly_time:
         # 週報スロット識別キーを構築します
         weekly_key = f"{date_str}_{weekly_time}_weekly"
         # まだ当該週報を発行していない場合のみ生成を実行します
         if weekly_key not in emitted_set:
-            # テンプレートから週報（および付随日報）を直接生成します
+            # 週報時刻から付随日報が属する正規スロット情報とキーを解決します
+            paired_slot_name, _, _, paired_norm_time = resolve_daily_slot(weekly_time, config)
+            # 付随日報の単一正規キー（既定: YYYY-MM-DD_18:00_daily）を構築します
+            paired_daily_key = f"{date_str}_{paired_norm_time}_daily"
+            # 既存の付随スロットファイルが返答済みか確認します
+            paired_already_replied = _has_replied_daily_file(paired_slot_name)
+            # 付随日報をスキップすべき条件（設定無効・既発行・既返答）を判定します
+            skip_paired_daily = (not also_emit_daily) or (paired_daily_key in emitted_set) or paired_already_replied
+            # 実行モードを確定します（重複・既返答時は週報のみ出力）
+            effective_mode = "weekly" if skip_paired_daily else "both"
+            # テンプレートから週報（および必要時のみ付随日報）を直接生成します
             res = generate_daily_and_weekly_reports(
                 repo_root=repo_root,
                 target_date=date_str,
                 time_jst=weekly_time,
-                report_mode="both",
+                report_mode=effective_mode,
                 state_dict=norm_state,
             )
             # 生成されたファイルパスを記録します
@@ -5632,6 +5675,15 @@ def check_and_emit_scheduled_reports(
                 if gen_file not in newly_generated:
                     # ファイルパスを追加します
                     newly_generated.append(gen_file)
+            # 付随日報を発行した場合は戻り値SSOT由来の正規キーも発行済み集合へ追加します
+            if res.get("daily_emitted"):
+                # 返却正規化時刻（フォールバックは paired_norm_time）を取得します
+                actual_daily_time = str(res.get("daily_schedule_time_jst") or paired_norm_time)
+                # 夕刊枠等の正規キーを登録して18:00再生成・上書きを防止します
+                emitted_set.add(f"{date_str}_{actual_daily_time}_daily")
+            elif also_emit_daily and paired_already_replied:
+                # 既返答ファイルが存在していた場合も正規キーを補完登録して冪等化します
+                emitted_set.add(paired_daily_key)
             # 発行済み集合へ週報キーを追加します
             emitted_set.add(weekly_key)
 

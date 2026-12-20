@@ -2,9 +2,9 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.41.0
+version: 1.42.0
 status: Approved
-date: 2026-12-19
+date: 2026-12-20
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -73,6 +73,7 @@ tags:
 | 1.39.0 | 2026-12-19 | PBI-064 | `PRG-AUT-003` へ `FN-AUT-179`（非汚染完了コメントプレビュー生成）追加・`FN-AUT-147` 委譲更新、`PRG-AUT-004` へ `FN-AUT-180`〜`182`（スタック集約・Diff照会・操作実行）追加・`FN-AUT-008`/`010` 更新（エラー伝播・先頭ハイフン参照防止・GET Origin・マルチリポジトリ解決明記）、および `PRG-AUT-006` へ `FN-AUT-183`〜`184` 追加・`FN-AUT-071`/`074` 更新（Approved） |
 | 1.40.0 | 2026-12-19 | PBI-065 | `PRG-AUT-005` へ `daemon.pid.json` SSOT管理関数群（`FN-AUT-185`〜`188`）追加および `FN-AUT-012` 親デーモンPID保護追記、`PRG-AUT-007`（`FN-AUT-089`〜`091`）のSSOT委譲更新、`PRG-AUT-001`（`FN-AUT-015`）および `PRG-AUT-003`（`FN-AUT-006`/`007`/`040`/`106`/`165`）のCLIロック登録・`ERR-VAL-007` 終了コード `2`・`Popen` 実ワーカーPID分離記録・例外リーク防止更新、ならびに `PRG-AUT-004`（`FN-AUT-010`/`110`）の親デーモン保護および手動隔離 `pid` 厳密検証更新（Approved） |
 | 1.41.0 | 2026-12-19 | PBI-066 | `PRG-AUT-007`（`FN-AUT-087`/`088`/`090`）の起動時AI上書きキー廃止・実使用ユニークプロバイダ集合統合プリフライト判定・`--agent-provider`/`--model-name`/`--thinking-level` 非付与、および `PRG-AUT-006`（`FN-AUT-100`）の `SCR-012` ハイブリッドサマリー表示、`PRG-AUT-003`（`FN-AUT-006`/`039`/`165`）の `split` 本番経路 `worker_cmd_template=None` 非上書き・`repo_id` 伝播・`AUTONOMOUS_AGENT_PROVIDER` 整合を更新（Approved） |
+| 1.42.0 | 2026-12-20 | PBI-067 | `PRG-AUT-002` へレポートSSOTヘルパー群（`FN-AUT-189`〜`193`）を追加し、`FN-AUT-004`/`018`（`norm_time`・`also_emit_daily_report`・戻り値拡張・`ERR-VAL-006` 検証）、`PRG-AUT-003`（`FN-AUT-005` 単一正規キー統合・`is_relative_to`＋既返答保護）、および `PRG-AUT-004`（`FN-AUT-009`/`048` `slot` 正本化・セクション内限定置換・元ラベル保持・`reportHasReply` 委譲）を更新（Approved） |
 
 # 2 プログラム
 
@@ -2631,8 +2632,8 @@ tags:
 
 #### 2.8.1.3 処理論理
 1. 設定ファイル（`scripts/autonomous_config.json`）から日報スケジュール（`07:30`, `11:50`, `18:00` JST）および週報スケジュール（`WED` `16:00` JST）を読み込む。
-2. 日報生成時は `daily_report.template_path`（既定 `docs/templates/tpl_96_daily_report.md`）および `daily_report.output_dir`（既定 `docs/reports/daily`）を `resolveConfiguredRepoPath`（`FN-AUT-111`）で安全解決して読み込み、`custom_context` に `escalation_rows` が未指定の場合は `state_dict`（未指定時は `daemon.state_file_path` を `FN-AUT-111` で安全解決して読込、ファイル不在時は空状態フォールバック）から `human_check_items`（`status == "pending"`）および `local_stack[].human_checks[]` の未解消項目を `id` 基準で統合重複排除・`approved_ids` 除外した上でQ-09サニタイズと表保護（`|`→`/`・改行除去）を行い、日報セクション2の6列表（状態列 `"要判断（承認待ち）"`）へ出力する。さらに `buildLocalStackDailyRows`（`FN-AUT-176`）を呼び出して `LOCAL_STACK_ROWS` を生成し、`## 0. 解説` 4項目・バックログ状態・Stage A→B独立審査結果・品質ゲート実測値とともに `<output_dir>/YYYY-MM-DD_{morning|midday|evening}.md` に出力し、`generated_files` へ `repo_root.resolve()` 基準の相対POSIXパスを格納する。
-3. 指定日時が水曜日 `16:00`（または明示的な週報生成指定時）の場合は、日報に加えて `weekly_report.template_path`（既定 `docs/templates/tpl_97_weekly_report.md`）および `weekly_report.output_dir`（既定 `docs/reports/weekly`）を `FN-AUT-111` で安全解決して読み込み、`## 0. 解説` 4項目の平易文を含めてプロジェクトとりまとめ（上司層）向けに構造化して `<output_dir>/YYYY-Wnn_weekly_report.md` に出力し、`generated_files` へは `repo_root.resolve()` 基準の相対POSIXパスを格納する。
+2. 日報生成時は `daily_report.template_path`（既定 `docs/templates/tpl_96_daily_report.md`）および `daily_report.output_dir`（既定 `docs/reports/daily`）を `resolveConfiguredRepoPath`（`FN-AUT-111`）で安全解決して読み込み、`SCHEDULE_TIME_JST` は `resolveDailySlot` が返却する `norm_time`（`slot_mapping` 一致時は入力時刻、`16:00` 等のフォールバック時は `"18:00"`）、`MAINTAINER_FEEDBACK` 既定値は `UNFILLED_MARKER_TOKEN`（`"【未記入】"`）を使用する。`custom_context` に `escalation_rows` が未指定の場合は `state_dict`（未指定時は `daemon.state_file_path` を `FN-AUT-111` で安全解決して読込、ファイル不在時は空状態フォールバック）から `human_check_items`（`status == "pending"`）および `local_stack[].human_checks[]` の未解消項目を `id` 基準で統合重複排除・`approved_ids` 除外した上でQ-09サニタイズと表保護（`|`→`/`・改行除去）を行い、日報セクション2の6列表（状態列 `"要判断（承認待ち）"`）へ出力する。さらに `buildLocalStackDailyRows`（`FN-AUT-176`）を呼び出して `LOCAL_STACK_ROWS` を生成し、`## 0. 解説` 4項目・バックログ状態・Stage A→B独立審査結果・品質ゲート実測値とともに `<output_dir>/YYYY-MM-DD_{morning|midday|evening}.md` に出力し、`generated_files` へ `repo_root.resolve()` 基準の相対POSIXパスを格納する。
+3. 指定日時が水曜日 `16:00`（または明示的な週報生成指定時）の場合は、`report_mode == "auto"` 時は `weekly_report.also_emit_daily_report`（既定 `true`）を尊重して付随日報の生成有無を制御した上で（`report_mode == "both"` は明示指定として両方生成）、`weekly_report.template_path`（既定 `docs/templates/tpl_97_weekly_report.md`）および `weekly_report.output_dir`（既定 `docs/reports/weekly`）を `FN-AUT-111` で安全解決して読み込み、`## 0. 解説` 4項目の平易文を含めて `<output_dir>/YYYY-Wnn_weekly_report.md` に出力する。戻り値辞書には `daily_slot`・`daily_slot_code`・`daily_schedule_time_jst`・`daily_report_id`（日報非生成時は `None`）を含めて呼び出し元でのスロット丸め二重実装を防止する。
 
 #### 2.8.1.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -2713,13 +2714,14 @@ tags:
 | `FN-AUT-018-OUT01` | 実行結果 | 返却値（`Tuple[str, str, str, str]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.8.4.3 処理論理
-1. 入力パラメータ（`time_jst`, `config`）を受け取り、指定時刻（07:30 / 11:50 / 18:00 等）から日報スロット情報を解決する補助関数です。
-2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.86 INT-AUT-014 resolveDailySlot|INT-AUT-014]] の仕様に沿って呼び出し元へ返却する。
+1. `time_jst` が非文字列または空文字の場合は `ValueError("[ERR-VAL-006] 不正なスケジュール時刻形式です")` を送出する。
+2. `clean_time = time_jst.strip()` で `config["daily_report"]["slot_mapping"]`（カスタムキー含む）を照合し、一致エントリが辞書かつ必須キー（`slot`, `code`, `label`）が非空文字列であることを検証した上で `(slot, code, label, clean_time)` を返す（型・必須キー欠落時は `ValueError("[ERR-VAL-006] ...")` を送出）。
+3. `slot_mapping` に未登録の場合は `^(\d{1,2}):(\d{2})$` および `0 <= hour <= 23`・`0 <= minute <= 59` を検証し、不正形式・範囲外は `ValueError("[ERR-VAL-006] ...")` を送出する。有効時刻は `<10` → `("morning", "AM", "朝刊", "07:30")`、`<15` → `("midday", "MD", "昼刊", "11:50")`、`>=15` → `("evening", "PM", "夕刊", "18:00")` へ解決し、[[02_internal_interface_specification#2.86 INT-AUT-014 resolveDailySlot|INT-AUT-014]] に沿って返却する。
 
 #### 2.8.4.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
-| 時刻文字列解析失敗時 | `ERR-VAL-001` | 例外送出または異常ステータス返却により呼び出し元へ通知する |
+| 非文字列・空文字・不正時刻形式・範囲外時刻・不正 `slot_mapping` エントリ | `ERR-VAL-006` | `ValueError` を送出してサイレント誤解決を遮断する |
 
 ### 2.8.5 FN-AUT-019 generateReportsMain
 | 項目 | 内容 |
@@ -2773,6 +2775,133 @@ tags:
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | `.git` 不在・参照不能SHA・`git diff` 失敗時 | `ERR-ENV-005` | 例外を送出せず `"取得不可"` へ安全フォールバックして日報生成を継続する |
+
+### 2.8.7 FN-AUT-189 getUnfilledFeedbackMarker
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.8 PRG-AUT-002 日報・週報テンプレート生成ツール|PRG-AUT-002]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.8.7.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-189-IN01` | report_type | レポート種別（`'daily'` / `'weekly'`） | 必須 | [[05_file_format_specification#2.6 DAT-FIL-006 AutonomousReportMarkdownFile|DAT-FIL-006-F02]] |
+
+#### 2.8.7.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-189-OUT01` | unfilled_marker | 正規未記入マーカー行文字列 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.8.7.3 処理論理
+1. `REPORT_FEEDBACK_LABELS` から `report_type` に対応するラベルを取得し、`f"- **{label}:** {UNFILLED_MARKER_TOKEN}"` を返す（[[02_internal_interface_specification#2.266 INT-AUT-189 getUnfilledFeedbackMarker|INT-AUT-189]]）。
+
+#### 2.8.7.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 未知の `report_type` | `ERR-VAL-006` | `ValueError` を送出してサイレント誤判定を防止する |
+
+### 2.8.8 FN-AUT-190 getFilledFeedbackMarker
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.8 PRG-AUT-002 日報・週報テンプレート生成ツール|PRG-AUT-002]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.8.8.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-190-IN01` | report_type | レポート種別（`'daily'` / `'weekly'`） | 必須 | [[05_file_format_specification#2.6 DAT-FIL-006 AutonomousReportMarkdownFile|DAT-FIL-006-F02]] |
+
+#### 2.8.8.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-190-OUT01` | filled_marker | GUI記録済みラベル行文字列 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.8.8.3 処理論理
+1. `REPORT_FEEDBACK_LABELS` から `report_type` に対応するラベルを取得し、`f"- **{label}:** GUI経由で記録済み"` を返す（[[02_internal_interface_specification#2.267 INT-AUT-190 getFilledFeedbackMarker|INT-AUT-190]]）。
+
+#### 2.8.8.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 未知の `report_type` | `ERR-VAL-006` | `ValueError` を送出してサイレント誤判定を防止する |
+
+### 2.8.9 FN-AUT-191 findFeedbackSectionSpan
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.8 PRG-AUT-002 日報・週報テンプレート生成ツール|PRG-AUT-002]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.8.9.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-191-IN01` | raw_text | レポートMarkdown全文 | 必須 | [[05_file_format_specification#2.6 DAT-FIL-006 AutonomousReportMarkdownFile|DAT-FIL-006]] |
+
+#### 2.8.9.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-191-OUT01` | span | 文字オフセット `(start, end)` または `None` | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.8.9.3 処理論理
+1. `raw_text` を改行保持（`splitlines(keepends=True)`）で走査し、コードフェンス（```` ``` ````）とHTMLコメント（`<!-- ... -->`）の外側にある行頭一致のコメント記入欄見出し（`^##\s+(?:5\.\s*メンテナーコメント記入欄|6\.\s*メンテナー・マネジメントコメント記入欄)`）を探す。
+2. 見出し行末尾の文字オフセット `start` から、後続のコードフェンス・HTMLコメント外の `^##\s+` 見出し直前（不在時は末尾）の文字オフセット `end` を `(start, end)` として返す（見出し不在時は `None`、[[02_internal_interface_specification#2.268 INT-AUT-191 findFeedbackSectionSpan|INT-AUT-191]]）。
+
+#### 2.8.9.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| なし（見出し不在・空文字時は `None`） | — | 安全に `None` を返却する |
+
+### 2.8.10 FN-AUT-192 extractFeedbackSection
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.8 PRG-AUT-002 日報・週報テンプレート生成ツール|PRG-AUT-002]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.8.10.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-192-IN01` | raw_text | レポートMarkdown全文 | 必須 | [[05_file_format_specification#2.6 DAT-FIL-006 AutonomousReportMarkdownFile|DAT-FIL-006]] |
+
+#### 2.8.10.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-192-OUT01` | feedback_body | コメント・引用ガイド行除外済みのコメント記入欄実本文 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.8.10.3 処理論理
+1. `findFeedbackSectionSpan(raw_text)` で得たセクション範囲に対し、コードフェンス（```` ```...``` ````）・HTMLコメント（`<!-- ... -->`、閉じタグ欠落行含む）・Markdown引用ガイド行（`line.lstrip().startswith(">")`、`tpl_97_weekly_report.md` L59 等）を除外した本文を返す（[[02_internal_interface_specification#2.269 INT-AUT-192 extractFeedbackSection|INT-AUT-192]]）。
+
+#### 2.8.10.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| なし（見出し不在・空文字時は `""`） | — | 安全に空文字列を返却する |
+
+### 2.8.11 FN-AUT-193 reportHasReply
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.8 PRG-AUT-002 日報・週報テンプレート生成ツール|PRG-AUT-002]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.8.11.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-193-IN01` | raw_text / report_type | レポートMarkdown全文およびレポート種別 | 必須 | [[05_file_format_specification#2.6 DAT-FIL-006 AutonomousReportMarkdownFile|DAT-FIL-006]] |
+
+#### 2.8.11.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-193-OUT01` | has_reply | 返答あり判定真偽値 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.8.11.3 処理論理
+1. `getUnfilledFeedbackMarker(report_type)` で種別妥当性を検証した上で、`extractFeedbackSection(raw_text)` を取得する。
+2. セクション内に `"GUI返答"` を含む行が存在する場合、または全種別の未記入マーカー行・空ラベル行（`f"- **{label}:**"`）のいずれにも `.strip()` 完全一致しない非空行が存在する場合に `True` を返す（[[02_internal_interface_specification#2.270 INT-AUT-193 reportHasReply|INT-AUT-193]]）。
+
+#### 2.8.11.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 未知の `report_type` | `ERR-VAL-006` | `ValueError` を送出してサイレント誤判定を防止する |
 ## 2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン
 | 項目 | 内容 |
 | :--- | :--- |
@@ -2801,9 +2930,9 @@ tags:
 
 #### 2.9.1.3 処理論理
 1. JST現在時刻（`HH:MM`）および日付（`YYYY-MM-DD`）・曜日を取得する。
-2. 設定ファイルの日報スケジュール（`07:30`, `11:50`, `18:00`）および週報スケジュール（水曜 `16:00`）と照合し、到達している対象スロットを特定する。
-3. 状態辞書の `emitted_reports` を確認し、当該日付・スロットが未発行である場合のみ `generate_daily_and_weekly_reports` へ `state_dict=norm_state` を渡して呼び出し、保留中 `human_check_items` を含むレポートを出力する。
-4. 発行完了したスロット識別子を `emitted_reports` に記録し、同一スロットの重複生成を防止する。
+2. 設定ファイルの日報スケジュール（`07:30`, `11:50`, `18:00`）、日報出力先 `daily_dir`（`resolveConfiguredRepoPath`）、および週報スケジュール（水曜 `16:00`, `also_emit_daily_report`）を取得する。
+3. 日報各枠について、`slot_key = f"{date_str}_{sched_time}_daily"` が未発行でも、`resolveDailySlot(sched_time, config)` で得た既存パスが `resolve().is_relative_to(daily_dir)` 境界内で存在し `reportHasReply(existing_text, "daily")` が `True` の場合は上書きせず `emitted_set.add(slot_key)` のみ行ってスキップする。それ以外は `generate_daily_and_weekly_reports` を呼び出して `slot_key` を登録する。
+4. 水曜 `16:00` 等の週報枠到達・`weekly_key` 未発行時は、`resolveDailySlot(weekly_time, config)` から正規付随キー `paired_daily_key = f"{date_str}_{paired_norm_time}_daily"` を導出する。`not also_emit_daily`、`paired_daily_key in emitted_set`、または境界内既存ファイルが `reportHasReply(..., "daily") == True` のいずれかなら `effective_mode = "weekly"` で週報のみ生成し（既返答ファイル存在時は `paired_daily_key` も補完登録）、そうでなければ `effective_mode = "both"` で生成して返却 `daily_schedule_time_jst` 由来の正規キー（フォールバック `paired_daily_key`）と `weekly_key` の双方を `emitted_reports` へ記録する。
 
 #### 2.9.1.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -4436,7 +4565,7 @@ tags:
 
 #### 2.10.2.3 処理論理
 1. `report_id` が正規表現 `^(?:DR-\d{8}-(?:AM|MD|PM)|WR-\d{4}-W\d{2})$` に一致するか検証し、`resolveReportFilePath`（`FN-AUT-050`）で設定 `daily_report.output_dir` / `weekly_report.output_dir` 配下の実在ファイルを解決する（正規化パスが許可ディレクトリ外の場合は `ERR-VAL-006` で拒否する）。また、種別判定（`"daily"` / `"weekly"`）は親ディレクトリ名ではなく `str(report_id or "").strip().startswith("DR-")` で判定する。
-2. 返答コメントにJSTタイムスタンプを付与して対象Markdownファイルの末尾コメント欄（日報 `## 5. メンテナーコメント記入欄` または週報コメント欄、存在しない場合はセクション末尾）へUTF-8で追記保存する。
+2. `findFeedbackSectionSpan()`（`FN-AUT-191`）でコメント記入欄セクション範囲を特定し、置換対象をセクション内へ限定する（本文引用内の同一文字列を破壊しない）。種別 `r_type` に対応する `getUnfilledFeedbackMarker(r_type)` がセクション内にあれば `getFilledFeedbackMarker(r_type)`＋改行＋JSTタイムスタンプ付きGUI返答行へ置換する。対象種別のマーカーが不在時は他種別の未記入マーカーをセクション内で検査し、該当時は元ラベル（`getFilledFeedbackMarker(other_type)`）を保持したまま置換する。未記入マーカー不在時（2回目以降）はセクション終端直前へ追記し、見出し自体が不在の場合は適切なセクション見出しを追加して末尾へ書き込む。
 3. 追記テキストに `[APPROVE: ...]`、`[REJECT: ...]`、`[PRIORITY: #xx]` の指示タグが含まれる場合のみ `apply_maintainer_feedback` を呼び出して `daemon.state_file_path`（`state_json_path` 省略時は `FN-AUT-111` で安全解決）を原子的書き込み（一時ファイル置換）で更新する。タグを含まない自由記述コメントの場合は状態管理配列を変更せず `report_replies` のみ更新する。
 4. 更新後の `DAT-TYP-014` 辞書を返却する。
 
@@ -4691,10 +4820,10 @@ tags:
 | `FN-AUT-048-OUT01` | 実行結果 | 返却値（`Dict[str, Any]` 型） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.10.11.3 処理論理
-1. 入力パラメータ（`file_path`, `repo_root`, `report_type`, `state`）を受け取り、レポートMarkdownファイルのFrontmatterおよびファイル名から `report_id`・`date_or_week`・`slot_label` を解決する。
+1. 入力パラメータ（`file_path`, `repo_root`, `report_type`, `state`）を受け取り、レポートMarkdownファイルのFrontmatterおよびファイル名から `report_id`・`date_or_week`・`slot_label` を解決する。日報の `slot_label` 解決は `generate_reports.py` の `DEFAULT_DAILY_SLOT_DEFS` / `DAILY_SLOT_MAP` を正本とし、Frontmatter の `slot` キー（`'morning'` / `'midday'` / `'evening'`）を優先参照し、不在・未知値時のみ `slot_code` → `report_id` 末尾コードの順で後方互換フォールバックする。
 2. エスカレーション判定前に本文からコードフェンスブロック（`` ```...``` ``）、複数行を含むHTMLコメント（`<!-- ... -->`）、閉じタグ欠落コメント行（行頭 `<!--`）、およびMarkdown引用説明行（行頭 `>`）を除外した実本文を生成する（テーブルセル内のバッククォート付き確定仮定ID `` `ASM-001` `` は保持する）。
 3. 実本文に対して `ESCALATE`・`承認待ち`・`要判断`・`\bASM-\d{3}\b` の出現件数を算出し、「保留事項なし」のみかつ確定仮定ID・要判断語・承認待ち・`ESCALATE` 不在時は0件へ補正する。
-4. 返答状態は、GUI返答または手動記入あり時は `replied`、未返答かつ実本文にエスカレーションまたは確定仮定ID（`\bASM-\d{3}\b`）が1件以上存在する場合は `pending_decision`、0件の場合は `acknowledged` へ分類し（拡張日報 `### 3.3` の空スタック時中立行で誤って `pending_decision` にしない）、`file_rel_path` は `file_path.resolve().relative_to(repo_root.resolve()).as_posix()` で正規化算出して [[02_internal_interface_specification#2.118 INT-AUT-046 parseReportFile|INT-AUT-046]] の仕様に沿ってサニタイズ済み辞書を返却する。また `DIRECTIVE_TAG_RE` は `[APPROVE: ...]`, `[REJECT: ...]`, `[PRIORITY: ...]`, 引数なし `[RESTACK]` を含む `[RESTACK...]`, `[DROP: ...]`, `[RESOLVE: ...]` を捕捉し、GUI返答同期時に状態へ即時反映する。
+4. 返答状態は、`state["report_replies"]` 記録ありまたは `reportHasReply(raw_text, report_type)`（`FN-AUT-193`）が `True` の場合は `replied`、未返答かつ実本文にエスカレーションまたは確定仮定ID（`\bASM-\d{3}\b`）が1件以上存在する場合は `pending_decision`、0件の場合は `acknowledged` へ分類し（拡張日報 `### 3.3` の空スタック時中立行で誤って `pending_decision` にしない）、`file_rel_path` は `file_path.resolve().relative_to(repo_root.resolve()).as_posix()` で正規化算出して [[02_internal_interface_specification#2.118 INT-AUT-046 parseReportFile|INT-AUT-046]] の仕様に沿ってサニタイズ済み辞書を返却する。また `DIRECTIVE_TAG_RE` は `[APPROVE: ...]`, `[REJECT: ...]`, `[PRIORITY: ...]`, 引数なし `[RESTACK]` を含む `[RESTACK...]`, `[DROP: ...]`, `[RESOLVE: ...]` を捕捉し、GUI返答同期時に状態へ即時反映する。
 
 #### 2.10.11.4 異常系
 | 条件 | エラーコード | 動作 |

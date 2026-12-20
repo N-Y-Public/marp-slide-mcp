@@ -2,9 +2,9 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.31.0
+version: 1.32.0
 status: Approved
-date: 2026-12-19
+date: 2026-12-20
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -61,6 +61,7 @@ tags:
 | 1.29.0 | 2026-12-19 | PBI-064 | 非汚染完了コメントプレビュー生成（`INT-AUT-179`）、ローカルスタックGUI集約・Diff照会・操作実行（`INT-AUT-180`〜`182`）、および `SCR-008`/`SCR-009` SPA描画（`INT-AUT-183`〜`184`）を追加し、`INT-AUT-004`/`010`/`071`/`074`/`147` を更新（Approved） |
 | 1.30.0 | 2026-12-19 | PBI-065 | `daemon.pid.json` SSOT管理内部I/F（`INT-AUT-185`〜`188`）を追加し、`INT-AUT-006`/`009`/`035`/`038`/`062`/`089`/`090`/`091`/`106`/`110`/`165` のPID分離・親デーモン保護・`ERR-VAL-007`/`006` 伝播契約を更新（Approved） |
 | 1.31.0 | 2026-12-19 | PBI-066 | `INT-AUT-087`/`088`/`090`/`100` へ起動時AI上書きキー廃止（`ERR-VAL-006`）・`override_mode: "ssot_config"`・実使用プロバイダ集合統合プリフライト判定・`SCR-012` ハイブリッドサマリーを反映し、`INT-AUT-003`/`037`/`165` へ `worker_cmd_template=None` 非上書き・任意 `repo_id` 伝播契約を更新（Approved） |
+| 1.32.0 | 2026-12-20 | PBI-067 | レポート識別・未記入マーカー・返答検出SSOT内部I/F（`INT-AUT-189`〜`193`）を追加し、`INT-AUT-002`/`005`/`014`/`046` の契約を更新（Approved） |
 
 # 2 内部インターフェース
 
@@ -6939,3 +6940,128 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | 解放時ファイル削除に失敗した場合（安全側保護） | `ERR-SYS-999` |
+
+## 2.266 INT-AUT-189 getUnfilledFeedbackMarker
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | レポート種別（`'daily'` / `'weekly'`）に応じた正規の未記入マーカー行文字列を単一正本から返却する |
+| 提供元 | `MOD-AUT-001` (`scripts/generate_reports.py`) |
+| 利用元 | `MOD-AUT-001` (`generate_reports.py`), `MOD-AUT-002` (`autonomous_gui_server.py`) |
+
+### 2.266.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-189-IN01` | report_type | レポート種別（`'daily'` または `'weekly'`） | 必須 | [[05_file_format_specification#2.6 DAT-FIL-006 AutonomousReportMarkdownFile\|DAT-FIL-006-F02]] |
+
+### 2.266.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-189-OUT01` | unfilled_marker | 種別別の正規未記入行（日報: `- **メンテナー指示:** 【未記入】`、週報: `- **返答・指示メモ:** 【未記入】`） | 必須 | [[06_data_structure_specification#2 データ構造\|データ構造]] |
+
+### 2.266.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| `report_type` が `'daily'` / `'weekly'` 以外の場合（`ValueError` 送出） | `ERR-VAL-006` |
+
+## 2.267 INT-AUT-190 getFilledFeedbackMarker
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | レポート種別（`'daily'` / `'weekly'`）に応じたGUI記録済みラベル行文字列を単一正本から返却する |
+| 提供元 | `MOD-AUT-001` (`scripts/generate_reports.py`) |
+| 利用元 | `MOD-AUT-002` (`autonomous_gui_server.py`) |
+
+### 2.267.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-190-IN01` | report_type | レポート種別（`'daily'` または `'weekly'`） | 必須 | [[05_file_format_specification#2.6 DAT-FIL-006 AutonomousReportMarkdownFile\|DAT-FIL-006-F02]] |
+
+### 2.267.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-190-OUT01` | filled_marker | 種別別の記録済み見出し行（日報: `- **メンテナー指示:** GUI経由で記録済み`、週報: `- **返答・指示メモ:** GUI経由で記録済み`） | 必須 | [[06_data_structure_specification#2 データ構造\|データ構造]] |
+
+### 2.267.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| `report_type` が `'daily'` / `'weekly'` 以外の場合（`ValueError` 送出） | `ERR-VAL-006` |
+
+## 2.268 INT-AUT-191 findFeedbackSectionSpan
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | レポートMarkdown内のコメント記入欄セクション本体（見出し行直後〜次 `^##\s+` 見出し直前または末尾）の文字オフセット範囲 `(start, end)` を特定する |
+| 提供元 | `MOD-AUT-001` (`scripts/generate_reports.py`) |
+| 利用元 | `MOD-AUT-001` (`generate_reports.py`), `MOD-AUT-002` (`autonomous_gui_server.py`) |
+
+### 2.268.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-191-IN01` | raw_text | 検査対象のレポートMarkdown全文 | 必須 | [[05_file_format_specification#2.6 DAT-FIL-006 AutonomousReportMarkdownFile\|DAT-FIL-006]] |
+
+### 2.268.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-191-OUT01` | span | 文字オフセット `(start, end)`（`raw_text[start:end]` がセクション本体）、見出し不在時は `None` | 必須 | [[06_data_structure_specification#2 データ構造\|データ構造]] |
+
+### 2.268.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| なし（非該当・空文字時は `None` を返却） | — |
+
+## 2.269 INT-AUT-192 extractFeedbackSection
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | コメント記入欄セクションからコードフェンス・HTMLコメント（閉じタグ欠落行含む）・Markdown引用ガイド行を除外した実本文を抽出する |
+| 提供元 | `MOD-AUT-001` (`scripts/generate_reports.py`) |
+| 利用元 | `MOD-AUT-001` (`generate_reports.py`) |
+
+### 2.269.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-192-IN01` | raw_text | 検査対象のレポートMarkdown全文 | 必須 | [[05_file_format_specification#2.6 DAT-FIL-006 AutonomousReportMarkdownFile\|DAT-FIL-006]] |
+
+### 2.269.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-192-OUT01` | feedback_body | コメント・引用ガイド行除外済みのコメント記入欄実本文（見出し不在時は空文字） | 必須 | [[06_data_structure_specification#2 データ構造\|データ構造]] |
+
+### 2.269.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| なし（見出し不在・空文字時は `""` を返却） | — |
+
+## 2.270 INT-AUT-193 reportHasReply
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | レポートのコメント記入欄にGUI返答または手動返答が既に記録されているかを単一正本基準で判定する |
+| 提供元 | `MOD-AUT-001` (`scripts/generate_reports.py`) |
+| 利用元 | `MOD-AUT-001` (`autonomous_daemon.py`), `MOD-AUT-002` (`autonomous_gui_server.py`) |
+
+### 2.270.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-193-IN01` | raw_text / report_type | レポートMarkdown全文およびレポート種別（`'daily'` / `'weekly'`） | 必須 | [[05_file_format_specification#2.6 DAT-FIL-006 AutonomousReportMarkdownFile\|DAT-FIL-006]] |
+
+### 2.270.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-193-OUT01` | has_reply | 返答あり時は `True`、未返答（引用ガイド・HTMLコメント・未記入マーカー行・空ラベル行のみ）時は `False` | 必須 | [[06_data_structure_specification#2 データ構造\|データ構造]] |
+
+### 2.270.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| `report_type` が `'daily'` / `'weekly'` 以外の場合（`ValueError` 送出） | `ERR-VAL-006` |

@@ -81,6 +81,23 @@ from daemon_process_manager import (  # noqa: E402
     start_managed_daemon,
     stop_managed_daemon,
 )
+# レポート識別・未記入マーカー・返答検出SSOT定数およびヘルパーをインポートします
+from generate_reports import (  # noqa: E402
+    # GUI互換2要素スロット逆引き辞書です
+    DAILY_SLOT_MAP,
+    # 4要素日報スロット正本定義です
+    DEFAULT_DAILY_SLOT_DEFS,
+    # レポート種別別コメント欄ラベル正本辞書です
+    REPORT_FEEDBACK_LABELS,
+    # コメント記入欄セクション範囲特定ヘルパーです
+    find_feedback_section_span,
+    # 種別別GUI記録済みラベル行生成ヘルパーです
+    get_filled_feedback_marker,
+    # 種別別未記入マーカー行生成ヘルパーです
+    get_unfilled_feedback_marker,
+    # 返答有無判定SSOTヘルパーです
+    report_has_reply,
+)
 # 環境監視・隔離・サニタイズ・共通設定パス安全解決・PIDロックSSOT関数群をインポートします
 from sandbox_monitor import (  # noqa: E402
     # 原子的JSON保存関数です
@@ -116,16 +133,6 @@ REPO_ID_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
 # 指示ディレクティブタグ（[APPROVE] / [REJECT] / [PRIORITY] / [RESTACK] / [DROP] / [RESOLVE]）を検出する正規表現です
 DIRECTIVE_TAG_RE = re.compile(r"\[(?:(?:APPROVE|REJECT|PRIORITY|DROP|RESOLVE):\s*[^\]]+|RESTACK(?::\s*[^\]]*)?)\]")
-
-# 日報スロットコードとファイル名接尾辞・表示ラベルの対応辞書です
-DAILY_SLOT_MAP: Dict[str, Tuple[str, str]] = {
-    # 07:30 JST 朝刊スロットです
-    "AM": ("morning", "朝刊 07:30 JST"),
-    # 11:50 JST 昼刊スロットです
-    "MD": ("midday", "昼刊 11:50 JST"),
-    # 18:00 JST 夕刊スロットです
-    "PM": ("evening", "夕刊 18:00 JST"),
-}
 
 # GitHub APIレスポンスのプロセス内TTLキャッシュとスレッドロックを定義します
 _GITHUB_CACHE_LOCK = threading.Lock()
@@ -1019,11 +1026,15 @@ def _parse_report_file(
 
     # 対象日付または年週を取得します
     date_or_week = _fm_val("date") or _fm_val("year_week") or file_path.stem[:10]
-    # 時間枠ラベルを取得します
-    slot_code = _fm_val("slot_code")
-    # 日報スロット表記を解決します
+    # 日報スロット表記を正本 slot キー優先（旧 slot_code / report_id 末尾は互換フォールバック）で解決します
     if report_type == "daily":
-        # タイムコードが取れなければID末尾から推定します
+        # Frontmatter 正本 slot キーを取得します
+        slot_name = _fm_val("slot")
+        # 正本定義からスロットコード解決を試みます
+        slot_def = DEFAULT_DAILY_SLOT_DEFS.get(slot_name)
+        # slot が有効ならコードを採用し、不在・未知値時は旧 slot_code を参照します
+        slot_code = slot_def[0] if slot_def else _fm_val("slot_code")
+        # それでも空なら日報ID末尾から推定します
         if not slot_code and report_id.startswith("DR-"):
             # ID末尾コードを取得します
             slot_code = report_id.rsplit("-", 1)[-1]
@@ -1059,14 +1070,12 @@ def _parse_report_file(
         # エスカレーション件数を0とします
         escalation_hits = 0
 
-    # stateの report_replies 記録またはMarkdown内の返答記載から返答状態を判定します
+    # stateの report_replies 記録またはSSOT返答検出ヘルパーから返答状態を判定します
     reply_record = state.get("report_replies", {}).get(report_id)
-    # 返答済みか判定します
-    has_gui_reply = isinstance(reply_record, dict) or ("GUI返答" in raw_text)
-    # 【未記入】以外のコメントが記載されているか判定します
-    has_manual_reply = ("【未記入】" not in raw_text) and (
-        "## 5. メンテナーコメント記入欄" in raw_text or "## 6. メンテナー・マネジメントコメント記入欄" in raw_text
-    )
+    # 状態ファイルにGUI返答記録があるか判定します
+    has_gui_reply = isinstance(reply_record, dict)
+    # Markdownコメント記入欄にGUI返答または手動返答があるかをSSOTヘルパーで判定します
+    has_manual_reply = report_has_reply(raw_text, report_type)
     # 返答状態文字列を決定します
     if has_gui_reply or has_manual_reply:
         # 返答済みとします
@@ -3170,28 +3179,55 @@ def append_report_reply_and_sync_state(
 
     # 現在のレポートMarkdown本文を読み込みます
     original_md = report_path.read_text(encoding="utf-8")
-    # 改行を取り除いた最新Markdown文字列を構築します
-    updated_md = original_md.rstrip()
-    # 初期未記入プレースホルダ行が存在するか確認します
-    unfilled_marker = "- **返答・指示メモ:** 【未記入】"
-    # 未記入マーカーが残っていれば最初の返答行で置換または直下へ追記します
-    if unfilled_marker in updated_md:
-        # 未記入マーカーの直下にGUI返答行を挿入し、未記入を「記録済み」へ更新します
-        updated_md = updated_md.replace(
-            unfilled_marker,
-            f"- **返答・指示メモ:** GUI経由で記録済み\n{reply_line}",
-            1,
-        )
-    elif "## 5. メンテナーコメント記入欄" in updated_md or "## 6. メンテナー・マネジメントコメント記入欄" in updated_md:
-        # コメントセクションが既に存在する場合は末尾へ返答行を追記します
-        updated_md = f"{updated_md}\n{reply_line}"
+    # コメント記入欄セクションの文字オフセット範囲を特定します（本文引用の誤置換を防止）
+    section_span = find_feedback_section_span(original_md)
+    # コメント記入欄セクションが存在する場合はセクション内限定で置換・追記します
+    if section_span is not None:
+        # セクション前・セクション本体・セクション後へ分割します
+        head_md = original_md[:section_span[0]]
+        # セクション本体文字列です
+        sec_md = original_md[section_span[0]:section_span[1]]
+        # 後続章文字列です
+        tail_md = original_md[section_span[1]:]
+        # 置換優先順序（自種別優先、不在時は他種別フォールバックで元ラベル保持）を構築します
+        candidate_types = [r_type, *(rt for rt in REPORT_FEEDBACK_LABELS if rt != r_type)]
+        # 置換済みフラグを初期化します
+        replaced = False
+        # 候補種別ごとにセクション内の未記入マーカー行を探索します
+        for cand_type in candidate_types:
+            # 対象種別の正規未記入マーカー行を取得します
+            cand_unfilled = get_unfilled_feedback_marker(cand_type)
+            # セクション内に未記入マーカー行が含まれていれば元ラベルを保持して置換します
+            if cand_unfilled in sec_md:
+                # 対象種別の記録済み見出し行を取得します
+                cand_filled = get_filled_feedback_marker(cand_type)
+                # 未記入マーカーを1回だけ置換し直下へGUI返答行を挿入します
+                sec_md = sec_md.replace(cand_unfilled, f"{cand_filled}\n{reply_line}", 1)
+                # 置換済みフラグを立てます
+                replaced = True
+                # 探索を終了します
+                break
+        # 未記入マーカーが残っていない場合（2回目以降の返答）はセクション終端直前へ追記します
+        if not replaced:
+            # セクション末尾余白を除去します
+            sec_trimmed = sec_md.rstrip()
+            # 既存行がある場合は改行して追記し、空セクションの場合は返答行のみ配置します
+            sec_md = f"{sec_trimmed}\n{reply_line}\n" if sec_trimmed else f"{reply_line}\n"
+            # 後続セクションがある場合は見出し前に空行を補います
+            if tail_md:
+                # セクション間空行を追記します
+                sec_md = f"{sec_md}\n"
+        # 分割した全文を再結合します
+        updated_md = f"{head_md}{sec_md}{tail_md}"
     else:
-        # 既存テンプレート等でセクションが無い場合は第6節を追加して書き込みます
+        # 既存テンプレート等でセクション自体が無い場合は末尾へ見出しと返答行を追加します
         section_title = "## 5. メンテナーコメント記入欄 (Maintainer Feedback)" if r_type == "daily" else "## 6. メンテナー・マネジメントコメント記入欄 (Maintainer Feedback)"
         # セクション見出しと返答行を末尾へ追加します
-        updated_md = f"{updated_md}\n\n{section_title}\n{reply_line}"
-    # 末尾改行を保証します
-    updated_md = updated_md + "\n"
+        updated_md = f"{original_md.rstrip()}\n\n{section_title}\n{reply_line}\n"
+    # 末尾改行が欠けている場合のみ補完します
+    if not updated_md.endswith("\n"):
+        # 末尾改行を保証します
+        updated_md = updated_md + "\n"
     # 対象Markdownファイルへ原子的に書き戻します
     _atomic_write_text(report_path, updated_md)
 

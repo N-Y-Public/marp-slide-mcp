@@ -2,9 +2,9 @@
 id: DOC-DD-005
 title: ファイル形式仕様書
 doc_type: detail_design
-version: 1.19.0
+version: 1.20.0
 status: Approved
-date: 2026-12-19
+date: 2026-12-20
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -47,6 +47,7 @@ tags:
 | 1.17.0 | 2026-12-18 | PBI-062 | `DAT-FIL-006` へ日報ローカル公開待機スタック一覧（`DAT-FIL-006-F05`）を追記し、`DAT-FIL-007` へ重複実行防止台帳 `processed_stack_directives`（`DAT-FIL-007-F11`）を追加（Approved） |
 | 1.18.0 | 2026-12-19 | PBI-063 | `DAT-FIL-005-F04`/`F06` へ唯一変更口ファイルとしての `daemon.max_concurrent_issues`（`1〜10`）および `repositories[].max_concurrent_issues`（`local_stacked` 時は全有効リポジトリ各 `1`、かつ全有効リポジトリ合算 `1〜10`）制約を追記（Approved） |
 | 1.19.0 | 2026-12-19 | PBI-065 | `DAT-FIL-007-F02`（`active_sessions`）へ `daemon_pid`・`worker_pid`・`pid_kind`（`"worker_subprocess"` / `"daemon_in_process"`）分離記録仕様を追記し、`DAT-FIL-009-F05`（`options`）へ `branch_strategy` 同期と `DAT-FIL-009` の CLI/GUI 共通 SSOT 運用仕様を追記（Approved） |
+| 1.20.0 | 2026-12-20 | PBI-067 | `DAT-FIL-006` へ日報 Frontmatter 正本 `slot`（`DAT-FIL-006-F06`）と `schedule_time_jst`（`DAT-FIL-006-F07`）を追記し、未記入マーカー・読者別ラベル正本仕様を `DAT-FIL-006-F04` へ明記（Approved） |
 
 # 2 ファイル形式
 
@@ -213,8 +214,10 @@ size: 4:3
 | `DAT-FIL-006-F01` | レポートID | `report_id` | `string` | 5〜30 | `^DR-\d{8}-(AM\|MD\|PM)$` または `^WR-\d{4}-W\d{2}$` | なし | 必須 |
 | `DAT-FIL-006-F02` | レポート種別 | `report_type` | `string` | 5〜6 | `'daily'` または `'weekly'` | なし | 必須 |
 | `DAT-FIL-006-F03` | 対象読者ロール | `target_audience` | `string` | 1〜30 | `'ROLE-MAINTAINER'` または `'ROLE-PROJECT-DIRECTOR'` | なし | 必須 |
-| `DAT-FIL-006-F04` | メンテナー・マネジメントコメント欄 | `maintainer_feedback` | `string` | 0〜4000 | 日報（`tpl_96_daily_report.md`）および週報（`tpl_97_weekly_report.md`）末尾のコメント追記欄（確定済み仕様: ASM-004） | なし | 任意 |
+| `DAT-FIL-006-F04` | メンテナー・マネジメントコメント欄 | `maintainer_feedback` | `string` | 0〜4000 | 日報（`tpl_96_daily_report.md`: `- **メンテナー指示:** 【未記入】`）および週報（`tpl_97_weekly_report.md`: `- **返答・指示メモ:** 【未記入】`）末尾のコメント追記欄（確定済み仕様: ASM-004）。GUI返答時はセクション内限定置換で `GUI経由で記録済み`＋返答行へ更新 | なし | 任意 |
 | `DAT-FIL-006-F05` | ローカル公開待機スタック一覧 | `local_stack_rows` | `string` | 0〜16000 | 日報 `### 3.3 ローカル公開待機スタック一覧 (Local Stack Queue)` の8列表（層順・Issue・PBI・`base ← head`・差分規模・DoD結果・Stage B独立レビュー要約・4値公開可否ラベル、空時は中立行 `公開待機なし`） | なし | 任意 |
+| `DAT-FIL-006-F06` | 日報時間枠スロット名 | `slot` | `string` | 6〜7 | `'morning'` / `'midday'` / `'evening'`（正本キー。GUI 側では `slot_code` を後方互換フォールバックとしてのみ参照） | なし | 任意（日報必須） |
+| `DAT-FIL-006-F07` | 日報スケジュール時刻（JST） | `schedule_time_jst` | `string` | 5〜5 | `HH:MM`（既定正規値: `'07:30'` / `'11:50'` / `'18:00'`。水曜 `16:00` 付随日報は `'18:00'`） | なし | 任意（日報必須） |
 
 ### 2.6.2 記述例
 ```markdown

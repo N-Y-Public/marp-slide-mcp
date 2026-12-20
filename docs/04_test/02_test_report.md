@@ -2,9 +2,9 @@
 id: DOC-TST-002
 title: テスト成績書
 doc_type: test
-version: 1.41.0
+version: 1.42.0
 status: Approved
-date: 2026-12-19
+date: 2026-12-20
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -70,14 +70,15 @@ tags:
 | 1.39.0 | 2026-12-19 | PBI-064 | GUIローカルスタック可視化・Diff確認・下から順Squash反映UIの単体/結合/総合テスト結果（TRS-UT-046-R01, TRS-UT-047-R01, TRS-IT-038-R01, TRS-IT-039-R01, TRS-ST-051-R01, TRS-ST-052-R01）追加 |
 | 1.40.0 | 2026-12-19 | PBI-065 | `daemon.pid.json` SSOT統一・`active_sessions[]`親子PID分離・自動/手動隔離時親デーモン誤殺防止の単体/結合/総合テスト結果（`TRS-UT-048-R01`, `TRS-UT-049-R01`, `TRS-IT-040-R01`, `TRS-ST-053-R01`）追加 |
 | 1.41.0 | 2026-12-19 | PBI-066 | GUIデーモン起動時9工程ハイブリッド設定(`stage_agents`)保持・起動上書き廃止(`ERR-VAL-006`)・9工程実使用プリフライト統合判定の単体/結合/総合テスト結果（`TRS-UT-050-R01`, `TRS-UT-051-R01`, `TRS-IT-041-R01`, `TRS-ST-054-R01`）追加 |
+| 1.42.0 | 2026-12-20 | PBI-067 | 日報・週報スロット衝突解消（水曜16:00 vs 18:00上書き）・書込前シンボリックリンク脱出防御・未記入マーカー/`slot`キー/返答検出SSOT統一の単体/結合/総合テスト結果（`TRS-UT-052-R01`, `TRS-UT-053-R01`, `TRS-IT-042-R01`, `TRS-ST-055-R01`）追加 |
 
 # 2 数値サマリー
 
 ## 2.1 サマリー表
 | 指標 | 計画値 | 実測値 | 判定 |
 | :--- | :--- | :--- | :--- |
-| 総テストケース数 | 146 | 146 | 合格（PASS） |
-| 合格件数 | 146 | 146 | 合格（PASS） |
+| 総テストケース数 | 150 | 150 | 合格（PASS） |
+| 合格件数 | 150 | 150 | 合格（PASS） |
 | 不合格件数 | 0 | 0 | 合格（PASS） |
 | トレーサビリティ断絶件数 | 0 | 0 | 合格（PASS） |
 
@@ -140,6 +141,8 @@ tags:
 | `TRS-UT-049-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-049]] | 2026-12-19 | PASS | `save_daemon_state_checkpoint` の `daemon_in_process` (`worker_pid=None`, `pid=daemon_pid`) と `worker_subprocess` (`worker_pid`, `daemon_pid` 分離) 保存、`execute_stateless_worker_stage`（モック `Popen`・`on_process_started` 例外時 `communicate()` リーク防止含む）、`execute_b5_test_self_debug_loop` 伝播、および `quarantine_escaped_worker` の `protected_pids` / 隣接 `daemon.pid.json` 保護（`os.kill` 0回、`skipped_daemon_pid`）検証正常終了 | なし |
 | `TRS-UT-050-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-050]] | 2026-12-19 | PASS | `validate_daemon_start_params` の `{simulate_workers, fetch_github}` のみ許可および `agent_provider` / `model_name` / `thinking_level` 上書き入力（`null`/空文字/文字列）の `[ERR-VAL-006]` 拒否、`start_managed_daemon` の `cmd_args`（`--agent-provider`/`--model-name`/`--thinking-level` 非付与、0件）と `override_mode: "ssot_config"` 記録、および `build_daemon_preflight_report` のプレビュー指定なし時9工程実使用プロバイダ集合（全利用可能・一部未導入・0件既定フォールバック）と `?provider=` 明示指定・不正値 `[ERR-VAL-006]` 判定正常終了 | なし |
 | `TRS-UT-051-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-051]] | 2026-12-19 | PASS | `execute_master_daemon_cycle` `split` 本番経路（`worker_commands=None`）での `stage_a`（`pi`）・`review_ai`（`llama-server` HTTP直接送信）・`stage_b4_impl`（`hermes`）・`stage_b1_req`/`b5_test`/`b_review`（`antigravity`）非上書きディスパッチ、2件目複数リポジトリ `repo_id` 解決、`legacy_single` 汎用 `stage_b` 既定フォールバック、`AUTONOMOUS_AGENT_PROVIDER` テレメトリ整合、および Node.js `vm.runInNewContext` による `SCR-012-C03`/`C02` DOM描画・`handleDaemonStartSubmit` 送信ペイロード（2キー限定）検証正常終了 | なし |
+| `TRS-UT-052-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-052]] | 2026-12-20 | PASS | `generate_reports.py` SSOTヘルパー群（種別別マーカー・未知種別 `ERR-VAL-006`、`find_feedback_section_span` 文字オフセット・偽見出し除外・次 `## ` 終端、`extract_feedback_section` コメント/引用行除外、`report_has_reply` 未返答/空ラベル/GUI返答/手動末尾追記/返答本文 `"【未記入】"` 混入境界）および `resolve_daily_slot`（正常/カスタム/不正時刻・不正 `slot_mapping` `ERR-VAL-006`）検証正常終了 | なし |
+| `TRS-UT-053-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-053]] | 2026-12-20 | PASS | `_parse_report_file` の Frontmatter `slot` 正本優先／旧 `slot_code` 互換解決、`append_report_reply_and_sync_state` の本文引用非破壊セクション内限定置換・他種別フォールバック元ラベル保持・2回目追記、および `check_and_emit_scheduled_reports` / `generate_daily_and_weekly_reports` のシンボリックリンク脱出防御（`ERR-VAL-006`・リンク先非書換）検証正常終了 | なし |
 | `TRS-IT-001-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-001]] | 2026-11-04 | PASS | MCPツール連携正常終了 | なし |
 | `TRS-IT-002-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-002]] | 2026-11-04 | PASS | エラーコード全網羅・プロセス正常維持 | なし |
 | `TRS-IT-003-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-003]] | 2026-11-04 | PASS | Issueテンプレート構文検証正常終了 | なし |
@@ -181,6 +184,7 @@ tags:
 | `TRS-IT-039-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-039]] | 2026-12-19 | PASS | `POST /api/v1/stack/publish-bottom`（`confirmed`欠落・`conflict`・`needs_review`・`Layer 2` 400拒否/Push 0回、`Layer 1` Squash Merge+Push+コメント+上位Restack+SSE 200、アカウント不一致 409 `ERR-ENV-005`）・`resolve-review`（`hc_ids`部分解消→`needs_review`維持→全解消）・`drop`（既定`delete_branch=False`隔離＋`mark_rejected`反映/明示`True`実ブランチ削除）・`restack`（正常`RESTACKED`・競合時HTTP 200 `status='CONFLICT'`＆`git rebase --abort`原状復帰）・`_STACK_ACTION_LOCK` 競合409 `ERR-VAL-007` 結合検証正常終了 | なし |
 | `TRS-IT-040-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-040]] | 2026-12-19 | PASS | `_evaluate_sessions_with_auto_quarantine` での `stop_managed_daemon` 0回・`daemon_in_process` 保護・`worker_subprocess` 限定 `SIGTERM`、`POST /api/v1/environments/{session_id}/quarantine` の不正 `pid`（`bool`/`<=0`/文字列）HTTP 400 `ERR-VAL-006` 拒否・親PID `skipped_daemon_pid` 保護・省略時 `worker_pid` 停止、および CLI起動中デーモンの `GET /api/v1/daemon/status` (`RUNNING`, `managed_by_gui: false`)・`POST /api/v1/daemon/start` (HTTP 409 `ERR-VAL-007`)・終了時ロック解放結合検証正常終了 | なし |
 | `TRS-IT-041-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-041]] | 2026-12-19 | PASS | 実HTTP経路 `PUT /api/v1/config/repositories`（9工程ハイブリッド保存）→ `GET /api/v1/daemon/status`（`stage_agents_preflight`・9工程実使用プロバイダ判定）→ `POST /api/v1/daemon/start`（上書き引数なし起動成功・`agent_provider` 等送付時 HTTP 400 `ERR-VAL-006` 拒否・二重起動 HTTP 409 `ERR-VAL-007`・想定外例外 HTTP 500 `ERR-SYS-999`）→ `CLI_AGENT_MISSING_SKIPPED`（`[ERR-ENV-004]`/`returncode=127`）異常隔離結合検証正常終了 | なし |
+| `TRS-IT-042-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-042]] | 2026-12-20 | PASS | 水曜 `16:00` 発行（`16:00_weekly`＋`18:00_daily` 双方記録・`schedule_time_jst: "18:00"`）→GUI返答保存→`18:00` 再実行（`generated_files == []`・返答完全保持）、`18:05` 初回起動（`16:00` は `mode="weekly"` で非上書き）、過去状態移行既返答保護＋`18:00_daily` 補完、`also_emit_daily_report: false`、および日報/週報返答前 `reply_status != "replied"`・返答後 `state` 空かつ `"【未記入】"` 含有時 `reply_status == "replied"` 結合検証正常終了 | なし |
 | `TRS-ST-001-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-001]] | 2026-11-04 | PASS | TypeScriptビルドおよびPDF出力正常終了 | なし |
 | `TRS-ST-002-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-002]] | 2026-11-04 | PASS | PPTX変換正常終了（60秒以内） | なし |
 | `TRS-ST-003-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-003]] | 2026-11-04 | PASS | コメント規約・PII・RTM断絶0件 | なし |
@@ -236,6 +240,7 @@ tags:
 | `TRS-ST-052-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-052]] | 2026-12-19 | PASS | `PBI-064` 全変更・新規ファイルQ-09（ホスト絶対パス・秘密情報・ハングル文字）静的走査違反0件、Dockerコンテナ内 `npm run build` (`Exit 0`)・`unittest discover` (`Ran 183 tests in 306.073s`, `OK`)・`verify_rtm.py` (`RESULT: PASS`, 断絶0件・37図書0違反・259/260/276関数一致) 全件合格 | なし |
 | `TRS-ST-053-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-053]] | 2026-12-19 | PASS | 実サブプロセス子ワーカー稼働中の自動隔離（`worker_subprocess` のみ停止・親デーモン生存）、CLI直接起動時 `daemon.pid.json` と `collect_raw_telemetry_snapshot` `CHK-01` (`MATCH`) 整合、循環インポート0件、Q-09違反0件、および Docker コンテナ内 `npm run build` (`Exit 0`)・全テストスイート189件合格（`Ran 189 tests in 227.112s, OK`）・`verify_rtm.py` (`RESULT: PASS`, 断絶0件・37図書0違反・263/264/282関数一致) 正常終了 | なし |
 | `TRS-ST-054-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-054]] | 2026-12-19 | PASS | GUI起動経路→`stage_agents`保持→`Q-09`衛生（ホスト絶対パス・PII・ハングル0件）および`DoD`コマンド不変検証総合合格（Docker内 `npm run build` Exit 0・全テストスイート194件合格 `Ran 194 tests in 234.178s, OK`・`verify_rtm.py` `RESULT: PASS` 断絶0件・37図書0違反・`263/264/282`関数一致） | なし |
+| `TRS-ST-055-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-055]] | 2026-12-20 | PASS | 3通りの別プロセスインポート順序で循環インポート0件、対象4ファイルのQ-09衛生（ホスト絶対パス・ハングル0件）、関連3スイート53テスト全件合格（`Ran 53 tests in 7.384s, OK`）、Docker内 `npm run build` Exit 0、`verify_rtm.py`（`RESULT: PASS`, 断絶0件・37図書0違反・`268/269/287`一致）、および `test_verify_doc_syntax`（`Ran 11 tests in 61.304s, OK`、`test_verify_rtm_full` 合格。全204件中203件はB5時点合格＋残1件解消済み） | なし |
 
 # 4 不具合記録
 
