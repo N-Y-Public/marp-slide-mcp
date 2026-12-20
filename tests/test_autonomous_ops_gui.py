@@ -340,7 +340,16 @@ class TestSandboxMonitorAndSnapshotUnit(unittest.TestCase):
                     {
                         "in_progress_issues": [31, 32],
                         "completed_issues": [30],
-                        "escalated_issues": [],
+                        "escalated_issues": [27],
+                        "pending_escalations": {
+                            "27": {
+                                "reason_type": "assumption",
+                                "required_ids": ["ASM-001"],
+                                "outcome_status": "GATE_ESCALATED",
+                                "pbi_id": "PBI-027",
+                                "requested_at_jst": "2026-12-02T16:00:00+09:00",
+                            }
+                        },
                         "max_concurrent_issues": 2,
                         "worker_history": [
                             {
@@ -1528,7 +1537,7 @@ class TestReportPendingDecisionAccuracyIntegration(unittest.TestCase):
             # 総合信号レベルが ALL_CLEAR であることを確認します
             self.assertEqual(snap["global_signal_level"], "ALL_CLEAR")
 
-    # AC-4: テーブル行に確定仮定ID（ASM-001）を含む未返答日報がpending_decision・ACTION_REQUIREDとなることを検証します
+    # AC-4: daemon_state.jsonに構造化登録された確定仮定ID（ASM-001）を含む未返答日報がpending_decision・ACTION_REQUIREDとなることを検証します
     def test_concrete_escalation_table_row_triggers_pending_decision_and_action_required(self) -> None:
         # 一時ワークスペースを構築して検証します
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -1544,10 +1553,35 @@ class TestReportPendingDecisionAccuracyIntegration(unittest.TestCase):
                 report_mode="daily",
                 custom_context={"escalation_rows": "| `PBI-041` | `ASM-001` | 要判断承認待ち | 日報スキャン検証 | 案A | 未決 |"},
             )
+            # 徹底SSOT化のため daemon_state.json へ ASM-001 の pending_escalations を構造化登録します
+            ssot_state = {
+                "escalated_issues": [41],
+                "pending_escalations": {
+                    "41": {
+                        "reason_type": "assumption",
+                        "required_ids": ["ASM-001"],
+                        "outcome_status": "GATE_ESCALATED",
+                        "pbi_id": "PBI-041",
+                        "requested_at_jst": "2026-12-06T07:30:00+09:00",
+                    }
+                },
+            }
+            # 状態ファイルを書き出します
+            state_path = root / "docs" / "reports" / "daemon_state.json"
+            # 親ディレクトリを作成します
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            # JSON形式で保存します
+            state_path.write_text(json.dumps(ssot_state, ensure_ascii=False, indent=2), encoding="utf-8")
             # 生成された日報ファイルを取得します
             daily_path = root / "docs" / "reports" / "daily" / "2026-12-06_morning.md"
-            # 日報を解析します
-            parsed = _parse_report_file(daily_path, root, "daily", {})
+            # 状態未登録（空状態）の場合はテキストのみでpending_decisionにならないことも確認します
+            parsed_unregistered = _parse_report_file(daily_path, root, "daily", {})
+            # 状態未登録時はacknowledgedかつescalation_count=0です
+            self.assertEqual(parsed_unregistered["escalation_count"], 0)
+            # 返答状態はacknowledgedです
+            self.assertEqual(parsed_unregistered["reply_status"], "acknowledged")
+            # SSOT登録状態ありで日報を解析します
+            parsed = _parse_report_file(daily_path, root, "daily", ssot_state)
             # エスカレーション件数が1件以上であることを確認します
             self.assertGreaterEqual(parsed["escalation_count"], 1)
             # 返答状態が pending_decision であることを確認します

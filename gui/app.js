@@ -53,6 +53,15 @@ const appState = {
   selectedStackIssue: null,
   // SCR-009マージキュー詳細パネルで現在選択中のタブ（diff/review/hc/comment）です
   localStackTab: "diff",
+  // SCR-009の最新synced_state（6キー）を保持し入力・切替時のリセットを防止します
+  lastSyncedState: {
+    approved_ids: [],
+    rejected_ids: [],
+    priority_order: [],
+    restack_requests: [],
+    drop_stack_targets: [],
+    resolved_hc_ids: [],
+  },
   // 確認ダイアログで実行待機中のスタック操作情報です
   pendingStackConfirm: null,
   // 取得済みスタックDiff詳細のIssue別キャッシュです
@@ -211,8 +220,11 @@ function renderDashboardOverview(snapshot) {
   const reportSummaryEl = document.getElementById("gauge-report-summary");
   // 最新レポートバッジ要素を取得します
   const latestBadgeEl = document.getElementById("gauge-latest-report-badge");
-  // 未対応件数を取得します
-  const pendingCount = Number(kpi.pending_decisions_count || (pendingInbox.length + pendingHumanChecks.length) || 0);
+  // 未対応件数をSSOT数値のまま取得します（0件時のfalsyフォールバックを防止）
+  const pendingCount =
+    typeof kpi.pending_decisions_count === "number"
+      ? kpi.pending_decisions_count
+      : pendingInbox.length + pendingHumanChecks.length;
   // 件数テキストを更新します
   reportCountEl.textContent = `${pendingCount} 件`;
   // 確認待ちが存在する場合
@@ -692,6 +704,8 @@ async function loadAndRenderReportsDrawer() {
   const data = await apiFetchJson("/api/v1/reports?type=all");
   // レポート一覧を保持します
   appState.reports = data.reports || [];
+  // 最新synced_stateを保持してチップ挿入・入力・レポート切替時のリセットを防ぎます
+  appState.lastSyncedState = data.synced_state || appState.lastSyncedState;
   // セレクト要素を取得します
   const selEl = document.getElementById("report-selector");
   // レポートが1件も存在しない場合の表示を設定します
@@ -703,7 +717,7 @@ async function loadAndRenderReportsDrawer() {
     // 相対パス表示をハイフンにします
     document.getElementById("report-rel-path").textContent = "-";
     // 同期プレビューを更新します
-    updateReplySyncPreview(data.synced_state || {});
+    updateReplySyncPreview(appState.lastSyncedState || {});
     // キュー描画の完了を待機します
     await queuePromise;
     // 終了します
@@ -730,7 +744,7 @@ async function loadAndRenderReportsDrawer() {
   // 選択値を反映します
   selEl.value = appState.selectedReportId;
   // 選択中レポート本文を描画します
-  renderSelectedReportBody(data.synced_state || {});
+  renderSelectedReportBody(appState.lastSyncedState || {});
   // キュー描画の完了を待機します
   await queuePromise;
 }
@@ -1256,15 +1270,17 @@ function renderSelectedReportBody(baseSyncedState) {
   } else {
     // 確認済みピルを設定します
     badgeEl.className = "status-pill is-ok";
+    // 別経路解消済みフラグがある場合は補助ラベルを表示します
+    const ackLabel = target.resolved_elsewhere ? "確認済み（別経路解消済）" : "確認済み";
     // 文言を設定します
-    badgeEl.innerHTML = '<span class="led-dot" aria-hidden="true"></span>確認済み';
+    badgeEl.innerHTML = `<span class="led-dot" aria-hidden="true"></span>${ackLabel}`;
   }
   // 同期プレビューを更新します
   updateReplySyncPreview(baseSyncedState);
 }
 
 // @spec FN-AUT-076 INT-AUT-076 updateReplySyncPreview
-// 入力欄の指示タグを擬似解析して SCR-009-C05 同期プレビューを更新する関数です
+// 入力欄の指示タグをバックエンド同一規則で解析して SCR-009-C05 同期プレビューを更新する関数です
 function updateReplySyncPreview(baseSyncedState) {
   // プレビュー表示要素を取得します
   const preEl = document.getElementById("scr-009-c05");
@@ -1273,45 +1289,80 @@ function updateReplySyncPreview(baseSyncedState) {
     // 終了します
     return;
   }
-  // 入力欄テキストを取得します
-  const draft = (document.getElementById("reply-comment-input")?.value || "").trim();
-  // ベース状態配列を複製します
-  const approved = new Set(baseSyncedState.approved_ids || []);
+  // ベース状態オブジェクトを解決します（未指定時は保持中の最新synced_stateを参照）
+  const base =
+    baseSyncedState && typeof baseSyncedState === "object"
+      ? baseSyncedState
+      : (typeof appState !== "undefined" && appState.lastSyncedState) || {};
+  // 入力欄の生テキストを取得します
+  const rawDraft = (document.getElementById("reply-comment-input")?.value || "").trim();
+  // コードフェンス（```...```）を除外します
+  const noFences = rawDraft.replace(/```[\s\S]*?```/g, "");
+  // 単一行・複数行のHTMLコメント（<!-- ... -->）を除外します
+  const noHtmlComments = noFences.replace(/<!--[\s\S]*?-->/g, "");
+  // 閉じタグ欠落コメント行および引用説明行（>開始行）を除外します
+  const activeLines = noHtmlComments
+    .split(/\r?\n/)
+    .filter((line) => !line.trim().startsWith("<!--") && !line.trimStart().startsWith(">"));
+  // インラインコードスパン（`...`）内の例示を除外します
+  const cleanText = activeLines.join("\n").replace(/`[^`\r\n]*`/g, "");
+  // プレースホルダ書式（ASM-xxx / PBI-xxx / HC-xx-01 / #xx 等）の除外正規表現です
+  const placeholderIdRe = /^(?:[A-Za-z]+-[xXnN]{2,}(?:-\d+)?|#?[xX]{2,})$/;
+
+  // 既存6キーを複製して状態リセットを防止します
+  const approved = new Set(base.approved_ids || []);
   // 差し戻し集合を複製します
-  const rejected = new Set(baseSyncedState.rejected_ids || []);
+  const rejected = new Set(base.rejected_ids || []);
   // 優先順配列を複製します
-  let priority = Array.from(baseSyncedState.priority_order || []);
+  let priority = Array.from(base.priority_order || []);
+  // 再スタック要求配列を複製します
+  const restackRequests = Array.from(base.restack_requests || []);
+  // スタック除外対象配列を複製します
+  const dropStackTargets = Array.from(base.drop_stack_targets || []);
+  // 解消済みHC ID集合を複製します
+  const resolvedHcIds = new Set(base.resolved_hc_ids || []);
 
   // [APPROVE: ...] をプレビュー適用します
-  for (const m of draft.matchAll(/\[APPROVE:\s*([A-Za-z0-9_,\s#-]+)\]/g)) {
-    // 各IDを承認集合へ追加します
+  for (const m of cleanText.matchAll(/\[APPROVE:\s*([A-Za-z0-9_,\s#-]+)\]/g)) {
+    // カンマ区切り各IDを走査します
     for (const tok of m[1].split(",")) {
-      // 空白除去後に追加します
+      // 前後空白を除去します
       const v = tok.trim();
-      // 空でなければ反映します
-      if (v) {
-        // 承認追加・差戻削除です
-        approved.add(v);
-        rejected.delete(v);
+      // 空文字列およびプレースホルダはスキップします
+      if (!v || placeholderIdRe.test(v)) {
+        // 次のトークンへ進みます
+        continue;
+      }
+      // 承認追加・差戻削除します
+      approved.add(v);
+      // 差戻集合から除去します
+      rejected.delete(v);
+      // HC系IDはresolved_hc_idsへも同時反映します
+      if (v.toUpperCase().startsWith("HC-")) {
+        // 解消済みHC集合へ追加します
+        resolvedHcIds.add(v);
       }
     }
   }
   // [REJECT: ...] をプレビュー適用します
-  for (const m of draft.matchAll(/\[REJECT:\s*([A-Za-z0-9_,\s#-]+)\]/g)) {
-    // 各IDを差戻集合へ追加します
+  for (const m of cleanText.matchAll(/\[REJECT:\s*([A-Za-z0-9_,\s#-]+)\]/g)) {
+    // カンマ区切り各IDを走査します
     for (const tok of m[1].split(",")) {
-      // 空白除去後に追加します
+      // 前後空白を除去します
       const v = tok.trim();
-      // 空でなければ反映します
-      if (v) {
-        // 差戻追加・承認削除です
-        rejected.add(v);
-        approved.delete(v);
+      // 空文字列およびプレースホルダはスキップします
+      if (!v || placeholderIdRe.test(v)) {
+        // 次のトークンへ進みます
+        continue;
       }
+      // 差戻追加・承認削除します
+      rejected.add(v);
+      // 承認集合から除去します
+      approved.delete(v);
     }
   }
   // [PRIORITY: ...] をプレビュー適用します
-  for (const m of draft.matchAll(/\[PRIORITY:\s*([0-9#,\s]+)\]/g)) {
+  for (const m of cleanText.matchAll(/\[PRIORITY:\s*([0-9#,\s]+)\]/g)) {
     // 優先Issue配列を組み立てます
     const parsedNums = [];
     // 各トークンから数値を抽出します
@@ -1335,14 +1386,80 @@ function updateReplySyncPreview(baseSyncedState) {
       priority = parsedNums;
     }
   }
+  // [RESOLVE: ...] をプレビュー適用します
+  for (const m of cleanText.matchAll(/\[RESOLVE:\s*([A-Za-z0-9_,\s#-]+)\]/g)) {
+    // カンマ区切り各IDを走査します
+    for (const tok of m[1].split(",")) {
+      // 前後空白を除去します
+      const v = tok.trim();
+      // 空文字列およびプレースホルダはスキップします
+      if (!v || placeholderIdRe.test(v)) {
+        // 次のトークンへ進みます
+        continue;
+      }
+      // 解消済みHC ID集合へ追加します
+      resolvedHcIds.add(v);
+    }
+  }
+  // [DROP: ...] をプレビュー適用します
+  for (const m of cleanText.matchAll(/\[DROP:\s*([A-Za-z0-9_.,/\s#-]+)\]/g)) {
+    // カンマ区切り各ターゲットを走査します
+    for (const tok of m[1].split(",")) {
+      // 前後空白を除去します
+      const v = tok.trim();
+      // 空文字列およびプレースホルダはスキップします
+      if (!v || placeholderIdRe.test(v)) {
+        // 次のトークンへ進みます
+        continue;
+      }
+      // 未登録なら追加します
+      if (!dropStackTargets.includes(v)) {
+        // 除外対象配列へ追加します
+        dropStackTargets.push(v);
+      }
+    }
+  }
+  // [RESTACK] および [RESTACK: #xx] をプレビュー適用します
+  for (const m of cleanText.matchAll(/\[RESTACK(?::\s*([^\]]*))?\]/g)) {
+    // 任意引数文字列を取得します
+    const rawArg = m[1];
+    // 引数なしの場合は全体再スタックとして扱います
+    if (rawArg === undefined || !rawArg.trim()) {
+      // 未登録ならALLを追加します
+      if (!restackRequests.includes("ALL")) {
+        // 全体再スタック要求を追加します
+        restackRequests.push("ALL");
+      }
+      // 次のマッチへ進みます
+      continue;
+    }
+    // 引数ありの場合はカンマ区切りトークンを走査します
+    for (const tok of rawArg.split(",")) {
+      // 前後空白を除去します
+      const v = tok.trim();
+      // 空文字列およびプレースホルダはスキップします
+      if (!v || placeholderIdRe.test(v)) {
+        // 次のトークンへ進みます
+        continue;
+      }
+      // 未登録なら追加します
+      if (!restackRequests.includes(v)) {
+        // 再スタック要求配列へ追加します
+        restackRequests.push(v);
+      }
+    }
+  }
 
-  // 整形済みJSONをプレビューへ表示します
+  // 整形済み6キー＋後方互換comment_persists_to_markdown JSONをプレビューへ表示します
   preEl.textContent = JSON.stringify(
     {
       approved_ids: Array.from(approved).sort(),
       rejected_ids: Array.from(rejected).sort(),
       priority_order: priority,
-      comment_persists_to_markdown: Boolean(draft),
+      restack_requests: restackRequests,
+      drop_stack_targets: dropStackTargets,
+      resolved_hc_ids: Array.from(resolvedHcIds).sort(),
+      comment_persists_to_markdown: Boolean(rawDraft),
     },
     null,
     2
@@ -2594,8 +2711,8 @@ function initAutonomousOpsGui() {
   document.getElementById("report-selector").addEventListener("change", (evt) => {
     // 選択中レポートIDを更新します
     appState.selectedReportId = evt.target.value;
-    // 本文を再描画します
-    renderSelectedReportBody((appState.overview && appState.overview.synced_state) || {});
+    // 最新synced_stateを保持したまま本文を再描画します
+    renderSelectedReportBody(appState.lastSyncedState || {});
   });
 
   // SCR-009 ワンクリック指示チップボタンの挿入を登録します
@@ -2610,15 +2727,15 @@ function initAutonomousOpsGui() {
       ta.value = ta.value.trim() ? `${ta.value.trim()} ${tag}` : `${tag} `;
       // 入力欄へフォーカスを当てます
       ta.focus();
-      // 同期プレビューを即時更新します
-      updateReplySyncPreview({});
+      // 最新synced_stateを保持したまま同期プレビューを即時更新します
+      updateReplySyncPreview(appState.lastSyncedState || {});
     });
   });
 
   // SCR-009 テキスト入力ごとに同期プレビューをリアルタイム更新します
   document.getElementById("reply-comment-input").addEventListener("input", () => {
-    // プレビューを再計算します
-    updateReplySyncPreview({});
+    // 最新synced_stateを保持したままプレビューを再計算します
+    updateReplySyncPreview(appState.lastSyncedState || {});
   });
 
   // SCR-009 返答送信フォームを登録します
@@ -2657,8 +2774,10 @@ function initAutonomousOpsGui() {
       await Promise.all([loadAndRenderReportsDrawer(), refreshOverview()]);
       // 最新同期状態をプレビューへ反映します
       if (res.reply_payload && res.reply_payload.synced_state) {
+        // 保持中の最新synced_stateを更新します
+        appState.lastSyncedState = res.reply_payload.synced_state;
         // 同期済み状態をプレビューへ表示します
-        updateReplySyncPreview(res.reply_payload.synced_state);
+        updateReplySyncPreview(appState.lastSyncedState);
       }
     } catch (err) {
       // 失敗メッセージを赤文字表示します

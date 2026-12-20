@@ -25,6 +25,8 @@ import os
 import re
 # システム終了コード制御モジュールをインポートします
 import sys
+# 日時およびタイムゾーン計算用の標準モジュールをインポートします
+from datetime import datetime, timedelta, timezone
 # ファイルパス操作用のオブジェクト指向パスモジュールをインポートします
 from pathlib import Path
 # 型ヒント用のコレクション型をインポートします
@@ -497,7 +499,7 @@ def evaluate_stage_a_to_b_gate(
         # 全基準合格のためPASSとします
         decision = "PASS"
 
-    # 構造化された審査結果を返却します
+    # ゲート審査結果辞書を返却します
     return {
         # 対象PBI IDです
         "pbi_id": pbi_id,
@@ -511,15 +513,761 @@ def evaluate_stage_a_to_b_gate(
         "violations": violations,
         # 検出されたエスカレーション事項リストです
         "escalations": escalations,
+        # 未承認の仮定ID一覧です
+        "unapproved_assumptions": unapproved_asm,
     }
 
 
+# 日本標準時（JST: UTC+9）タイムゾーン定数を定義します
+_DEV_LOOP_JST = timezone(timedelta(hours=9))
+# 自動解除を許可しない非対象隔離ステータスコード集合を定義します
+NON_RELEASABLE_ESCALATION_STATUSES: Set[str] = {
+    "CLI_AGENT_MISSING_SKIPPED",
+    "STAGE_A_FAILED_SKIPPED",
+    "GATE_REJECTED_SKIPPED",
+    "STACK_BRANCH_FAILED_SKIPPED",
+    "STAGE_B_SPLIT_FAILED_SKIPPED",
+    "STAGE_B_TEST_FAILED_SKIPPED",
+    "STAGE_B_REVIEW_REJECTED_SKIPPED",
+    "DOD_FAILED_SKIPPED",
+    "IDENTITY_GATE_ABORTED",
+    "FINALIZE_PBI_FAILED",
+}
+
+
+# @spec FN-AUT-195 INT-AUT-195 _safeIntValue
+# 値をbool除外で安全に整数変換する内部補助関数です
+def _safe_int_value(value: Any) -> Optional[int]:
+    # bool型は整数扱いしないため除外します
+    if isinstance(value, bool):
+        # Noneを返却します
+        return None
+    # 整数または数値文字列を安全に変換します
+    try:
+        # 整数化した値を返却します
+        return int(value)
+    except (TypeError, ValueError):
+        # 変換不能時はNoneを返却します
+        return None
+
+
+# @spec FN-AUT-194 INT-AUT-194 recalculateStackHeadAndIndices
+# local_stack配列のstack_index・status・stack_head_branchを再計算する単一共通関数です
+def recalculate_stack_head_and_indices(state: Dict[str, Any]) -> str:
+    # スタック台帳配列を安全に取得します
+    raw_stack = state.get("local_stack")
+    # リスト型でない場合は空リストで初期化します
+    if not isinstance(raw_stack, list):
+        # 空リストを設定します
+        raw_stack = []
+        # 状態辞書へ格納します
+        state["local_stack"] = raw_stack
+    # 有効な辞書エントリのみを抽出して保持します
+    local_stack = [entry for entry in raw_stack if isinstance(entry, dict)]
+    # 不正要素が混入していた場合は有効要素のみで置き換えます
+    if len(local_stack) != len(raw_stack):
+        # 浄化済み配列を再格納します
+        state["local_stack"] = local_stack
+    # 各エントリのインデックスと状態を再評価します
+    for idx, entry in enumerate(local_stack):
+        # 0始まりの連番インデックスを再設定します
+        entry["stack_index"] = idx
+        # 未解消のHUMAN-CHECK一覧を安全に抽出します
+        raw_hcs = entry.get("human_checks")
+        # 辞書要素のみを未解消件数判定の対象とします
+        unresolved_hc = [x for x in raw_hcs if isinstance(x, dict)] if isinstance(raw_hcs, list) else []
+        # 現在のステータス文字列を取得します
+        cur_status = str(entry.get("status") or "")
+        # conflict状態は自動で上書きせず保持します
+        if cur_status == "conflict":
+            # 次エントリへ進みます
+            continue
+        # 未解消HUMAN-CHECKが残っている場合はneeds_reviewを設定します
+        if unresolved_hc:
+            # 人間確認待ち状態を設定します
+            entry["status"] = "needs_review"
+        # 先頭位置の場合は公開可能状態を設定します
+        elif idx == 0:
+            # 公開可能状態を設定します
+            entry["status"] = "ready_to_publish"
+        # 2件目以降は親取り込み待ち状態を設定します
+        else:
+            # 親待ち状態を設定します
+            entry["status"] = "waiting_parent"
+    # 新しい正常スタック先端ブランチ名を算出します
+    new_head = str(local_stack[-1].get("head_branch") or "") if local_stack else ""
+    # 状態辞書のstack_head_branchを更新します
+    state["stack_head_branch"] = new_head
+    # 更新後の先端ブランチ名を返却します
+    return new_head
+
+
+# @spec FN-AUT-195 INT-AUT-195 getPendingHumanChecks
+# human_check_itemsとlocal_stack[].human_checksを統合し重複排除・承認/解消除外済み未解消HC一覧を返すSSOT関数です
+def get_pending_human_checks(state: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    # 状態辞書が辞書でない場合は空リストを返却します
+    if not isinstance(state, dict):
+        # 空リストを返却します
+        return []
+    # 承認済みIDおよび解消済みHC IDの統合集合を構築します
+    raw_approved = state.get("approved_ids") if isinstance(state.get("approved_ids"), list) else []
+    # 解消済みHC ID配列を安全に取得します
+    raw_resolved = state.get("resolved_hc_ids") if isinstance(state.get("resolved_hc_ids"), list) else []
+    # 除外対象ID集合を生成します
+    excluded_ids: Set[str] = {
+        str(x).strip() for x in raw_approved if str(x).strip()
+    } | {
+        str(x).strip() for x in raw_resolved if str(x).strip()
+    }
+    # 統合候補リストを初期化します
+    candidates: List[Dict[str, Any]] = []
+    # トップレベル human_check_items を収集します
+    raw_top = state.get("human_check_items")
+    # リスト型の場合のみ辞書要素を複製追加します
+    if isinstance(raw_top, list):
+        # 辞書要素のみを追加します
+        candidates.extend(dict(hc) for hc in raw_top if isinstance(hc, dict))
+    # local_stack[].human_checks を補完収集します
+    raw_stack = state.get("local_stack")
+    # リスト型の場合のみ各スタックエントリを走査します
+    if isinstance(raw_stack, list):
+        # 各スタックエントリを走査します
+        for st_entry in raw_stack:
+            # 辞書以外はスキップします
+            if not isinstance(st_entry, dict):
+                # 次エントリへ進みます
+                continue
+            # エントリの未解消 human_checks を取得します
+            st_hcs = st_entry.get("human_checks")
+            # リスト型でない場合はスキップします
+            if not isinstance(st_hcs, list):
+                # 次エントリへ進みます
+                continue
+            # 各項目に親スタックの欠損メタ情報を補完します
+            for st_hc in st_hcs:
+                # 辞書以外はスキップします
+                if not isinstance(st_hc, dict):
+                    # 次項目へ進みます
+                    continue
+                # 複製辞書を作成します
+                merged = dict(st_hc)
+                # Issue番号欠損時は親スタックから補完します
+                if merged.get("issue_number") is None and st_entry.get("issue_number") is not None:
+                    # 親スタックのIssue番号を転記します
+                    merged["issue_number"] = st_entry.get("issue_number")
+                # PBI ID欠損時は親スタックから補完します
+                if not merged.get("pbi_id") and st_entry.get("pbi_id"):
+                    # 親スタックのPBI IDを転記します
+                    merged["pbi_id"] = st_entry.get("pbi_id")
+                # 候補リストへ追加します
+                candidates.append(merged)
+    # 重複排除済み結果リストを初期化します
+    results: List[Dict[str, Any]] = []
+    # 既出キー集合を初期化します
+    seen_keys: Set[str] = set()
+    # 候補項目を順番にフィルタ・正規化します
+    for hc in candidates:
+        # ステータス文字列を正規化します（未指定時はpending扱いとします）
+        st_val = str(hc.get("status", "pending")).strip().lower()
+        # pending以外（resolved等）は除外します
+        if st_val and st_val != "pending":
+            # 次項目へ進みます
+            continue
+        # 管理ID文字列を正規化します
+        raw_id = str(hc.get("id") or "").strip()
+        # 承認済み・解消済み集合に含まれるIDは除外します
+        if raw_id and raw_id in excluded_ids:
+            # 次項目へ進みます
+            continue
+        # Issue番号を安全に整数化します（非整数時は0とします）
+        issue_no = _safe_int_value(hc.get("issue_number"))
+        # 論点文字列を取得します
+        topic_text = str(hc.get("topic", "")).strip()
+        # 重複判定キーを決定します（管理ID優先、空時はIssueと論点）
+        dedup_key = raw_id or f"{issue_no if issue_no is not None else ''}:{topic_text}"
+        # 既出キーは重複排除します
+        if dedup_key in seen_keys:
+            # 次項目へ進みます
+            continue
+        # 既出キー集合へ記録します
+        seen_keys.add(dedup_key)
+        # 出力項目辞書を正規化して複製します
+        item_out = dict(hc)
+        # ステータスをpendingで統一します
+        item_out["status"] = "pending"
+        # Issue番号を正規化します（None時はそのまま保持または0）
+        if issue_no is not None:
+            # 整数値で格納します
+            item_out["issue_number"] = issue_no
+        # 結果リストへ追加します
+        results.append(item_out)
+    # 統合・重複排除済みの未解消HC一覧を返却します
+    return results
+
+
+# @spec FN-AUT-196 INT-AUT-196 getLivePendingDecisions
+# daemon_state.jsonの3ソースのみからユニークID基準のライブ未決案件一覧を返すSSOT関数です
+def get_live_pending_decisions(state: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    # 状態辞書が辞書でない場合は空リストを返却します
+    if not isinstance(state, dict):
+        # 空リストを返却します
+        return []
+    # 承認済みID集合を構築します
+    raw_approved = state.get("approved_ids") if isinstance(state.get("approved_ids"), list) else []
+    # 文字列化した承認済みID集合を作成します
+    approved_set: Set[str] = {str(x).strip() for x in raw_approved if str(x).strip()}
+    # 結果リストと既出ID集合を初期化します
+    decisions: List[Dict[str, Any]] = []
+    # 重複防止用ID集合を初期化します
+    seen_ids: Set[str] = set()
+
+    # 1. 未解消 HUMAN-CHECK を追加します
+    for hc in get_pending_human_checks(state):
+        # 管理ID文字列を取得します
+        hc_id = str(hc.get("id") or "").strip()
+        # Issue番号を安全取得します
+        issue_no = _safe_int_value(hc.get("issue_number")) or 0
+        # 論点文字列を取得します
+        topic_txt = str(hc.get("topic") or "").strip()
+        # 重複排除キーを決定します
+        key = hc_id or f"HC:{issue_no}:{topic_txt}"
+        # 既出キーはスキップします
+        if key in seen_ids:
+            # 次項目へ進みます
+            continue
+        # 既出集合へ追加します
+        seen_ids.add(key)
+        # 未決レコードを追加します
+        decisions.append(
+            {
+                "id": hc_id or key,
+                "kind": "human_check",
+                "issue_number": issue_no,
+                "pbi_id": str(hc.get("pbi_id") or "").strip(),
+                "topic": topic_txt,
+                "recommendation": str(hc.get("recommendation") or "").strip(),
+            }
+        )
+
+    # 2. pending_escalations 内の未承認仮定 ASM-NNN を追加します
+    pending_esc = state.get("pending_escalations")
+    # 辞書型の場合のみ走査します
+    if isinstance(pending_esc, dict):
+        # キーを昇順走査して決定論的順序を保ちます
+        for issue_key in sorted(pending_esc.keys(), key=lambda x: str(x)):
+            # メタ辞書を取得します
+            meta = pending_esc.get(issue_key)
+            # 辞書でない場合はスキップします
+            if not isinstance(meta, dict):
+                # 次エントリへ進みます
+                continue
+            # 保留理由種別を正規化します
+            r_type = str(meta.get("reason_type") or "").strip().lower()
+            # assumption または mixed のみASM収集対象とします
+            if r_type not in ("assumption", "mixed"):
+                # 次エントリへ進みます
+                continue
+            # 必須承認ID配列を安全取得します
+            req_ids = meta.get("required_ids") if isinstance(meta.get("required_ids"), list) else []
+            # Issue番号を安全取得します
+            issue_no = _safe_int_value(issue_key) or 0
+            # 各必要IDから未承認のASM-NNNを抽出します
+            for raw_req in req_ids:
+                # 文字列を正規化します
+                req_id = str(raw_req or "").strip()
+                # ASM-接頭辞でない、承認済み、または既出の場合はスキップします
+                if not req_id.upper().startswith("ASM-") or req_id in approved_set or req_id in seen_ids:
+                    # 次IDへ進みます
+                    continue
+                # 既出集合へ登録します
+                seen_ids.add(req_id)
+                # 未決レコードを追加します
+                decisions.append(
+                    {
+                        "id": req_id,
+                        "kind": "assumption",
+                        "issue_number": issue_no,
+                        "pbi_id": str(meta.get("pbi_id") or "").strip(),
+                        "topic": f"未承認の仮定 {req_id} の採否判断",
+                        "recommendation": "",
+                    }
+                )
+
+    # 3. pending_pbi_approvals 内の未承認 PBI を追加します（non_releasable除外）
+    pending_pbi_map = state.get("pending_pbi_approvals")
+    # 辞書型の場合のみ走査します
+    if isinstance(pending_pbi_map, dict):
+        # キーを昇順走査します
+        for issue_key in sorted(pending_pbi_map.keys(), key=lambda x: str(x)):
+            # メタ辞書を取得します
+            meta = pending_pbi_map.get(issue_key)
+            # 文字列形式も後方互換として許容します
+            if isinstance(meta, str):
+                # 辞書形式へラップします
+                meta = {"pbi_id": meta, "approved": False}
+            # 辞書でない場合はスキップします
+            if not isinstance(meta, dict):
+                # 次エントリへ進みます
+                continue
+            # 既に承認済みの場合はスキップします
+            if bool(meta.get("approved")):
+                # 次エントリへ進みます
+                continue
+            # non_releasable隔離中は自動解除対象外のためスキップします
+            esc_meta = pending_esc.get(str(issue_key)) if isinstance(pending_esc, dict) else None
+            # 種別がnon_releasableならスキップします
+            if isinstance(esc_meta, dict) and str(esc_meta.get("reason_type") or "").strip().lower() == "non_releasable":
+                # 次エントリへ進みます
+                continue
+            # 対象PBI IDとIssueキーを取得します
+            pbi_id = str(meta.get("pbi_id") or "").strip()
+            # Issue番号文字列を正規化します
+            key_str = str(issue_key).strip()
+            # 承認済み集合にいずれかの識別子が含まれているか判定します
+            if (pbi_id and pbi_id in approved_set) or key_str in approved_set or f"#{key_str}" in approved_set:
+                # 既に承認済みのためスキップします
+                continue
+            # 識別IDを決定します
+            dec_id = pbi_id or f"ISSUE-{key_str}"
+            # 既出IDなら重複排除します
+            if dec_id in seen_ids:
+                # 次エントリへ進みます
+                continue
+            # 既出集合へ登録します
+            seen_ids.add(dec_id)
+            # 未決レコードを追加します
+            decisions.append(
+                {
+                    "id": dec_id,
+                    "kind": "pbi_approval",
+                    "issue_number": _safe_int_value(key_str) or 0,
+                    "pbi_id": pbi_id,
+                    "topic": f"PBI {dec_id} の Stage B 着手承認待ち",
+                    "recommendation": "",
+                }
+            )
+    # 統合・重複排除済みのライブ未決案件一覧を返却します
+    return decisions
+
+
+# @spec FN-AUT-197 INT-AUT-197 resolveHumanChecksInState
+# トップレベルhuman_check_itemsとlocal_stack[].human_checksを単一ロジックで整合解消するSSOT関数です
+def resolve_human_checks_in_state(
+    state: Dict[str, Any],
+    target_ids: Optional[Set[str]] = None,
+    issue_number: Optional[int] = None,
+    resolution_note: str = "Resolved by maintainer",
+    now_jst: Optional[datetime] = None,
+    raise_on_conflict: bool = False,
+) -> Dict[str, Any]:
+    # 解消基準JST時刻文字列を決定します
+    resolved_dt = (now_jst or datetime.now(_DEV_LOOP_JST)).isoformat(timespec="seconds")
+    # 既存の承認済み・解消済みID集合を安全取得します
+    approved_set: Set[str] = {
+        str(x).strip()
+        for x in (state.get("approved_ids") if isinstance(state.get("approved_ids"), list) else [])
+        if str(x).strip()
+    }
+    # 既存の解消済みHC ID集合を安全取得します
+    resolved_hc_set: Set[str] = {
+        str(x).strip()
+        for x in (state.get("resolved_hc_ids") if isinstance(state.get("resolved_hc_ids"), list) else [])
+        if str(x).strip()
+    }
+    # local_stack[].resolved_human_checks 由来の既解消IDも収集して同期対象とします
+    raw_stack = state.get("local_stack")
+    # 履歴由来の既解消ID集合を初期化します
+    history_resolved_ids: Set[str] = set()
+    # リスト型の場合のみ走査します
+    if isinstance(raw_stack, list):
+        # 各スタックエントリを走査します
+        for entry in raw_stack:
+            # 辞書以外はスキップします
+            if not isinstance(entry, dict):
+                # 次エントリへ進みます
+                continue
+            # 解消済み履歴配列を取得します
+            r_hist = entry.get("resolved_human_checks")
+            # リスト型の場合のみIDを収集します
+            if isinstance(r_hist, list):
+                # 各履歴項目を走査します
+                for r_item in r_hist:
+                    # 辞書かつID非空の場合に追加します
+                    if isinstance(r_item, dict):
+                        # 管理IDを正規化します
+                        rh_id = str(r_item.get("id") or "").strip()
+                        # 非空なら集合へ追加します
+                        if rh_id:
+                            # 履歴由来IDを追加します
+                            history_resolved_ids.add(rh_id)
+    # フィルタID集合を決定します（None時は既存承認済み・解消済み・履歴由来を全対象とします）
+    if target_ids is None:
+        # 既解消ID集合全体を対象とします
+        filter_ids: Optional[Set[str]] = (approved_set | resolved_hc_set | history_resolved_ids) if issue_number is None else None
+    else:
+        # 明示指定されたID集合を正規化します
+        filter_ids = {str(x).strip() for x in target_ids if str(x).strip()}
+    # 対象Issue番号を安全整数化します
+    target_issue_int = _safe_int_value(issue_number) if issue_number is not None else None
+    # 今回解消した件数カウンタを初期化します
+    resolved_now_count = 0
+    # 今回解消されたID集合を初期化します
+    resolved_now_ids: Set[str] = set()
+    # conflict状態のため安全スキップしたIssue番号リストを初期化します
+    skipped_conflict_issues: List[int] = []
+    # 最終対象エントリ参照を保持します
+    matched_entry: Optional[Dict[str, Any]] = None
+
+    # 1. local_stack[] 内の該当エントリを解消遷移させます
+    if isinstance(raw_stack, list):
+        # インデックス付きで各スタックエントリを走査します
+        for idx, entry in enumerate(raw_stack):
+            # 辞書以外はスキップします
+            if not isinstance(entry, dict):
+                # 次エントリへ進みます
+                continue
+            # エントリのIssue番号を安全取得します
+            entry_issue = _safe_int_value(entry.get("issue_number"))
+            # Issue限定指定がある場合は一致エントリのみ処理します
+            if target_issue_int is not None and entry_issue != target_issue_int:
+                # 次エントリへ進みます
+                continue
+            # 現在の未解消human_checks配列を安全取得します
+            raw_pending = entry.get("human_checks")
+            # 辞書要素のみ複製して走査します
+            pending_checks = [dict(x) for x in raw_pending if isinstance(x, dict)] if isinstance(raw_pending, list) else []
+            # 既存の解消履歴配列を安全取得します
+            raw_hist = entry.get("resolved_human_checks")
+            # 辞書要素のみ複製します
+            resolved_history = [dict(x) for x in raw_hist if isinstance(x, dict)] if isinstance(raw_hist, list) else []
+            # 現在のエントリステータスを取得します
+            cur_status = str(entry.get("status") or "")
+            # conflict状態時の境界処理を行います
+            if cur_status == "conflict":
+                # 直接API/CLI呼出時は既存契約どおりValueErrorを送出します
+                if raise_on_conflict:
+                    # 競合拒否エラーを送出します
+                    raise ValueError("[ERR-VAL-006] status == 'conflict' のエントリは resolve-stack-review で解消できません。")
+                # 一括同期時は対象IDを持つ場合のみスキップ記録して継続します
+                if entry_issue is not None:
+                    # スキップIssue番号を記録します
+                    skipped_conflict_issues.append(entry_issue)
+                # 次エントリへ進みます
+                continue
+            # 対象エントリ参照を記録します
+            matched_entry = entry
+            # 残存リストを初期化します
+            remaining_checks: List[Dict[str, Any]] = []
+            # このエントリで解消が発生したか追跡します
+            entry_changed = False
+            # 各未解消HCをフィルタ条件に従って振り分けます
+            for hc_item in pending_checks:
+                # 管理IDを正規化します
+                item_id = str(hc_item.get("id") or "").strip()
+                # 全件解消またはフィルタ一致時のみ解消します
+                should_resolve = (filter_ids is None) or (bool(item_id) and item_id in filter_ids)
+                # 条件一致時はresolvedへ更新して履歴へ移動します
+                if should_resolve:
+                    # ステータスをresolvedへ更新します
+                    hc_item["status"] = "resolved"
+                    # 解消時刻を常時付与します
+                    hc_item["resolved_at_jst"] = resolved_dt
+                    # 解消メモを記録します
+                    hc_item["resolution_note"] = str(resolution_note or "")
+                    # 解消履歴へ追加します
+                    resolved_history.append(hc_item)
+                    # 件数を加算します
+                    resolved_now_count += 1
+                    # 変更フラグを立てます
+                    entry_changed = True
+                    # IDが非空なら記録します
+                    if item_id:
+                        # 今回解消ID集合へ追加します
+                        resolved_now_ids.add(item_id)
+                else:
+                    # 未一致項目は残存リストへ保持します
+                    remaining_checks.append(hc_item)
+            # 変更があった場合またはIssue限定指定時はエントリを更新します
+            if entry_changed or target_issue_int is not None:
+                # 残存HC配列を更新します
+                entry["human_checks"] = remaining_checks
+                # 解消履歴配列を更新します
+                entry["resolved_human_checks"] = resolved_history
+                # needs_review の場合のみ残存0件時に正規ステータスへ遷移します（他ステータスは非破壊）
+                if cur_status == "needs_review" and not remaining_checks:
+                    # 先頭ならready_to_publish、後続ならwaiting_parentへ遷移します
+                    entry["status"] = "ready_to_publish" if idx == 0 else "waiting_parent"
+
+    # 同期すべき解消ID集合を統合します（今回解消ID＋履歴由来ID＋明示指定ID）
+    sync_target_ids: Set[str] = set(resolved_now_ids) | set(history_resolved_ids)
+    # フィルタ指定が非Noneのときもトップレベル一致確認用に統合します
+    if filter_ids is not None:
+        # フィルタID集合を含めます
+        sync_target_ids |= filter_ids
+
+    # 2. トップレベル human_check_items の一致項目を resolved へ同期更新します
+    raw_top_hcs = state.get("human_check_items")
+    # リスト型の場合のみ走査します
+    if isinstance(raw_top_hcs, list):
+        # 各トップレベルHC項目を走査します
+        for top_hc in raw_top_hcs:
+            # 辞書以外はスキップします
+            if not isinstance(top_hc, dict):
+                # 次項目へ進みます
+                continue
+            # 管理IDを正規化します
+            top_id = str(top_hc.get("id") or "").strip()
+            # Issue番号を安全整数化します
+            top_issue = _safe_int_value(top_hc.get("issue_number"))
+            # 更新対象かどうか判定します
+            should_mark = (
+                (target_issue_int is not None and top_issue == target_issue_int and (filter_ids is None or top_id in filter_ids))
+                or (bool(top_id) and top_id in sync_target_ids)
+            )
+            # 条件一致時のみresolvedへ更新します
+            if should_mark:
+                # 既にresolvedでない場合のみ解消件数と時刻を更新します
+                if str(top_hc.get("status") or "").strip().lower() != "resolved":
+                    # 解消時刻を付与します
+                    top_hc["resolved_at_jst"] = resolved_dt
+                elif not top_hc.get("resolved_at_jst"):
+                    # 欠損している解消時刻を補完します
+                    top_hc["resolved_at_jst"] = resolved_dt
+                # ステータスをresolvedへ更新します
+                top_hc["status"] = "resolved"
+                # IDが非空なら記録集合へ追加します
+                if top_id:
+                    # 今回解消ID集合へ追加します
+                    resolved_now_ids.add(top_id)
+
+    # 3. resolved_hc_ids および approved_ids を重複排除・ソート同期します
+    if resolved_now_ids or history_resolved_ids:
+        # 解消IDをすべてresolved_hc_idsへ統合します
+        resolved_hc_set |= resolved_now_ids | history_resolved_ids
+        # HC解消IDがIssue限定解消または履歴由来で発生した場合approved_idsへも統合します
+        if target_issue_int is not None or history_resolved_ids:
+            # 承認済み集合へ統合します
+            approved_set |= resolved_now_ids | history_resolved_ids
+        # ソート済みリストで状態辞書を更新します
+        state["resolved_hc_ids"] = sorted(resolved_hc_set)
+        # ソート済みリストで承認済み配列を更新します
+        state["approved_ids"] = sorted(approved_set)
+
+    # 4. スタック全体の連番と先端を再計算します（local_stack存在時のみ）
+    if isinstance(raw_stack, list):
+        # 単一共通コアで再計算します
+        recalculate_stack_head_and_indices(state)
+
+    # 解消結果辞書を返却します
+    return {
+        "resolved_count": resolved_now_count,
+        "resolved_ids": sorted(resolved_now_ids),
+        "skipped_conflict_issues": skipped_conflict_issues,
+        "entry": matched_entry,
+        "new_entry_status": str(matched_entry.get("status") or "") if isinstance(matched_entry, dict) else "",
+    }
+
+
+# @spec FN-AUT-198 INT-AUT-198 reconcileEscalatedIssues
+# escalated_issuesの保留解除をpending_escalations最優先・フェイルクローズ原則で一元判定するSSOT関数です
+def reconcile_escalated_issues(state: Dict[str, Any]) -> List[int]:
+    # escalated_issues がリストでない場合は空リストを返却します
+    raw_esc = state.get("escalated_issues")
+    # リスト型チェックを行います
+    if not isinstance(raw_esc, list):
+        # 空リストを返却します
+        return []
+    # 承認済みIDおよび解消済みHC IDの統合集合を構築します
+    approved_set: Set[str] = {
+        str(x).strip()
+        for x in (state.get("approved_ids") if isinstance(state.get("approved_ids"), list) else [])
+        if str(x).strip()
+    }
+    # 解消済みHC ID集合を構築します
+    resolved_hc_set: Set[str] = {
+        str(x).strip()
+        for x in (state.get("resolved_hc_ids") if isinstance(state.get("resolved_hc_ids"), list) else [])
+        if str(x).strip()
+    }
+    # 統合解消済み集合を作成します
+    satisfied_ids: Set[str] = approved_set | resolved_hc_set
+    # 現在の未解消HCを持つIssue番号集合を算出します
+    pending_hc_issues: Set[int] = set()
+    # 未解消HC一覧をSSOTヘルパーから取得します
+    for p_hc in get_pending_human_checks(state):
+        # Issue番号を安全変換します
+        p_num = _safe_int_value(p_hc.get("issue_number"))
+        # 有効なIssue番号を記録します
+        if p_num is not None:
+            # 集合へ追加します
+            pending_hc_issues.add(p_num)
+
+    # pending_escalations と pending_pbi_approvals マップを取得します
+    pending_esc = state.get("pending_escalations") if isinstance(state.get("pending_escalations"), dict) else {}
+    # pending_pbi_approvals を取得します
+    pending_pbi = state.get("pending_pbi_approvals") if isinstance(state.get("pending_pbi_approvals"), dict) else {}
+
+    # 後方互換条件3用に各Issueの最新非対象隔離ステータスを抽出します
+    def _has_non_releasable_history(issue_no: int) -> bool:
+        # stage_b_review_results の最新記録を確認します
+        sb_list = state.get("stage_b_review_results")
+        # リスト型の場合に該当Issueの最新記録を検査します
+        if isinstance(sb_list, list):
+            # 該当Issueの全記録を抽出します
+            matched_sb = [
+                r for r in sb_list
+                if isinstance(r, dict) and _safe_int_value(r.get("issue_number")) == issue_no
+            ]
+            # 最新記録が非対象隔離コードであればTrueを返却します
+            if matched_sb and str(matched_sb[-1].get("outcome_status") or "").strip() in NON_RELEASABLE_ESCALATION_STATUSES:
+                # 隔離履歴ありとして返却します
+                return True
+        # worker_history の最新記録を確認します
+        wh_list = state.get("worker_history")
+        # リスト型の場合に該当Issueの最新記録を検査します
+        if isinstance(wh_list, list):
+            # 該当Issueの全記録を抽出します
+            matched_wh = [
+                h for h in wh_list
+                if isinstance(h, dict) and _safe_int_value(h.get("issue_number")) == issue_no
+            ]
+            # 最新記録のstatusまたはoutcome_statusを確認します
+            if matched_wh:
+                # 候補ステータス文字列を取得します
+                last_h = matched_wh[-1]
+                # どちらかが非対象隔離コードならTrueを返却します
+                if (
+                    str(last_h.get("outcome_status") or "").strip() in NON_RELEASABLE_ESCALATION_STATUSES
+                    or str(last_h.get("status") or "").strip() in NON_RELEASABLE_ESCALATION_STATUSES
+                ):
+                    # 隔離履歴ありとして返却します
+                    return True
+        # escalated_stack_branches の退避履歴を確認します
+        esb_list = state.get("escalated_stack_branches")
+        # リスト型の場合に該当Issueの最新記録を検査します
+        if isinstance(esb_list, list):
+            # 該当Issueの全退避記録を抽出します
+            matched_esb = [
+                e for e in esb_list
+                if isinstance(e, dict) and _safe_int_value(e.get("issue_number")) == issue_no
+            ]
+            # 退避記録が存在し非対象隔離コードを含む場合はTrueを返却します
+            if matched_esb:
+                # 退避理由とoutcome_statusを確認します
+                last_esb = matched_esb[-1]
+                # 退避理由文字列を取得します
+                reason_txt = str(last_esb.get("reason") or "")
+                # outcome_statusまたはreasonに隔離コードが含まれればTrueとします
+                if (
+                    str(last_esb.get("outcome_status") or "").strip() in NON_RELEASABLE_ESCALATION_STATUSES
+                    or any(code in reason_txt for code in NON_RELEASABLE_ESCALATION_STATUSES)
+                ):
+                    # 隔離履歴ありとして返却します
+                    return True
+        # 非対象隔離履歴なしと判定します
+        return False
+
+    # トップレベル human_check_items に紐づくIssue番号集合を構築します
+    top_hc_issues: Set[int] = set()
+    # リスト型の場合のみ走査します
+    if isinstance(state.get("human_check_items"), list):
+        # 各項目からIssue番号を収集します
+        for hc_it in state["human_check_items"]:
+            # 辞書要素のみ検査します
+            if isinstance(hc_it, dict):
+                # 安全に整数化します
+                hc_num = _safe_int_value(hc_it.get("issue_number"))
+                # 有効なら集合へ追加します
+                if hc_num is not None:
+                    # 登録します
+                    top_hc_issues.add(hc_num)
+
+    # 解除されたIssue番号リストと残存リストを初期化します
+    released_issues: List[int] = []
+    # 保持するIssueリストを初期化します
+    kept_issues: List[Any] = []
+    # escalated_issues 内の各要素を評価します
+    for raw_item in raw_esc:
+        # 整数変換できない不正要素は例外を送出せず無視します
+        issue_no = _safe_int_value(raw_item)
+        # 無効値はスキップします
+        if issue_no is None:
+            # 次要素へ進みます
+            continue
+        # 文字列キーを構築します
+        issue_key = str(issue_no)
+        # 解除判定フラグをFalseで初期化します（フェイルクローズ）
+        should_release = False
+
+        # 条件1（最優先）: pending_escalations に登録ありの場合
+        if issue_key in pending_esc:
+            # 保留メタ辞書を取得します
+            esc_meta = pending_esc.get(issue_key)
+            # 辞書型かつ許可種別であるか確認します
+            if isinstance(esc_meta, dict):
+                # 保留理由種別を取得します
+                r_type = str(esc_meta.get("reason_type") or "").strip().lower()
+                # 必須ID配列を取得します
+                req_ids_raw = esc_meta.get("required_ids")
+                # 非空文字列配列として正規化します
+                req_ids = [str(x).strip() for x in req_ids_raw if str(x).strip()] if isinstance(req_ids_raw, list) else []
+                # 許可種別かつ全必要ID解消済みかつ当該Issueの未解消HCが0件のみ解除します
+                if (
+                    r_type in ("assumption", "human_check", "mixed")
+                    and bool(req_ids)
+                    and all(rid in satisfied_ids for rid in req_ids)
+                    and issue_no not in pending_hc_issues
+                ):
+                    # 解除許可とします
+                    should_release = True
+        # 条件2: pending_escalations 未登録かつ pending_pbi_approvals に登録ありの場合
+        elif issue_key in pending_pbi:
+            # 承認待機メタ情報を取得します
+            p_meta = pending_pbi.get(issue_key)
+            # 辞書型の場合のみ照合します
+            if isinstance(p_meta, dict):
+                # 対象PBI IDを取得します
+                pbi_id = str(p_meta.get("pbi_id") or "").strip()
+                # 承認済み集合に含まれるか判定します
+                if (pbi_id and pbi_id in approved_set) or issue_key in approved_set or f"#{issue_key}" in approved_set:
+                    # 承認済みフラグをTrueに更新します
+                    p_meta["approved"] = True
+                    # 解除許可とします
+                    should_release = True
+        # 条件3: 後方互換経路（双方未登録の既存状態データ）
+        else:
+            # 紐づくHCが存在し未解消HCが0件かつ非対象隔離履歴がない場合のみ解除します
+            if issue_no in top_hc_issues and issue_no not in pending_hc_issues and not _has_non_releasable_history(issue_no):
+                # 解除許可とします
+                should_release = True
+
+        # 判定に応じて解除または保持へ振り分けます
+        if should_release:
+            # 解除済みリストへ追加します
+            released_issues.append(issue_no)
+            # 解除完了した pending_escalations エントリを削除します
+            if isinstance(state.get("pending_escalations"), dict):
+                # キーが存在すれば安全削除します
+                state["pending_escalations"].pop(issue_key, None)
+        else:
+            # 重複なく保持リストへ追加します
+            if issue_no not in kept_issues:
+                # 保持します
+                kept_issues.append(issue_no)
+
+    # 更新後の escalated_issues をソート保存します
+    state["escalated_issues"] = sorted(kept_issues)
+    # 解除されたIssue番号一覧を返却します
+    return sorted(released_issues)
+
+
 # @spec FN-AUT-003 INT-AUT-011 applyMaintainerFeedback
-# 日報やコメントに記述されたメンテナーの非同期指示を解析して状態辞書へ反映する関数です
+# 日報やコメントに記述されたメンテナーの非同期指示を解析して状態辞書へ即時反映する関数です
 def apply_maintainer_feedback(
     feedback_text: str,
     current_state: Optional[Dict[str, Any]] = None,
     source_id: str = "",
+    now_jst: Optional[datetime] = None,
 ) -> Dict[str, Any]:
     # 既存状態をコピーまたは新規初期化します
     state: Dict[str, Any] = dict(current_state or {})
@@ -718,6 +1466,18 @@ def apply_maintainer_feedback(
     state["pending_stack_directives"] = pending_directives
     # 処理済みスタック指示台帳をソート保持します
     state["processed_stack_directives"] = sorted(processed_keys)
+    # HC系IDの承認・解消指示が含まれている場合は即時SSOT解消を適用します（conflict時は安全スキップ）
+    if resolved_hc_ids:
+        # トップレベルHCとスタックHCを同一ヘルパーで整合解消します
+        resolve_human_checks_in_state(
+            state=state,
+            target_ids=resolved_hc_ids,
+            resolution_note="Resolved immediately via maintainer feedback",
+            now_jst=now_jst,
+            raise_on_conflict=False,
+        )
+    # 承認・解消結果に基づき保留解除可能な escalated_issues を即時整合解除します
+    reconcile_escalated_issues(state)
     # 更新後の状態辞書を返却します
     return state
 

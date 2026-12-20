@@ -73,8 +73,12 @@ from autonomous_daemon import (  # noqa: E402
     validate_repositories_concurrency_policy,
     validate_stage_agents_config,
 )
-# メンテナー指示フィードバック解析関数をインポートします
-from autonomous_dev_loop import apply_maintainer_feedback  # noqa: E402
+# メンテナー指示フィードバック解析関数およびSSOT未決・HC共通ヘルパーをインポートします
+from autonomous_dev_loop import (  # noqa: E402
+    apply_maintainer_feedback,
+    get_live_pending_decisions,
+    get_pending_human_checks,
+)
 # デーモンプロセスライフサイクル管理関数群をインポートします
 from daemon_process_manager import (  # noqa: E402
     get_daemon_runtime_status,
@@ -1055,20 +1059,34 @@ def _parse_report_file(
         for line in body_no_comments.splitlines()
         if not line.strip().startswith("<!--") and not line.lstrip().startswith(">")
     )
-    # 実本文から未解決のエスカレーション行・確定仮定ID（ASM-NNN）件数を推定します
-    escalation_hits = len(re.findall(r"(?:ESCALATE|承認待ち|要判断|\bASM-\d{3}\b)", cleaned_body))
-    # 実本文に具体的な仮定ID（ASM-NNN）が存在するか判定します
-    has_concrete_asm = bool(re.search(r"\bASM-\d{3}\b", cleaned_body))
-    # 「保留事項なし」のみが記載され確定仮定IDや要判断語がない場合は0件扱いへ補正します
-    if (
-        "保留事項なし" in cleaned_body
-        and not has_concrete_asm
-        and "要判断" not in cleaned_body
-        and "承認待ち" not in cleaned_body
-        and "ESCALATE" not in cleaned_body
-    ):
-        # エスカレーション件数を0とします
-        escalation_hits = 0
+    # 確定管理ID（HC-xxx / ASM-NNN / PBI-NNN）の抽出パターンを定義します
+    placeholder_id_re = re.compile(r"^(?:[A-Za-z]+-[xXnN]{2,}(?:-\d+)?|#?[xX]{2,})$")
+    # cleaned_body から確定HC IDを重複排除・プレースホルダ除外で抽出します
+    mentioned_hc_ids = sorted(
+        {
+            tok for tok in re.findall(r"\bHC-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+\b", cleaned_body)
+            if not placeholder_id_re.match(tok)
+        }
+    )
+    # cleaned_body から確定仮定ID（ASM-NNN）を抽出します
+    mentioned_asm_ids = sorted(set(re.findall(r"\bASM-\d{3}\b", cleaned_body)))
+    # cleaned_body から確定PBI ID（PBI-NNN）を抽出します
+    mentioned_pbi_ids = sorted(set(re.findall(r"\bPBI-\d{3}\b", cleaned_body)))
+    # 記載された全確定管理ID集合を構築します
+    mentioned_ids: Set[str] = set(mentioned_hc_ids) | set(mentioned_asm_ids) | set(mentioned_pbi_ids)
+
+    # daemon_state.json のライブ未決集合（唯一の正本）から未解決ID集合を構築します
+    live_pending_items = get_live_pending_decisions(state)
+    # ライブ未決管理ID集合を作成します
+    live_pending_id_set: Set[str] = {
+        str(item.get("id") or "").strip()
+        for item in live_pending_items
+        if isinstance(item, dict) and str(item.get("id") or "").strip()
+    }
+    # このレポートに記載され、かつ現在もSSOT上で未解決な件数を算出します
+    unresolved_hits = mentioned_ids & live_pending_id_set
+    # エスカレーション件数をSSOT交差件数へ統一します（汎用語スキャン廃止）
+    escalation_hits = len(unresolved_hits)
 
     # stateの report_replies 記録またはSSOT返答検出ヘルパーから返答状態を判定します
     reply_record = state.get("report_replies", {}).get(report_id)
@@ -1076,16 +1094,22 @@ def _parse_report_file(
     has_gui_reply = isinstance(reply_record, dict)
     # Markdownコメント記入欄にGUI返答または手動返答があるかをSSOTヘルパーで判定します
     has_manual_reply = report_has_reply(raw_text, report_type)
-    # 返答状態文字列を決定します
+    # 返答状態文字列を監査ログとライブ状態の分離ルールで純粋導出します
     if has_gui_reply or has_manual_reply:
-        # 返答済みとします
+        # 返答記入あり（不変の監査ログ事実）は常にrepliedとします
         reply_status = "replied"
-    elif escalation_hits > 0 or has_concrete_asm:
-        # 実本文に要判断事項または確定仮定IDが存在するため判断待ちとします
+        # 返答済みのため別経路解消フラグはFalseとします
+        resolved_elsewhere = False
+    elif unresolved_hits:
+        # 未返答かつSSOT上で未解決の記載案件が存在するためpending_decisionとします
         reply_status = "pending_decision"
+        # 未解決のため別経路解消フラグはFalseとします
+        resolved_elsewhere = False
     else:
-        # 未解決エスカレーションが0件のため閲覧確認用に acknowledged へ分類します
+        # 元々案件なし、または全記載案件が別経路で解消済みのためacknowledgedとします
         reply_status = "acknowledged"
+        # 確定ID記載ありかつ未解決0件なら別経路解消済みフラグをTrueとします
+        resolved_elsewhere = bool(mentioned_ids)
 
     # 正規化済み基準で相対パスをPOSIX形式で取得します
     rel_path = file_path.resolve().relative_to(repo_root.resolve()).as_posix()
@@ -1098,7 +1122,11 @@ def _parse_report_file(
             "slot_label": slot_label,
             "file_rel_path": rel_path,
             "reply_status": reply_status,
+            "resolved_elsewhere": resolved_elsewhere,
             "escalation_count": escalation_hits,
+            "mentioned_hc_ids": mentioned_hc_ids,
+            "mentioned_asm_ids": mentioned_asm_ids,
+            "mentioned_pbi_ids": mentioned_pbi_ids,
             "reply_record": reply_record if isinstance(reply_record, dict) else None,
             "markdown_body": raw_text,
         }
@@ -1905,13 +1933,14 @@ def build_dashboard_snapshot(
             latest_sb_rev = sb_rev_list[-1] if sb_rev_list else (sb_hist_list[-1] if sb_hist_list else {})
             # 最新結果ステータス名を取得します
             latest_sb_outcome = str(latest_sb_rev.get("outcome_status", "") or "")
+            # SSOTヘルパーから当該リポジトリの未解消HC対象Issue集合を取得します
+            repo_pending_hc_issues = {
+                int(hc.get("issue_number", 0) or 0)
+                for hc in get_pending_human_checks(repo_state)
+                if hc.get("issue_number") is not None
+            }
             # 当該Issueに対する未決HUMAN-CHECK項目が存在するか判定します
-            has_pending_hc = any(
-                isinstance(hc, dict)
-                and int(hc.get("issue_number", 0)) == issue_no
-                and str(hc.get("status", "")).lower() == "pending"
-                for hc in repo_state.get("human_check_items", [])
-            )
+            has_pending_hc = issue_no in repo_pending_hc_issues
             # Stage B最終レビュー状態および日本語表示ラベルを初期化します
             stage_b_review_status = ""
             # カード表示用ステータスラベルを初期化します
@@ -2149,7 +2178,7 @@ def build_dashboard_snapshot(
     # 最新の未返答レポートがない場合でも最新1件をクイックリンク用に取得しておきます
     latest_report_summary = all_reports[0] if all_reports else None
 
-    # daemon_state.json 内の承認待ち HUMAN-CHECK 項目一覧を収集します
+    # SSOTヘルパーから統合・重複排除・承認/解消除外済みの未解消HUMAN-CHECK一覧を取得します
     pending_human_checks = [
         {
             "id": str(hc.get("id", "")),
@@ -2159,19 +2188,20 @@ def build_dashboard_snapshot(
             "recommendation": str(hc.get("recommendation", "")),
             "status": "pending",
         }
-        for hc in primary_state.get("human_check_items", [])
-        if isinstance(hc, dict) and str(hc.get("status", "")).lower() == "pending"
+        for hc in get_pending_human_checks(primary_state)
     ]
+    # daemon_state.json のみからライブ未決案件ユニーク集合を取得します（徹底SSOT化）
+    live_pending_decisions = get_live_pending_decisions(primary_state)
 
-    # 総合信号レベル（3段階: ESCAPE_ALERT / ACTION_REQUIRED / ALL_CLEAR）を判定します
+    # 総合信号レベル（3段階: ESCAPE_ALERT / ACTION_REQUIRED / ALL_CLEAR）をSSOT基準で判定します
     if escape_count > 0:
         # 脱獄検知時は最優先の赤警告とします
         global_signal_level = "ESCAPE_ALERT"
-    elif pending_reports or pending_human_checks:
-        # 要確認レポートまたは保留HUMAN-CHECK存在時はアンバー表示とします
+    elif live_pending_decisions:
+        # ライブ未決案件が1件以上存在する場合のみアンバー表示とします
         global_signal_level = "ACTION_REQUIRED"
     else:
-        # 問題なし時は緑静穏表示とします
+        # ライブ未決案件が0件の場合は緑静穏表示とします
         global_signal_level = "ALL_CLEAR"
 
     # 自動隔離等で状態変化が発生した場合は実デーモン状態を再取得してSSE購読者へ通知します
@@ -2209,7 +2239,7 @@ def build_dashboard_snapshot(
             "active_workers_count": active_workers_total,
             "max_concurrent_total": max(1, max_concurrent_total),
             "open_prs_count": open_prs_total,
-            "pending_decisions_count": len(pending_reports) + len(pending_human_checks),
+            "pending_decisions_count": len(live_pending_decisions),
             "escape_detected_count": escape_count,
         },
         "repositories": repo_summaries,
@@ -2874,28 +2904,10 @@ def execute_local_stack_gui_action(
                     raise FileNotFoundError(f"[ERR-NOT-002] Issue #{target_issue} は local_stack[] に存在しません。") from exc
                 # その他の検証エラーはそのまま送出します
                 raise
-            # トップレベルhuman_check_itemsも整合解消します
+            # 解消済み履歴とトップレベル状態・resolved_hc_ids・approved_idsをSSOT正規化で整合させます
             entry_after_hc = res_hc.get("entry", {}) if isinstance(res_hc.get("entry"), dict) else {}
-            # 解消済み履歴配列からID集合を取得します
-            resolved_ids = {
-                str(x.get("id") or "").strip()
-                for x in entry_after_hc.get("resolved_human_checks", [])
-                if isinstance(x, dict)
-            }
-            # トップレベル配列を走査します
-            for top_hc in curr_state.get("human_check_items", []):
-                # 辞書かつ対象Issue/IDに一致する場合
-                if isinstance(top_hc, dict) and int(top_hc.get("issue_number", 0) or 0) == target_issue:
-                    # 個別ID指定がある場合は一致IDのみ更新します
-                    top_id = str(top_hc.get("id") or "").strip()
-                    # 一致する場合はresolvedへ更新しapproved_idsへも記録します
-                    if not hc_id_set or top_id in resolved_ids or top_id in hc_id_set:
-                        # 解消済みに更新します
-                        top_hc["status"] = "resolved"
-                        # 承認済みID配列へ未登録なら追記します
-                        if top_id and top_id not in curr_state.get("approved_ids", []):
-                            # 承認済みIDへ追加します
-                            curr_state.setdefault("approved_ids", []).append(top_id)
+            # 状態辞書全体を正規化して重複排除・ソート・pending_escalations整合を保証します
+            curr_state = normalize_daemon_state(curr_state)
             # 更新状態を原子的保存します
             _atomic_write_json(resolved_state_path, curr_state)
             # SSE購読者へ通知します
@@ -4000,6 +4012,9 @@ def handle_gui_http_request(
                         "approved_ids": curr_state["approved_ids"],
                         "rejected_ids": curr_state["rejected_ids"],
                         "priority_order": curr_state["priority_order"],
+                        "restack_requests": curr_state.get("restack_requests", []),
+                        "drop_stack_targets": curr_state.get("drop_stack_targets", []),
+                        "resolved_hc_ids": curr_state.get("resolved_hc_ids", []),
                     },
                 },
             )

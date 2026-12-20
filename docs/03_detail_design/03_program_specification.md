@@ -74,6 +74,7 @@ tags:
 | 1.40.0 | 2026-12-19 | PBI-065 | `PRG-AUT-005` へ `daemon.pid.json` SSOT管理関数群（`FN-AUT-185`〜`188`）追加および `FN-AUT-012` 親デーモンPID保護追記、`PRG-AUT-007`（`FN-AUT-089`〜`091`）のSSOT委譲更新、`PRG-AUT-001`（`FN-AUT-015`）および `PRG-AUT-003`（`FN-AUT-006`/`007`/`040`/`106`/`165`）のCLIロック登録・`ERR-VAL-007` 終了コード `2`・`Popen` 実ワーカーPID分離記録・例外リーク防止更新、ならびに `PRG-AUT-004`（`FN-AUT-010`/`110`）の親デーモン保護および手動隔離 `pid` 厳密検証更新（Approved） |
 | 1.41.0 | 2026-12-19 | PBI-066 | `PRG-AUT-007`（`FN-AUT-087`/`088`/`090`）の起動時AI上書きキー廃止・実使用ユニークプロバイダ集合統合プリフライト判定・`--agent-provider`/`--model-name`/`--thinking-level` 非付与、および `PRG-AUT-006`（`FN-AUT-100`）の `SCR-012` ハイブリッドサマリー表示、`PRG-AUT-003`（`FN-AUT-006`/`039`/`165`）の `split` 本番経路 `worker_cmd_template=None` 非上書き・`repo_id` 伝播・`AUTONOMOUS_AGENT_PROVIDER` 整合を更新（Approved） |
 | 1.42.0 | 2026-12-20 | PBI-067 | `PRG-AUT-002` へレポートSSOTヘルパー群（`FN-AUT-189`〜`193`）を追加し、`FN-AUT-004`/`018`（`norm_time`・`also_emit_daily_report`・戻り値拡張・`ERR-VAL-006` 検証）、`PRG-AUT-003`（`FN-AUT-005` 単一正規キー統合・`is_relative_to`＋既返答保護）、および `PRG-AUT-004`（`FN-AUT-009`/`048` `slot` 正本化・セクション内限定置換・元ラベル保持・`reportHasReply` 委譲）を更新（Approved） |
+| 1.43.0 | 2026-12-20 | PBI-068 | `PRG-AUT-001` へ SSOT 共通ヘルパー群（`FN-AUT-194`〜`198`）を追加し、`FN-AUT-002`（`unapproved_assumptions` 返却）・`FN-AUT-003`（`now_jst`＋即時HC解消）、`PRG-AUT-002`（`FN-AUT-004` 共通ヘルパー統合・`ASM-NNN` 重複排除・未承認PBI計上）、`PRG-AUT-003`（`FN-AUT-022`/`039`/`172`/`177` `pending_escalations` 最優先・全10種非対象隔離 `non_releasable`・コア委譲と `conflict` `ValueError` 維持）、`PRG-AUT-004`（`FN-AUT-008`/`010`/`048`/`182` 徹底SSOT化・純粋導出・`resolved_elsewhere`・6キー契約）、`PRG-AUT-006`（`FN-AUT-076` `lastSyncedState` 保持・6タグ＋`comment_persists_to_markdown`・L215 `typeof === "number"`）を更新（Approved） |
 
 # 2 プログラム
 
@@ -2309,7 +2310,7 @@ tags:
 #### 2.7.2.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `FN-AUT-002-OUT01` | ゲート審査結果 | 判定結果（`PASS` / `REJECT` / `ESCALATE`）と違反リスト | 必須 | [[06_data_structure_specification#2.8 DAT-TYP-008 StageGateReviewResult|DAT-TYP-008]] |
+| `FN-AUT-002-OUT01` | ゲート審査結果 | 判定結果（`PASS` / `REJECT` / `ESCALATE`）、違反リスト、および未承認仮定一覧（`unapproved_assumptions`） | 必須 | [[06_data_structure_specification#2.8 DAT-TYP-008 StageGateReviewResult|DAT-TYP-008]] |
 
 #### 2.7.2.3 処理論理
 1. 起票エージェントID（`drafter_agent_id`）と審査エージェントID（`reviewer_agent_id`）を比較し、同一または空である場合は自己承認違反として直ちに `REJECT`（`ERR-VAL-005`）を返す。
@@ -2333,17 +2334,18 @@ tags:
 #### 2.7.3.1 入力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `FN-AUT-003-IN01` | 日報またはコメント文字列 | メンテナー指示コメントを含むテキスト | 必須 | [[05_file_format_specification#2.6 DAT-FIL-006 AutonomousReportMarkdownFile|DAT-FIL-006]] |
+| `FN-AUT-003-IN01` | 日報またはコメント文字列 | メンテナー指示コメントを含むテキスト（および任意 `current_state`, `source_id`, `now_jst`） | 必須 | [[05_file_format_specification#2.6 DAT-FIL-006 AutonomousReportMarkdownFile|DAT-FIL-006]] |
 
 #### 2.7.3.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `FN-AUT-003-OUT01` | 反映済み状態辞書 | 承認済みID、差し戻しID、優先度リストを持つ状態オブジェクト | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-AUT-003-OUT01` | 反映済み状態辞書 | 承認済みID、差し戻しID、優先度リスト、スタック指示・解消済みHC状態を持つ状態オブジェクト | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.7.3.3 処理論理
 1. 入力テキストからフェンスコードブロック（`` ```...``` ``）および複数行を含むHTMLコメント（`<!-- ... -->`）を除去し、さらに閉じタグ欠落コメント行（行頭 `<!--`）とMarkdown引用説明行（行頭 `>`）を行単位で除外した上でインラインコードスパン（`` `...` ``）を除去する。
 2. 前処理済みテキストから `[APPROVE: <ID>]`、`[REJECT: <ID>]`、`[PRIORITY: <Issueリスト>]`、さらに `[RESTACK]`（または `[RESTACK: #xx]`）、`[DROP: <Issueまたはブランチリスト>]`、`[RESOLVE: <HC_IDリスト>]` ディレクティブを正規表現で抽出する。
-3. `[APPROVE: ...]`・`[REJECT: ...]`・`[DROP: ...]`・`[RESOLVE: ...]` で抽出した各IDトークンのうち、プレースホルダ書式（`HC-xx-01` のような連番付きプレースホルダや `^[A-Za-z]+-[xXnN]{2,}(?:-\d+)?$`・`^#?[xX]{2,}$`）を除外し、有効な確定IDのみを状態辞書（`approved_ids`, `rejected_ids`, `priority_order`, `restack_requests`, `drop_stack_targets`, `resolved_hc_ids`, および任意 `source_id` 付きの `pending_stack_directives`）へ重複なく反映して返却する。
+3. `[APPROVE: ...]`・`[REJECT: ...]`・`[DROP: ...]`・`[RESOLVE: ...]` で抽出した各IDトークンのうち、プレースホルダ書式（`HC-xx-01` のような連番付きプレースホルダや `^[A-Za-z]+-[xXnN]{2,}(?:-\d+)?$`・`^#?[xX]{2,}$`）を除外し、有効な確定IDのみを状態辞書（`approved_ids`, `rejected_ids`, `priority_order`, `restack_requests`, `drop_stack_targets`, `resolved_hc_ids`, および任意 `source_id` 付きの `pending_stack_directives`）へ重複なく反映する。
+4. `[APPROVE: HC-xxx]` または `[RESOLVE: <HC_ID>]` を受理した時点で `FN-AUT-197`（`resolve_human_checks_in_state`、`now_jst` 伝播・`conflict` 安全スキップ）を即時実行して `human_check_items[].status` および `local_stack[].resolved_human_checks` を整合解消し、さらに `FN-AUT-198`（`reconcile_escalated_issues`）を実行して必要条件を満たした `escalated_issues` を即時解除する。
 
 #### 2.7.3.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -2603,6 +2605,136 @@ tags:
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | 未知の `review_phase` 指定時 | `ERR-VAL-006` | `ValueError` を送出する |
+
+### 2.7.13 FN-AUT-194 recalculateStackHeadAndIndices
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.7 PRG-AUT-001 自律開発オーケストレーター|PRG-AUT-001]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.7.13.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-194-IN01` | state辞書 | `local_stack` および `stack_head_branch` を含む状態辞書 | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+
+#### 2.7.13.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-194-OUT01` | 再計算済み状態辞書 | `stack_index`・`parent_issue_number`・`base_branch`・`status`・`stack_head_branch` を整合更新した状態辞書 | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+
+#### 2.7.13.3 処理論理
+1. `autonomous_daemon.py` からの循環インポートを防ぐため、`autonomous_dev_loop.py` へ配置した単一コアとして `local_stack[]` の層順指標・親子関係・先頭 `ready_to_publish` / 後続 `waiting_parent`（`needs_review` / `conflict` は保持）および `stack_head_branch` を再計算する。`autonomous_daemon.py` 側は本関数を再エクスポート・委譲利用する。
+
+#### 2.7.13.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| `local_stack` 非リストまたは非辞書要素混入 | `ERR-VAL-001` | 例外を送出せず不正要素を安全に無視して空または有効要素のみで再計算する |
+
+### 2.7.14 FN-AUT-195 getPendingHumanChecks
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.7 PRG-AUT-001 自律開発オーケストレーター|PRG-AUT-001]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.7.14.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-195-IN01` | state辞書 | `human_check_items`・`local_stack`・`approved_ids`・`resolved_hc_ids` を含む状態辞書 | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+
+#### 2.7.14.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-195-OUT01` | 未解消HC一覧 | 統合・重複排除・承認/解消除外済みの `HUMAN-CHECK` 辞書配列 | 必須 | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012-F09]] |
+
+#### 2.7.14.3 処理論理
+1. `human_check_items` および `local_stack[].human_checks`（欠損 `issue_number`/`pbi_id` を親スタックから補完）を走査し、`status` が `"pending"` または空で、`id` が `approved_ids | resolved_hc_ids` のいずれにも含まれない項目を `id`（空時は `f"{issue_number}:{topic}"`）で重複排除して返却する。`build_dashboard_snapshot`・`generate_reports.py`・`get_live_pending_decisions` のすべてが本関数を SSOT として参照する。
+
+#### 2.7.14.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 非辞書要素・空ID・非整数 `issue_number` | `ERR-VAL-001` | 例外を送出せず安全に無視して有効項目のみ返却する |
+
+### 2.7.15 FN-AUT-196 getLivePendingDecisions
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.7 PRG-AUT-001 自律開発オーケストレーター|PRG-AUT-001]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.7.15.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-196-IN01` | state辞書 | `daemon_state.json` 相当の状態辞書（日報Markdownは一切参照しない） | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+
+#### 2.7.15.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-196-OUT01` | ライブ未決案件一覧 | ユニークID基準の未決一覧（`id`, `kind`, `issue_number`, `pbi_id`, `topic`） | 必須 | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012-F03]] |
+
+#### 2.7.15.3 処理論理
+1. 以下の3ソースを順に収集し `id` で重複排除して返す: (1) `FN-AUT-195` 由来の未解消 `HUMAN-CHECK`（`kind="human_check"`）、(2) `pending_escalations` 内で `reason_type in ("assumption", "mixed")` の `required_ids` のうち `ASM-` 接頭辞かつ `approved_ids` 未登録（`kind="assumption"`）、(3) `pending_pbi_approvals` 内で `not approved` かつ `pbi_id`/`issue_number`/`#issue_number` が `approved_ids` 未登録で `pending_escalations[key].reason_type != "non_releasable"`（`kind="pbi_approval"`）。
+2. `generate_reports.py` セクション2では上記と同一基準で `ASM-NNN` を重複排除出力し、未承認 `pending_pbi_approvals` 行も併記して日報表示とライブ未決 SSOT を完全一致させる。
+
+#### 2.7.15.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 欠損キー・不正型・非辞書要素 | `ERR-VAL-001` | 例外を送出せず安全に無視し空配列または有効項目のみ返却する |
+
+### 2.7.16 FN-AUT-197 resolveHumanChecksInState
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.7 PRG-AUT-001 自律開発オーケストレーター|PRG-AUT-001]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.7.16.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-197-IN01` | state / target_ids / issue_number / resolution_note / now_jst / raise_on_conflict | 解消対象状態辞書、ID集合（省略時は `approved_ids \| resolved_hc_ids`）、任意Issue限定、メモ、基準JST時刻、`conflict` 時例外送出フラグ | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+
+#### 2.7.16.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-197-OUT01` | 解消結果辞書 | `resolved_count`, `resolved_ids`, `skipped_conflict_issues`, `entry`, `new_entry_status` を含む辞書 | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+
+#### 2.7.16.3 処理論理
+1. `local_stack[].resolved_human_checks` 既存IDおよび対象 `target_ids` を収集し、トップレベル `human_check_items` の一致項目を `status="resolved"`・`resolved_at_jst` 常時付与で更新する。
+2. `local_stack[]` の一致エントリを走査し、`status == "conflict"` 時は `raise_on_conflict=True`（直接 `FN-AUT-172` / `FN-AUT-182` API・CLI 呼出）なら `ValueError` 送出、`False`（`FN-AUT-003` 一括同期）なら安全スキップする。`needs_review` かつ残存 `human_checks` 0件時のみ `stack_index==0`→`"ready_to_publish"` / それ以外→`"waiting_parent"` へ遷移し、`needs_review` 以外のステータスは破壊しない。
+3. 完了後に `resolved_hc_ids`・`approved_ids`（解消対象ID）を重複排除ソート同期し、`FN-AUT-194` を実行する。
+
+#### 2.7.16.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| `raise_on_conflict=True` かつ対象エントリ `status == "conflict"` | `ERR-VAL-006` | `ValueError` を送出し直接 API / CLI の拒否契約を維持する |
+
+### 2.7.17 FN-AUT-198 reconcileEscalatedIssues
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.7 PRG-AUT-001 自律開発オーケストレーター|PRG-AUT-001]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.7.17.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-198-IN01` | state辞書 | `escalated_issues`・`pending_escalations`・`pending_pbi_approvals`・`human_check_items`・`local_stack`・隔離履歴を含む状態辞書 | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+
+#### 2.7.17.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-198-OUT01` | 解除済みIssue番号リスト | `escalated_issues` から安全解除された整数Issue番号リスト | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011-F02]] |
+
+#### 2.7.17.3 処理論理
+1. `escalated_issues` 内の各Issue番号に対し `pending_escalations` を**最優先評価**する: (1) `pending_escalations` 登録あり時は `reason_type in ("assumption", "human_check", "mixed")` かつ `required_ids` 非空かつ全IDが `approved_ids | resolved_hc_ids` に含まれ、かつ当該Issueの未解消HC（`FN-AUT-195` ベース）が0件の場合のみ解除し `pending_escalations` から `pop` する（`"non_releasable"` または未解消ID残存時は即保持）。
+2. (2) `pending_escalations` 未登録かつ `pending_pbi_approvals` 登録あり時は、`pbi_id`/`issue_number`/`#issue_number` が `approved_ids` に含まれる場合のみ `approved=True` 更新の上で解除する。
+3. (3) 双方未登録の後方互換経路では、当該Issueに紐づく `human_check_items` が1件以上存在し未解消HC 0件かつ `stage_b_review_results`・`worker_history`・`escalated_stack_branches` の最新終了/退避ステータスがいずれの非対象隔離コード（10種）にも該当しない場合のみ解除する。
+
+#### 2.7.17.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 非整数Issue番号・非辞書要素・未知 `reason_type` | `ERR-VAL-001` | フェイルクローズで保留を維持し例外を送出しない |
 
 ## 2.8 PRG-AUT-002 日報・週報テンプレート生成ツール
 | 項目 | 内容 |

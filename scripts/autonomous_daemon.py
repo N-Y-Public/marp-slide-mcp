@@ -69,6 +69,12 @@ from autonomous_dev_loop import (  # noqa: E402
     evaluate_stage_a_to_b_gate,
     # 独立AIレビュー構造化出力解析関数です
     parse_independent_review_output,
+    # スタック指標再計算共通コア関数です
+    recalculate_stack_head_and_indices,
+    # エスカレーション保留解除一元判定SSOT関数です
+    reconcile_escalated_issues,
+    # HUMAN-CHECK整合解消SSOT関数です
+    resolve_human_checks_in_state,
     # 最優先未着手Issue選定関数です
     select_next_priority_issue,
     # スラッグ生成補助関数です
@@ -231,6 +237,18 @@ def normalize_daemon_state(raw_state: Optional[Dict[str, Any]] = None) -> Dict[s
     # 解消済みHUMAN-CHECK ID配列を正規化します
     base["resolved_hc_ids"] = sorted(
         {str(x).strip() for x in base.get("resolved_hc_ids", []) if str(x).strip()}
+    )
+    # 保留理由・解除条件マップ（DAT-TYP-011-F15）を後方互換で正規化します
+    raw_pending_esc = base.get("pending_escalations", {})
+    # 辞書型の場合は各エントリの有効な辞書要素のみ保持します
+    base["pending_escalations"] = (
+        {
+            str(k): dict(v)
+            for k, v in raw_pending_esc.items()
+            if isinstance(v, dict)
+        }
+        if isinstance(raw_pending_esc, dict)
+        else {}
     )
     # 最終実行サイクル番号を整数として正規化します
     base["last_cycle_number"] = int(base.get("last_cycle_number", 0))
@@ -3669,40 +3687,10 @@ def _run_publish_git_cmd(
 
 
 # @spec FN-AUT-174 INT-AUT-174 _recalculateStackHeadAndIndices
-# local_stack配列のstack_index・status・stack_head_branchを最新構成に合わせて再計算する内部補助関数です
+# local_stack配列のstack_index・status・stack_head_branchを共通コアへ委譲再計算する内部補助関数です
 def _recalculate_stack_head_and_indices(state: Dict[str, Any]) -> str:
-    # スタック台帳配列を取得または初期化します
-    local_stack = state.setdefault("local_stack", [])
-    # 各エントリのインデックスと状態を再評価します
-    for idx, entry in enumerate(local_stack):
-        # 0始まりの連番インデックスを再設定します
-        entry["stack_index"] = idx
-        # 未解消のHUMAN-CHECK一覧を取得します
-        unresolved_hc = [x for x in (entry.get("human_checks") or []) if isinstance(x, dict)]
-        # 現在のステータスを取得します
-        cur_status = str(entry.get("status") or "")
-        # conflict状態は自動で上書きせず保持します
-        if cur_status == "conflict":
-            # conflict状態を維持します
-            continue
-        # 未解消HUMAN-CHECKが残っている場合はneeds_reviewを設定します
-        if unresolved_hc:
-            # 人間確認待ち状態を設定します
-            entry["status"] = "needs_review"
-        # 先頭位置かつmain分岐の場合は公開可能状態を設定します
-        elif idx == 0:
-            # 公開可能状態を設定します
-            entry["status"] = "ready_to_publish"
-        # 2件目以降は親取り込み待ち状態を設定します
-        else:
-            # 親待ち状態を設定します
-            entry["status"] = "waiting_parent"
-    # 新しい正常スタック先端ブランチ名を算出します
-    new_head = str(local_stack[-1].get("head_branch") or "") if local_stack else ""
-    # 状態辞書のstack_head_branchを更新します
-    state["stack_head_branch"] = new_head
-    # 更新後の先端ブランチ名を返却します
-    return new_head
+    # autonomous_dev_loop.py の単一共通コアへ委譲します（循環インポート回避）
+    return recalculate_stack_head_and_indices(state)
 
 
 # @spec FN-AUT-173 INT-AUT-173 _fetchAuthenticatedGithubUser
@@ -3855,96 +3843,33 @@ def resolve_stacked_branch_human_checks(
 
     # 対象エントリ辞書を取得します
     target_entry = local_stack[target_idx]
-    # conflict状態のエントリは先にコンフリクト解消が必要なため拒否します
-    if str(target_entry.get("status") or "") == "conflict":
-        # 競合状態解消拒否エラーを送出します
-        raise ValueError("[ERR-VAL-006] status == 'conflict' のエントリは resolve-stack-review で解消できません。")
-
-    # 解消JST日時文字列を算出します
-    resolved_dt = (now_jst or datetime.now(JST)).isoformat(timespec="seconds")
-    # 現在の未解消human_checks配列を取得します
-    pending_checks = [dict(x) for x in (target_entry.get("human_checks") or []) if isinstance(x, dict)]
-    # 既存の解消済み履歴配列を取得または初期化します
-    resolved_history = [dict(x) for x in (target_entry.get("resolved_human_checks") or []) if isinstance(x, dict)]
-    # 個別指定フィルタ集合を正規化します（Noneまたは空時は全件対象とします）
+    # 対象Issue番号を取得します
+    target_issue_num = int(target_entry.get("issue_number", 0))
+    # 個別指定フィルタ集合を正規化します（None時は全件対象とします）
     hc_filter: Optional[Set[str]] = (
         {str(x).strip() for x in hc_ids if str(x).strip()}
         if hc_ids is not None
         else None
     )
-    # 残存する未解消項目リストを初期化します
-    remaining_checks: List[Dict[str, Any]] = []
-    # 今回解消された項目数をカウントします
-    resolved_now_count = 0
-    # 解消対象IDの集合を作成します
-    resolved_ids: Set[str] = set()
-    # 各未解消項目をフィルタ条件に応じて解消履歴または残存リストへ振り分けます
-    for hc_item in pending_checks:
-        # 項目の管理ID文字列を取得します
-        item_id = str(hc_item.get("id") or "").strip()
-        # 個別指定がない場合または対象IDがフィルタに含まれる場合のみ解消します
-        if hc_filter is None or (item_id and item_id in hc_filter):
-            # 状態値をresolvedへ設定します
-            hc_item["status"] = "resolved"
-            # 解消日時を記録します
-            hc_item["resolved_at_jst"] = resolved_dt
-            # 解消メモを記録します
-            hc_item["resolution_note"] = str(resolution_note or "")
-            # 解消履歴配列へ追加します
-            resolved_history.append(hc_item)
-            # 今回解消件数を加算します
-            resolved_now_count += 1
-            # 解消済みID集合へ追加します
-            if item_id:
-                # IDを追加します
-                resolved_ids.add(item_id)
-        else:
-            # 未指定の項目は未解消リストへ残します
-            remaining_checks.append(hc_item)
-
-    # エントリの残存未解消human_checksを更新します
-    target_entry["human_checks"] = remaining_checks
-    # 過去実績フィールドとしてresolved_human_checksを保持します
-    target_entry["resolved_human_checks"] = resolved_history
-    # 状態ファイルのhuman_check_items配列も一致項目をresolvedへ更新します
-    target_issue_num = int(target_entry.get("issue_number", 0))
-    # 状態配列内の全項目を走査します
-    for state_hc in state.get("human_check_items", []) if isinstance(state.get("human_check_items"), list) else []:
-        # 辞書でない場合はスキップします
-        if not isinstance(state_hc, dict):
-            # 次の項目へ進みます
-            continue
-        # 対象状態の管理IDを取得します
-        st_hc_id = str(state_hc.get("id") or "").strip()
-        # 全件指定時は同一Issue全項目または一致ID、個別指定時は一致IDのみ解消済みに更新します
-        should_mark = (
-            (hc_filter is None and int(state_hc.get("issue_number", 0)) == target_issue_num)
-            or (st_hc_id and st_hc_id in resolved_ids)
-        )
-        # 条件一致時のみ状態更新を行います
-        if should_mark:
-            # 状態をresolvedへ更新します
-            state_hc["status"] = "resolved"
-            # 解消日時を記録します
-            state_hc["resolved_at_jst"] = resolved_dt
-
-    # 遷移先ステータスを決定します（残存HCがある場合はneeds_review維持、0件なら先頭ready_to_publish/後続waiting_parent）
-    if remaining_checks:
-        # 未解消項目が残っているためneeds_reviewを維持します
-        target_entry["status"] = "needs_review"
-    else:
-        # 未解消項目が0件となったため正式に公開可能または親待ちへ遷移します
-        target_entry["status"] = "ready_to_publish" if target_idx == 0 else "waiting_parent"
-    # スタック全体の連番と先端を再計算します
-    _recalculate_stack_head_and_indices(state)
+    # 共通SSOTヘルパーへ委譲して解消します（直接呼出時はconflictでValueError契約を維持）
+    res = resolve_human_checks_in_state(
+        state=state,
+        target_ids=hc_filter,
+        issue_number=target_issue_num,
+        resolution_note=resolution_note,
+        now_jst=now_jst,
+        raise_on_conflict=True,
+    )
+    # 更新後の残存未解消HC一覧長を取得します
+    remaining_list = [x for x in (target_entry.get("human_checks") or []) if isinstance(x, dict)]
     # 解消結果辞書を返却します
     return {
         "status": "RESOLVED",
         "issue_number": target_issue_num,
         "head_branch": str(target_entry.get("head_branch") or ""),
         "new_entry_status": str(target_entry.get("status") or ""),
-        "resolved_count": resolved_now_count,
-        "remaining_count": len(remaining_checks),
+        "resolved_count": int(res.get("resolved_count", 0) or 0),
+        "remaining_count": len(remaining_list),
         "entry": target_entry,
     }
 
@@ -4282,36 +4207,14 @@ def apply_pending_stack_directives(
         try:
             # HUMAN-CHECK個別解消（[APPROVE: HC-xxx] / [RESOLVE: HC-xxx]）の分岐です
             if kind == "RESOLVE_HC":
-                # 状態トップレベルの human_check_items でも一致IDを resolved へ更新します
-                for st_hc in state.get("human_check_items", []) if isinstance(state.get("human_check_items"), list) else []:
-                    # 辞書かつID一致時のみ更新します
-                    if isinstance(st_hc, dict) and str(st_hc.get("id") or "").strip() == target:
-                        # 解消状態を設定します
-                        st_hc["status"] = "resolved"
-                        # 解消時刻を記録します
-                        st_hc["resolved_at_jst"] = resolved_dt
-                # スタック台帳内で該当HCを保持する全エントリを個別解消します
-                for entry in list(state.get("local_stack", []) if isinstance(state.get("local_stack"), list) else []):
-                    # 辞書でない場合はスキップします
-                    if not isinstance(entry, dict):
-                        # 次エントリへ進みます
-                        continue
-                    # 該当エントリの未解消HC集合に一致IDが存在するか判定します
-                    entry_hc_ids = {
-                        str(x.get("id") or "").strip()
-                        for x in (entry.get("human_checks") or [])
-                        if isinstance(x, dict)
-                    }
-                    # 一致する場合のみ個別解消関数を呼び出します
-                    if target in entry_hc_ids:
-                        # 個別hc_idsのみ解消して残存0件時のみステータス遷移させます
-                        resolve_stacked_branch_human_checks(
-                            state=state,
-                            issue_number=int(entry.get("issue_number", 0)),
-                            resolution_note=f"Resolved via daily directive ({target})",
-                            now_jst=now_jst,
-                            hc_ids={target},
-                        )
+                # 共通SSOTヘルパーで冪等にトップレベルとスタックHCを整合解消します（conflict時は安全スキップ）
+                resolve_human_checks_in_state(
+                    state=state,
+                    target_ids={target},
+                    resolution_note=f"Resolved via daily directive ({target})",
+                    now_jst=now_jst,
+                    raise_on_conflict=False,
+                )
                 # 適用済みリストへ記録します
                 applied_directives.append(d_key)
                 # ログ出力します
@@ -7246,31 +7149,40 @@ def execute_master_daemon_cycle(
     if state_json_path is not None and stack_dir_res.get("applied_directives"):
         # 更新されたスタック状態と処理済み指示台帳を原子的保存します
         _atomic_write_json(state_json_path, curr_state)
-    # 承認待ちPBIがメンテナーの日報指示（[APPROVE: PBI-xxx]）で承認された場合は保留状態を解除して再開可能にします
-    approved_token_set = {str(x).strip() for x in curr_state.get("approved_ids", [])}
-    # 保留中のPBI承認マップが存在する場合に照合します
-    if isinstance(curr_state.get("pending_pbi_approvals"), dict):
-        # 承認済みエントリに対応するIssue番号の保留を解除します
-        for pending_issue_key, pending_meta in curr_state["pending_pbi_approvals"].items():
-            # 有効なメタデータ辞書である場合のみ処理します
-            if isinstance(pending_meta, dict):
-                # 対象PBI IDを取得します
-                pending_pbi = str(pending_meta.get("pbi_id") or "").strip()
-                # PBI ID または Issue番号が承認済み集合に含まれるか判定します
-                if pending_pbi in approved_token_set or pending_issue_key in approved_token_set or f"#{pending_issue_key}" in approved_token_set:
-                    # 承認済みフラグを設定します
-                    pending_meta["approved"] = True
-                    # 承認元トークンに整数Issue番号が含まれていれば保留リストから除去します
-                    try:
-                        # 整数Issue番号を取得します
-                        rel_num = int(pending_issue_key)
-                        # escalated_issues から除去して再着手可能にします
-                        if rel_num in curr_state.get("escalated_issues", []):
-                            # 当該Issue番号を取り除きます
-                            curr_state["escalated_issues"] = [x for x in curr_state["escalated_issues"] if x != rel_num]
-                    except ValueError:
-                        # 数値変換不能キーは無視します
-                        pass
+    # 2.3 承認済みPBI・ASM-NNN・HC-xxxの保留解除をpending_escalations最優先・フェイルクローズで一元実行します
+    reconcile_escalated_issues(curr_state)
+    # 承認済みおよび解消済みトークン集合を後続処理向けに構築します
+    approved_token_set = {
+        str(x).strip() for x in curr_state.get("approved_ids", []) if str(x).strip()
+    } | {
+        str(x).strip() for x in curr_state.get("resolved_hc_ids", []) if str(x).strip()
+    }
+    # 保留理由・解除条件マップへ安全に記録・上書きする内部補助関数です
+    def _record_pending_escalation(
+        target_issue: int,
+        reason_type: str,
+        required_ids: Optional[List[str]] = None,
+        outcome_status: str = "",
+        pbi_ref_id: str = "",
+    ) -> None:
+        # pending_escalations が辞書でなければ初期化します
+        esc_map = curr_state.setdefault("pending_escalations", {})
+        # 辞書型を保証します
+        if not isinstance(esc_map, dict):
+            # 空辞書へ置き換えます
+            esc_map = {}
+            # 状態辞書へ再格納します
+            curr_state["pending_escalations"] = esc_map
+        # 必須ID配列を重複排除ソートして整形します
+        norm_req = sorted({str(x).strip() for x in (required_ids or []) if str(x).strip()})
+        # 保留メタ情報を記録または非解除種別で上書きします
+        esc_map[str(target_issue)] = {
+            "reason_type": str(reason_type).strip().lower(),
+            "required_ids": norm_req,
+            "outcome_status": str(outcome_status or ""),
+            "pbi_id": str(pbi_ref_id or ""),
+            "requested_at_jst": (now_jst or datetime.now(JST)).isoformat(timespec="seconds"),
+        }
     # 設定から監視リポジトリID・プロバイダ・モデル名・思考レベル・実行環境区分を解決します
     daemon_cfg = load_autonomous_config(repo_root)
     # 設定ファイルの並行Issue上限値を取得します
@@ -7559,6 +7471,8 @@ def execute_master_daemon_cycle(
         escalated_set.add(issue_num)
         # ソート済み保留リストを保存します
         curr_state["escalated_issues"] = sorted(escalated_set)
+        # 非対象隔離のため古い保留条件を non_releasable で上書きします
+        _record_pending_escalation(issue_num, "non_releasable", outcome_status="STACK_BRANCH_FAILED_SKIPPED", pbi_ref_id=pbi_id)
         # チェックポイントを原子的保存します
         save_daemon_state_checkpoint(
             curr_state=curr_state,
@@ -7988,6 +7902,8 @@ def execute_master_daemon_cycle(
         escalated_set.add(issue_num)
         # ソートして保存します
         curr_state["escalated_issues"] = sorted(escalated_set)
+        # Stage A失敗・CLI未導入は非対象隔離のため non_releasable で上書きします
+        _record_pending_escalation(issue_num, "non_releasable", outcome_status=err_status, pbi_ref_id=pbi_id)
         # 進行中リストおよびアクティブセッションから当該Issueをクリアして原子的保存します
         save_daemon_state_checkpoint(
             curr_state=curr_state,
@@ -8026,6 +7942,43 @@ def execute_master_daemon_cycle(
         escalated_set.add(issue_num)
         # ソートして保存します
         curr_state["escalated_issues"] = sorted(escalated_set)
+        # GATE_ESCALATED時は未承認ASMとHC IDを統合記録し、REJECT時はnon_releasableで上書きします
+        if status_code == "GATE_ESCALATED":
+            # 未承認仮定ID一覧を取得します
+            asm_req_ids = [str(x).strip() for x in gate_result.get("unapproved_assumptions", []) if str(x).strip()]
+            # 当該Issueの未解消HC ID一覧を収集します
+            hc_req_ids = [
+                str(hc.get("id") or "").strip()
+                for hc in curr_state.get("human_check_items", [])
+                if isinstance(hc, dict)
+                and int(hc.get("issue_number", 0) or 0) == issue_num
+                and str(hc.get("status", "pending")).strip().lower() == "pending"
+                and str(hc.get("id") or "").strip()
+            ]
+            # 混在有無に応じて reason_type を決定します
+            if asm_req_ids and hc_req_ids:
+                # ASMとHCが混在する保留種別を設定します
+                esc_reason_type = "mixed"
+            elif asm_req_ids:
+                # ASM単独の保留種別を設定します
+                esc_reason_type = "assumption"
+            elif hc_req_ids:
+                # HC単独の保留種別を設定します
+                esc_reason_type = "human_check"
+            else:
+                # 解除条件IDを特定できない場合は安全側で非解除種別とします
+                esc_reason_type = "non_releasable"
+            # pending_escalationsへ構造化記録します
+            _record_pending_escalation(
+                issue_num,
+                esc_reason_type,
+                required_ids=asm_req_ids + hc_req_ids,
+                outcome_status=status_code,
+                pbi_ref_id=pbi_id,
+            )
+        else:
+            # GATE_REJECTED_SKIPPEDは非対象隔離としてnon_releasableで上書きします
+            _record_pending_escalation(issue_num, "non_releasable", outcome_status=status_code, pbi_ref_id=pbi_id)
         # 進行中リストおよびアクティブセッションから当該Issueをクリアして原子的保存します
         save_daemon_state_checkpoint(
             curr_state=curr_state,
@@ -8192,6 +8145,8 @@ def execute_master_daemon_cycle(
         esc_set.add(issue_num)
         # ソート済みリストを保存します
         curr_state["escalated_issues"] = sorted(esc_set)
+        # Stage B分割・ワーカー失敗は非対象隔離としてnon_releasableで上書きします
+        _record_pending_escalation(issue_num, "non_releasable", outcome_status=status_name, pbi_ref_id=pbi_id)
         # 進行中リストおよびアクティブセッションから当該Issueをクリアして原子的保存します
         save_daemon_state_checkpoint(
             curr_state=curr_state,
@@ -8849,6 +8804,8 @@ def execute_master_daemon_cycle(
             escalated_set.add(issue_num)
             # 状態を更新します
             curr_state["escalated_issues"] = sorted(escalated_set)
+            # DoD失敗は非対象隔離としてnon_releasableで上書きします
+            _record_pending_escalation(issue_num, "non_releasable", outcome_status="DOD_FAILED_SKIPPED", pbi_ref_id=pbi_id)
             # 進行中リストおよびアクティブセッションから当該Issueをクリアして原子的保存します
             save_daemon_state_checkpoint(
                 curr_state=curr_state,
@@ -9003,6 +8960,8 @@ def execute_master_daemon_cycle(
             escalated_set.add(issue_num)
             # ソートして保存します
             curr_state["escalated_issues"] = sorted(escalated_set)
+            # Stage BレビューCLI未導入は非対象隔離としてnon_releasableで上書きします
+            _record_pending_escalation(issue_num, "non_releasable", outcome_status="CLI_AGENT_MISSING_SKIPPED", pbi_ref_id=pbi_id)
             # 進行中リストおよびアクティブセッションからクリアして原子的保存します
             save_daemon_state_checkpoint(
                 curr_state=curr_state,
@@ -9194,6 +9153,23 @@ def execute_master_daemon_cycle(
             escalated_set.add(issue_num)
             # ソートして保存します
             curr_state["escalated_issues"] = sorted(escalated_set)
+            # Stage B最終レビューのHUMAN-CHECK保留IDを収集して記録します
+            sb_hc_req_ids = [
+                str(hc.get("id") or "").strip()
+                for hc in curr_state.get("human_check_items", [])
+                if isinstance(hc, dict)
+                and int(hc.get("issue_number", 0) or 0) == issue_num
+                and str(hc.get("status", "pending")).strip().lower() == "pending"
+                and str(hc.get("id") or "").strip()
+            ]
+            # pending_escalationsへhuman_check保留として構造化記録します
+            _record_pending_escalation(
+                issue_num,
+                "human_check" if sb_hc_req_ids else "non_releasable",
+                required_ids=sb_hc_req_ids,
+                outcome_status="STAGE_B_REVIEW_ESCALATED",
+                pbi_ref_id=pbi_id,
+            )
             # 進行中リストおよびアクティブセッションから当該Issueをクリアして原子的保存します
             save_daemon_state_checkpoint(
                 curr_state=curr_state,
@@ -9241,6 +9217,8 @@ def execute_master_daemon_cycle(
         escalated_set.add(issue_num)
         # ソートして保存します
         curr_state["escalated_issues"] = sorted(escalated_set)
+        # Stage B最終レビュー差し戻し上限超過は非対象隔離としてnon_releasableで上書きします
+        _record_pending_escalation(issue_num, "non_releasable", outcome_status="STAGE_B_REVIEW_REJECTED_SKIPPED", pbi_ref_id=pbi_id)
         # 進行中リストおよびアクティブセッションから当該Issueをクリアして原子的保存します
         save_daemon_state_checkpoint(
             curr_state=curr_state,
@@ -9287,6 +9265,8 @@ def execute_master_daemon_cycle(
         escalated_set.add(issue_num)
         # 状態を更新します
         curr_state["escalated_issues"] = sorted(escalated_set)
+        # アカウント検証失敗は非対象隔離としてnon_releasableで上書きします
+        _record_pending_escalation(issue_num, "non_releasable", outcome_status="IDENTITY_GATE_ABORTED", pbi_ref_id=pbi_id)
         # 進行中リストおよびアクティブセッションから当該Issueをクリアして原子的保存します
         save_daemon_state_checkpoint(
             curr_state=curr_state,
@@ -9326,6 +9306,8 @@ def execute_master_daemon_cycle(
         escalated_set.add(issue_num)
         # 状態を更新します
         curr_state["escalated_issues"] = sorted(escalated_set)
+        # PBI移動失敗は非対象隔離としてnon_releasableで上書きします
+        _record_pending_escalation(issue_num, "non_releasable", outcome_status="FINALIZE_PBI_FAILED", pbi_ref_id=pbi_id)
         # 進行中リストおよびアクティブセッションから当該Issueをクリアして原子的保存します
         save_daemon_state_checkpoint(
             curr_state=curr_state,
@@ -9364,6 +9346,8 @@ def execute_master_daemon_cycle(
         escalated_set.add(issue_num)
         # ソートして保存します
         curr_state["escalated_issues"] = sorted(escalated_set)
+        # 確定コミット失敗は非対象隔離としてnon_releasableで上書きします
+        _record_pending_escalation(issue_num, "non_releasable", outcome_status="STACK_BRANCH_FAILED_SKIPPED", pbi_ref_id=pbi_id)
         # 進行中リストからクリアして原子的保存します
         save_daemon_state_checkpoint(
             curr_state=curr_state,

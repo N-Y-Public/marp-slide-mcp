@@ -364,12 +364,12 @@ tags:
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-AUT-002-IN01` | レポート種別フィルタ | クエリパラメータ `type`（`all` / `daily` / `weekly`）および対象 `report_id` | 任意 | [[06_data_structure_specification#2.14 DAT-TYP-014 ReportSummaryAndReply|DAT-TYP-014]] |
-| `EXT-AUT-002-IN02` | 返答コメントペイロード | メンテナーコメント本文および任意指示タグ（`[APPROVE: ...]`, `[REJECT: ...]`, `[PRIORITY: #xx]`） | 必須 | [[06_data_structure_specification#2.14 DAT-TYP-014 ReportSummaryAndReply|DAT-TYP-014]] |
+| `EXT-AUT-002-IN02` | 返答コメントペイロード | メンテナーコメント本文および任意指示タグ（`[APPROVE: ...]`, `[REJECT: ...]`, `[PRIORITY: #xx]`, `[RESOLVE: <HC_ID>]`, `[DROP: <#xx/branch>]`, `[RESTACK]` / `[RESTACK: #xx]`） | 必須 | [[06_data_structure_specification#2.14 DAT-TYP-014 ReportSummaryAndReply|DAT-TYP-014]] |
 
 ### 2.16.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `EXT-AUT-002-OUT01` | レポート一覧・返答同期結果 | 更新済みレポートサマリー、返答ステータス、および更新後の承認・却下・優先順序配列 | 必須 | [[05_file_format_specification#2.6 DAT-FIL-006 AutonomousReportMarkdownFile|DAT-FIL-006]] |
+| `EXT-AUT-002-OUT01` | レポート一覧・返答同期結果 | 更新済みレポートサマリー（`reply_status`, `resolved_elsewhere`, `escalation_count`, `mentioned_hc_ids`, `mentioned_asm_ids`, `mentioned_pbi_ids`）、および `GET /api/v1/reports` と `POST /api/v1/reports/{report_id}/reply` 共通の6キー `synced_state`（`approved_ids`, `rejected_ids`, `priority_order`, `restack_requests`, `drop_stack_targets`, `resolved_hc_ids`） | 必須 | [[05_file_format_specification#2.6 DAT-FIL-006 AutonomousReportMarkdownFile|DAT-FIL-006]] |
 
 ## 2.17 EXT-AUT-003 environment_sandbox_api
 | 項目 | 内容 |

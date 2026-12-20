@@ -247,6 +247,7 @@ tags:
 | `DAT-TYP-011-F12` | 隔離済みスタックブランチ履歴 | `escalated_stack_branches` | `object[]` | 0〜500 | `{ issue_number, head_branch, base_branch, reason, isolated_at_jst }` オブジェクト配列 | `[]` | 必須 |
 | `DAT-TYP-011-F13` | 公開済みスタック履歴配列 | `published_stack_history` | `object[]` | 0〜500 | `{ issue_number, pbi_id, head_branch, published_sha, comment_posted, issue_closed, api_comment_pending, published_at_jst }` オブジェクト配列 | `[]` | 必須 |
 | `DAT-TYP-011-F14` | 非同期スタック指示・処理済み台帳 | `processed_stack_directives` | `string[]` | 0〜2000 | `pending_stack_directives`, `restack_requests`, `drop_stack_targets`, `resolved_hc_ids`, およびレポート単位重複実行防止識別子配列 `processed_stack_directives` | `[]` | 必須 |
+| `DAT-TYP-011-F15` | 保留理由・解除条件マップ | `pending_escalations` | `object` | — | Issue番号文字列をキー・`{ reason_type: 'assumption'\|'human_check'\|'mixed'\|'non_releasable', required_ids: string[], outcome_status: string, requested_at_jst: string }` を値とするマップ（未存在時は `{}` 正規化） | `{}` | 必須 |
 
 ## 2.12 DAT-TYP-012 MultiRepoDashboardOverview
 | 項目 | 内容 |
@@ -261,13 +262,13 @@ tags:
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `DAT-TYP-012-F01` | 選択中リポジトリ識別子 | `selected_repo_id` | `string` | 1〜100 | `'ALL'` または `'owner/repo'` | `'ALL'` | 必須 |
 | `DAT-TYP-012-F02` | デーモン稼働状態 | `daemon_status` | `object` | — | 稼働中フラグ、現在サイクル番号、ポーリング間隔秒数、JST最終更新時刻 | なし | 必須 |
-| `DAT-TYP-012-F03` | 集計KPIサマリー | `kpi_summary` | `object` | — | 残存Open Issue数、稼働中ワーカー数、Open PR数、確認待ち件数（未返答レポート＋保留`HUMAN-CHECK`）、境界異常件数 | なし | 必須 |
+| `DAT-TYP-012-F03` | 集計KPIサマリー | `kpi_summary` | `object` | — | 残存Open Issue数、稼働中ワーカー数、Open PR数、確認待ち件数（`daemon_state.json` ライブ未決ユニーク件数 `len(get_live_pending_decisions(state))` のみ。日報テキストスキャン廃止）、境界異常件数 | なし | 必須 |
 | `DAT-TYP-012-F04` | 登録リポジトリ要約配列 | `repositories` | `object[]` | 1〜50 | リポジトリID、有効フラグ、並行上限、現在進行数、環境健全性 | なし | 必須 |
 | `DAT-TYP-012-F05` | Issue工程カード配列 | `issue_cards` | `IssuePipelineCard[]` | 0〜500 | `DAT-TYP-013` 形式のIssueカード配列 | `[]` | 必須 |
 | `DAT-TYP-012-F06` | 環境健全性サマリー | `sandbox_summary` | `object` | — | 正常件数、注意件数、`ESCAPE_DETECTED` 検知件数、および後方互換 `quarantined_count`（隔離済み件数） | なし | 必須 |
-| `DAT-TYP-012-F07` | 総合信号レベル | `global_signal_level` | `string` | 9〜15 | `'ALL_CLEAR' \| 'ACTION_REQUIRED' \| 'ESCAPE_ALERT'`（トップ信号帯3段階ステータス） | `'ALL_CLEAR'` | 必須 |
+| `DAT-TYP-012-F07` | 総合信号レベル | `global_signal_level` | `string` | 9〜15 | `'ALL_CLEAR' \| 'ACTION_REQUIRED' \| 'ESCAPE_ALERT'`（`escape_count > 0`→赤、`live_pending` 非空→アンバー、それ以外→緑） | `'ALL_CLEAR'` | 必須 |
 | `DAT-TYP-012-F08` | 要対応レポートインボックス配列 | `pending_reports_inbox` | `object[]` | 0〜20 | 未返答の日報・週報および要判断エスカレーション要約配列（`report_id`, `slot_label`, `escalation_count`, `reply_status`） | `[]` | 必須 |
-| `DAT-TYP-012-F09` | 保留HUMAN-CHECK一覧 | `pending_human_checks` | `object[]` | 0〜50 | `status=="pending"` の `HUMAN-CHECK` 要約配列（`id`, `issue_number`, `pbi_id`, `topic`, `reviewer_role`, `created_at_jst`） | `[]` | 任意 |
+| `DAT-TYP-012-F09` | 保留HUMAN-CHECK一覧 | `pending_human_checks` | `object[]` | 0〜50 | `get_pending_human_checks(state)` により `human_check_items` と `local_stack[].human_checks` を統合・`approved_ids \| resolved_hc_ids` 除外・重複排除した要約配列（`id`, `issue_number`, `pbi_id`, `topic`, `recommendation`, `status`） | `[]` | 任意 |
 | `DAT-TYP-012-F10` | ローカル公開待機スタック一覧 | `local_stack` | `object[]` | 0〜200 | `DAT-TYP-025` 準拠の層順要素へ `layer_number`, `publishable`, `diff_stat` を付与したマスク済み配列 | `[]` | 任意 |
 
 ## 2.13 DAT-TYP-013 IssuePipelineCard
@@ -314,10 +315,11 @@ tags:
 | `DAT-TYP-014-F03` | 対象日付または週 | `date_or_week` | `string` | 8〜20 | `YYYY-MM-DD` または `YYYY-Wnn` | なし | 必須 |
 | `DAT-TYP-014-F04` | 時間枠ラベル | `slot_label` | `string` | 1〜30 | `'朝刊 07:30 JST'`・`'昼刊 11:50 JST'`・`'夕刊 18:00 JST'`・`'週報 水曜16:00'` | なし | 必須 |
 | `DAT-TYP-014-F05` | 相対ファイルパス | `file_rel_path` | `string` | 1〜200 | `docs/reports/` 配下のリポジトリ相対パス | なし | 必須 |
-| `DAT-TYP-014-F06` | 返答状態 | `reply_status` | `string` | 4〜20 | `'pending_decision' \| 'replied' \| 'acknowledged'` | `'acknowledged'` | 必須 |
-| `DAT-TYP-014-F07` | 要判断エスカレーション件数 | `escalation_count` | `number` | 1〜4 | 0以上の整数 | `0` | 必須 |
+| `DAT-TYP-014-F06` | 返答状態 | `reply_status` | `string` | 4〜20 | `'pending_decision' \| 'replied' \| 'acknowledged'`（`has_reply`→`replied`、記載確定ID∩`live_pending` 非空→`pending_decision`、それ以外→`acknowledged` の純粋導出） | `'acknowledged'` | 必須 |
+| `DAT-TYP-014-F07` | 要判断エスカレーション件数 | `escalation_count` | `number` | 1〜4 | 記載確定ID（`mentioned_hc_ids`/`mentioned_asm_ids`/`mentioned_pbi_ids`）のうち `live_pending` に現在も存在する件数（0以上の整数） | `0` | 必須 |
 | `DAT-TYP-014-F08` | レポートMarkdown本文 | `markdown_body` | `string` | 0〜200000 | UTF-8 Markdown全文 | `''` | 任意 |
-| `DAT-TYP-014-F09` | 返答コメントと適用指示タグ | `reply_payload` | `object` | — | `comment_text`、`directives[]`（`[APPROVE]`/`[REJECT]`/`[PRIORITY]`）、同期結果状態 | なし | 任意 |
+| `DAT-TYP-014-F09` | 返答コメントと適用指示タグ | `reply_payload` | `object` | — | `comment_text`、`directives[]`（全6タグ）、6キー `synced_state`（`approved_ids`, `rejected_ids`, `priority_order`, `restack_requests`, `drop_stack_targets`, `resolved_hc_ids`） | なし | 任意 |
+| `DAT-TYP-014-F10` | 別経路全解消フラグ | `resolved_elsewhere` | `boolean` | — | 返答未記入かつ確定ID非空で全記載案件が SSOT 上で解消済みのとき `true` | `false` | 任意 |
 
 ## 2.15 DAT-TYP-015 EnvironmentSandboxStatus
 | 項目 | 内容 |

@@ -7065,3 +7065,128 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | `report_type` が `'daily'` / `'weekly'` 以外の場合（`ValueError` 送出） | `ERR-VAL-006` |
+
+## 2.271 INT-AUT-194 recalculateStackHeadAndIndices
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `local_stack[]` の層順指標・ステータス・`stack_head_branch` を循環インポートなしで再計算する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_dev_loop.py`) |
+| 利用元 | `MOD-AUT-001` (`autonomous_daemon.py`), `MOD-AUT-002` (`autonomous_gui_server.py`) |
+
+### 2.271.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-194-IN01` | state辞書 | `local_stack` および `stack_head_branch` を含む状態辞書 | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig\|DAT-TYP-011]] |
+
+### 2.271.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-194-OUT01` | 先端ブランチ名 | 更新後の `stack_head_branch` 文字列 | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig\|DAT-TYP-011-F11]] |
+
+### 2.271.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 非リストまたは非辞書要素混入時（安全無視・例外非送出） | `ERR-VAL-001` |
+
+## 2.272 INT-AUT-195 getPendingHumanChecks
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `human_check_items` と `local_stack[].human_checks` を統合・重複排除・承認/解消除外して未解消HC一覧を返す |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_dev_loop.py`) |
+| 利用元 | `MOD-AUT-001` (`generate_reports.py`), `MOD-AUT-002` (`autonomous_gui_server.py`) |
+
+### 2.272.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-195-IN01` | state辞書 | 状態辞書 | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig\|DAT-TYP-011]] |
+
+### 2.272.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-195-OUT01` | 未解消HC一覧 | 統合・重複排除済み未解消 `HUMAN-CHECK` 辞書配列 | 必須 | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview\|DAT-TYP-012-F09]] |
+
+### 2.272.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 不正型・非辞書要素混入時（安全無視・例外非送出） | `ERR-VAL-001` |
+
+## 2.273 INT-AUT-196 getLivePendingDecisions
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `daemon_state.json` の3ソース（未解消HC・未承認 `ASM-NNN`・未承認PBI）のみからユニークID基準のライブ未決一覧を返す |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_dev_loop.py`) |
+| 利用元 | `MOD-AUT-001` (`generate_reports.py`), `MOD-AUT-002` (`autonomous_gui_server.py`) |
+
+### 2.273.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-196-IN01` | state辞書 | 状態辞書（日報Markdownは非参照） | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig\|DAT-TYP-011]] |
+
+### 2.273.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-196-OUT01` | ライブ未決一覧 | ユニークID基準の未決辞書配列 | 必須 | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview\|DAT-TYP-012-F03]] |
+
+### 2.273.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 不正型・欠損キー時（安全無視・例外非送出） | `ERR-VAL-001` |
+
+## 2.274 INT-AUT-197 resolveHumanChecksInState
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | トップレベル `human_check_items` と `local_stack[].human_checks` を単一ロジックで整合解消し `resolved_hc_ids` / `approved_ids` を同期する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_dev_loop.py`) |
+| 利用元 | `MOD-AUT-001` (`autonomous_daemon.py`), `MOD-AUT-002` (`autonomous_gui_server.py`) |
+
+### 2.274.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-197-IN01` | 解消指定パラメータ | `state`, `target_ids`, `issue_number`, `resolution_note`, `now_jst`, `raise_on_conflict` | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig\|DAT-TYP-011]] |
+
+### 2.274.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-197-OUT01` | 解消結果辞書 | `resolved_count`, `resolved_ids`, `skipped_conflict_issues`, `entry`, `new_entry_status` | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig\|DAT-TYP-011]] |
+
+### 2.274.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| `raise_on_conflict=True` かつ対象エントリが `conflict` 状態の場合（`ValueError` 送出） | `ERR-VAL-006` |
+
+## 2.275 INT-AUT-198 reconcileEscalatedIssues
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `pending_escalations` 最優先評価・フェイルクローズ原則で `escalated_issues` の保留解除を一元実行する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_dev_loop.py`) |
+| 利用元 | `MOD-AUT-001` (`autonomous_dev_loop.py`, `autonomous_daemon.py`) |
+
+### 2.275.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-198-IN01` | state辞書 | `escalated_issues`・`pending_escalations`・`pending_pbi_approvals`・隔離履歴を含む状態辞書 | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig\|DAT-TYP-011]] |
+
+### 2.275.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-198-OUT01` | 解除済みIssue一覧 | 安全に保留解除された整数Issue番号配列 | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig\|DAT-TYP-011-F02]] |
+
+### 2.275.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 非整数Issue番号・未知 `reason_type` 混入時（フェイルクローズで保留維持） | `ERR-VAL-001` |

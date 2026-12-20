@@ -34,6 +34,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 # 共通設定パス安全解決関数および機密・絶対パスサニタイズ関数をインポートします
 from sandbox_monitor import mask_sensitive_text, resolve_configured_repo_path  # noqa: E402
+# 未解消HUMAN-CHECKおよびライブ未決案件のSSOTヘルパー関数をインポートします
+from autonomous_dev_loop import get_live_pending_decisions, get_pending_human_checks  # noqa: E402
 
 # 秘密鍵ヘッダの混入を検出する正規表現です
 _REPORT_PRIVATE_KEY_RE = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
@@ -758,97 +760,24 @@ def generate_daily_and_weekly_reports(
         else:
             # 保留中HUMAN-CHECK項目からセクション2用Markdown行リストを構築します
             esc_lines: List[str] = []
-            # 承認済みIDおよび解消済みHC ID集合を構築して重複・承認済み計上を防ぎます
-            approved_hc_ids = {
-                str(x).strip()
-                for x in (resolved_state.get("approved_ids") or [])
-                if str(x).strip()
-            } | {
-                str(x).strip()
-                for x in (resolved_state.get("resolved_hc_ids") or [])
-                if str(x).strip()
-            }
-            # 統合対象候補のHUMAN-CHECK項目リストを収集します
-            candidate_hc_items: List[Dict[str, Any]] = []
-            # トップレベル human_check_items の要素を収集します
-            raw_hc_items = resolved_state.get("human_check_items", [])
-            # リスト型の場合のみ要素を追加します
-            if isinstance(raw_hc_items, list):
-                # 辞書要素のみ候補リストへ追加します
-                candidate_hc_items.extend(dict(hc) for hc in raw_hc_items if isinstance(hc, dict))
-            # local_stack[] 各エントリに紐づく未解消 human_checks も補完収集します
-            raw_stack_items = resolved_state.get("local_stack", [])
-            # リスト型の場合のみ各スタックエントリを走査します
-            if isinstance(raw_stack_items, list):
-                # 各スタックエントリ内の human_checks を走査します
-                for st_entry in raw_stack_items:
-                    # 辞書以外はスキップします
-                    if not isinstance(st_entry, dict):
-                        # 次エントリへ進みます
-                        continue
-                    # エントリ単位の未解消 human_checks を取得します
-                    st_hcs = st_entry.get("human_checks", [])
-                    # リスト型でない場合はスキップします
-                    if not isinstance(st_hcs, list):
-                        # 次エントリへ進みます
-                        continue
-                    # 各HUMAN-CHECKへ欠損メタ情報（issue_number/pbi_id）を補完して追加します
-                    for st_hc in st_hcs:
-                        # 辞書以外はスキップします
-                        if not isinstance(st_hc, dict):
-                            # 次項目へ進みます
-                            continue
-                        # 複製辞書を作成します
-                        merged_hc = dict(st_hc)
-                        # Issue番号が未設定なら親スタックから補完します
-                        if merged_hc.get("issue_number") is None and st_entry.get("issue_number") is not None:
-                            # 親スタックのIssue番号を設定します
-                            merged_hc["issue_number"] = st_entry.get("issue_number")
-                        # PBI IDが未設定なら親スタックから補完します
-                        if not merged_hc.get("pbi_id") and st_entry.get("pbi_id"):
-                            # 親スタックのPBI IDを設定します
-                            merged_hc["pbi_id"] = st_entry.get("pbi_id")
-                        # 統合候補へ追加します
-                        candidate_hc_items.append(merged_hc)
-            # 重複排除用の既出キー集合を初期化します
-            seen_hc_keys: set = set()
-            # 記録済みのIssue番号集合を追跡します
-            hc_issue_nums: set = set()
-            # 収集した候補項目を順番に整形します
-            for hc in candidate_hc_items:
-                # 保留状態（pendingまたは未指定）のみ日報へ計上します
-                if str(hc.get("status", "pending")).strip().lower() != "pending":
-                    # 処理済み項目はスキップします
-                    continue
+            # 既出管理ID集合を初期化します（重複排除用）
+            seen_esc_ids: set = set()
+            # SSOTヘルパーから統合・重複排除・承認/解消除外済みの未解消HUMAN-CHECK一覧を取得します
+            pending_hc_list = get_pending_human_checks(resolved_state)
+            # 未解消HUMAN-CHECK項目を6列表へ整形します
+            for hc in pending_hc_list:
                 # 生の管理ID文字列を取得します
                 raw_hc_id = str(hc.get("id") or "").strip()
-                # 承認済みまたは解消済み集合に含まれる項目はスキップします
-                if raw_hc_id and raw_hc_id in approved_hc_ids:
-                    # 承認済み項目は未決一覧へ出さないためスキップします
-                    continue
                 # サニタイズ済み管理IDを構築します
                 hc_id = _sanitize_report_cell(raw_hc_id or "HC-000-01") or "HC-000-01"
                 # 対象Issue番号を取得します
                 hc_issue = hc.get("issue_number")
-                # 重複判定用キー（管理ID優先、空時はIssueと論点）を決定します
-                dedup_key = raw_hc_id or f"{hc_issue}:{str(hc.get('topic', '')).strip()}"
-                # 既に同一IDを計上済みの場合は重複排除します
-                if dedup_key in seen_hc_keys:
-                    # 重複項目をスキップします
-                    continue
-                # 既出キー集合へ追加します
-                seen_hc_keys.add(dedup_key)
+                # 既出IDを記録します
+                if raw_hc_id:
+                    # 既出集合へ登録します
+                    seen_esc_ids.add(raw_hc_id)
                 # 対象PBI IDをサニタイズして取得します
                 hc_pbi = _sanitize_report_cell(hc.get("pbi_id") or "PBI-xxx") or "PBI-xxx"
-                # Issue番号が有効なら記録済み集合へ追加します
-                if hc_issue is not None:
-                    # 整数化して集合へ追加します
-                    try:
-                        # 整数Issue番号を登録します
-                        hc_issue_nums.add(int(hc_issue))
-                    except (TypeError, ValueError):
-                        # 非整数Issue番号は無視します
-                        pass
                 # 対象列文字列を組み立てます
                 target_disp = f"Issue #{hc_issue} / `{hc_pbi}`" if hc_issue is not None else f"`{hc_pbi}`"
                 # 論点をQ-09サニタイズおよび表保護して整形します
@@ -867,9 +796,52 @@ def generate_daily_and_weekly_reports(
                 rec_txt = _sanitize_report_cell(hc.get("recommendation", ""))
                 # 内容・背景列を組み立てます
                 detail_txt = f"論点: {topic_txt} / 選択肢: {opts_txt} / 未決定時の影響: {imp_txt}"
-                # 6列表の1行として追加します（状態列はGUI検知語「要判断（承認待ち）」を使用）
+                # 6列表の1行として追加します
                 esc_lines.append(f"| `{hc_id}` | {target_disp} | HUMAN-CHECK | {detail_txt} | {rec_txt} | 要判断（承認待ち） |")
-            # 保留中HUMAN-CHECK行がある場合は改行連結し、ない場合は既定の保留事項なし行を使用します
+            # ライブ未決SSOTから未承認ASM-NNNおよび未承認PBIを重複排除して追記します（SHOULD-6対応）
+            for dec in get_live_pending_decisions(resolved_state):
+                # 種別と管理IDを取得します
+                dec_kind = str(dec.get("kind") or "").strip()
+                # HUMAN-CHECKは上で詳細出力済みのためスキップします
+                if dec_kind == "human_check":
+                    # 次項目へ進みます
+                    continue
+                # 生IDを取得します
+                raw_dec_id = str(dec.get("id") or "").strip()
+                # 空IDまたは既出IDは重複排除します
+                if not raw_dec_id or raw_dec_id in seen_esc_ids:
+                    # 次項目へ進みます
+                    continue
+                # 既出集合へ登録します
+                seen_esc_ids.add(raw_dec_id)
+                # サニタイズ済みIDを作成します
+                dec_id = _sanitize_report_cell(raw_dec_id)
+                # 対象Issue番号を取得します
+                dec_issue = dec.get("issue_number") or None
+                # 対象PBI IDを取得します
+                dec_pbi = _sanitize_report_cell(dec.get("pbi_id") or "")
+                # 対象列表示を組み立てます
+                if dec_issue and dec_pbi:
+                    # IssueとPBIを併記します
+                    dec_target = f"Issue #{dec_issue} / `{dec_pbi}`"
+                elif dec_issue:
+                    # Issue番号を表示します
+                    dec_target = f"Issue #{dec_issue}"
+                elif dec_pbi:
+                    # PBI IDを表示します
+                    dec_target = f"`{dec_pbi}`"
+                else:
+                    # プレースホルダを表示します
+                    dec_target = "-"
+                # 種別表示ラベルを決定します
+                dec_type_lbl = "仮定承認待ち" if dec_kind == "assumption" else "PBI承認待ち"
+                # 論点テキストをサニタイズします
+                dec_topic = _sanitize_report_cell(dec.get("topic", ""))
+                # 6列表の1行として追加します
+                esc_lines.append(
+                    f"| `{dec_id}` | {dec_target} | {dec_type_lbl} | {dec_topic} | `[APPROVE: {dec_id}]` で承認してください | 要判断（承認待ち） |"
+                )
+            # 保留中行がある場合は改行連結し、ない場合は既定の保留事項なし行を使用します
             escalation_rows = (
                 "\n".join(esc_lines)
                 if esc_lines
