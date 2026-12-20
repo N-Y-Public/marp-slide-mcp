@@ -2318,6 +2318,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_daemon.add_argument("--reviewer", type=str, default="ROLE-ARCH", help="Stage A→B独立審査エージェントロールID")
     # ブランチ戦略上書き引数を追加します（未指定時は設定ファイル正本参照）
     p_daemon.add_argument("--branch-strategy", type=str, default=None, help="ブランチ戦略の上書き指定（省略時は設定ファイル参照）")
+    # 空スタック開始時のorigin/main自動同期を無効化するフラグを追加します
+    p_daemon.add_argument(
+        "--no-sync-origin-main",
+        action="store_true",
+        help="空スタック時の origin/main 自動同期（git fetch + fast-forward）を無効化します",
+    )
     # 進捗ログ出力を抑制するフラグを追加します
     p_daemon.add_argument("--quiet", action="store_true", help="リアルタイム進捗ログ出力を抑制します")
     # 工程分割実行モード指定引数を追加します（既定: split、退避: legacy_single）
@@ -2340,10 +2346,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_gui = subparsers.add_parser("serve-gui", help="24H365D運用監視Web GUIダッシュボードサーバーを起動します")
     # リポジトリルートパス引数を追加します
     p_gui.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[1], help="リポジトリルートパス")
-    # バインドホストアドレス引数を追加します（既定はローカルループバック127.0.0.1）
-    p_gui.add_argument("--host", type=str, default="127.0.0.1", help="リッスンホストアドレス (既定: 127.0.0.1)")
-    # バインドポート番号引数を追加します（既定は8787）
-    p_gui.add_argument("--port", type=int, default=8787, help="リッスンポート番号 (既定: 8787)")
+    # バインドホストアドレス引数を追加します（未指定時はautonomous_config.jsonのgui_server.host正本参照）
+    p_gui.add_argument("--host", type=str, default=None, help="リッスンホストアドレス (省略時は設定ファイル gui_server.host 参照)")
+    # バインドポート番号引数を追加します（未指定時はautonomous_config.jsonのgui_server.port正本参照）
+    p_gui.add_argument("--port", type=int, default=None, help="リッスンポート番号 (省略時は設定ファイル gui_server.port 参照)")
     # 状態JSONファイルパス引数を追加します
     p_gui.add_argument("--state-json", type=Path, default=None, help="デーモン状態JSONファイルパス")
     # GitHub API自動取得を無効化するフラグ引数を追加します
@@ -2457,8 +2463,9 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     # run-daemon コマンドの処理です
     if args.command == "run-daemon":
-        # 同一ディレクトリの常駐デーモン関数群を動的にインポートします
-        from autonomous_daemon import load_autonomous_config, resolve_configured_repo_path, run_master_orchestrator_daemon
+        # 同一ディレクトリの常駐デーモン関数群およびSSOT設定解決関数を動的にインポートします
+        from autonomous_config_ssot import resolve_active_state_file_path
+        from autonomous_daemon import load_autonomous_config, run_master_orchestrator_daemon
         # リポジトリルートを絶対パスへ解決します
         repo_root = args.repo_root.resolve()
         # --issues-json が指定され実在すれば読み込み、未指定時はNone（GitHub自動取得）とします
@@ -2469,17 +2476,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         )
         # 設定ファイルを読み込んで省略引数の正本値を参照します
         cfg = load_autonomous_config(repo_root)
-        # 引数で明示指定された場合はそのまま使用し、未指定時は設定ファイルから安全解決します
-        if args.state_json is not None:
-            # CLI引数で指定された状態ファイルパスを設定します
-            state_path = args.state_json
-        else:
-            # daemon.state_file_path をリポジトリルート配下へ検証解決します
-            state_path = resolve_configured_repo_path(
-                repo_root,
-                cfg.get("daemon", {}).get("state_file_path"),
-                "docs/reports/daemon_state.json",
-            )
+        # 引数で明示指定された場合はそのまま使用し、未指定時はrepositories[]正本から安全解決します
+        state_path = resolve_active_state_file_path(
+            repo_root=repo_root,
+            cfg=cfg,
+            repo_id=args.github_repo,
+            state_json_path=args.state_json,
+        )
         # ポーリング間隔未指定時は設定ファイルの daemon.poll_interval_seconds を正本参照します
         eff_poll_interval = (
             float(args.poll_interval)
@@ -2510,6 +2513,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 stage_execution_mode=args.stage_execution_mode,
                 require_human_pbi_approval=args.require_human_pbi_approval,
                 branch_strategy=args.branch_strategy,
+                sync_origin_main=False if args.no_sync_origin_main else None,
             )
         except (ValueError, RuntimeError) as daemon_exc:
             # 入力検証エラーまたは二重起動競合（ERR-VAL-007）を標準エラー出力へ通知し終了コード2を返却します
@@ -2548,30 +2552,29 @@ def main(argv: Optional[List[str]] = None) -> int:
     # スタック公開・Restack・Drop・解消サブコマンドの共通処理です
     if args.command in ("publish-stack", "restack-stack", "drop-stack-branch", "resolve-stack-review"):
         # デーモンモジュールから状態管理および公開・Restack関数群を遅延インポートします
+        from autonomous_config_ssot import resolve_active_state_file_path
         from autonomous_daemon import (
             _atomic_write_json,
             drop_and_restack_branch,
             load_autonomous_config,
             normalize_daemon_state,
             publish_bottom_stack_branch,
-            resolve_configured_repo_path,
             resolve_stacked_branch_human_checks,
             restack_upper_stack_branches,
         )
         # リポジトリルートを正規化解決します
         repo_root = args.repo_root.resolve()
-        # 状態ファイルパスを明示指定または設定ファイルから解決します
+        # 状態ファイルパスを明示指定またはrepositories[]正本から安全解決します
         if args.state_json is not None:
             # 明示指定された状態ファイルパスを使用します
             state_path = args.state_json
         else:
             # 自律設定ファイルを読み込みます
             cfg = load_autonomous_config(repo_root)
-            # リポジトリルート配下へ状態ファイルパスを安全解決します
-            state_path = resolve_configured_repo_path(
-                repo_root,
-                cfg.get("daemon", {}).get("state_file_path"),
-                "docs/reports/daemon_state.json",
+            # リポジトリルート配下へrepositories[]正本の状態ファイルパスを安全解決します
+            state_path = resolve_active_state_file_path(
+                repo_root=repo_root,
+                cfg=cfg,
             )
         # 既存状態ファイルを読み込み正規化します
         raw_state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.is_file() else {}

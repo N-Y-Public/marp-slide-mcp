@@ -919,19 +919,13 @@ class TestDaemonProcessManagerModelAndThinkingIntegration(unittest.TestCase):
             root = Path(tmp_dir)
             # scriptsディレクトリを作成します
             (root / "scripts").mkdir(parents=True, exist_ok=True)
-            # 正本設定ファイル（gemini-4-carbon / xhigh）を配置します
+            # 正本SSOT設定ファイル（gemini-4-carbon / xhigh）を配置します
             (root / "scripts" / "autonomous_config.json").write_text(
                 json.dumps(
                     {
                         "daemon": {
-                            "active_agent_provider": "antigravity",
-                            "active_model_name": "gemini-4-carbon",
-                            "active_thinking_level": "xhigh",
                             "poll_interval_seconds": 15,
-                            "max_concurrent_issues": 1,
                             "branch_strategy": "local_stacked",
-                            "github_repo": "N-Y-Public/marp-slide-mcp",
-                            "state_file_path": "docs/reports/daemon_state.json",
                         },
                         "repositories": [
                             {
@@ -941,6 +935,7 @@ class TestDaemonProcessManagerModelAndThinkingIntegration(unittest.TestCase):
                                 "active_agent_provider": "antigravity",
                                 "model_name": "gemini-4-carbon",
                                 "thinking_level": "xhigh",
+                                "state_file_path": "docs/reports/daemon_state.json",
                                 "stage_agents": {},
                             }
                         ],
@@ -1089,8 +1084,8 @@ class TestCliDaemonSsotVisibilityAndLockIntegration(unittest.TestCase):
             (root / "scripts" / "autonomous_config.json").write_text(
                 json.dumps(
                     {
-                        "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 1}],
-                        "daemon": {"state_file_path": "docs/reports/daemon_state.json", "branch_strategy": "local_stacked"},
+                        "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 1, "state_file_path": "docs/reports/daemon_state.json"}],
+                        "daemon": {"branch_strategy": "local_stacked"},
                     }
                 ),
                 encoding="utf-8",

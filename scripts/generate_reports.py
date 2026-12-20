@@ -36,6 +36,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sandbox_monitor import mask_sensitive_text, resolve_configured_repo_path  # noqa: E402
 # 未解消HUMAN-CHECKおよびライブ未決案件のSSOTヘルパー関数をインポートします
 from autonomous_dev_loop import get_live_pending_decisions, get_pending_human_checks  # noqa: E402
+# 責務分離型SSOT設定解決ヘルパーをインポートします
+from autonomous_config_ssot import resolve_active_repository_config  # noqa: E402
 
 # 秘密鍵ヘッダの混入を検出する正規表現です
 _REPORT_PRIVATE_KEY_RE = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
@@ -102,7 +104,7 @@ def _sanitize_report_cell(value: Any, for_table: bool = True) -> str:
 
 
 # @spec FN-AUT-176 INT-AUT-176 _loadReportState
-# 状態辞書を直接引数または設定ファイル（daemon.state_file_path）から安全に読み込む内部補助関数です
+# 状態辞書を直接引数または設定ファイル（repositories[].state_file_path）から安全に読み込む内部補助関数です
 def _load_report_state(
     resolved_root: Path,
     config: Dict[str, Any],
@@ -112,8 +114,10 @@ def _load_report_state(
     if isinstance(state_dict, dict):
         # 引数指定の状態辞書コピーを返却します
         return dict(state_dict)
+    # 対象リポジトリ設定をSSOT解決規則で取得して状態ファイル相対パスを取り出します
+    repo_entry = resolve_active_repository_config(config)
     # 状態ファイルの相対設定値を取得します
-    state_rel = config.get("daemon", {}).get("state_file_path", "docs/reports/daemon_state.json")
+    state_rel = repo_entry.get("state_file_path", "docs/reports/daemon_state.json")
     # 状態ファイルパスをリポジトリ境界検証付きで解決します
     try:
         # リポジトリ境界内の状態ファイルパスを算出します
@@ -646,6 +650,14 @@ def generate_daily_and_weekly_reports(
                 "template_path": "docs/templates/tpl_97_weekly_report.md",
                 "output_dir": "docs/reports/weekly",
             },
+            # デフォルトのリポジトリ設定です
+            "repositories": [
+                {
+                    "repo_id": "N-Y-Public/marp-slide-mcp",
+                    "enabled": True,
+                    "state_file_path": "docs/reports/daemon_state.json",
+                }
+            ],
         }
     )
 
@@ -751,7 +763,7 @@ def generate_daily_and_weekly_reports(
             if in_prog_pbis
             else "| なし | 進行中タスクなし | - | - | 待機中 |"
         )
-        # 状態辞書を直接引数または設定ファイル（daemon.state_file_path）から安全に読み込みます
+        # 状態辞書を直接引数または設定ファイル（repositories[].state_file_path）から安全に読み込みます
         resolved_state = _load_report_state(resolved_root=resolved_root, config=config, state_dict=state_dict)
         # エスカレーション行を構築します（custom_context明示指定がない場合はhuman_check_itemsとlocal_stack[].human_checksを統合します）
         if "escalation_rows" in ctx:

@@ -2035,8 +2035,8 @@ class TestConfiguredRuntimePathResolutionAndGuard(unittest.TestCase):
             cfg = json.loads((REPO_ROOT / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"))
             # PRドラフト出力先をカスタム相対パスへ設定します
             cfg["daemon"]["pr_drafts_dir"] = "custom_out/pr_drafts"
-            # 状態ファイル出力先をカスタム相対パスへ設定します
-            cfg["daemon"]["state_file_path"] = "custom_out/state.json"
+            # 状態ファイル出力先をrepositories[0]正本へカスタム相対パス設定します
+            cfg["repositories"][0]["state_file_path"] = "custom_out/state.json"
             # 設定JSONを書き出します
             (tmp_root / "scripts" / "autonomous_config.json").write_text(
                 json.dumps(cfg, ensure_ascii=False, indent=2),
@@ -2080,8 +2080,8 @@ class TestConfiguredRuntimePathResolutionAndGuard(unittest.TestCase):
 
             # 4. リポジトリ外脱出パス設定時は全関数・CLIが ValueError で遮断し外部へ書き込まないことを検証します
             cfg["daemon"]["pr_drafts_dir"] = "../outside_pr_drafts"
-            # 状態ファイルにも脱出パスを設定します
-            cfg["daemon"]["state_file_path"] = "../outside_state.json"
+            # 状態ファイルにもrepositories[0]正本へ脱出パスを設定します
+            cfg["repositories"][0]["state_file_path"] = "../outside_state.json"
             # 異常設定JSONを書き出します
             (tmp_root / "scripts" / "autonomous_config.json").write_text(
                 json.dumps(cfg, ensure_ascii=False, indent=2),
@@ -3707,9 +3707,9 @@ class TestDaemonPidLockSsotAndParentProtection(unittest.TestCase):
             root = Path(tmp_dir)
             # scriptsディレクトリを作成します
             (root / "scripts").mkdir(parents=True, exist_ok=True)
-            # カスタムstate_file_pathを持つ設定ファイルを配置します
+            # カスタムstate_file_pathを持つSSOT設定ファイルを配置します
             (root / "scripts" / "autonomous_config.json").write_text(
-                json.dumps({"daemon": {"state_file_path": "docs/reports/daemon_state.json"}}),
+                json.dumps({"repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "state_file_path": "docs/reports/daemon_state.json"}]}),
                 encoding="utf-8",
             )
             # state_json_path省略時に設定ファイル基準でdaemon.pid.jsonパスが解決されることを確認します
@@ -3723,7 +3723,7 @@ class TestDaemonPidLockSsotAndParentProtection(unittest.TestCase):
 
             # 不正設定パス（パストラバーサル）時にERR-VAL-006 ValueErrorが送出されることを確認します
             (root / "scripts" / "autonomous_config.json").write_text(
-                json.dumps({"daemon": {"state_file_path": "../outside/state.json"}}),
+                json.dumps({"repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "state_file_path": "../outside/state.json"}]}),
                 encoding="utf-8",
             )
             # ValueError送出を検証します
@@ -3732,7 +3732,7 @@ class TestDaemonPidLockSsotAndParentProtection(unittest.TestCase):
                 resolve_daemon_pid_lock_path(root)
             # 設定を正常パスへ戻します
             (root / "scripts" / "autonomous_config.json").write_text(
-                json.dumps({"daemon": {"state_file_path": "docs/reports/daemon_state.json"}}),
+                json.dumps({"repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "state_file_path": "docs/reports/daemon_state.json"}]}),
                 encoding="utf-8",
             )
 
@@ -3899,7 +3899,7 @@ class TestDaemonPidLockSsotAndParentProtection(unittest.TestCase):
             # 共通設定ファイルを配置します
             (root / "scripts").mkdir(parents=True, exist_ok=True)
             (root / "scripts" / "autonomous_config.json").write_text(
-                json.dumps({"daemon": {"state_file_path": "docs/reports/daemon_state.json"}}),
+                json.dumps({"repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "state_file_path": "docs/reports/daemon_state.json"}]}),
                 encoding="utf-8",
             )
 
@@ -4080,7 +4080,7 @@ class TestDaemonPidLockSsotAndParentProtection(unittest.TestCase):
             (root / "scripts" / "autonomous_config.json").write_text(
                 json.dumps(
                     {
-                        "daemon": {"state_file_path": "docs/reports/daemon_state.json"},
+                        "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "state_file_path": "docs/reports/daemon_state.json"}],
                         "sandbox_monitor": {"auto_quarantine_on_escape": True, "require_docker_isolation": True},
                     }
                 ),

@@ -73,6 +73,18 @@ from autonomous_daemon import (  # noqa: E402
     validate_repositories_concurrency_policy,
     validate_stage_agents_config,
 )
+# 責務分離型SSOT設定検証・解決ヘルパーをインポートします
+from autonomous_config_ssot import (  # noqa: E402
+    DEFAULT_DONE_LANE_MAX_ITEMS,
+    DEFAULT_POLL_INTERVAL_SECONDS,
+    DEFAULT_REPO_ID,
+    DEFAULT_STATE_FILE_REL,
+    resolve_active_repository_config,
+    resolve_active_state_file_path,
+    resolve_gui_allowed_origins,
+    resolve_gui_server_bind_config,
+    resolve_unique_state_file_paths,
+)
 # メンテナー指示フィードバック解析関数およびSSOT未決・HC共通ヘルパーをインポートします
 from autonomous_dev_loop import (  # noqa: E402
     apply_maintainer_feedback,
@@ -188,15 +200,7 @@ def load_gui_config(repo_root: Path) -> Dict[str, Any]:
     # ポーリング間隔が未設定の場合は既定値30秒を補完します
     if "poll_interval_seconds" not in daemon_cfg:
         # 既定値30秒を補完します
-        daemon_cfg["poll_interval_seconds"] = 30
-    # 既定の単一リポジトリIDを解決します
-    default_repo_id = str(daemon_cfg.get("github_repo", "N-Y-Public/marp-slide-mcp"))
-    # 既定の最大同時並行Issue数を解決します
-    default_concurrency = max(1, int(daemon_cfg.get("max_concurrent_issues", 1)))
-    # 既定プロバイダ名を解決します
-    default_provider = str(daemon_cfg.get("active_agent_provider", "antigravity"))
-    # 既定状態ファイル相対パスを解決します
-    default_state_rel = str(daemon_cfg.get("state_file_path", "docs/reports/daemon_state.json"))
+        daemon_cfg["poll_interval_seconds"] = DEFAULT_POLL_INTERVAL_SECONDS
     # 現行プロバイダ別のモデルカタログを取得します
     provider_catalog = get_provider_model_catalog(repo_root)
 
@@ -221,81 +225,63 @@ def load_gui_config(repo_root: Path) -> Dict[str, Any]:
         # 未知プロバイダまたは取得不能時は安全な空文字へフォールバックします
         return ""
 
-    # gui_serverセクションを既定値とマージします
-    gui_defaults: Dict[str, Any] = {
-        "host": "127.0.0.1",
-        "port": 8787,
-        "allowed_origins": ["http://127.0.0.1:8787", "http://localhost:8787"],
-        "token_env_var": "AUTONOMOUS_GUI_TOKEN",
-        "sse_heartbeat_seconds": 15,
-        "github_cache_ttl_seconds": 30,
-        "done_lane_max_items": 10,
+    # gui_serverセクションを正本解決関数で正規化します（host/port/allowed_origins検証・自動導出込み）
+    raw_gui_cfg = raw_cfg.get("gui_server") if isinstance(raw_cfg.get("gui_server"), dict) else {}
+    # 実効host/portを検証解決します
+    eff_host, eff_port = resolve_gui_server_bind_config(raw_cfg)
+    # 実効allowed_originsを明示尊重または自動導出します
+    eff_origins = resolve_gui_allowed_origins(raw_cfg, host=eff_host, port=eff_port)
+    # gui_server既定値と設定値を統合します
+    gui_cfg: Dict[str, Any] = {
+        "host": eff_host,
+        "port": eff_port,
+        "allowed_origins": eff_origins,
+        "token_env_var": str(raw_gui_cfg.get("token_env_var", "AUTONOMOUS_GUI_TOKEN")),
+        "sse_heartbeat_seconds": int(raw_gui_cfg.get("sse_heartbeat_seconds", 15)),
+        "github_cache_ttl_seconds": int(raw_gui_cfg.get("github_cache_ttl_seconds", 30)),
+        "done_lane_max_items": raw_gui_cfg.get("done_lane_max_items", DEFAULT_DONE_LANE_MAX_ITEMS),
     }
-    # 設定ファイルの値で上書きします
-    gui_cfg = dict(gui_defaults)
-    # 辞書型であれば更新します
-    if isinstance(raw_cfg.get("gui_server"), dict):
-        # gui_server設定を反映します
-        gui_cfg.update(raw_cfg["gui_server"])
     # 完了レーン最大表示件数を1〜50の範囲へ正規化します
     try:
         # 整数変換して上下限で丸めます
-        gui_cfg["done_lane_max_items"] = max(1, min(50, int(gui_cfg.get("done_lane_max_items", 10))))
+        gui_cfg["done_lane_max_items"] = max(1, min(50, int(gui_cfg.get("done_lane_max_items", DEFAULT_DONE_LANE_MAX_ITEMS))))
     except (TypeError, ValueError):
         # 不正値時は既定値の10へフォールバックします
-        gui_cfg["done_lane_max_items"] = 10
+        gui_cfg["done_lane_max_items"] = DEFAULT_DONE_LANE_MAX_ITEMS
 
-    # repositories[] 配列を取得します（未定義時は既定単一リポジトリを自動補完し100%後方互換性を維持します）
+    # repositories[] 配列を検証正規化します（load_autonomous_configで1件以上必須検証済み）
     raw_repos = raw_cfg.get("repositories")
-    # 有効なリストでない場合は単一リポジトリ配列を生成します
-    if not isinstance(raw_repos, list) or not raw_repos:
-        # 後方互換用の既定リポジトリエントリを構築します
-        repos_list: List[Dict[str, Any]] = [
+    # 登録済み全リポジトリ設定を正規化して収集します
+    repos_list: List[Dict[str, Any]] = []
+    # 各エントリを走査します
+    for entry in (raw_repos if isinstance(raw_repos, list) else []):
+        # 辞書のみを対象とします
+        if not isinstance(entry, dict):
+            # スキップします
+            continue
+        # 工程別上書き辞書を取得します（未設定または非辞書時は空辞書とします）
+        raw_stage_map = entry.get("stage_agents")
+        # エントリのプロバイダ名を解決します
+        entry_provider = str(entry.get("active_agent_provider", "antigravity"))
+        # エントリのモデル名を取得します（未設定またはNone時はカタログ既定モデルで補完します）
+        raw_model_name = entry.get("model_name")
+        # Noneまたはキー未指定時は動的解決し、空文字を含む明示文字列はそのまま保持します
+        resolved_model_name = _resolve_default_model_name(entry_provider) if raw_model_name is None else str(raw_model_name)
+        # 正規化済みリポジトリ辞書を追加します
+        repos_list.append(
             {
-                "repo_id": default_repo_id,
-                "enabled": True,
-                "local_rel_path": ".",
-                "max_concurrent_issues": default_concurrency,
-                "active_agent_provider": default_provider,
-                "model_name": _resolve_default_model_name(default_provider),
-                "thinking_level": "default",
-                "env_policy": "local-vm",
-                "state_file_path": default_state_rel,
-                "stage_agents": {},
+                "repo_id": str(entry.get("repo_id", DEFAULT_REPO_ID)),
+                "enabled": bool(entry.get("enabled", True)),
+                "local_rel_path": str(entry.get("local_rel_path", ".")),
+                "max_concurrent_issues": max(1, int(entry.get("max_concurrent_issues", 1))),
+                "active_agent_provider": entry_provider,
+                "model_name": resolved_model_name,
+                "thinking_level": str(entry.get("thinking_level", "default") or "default"),
+                "env_policy": str(entry.get("env_policy", "local-vm")),
+                "state_file_path": str(entry.get("state_file_path", DEFAULT_STATE_FILE_REL)),
+                "stage_agents": dict(raw_stage_map) if isinstance(raw_stage_map, dict) else {},
             }
-        ]
-    else:
-        # 登録済み全リポジトリ設定を正規化して収集します
-        repos_list = []
-        # 各エントリを走査します
-        for entry in raw_repos:
-            # 辞書のみを対象とします
-            if not isinstance(entry, dict):
-                # スキップします
-                continue
-            # 工程別上書き辞書を取得します（未設定または非辞書時は空辞書とします）
-            raw_stage_map = entry.get("stage_agents")
-            # エントリのプロバイダ名を解決します
-            entry_provider = str(entry.get("active_agent_provider", default_provider))
-            # エントリのモデル名を取得します（未設定またはNone時はカタログ既定モデルで補完します）
-            raw_model_name = entry.get("model_name")
-            # Noneまたはキー未指定時は動的解決し、空文字を含む明示文字列はそのまま保持します
-            resolved_model_name = _resolve_default_model_name(entry_provider) if raw_model_name is None else str(raw_model_name)
-            # 正規化済みリポジトリ辞書を追加します
-            repos_list.append(
-                {
-                    "repo_id": str(entry.get("repo_id", default_repo_id)),
-                    "enabled": bool(entry.get("enabled", True)),
-                    "local_rel_path": str(entry.get("local_rel_path", ".")),
-                    "max_concurrent_issues": max(1, int(entry.get("max_concurrent_issues", default_concurrency))),
-                    "active_agent_provider": entry_provider,
-                    "model_name": resolved_model_name,
-                    "thinking_level": str(entry.get("thinking_level", "default") or "default"),
-                    "env_policy": str(entry.get("env_policy", "local-vm")),
-                    "state_file_path": str(entry.get("state_file_path", default_state_rel)),
-                    "stage_agents": dict(raw_stage_map) if isinstance(raw_stage_map, dict) else {},
-                }
-            )
+        )
 
     # sandbox_monitorセクションを既定値とマージします
     sandbox_defaults: Dict[str, Any] = {
@@ -335,8 +321,8 @@ def fetch_open_pulls_from_github(
 ) -> List[Dict[str, Any]]:
     # 設定からリポジトリ名を解決します
     cfg = load_gui_config(repo_root)
-    # 対象リポジトリIDを決定します
-    target_repo = github_repo or str(cfg.get("daemon", {}).get("github_repo", "N-Y-Public/marp-slide-mcp"))
+    # 対象リポジトリIDをrepositories[]正本から決定します
+    target_repo = github_repo or str(resolve_active_repository_config(cfg).get("repo_id", DEFAULT_REPO_ID))
     # GitHub Pulls API エンドポイントを構築します
     api_url = f"https://api.github.com/repos/{target_repo}/pulls?state=open&per_page=100"
     # リクエストヘッダ辞書を構築します
@@ -417,8 +403,8 @@ def fetch_closed_issues_from_github(
 ) -> List[Dict[str, Any]]:
     # 設定からリポジトリ名を解決します
     cfg = load_gui_config(repo_root)
-    # 対象リポジトリIDを決定します
-    target_repo = str(github_repo or cfg.get("daemon", {}).get("github_repo", "N-Y-Public/marp-slide-mcp")).strip()
+    # 対象リポジトリIDをrepositories[]正本から決定します
+    target_repo = str(github_repo or resolve_active_repository_config(cfg).get("repo_id", DEFAULT_REPO_ID)).strip()
     # リポジトリIDがowner/repo書式に適合し、かつ親ディレクトリ参照(..)を含まないか検証します
     if not REPO_ID_RE.match(target_repo) or ".." in target_repo:
         # 例外送出モード時は入力検証エラーを送出します
@@ -535,8 +521,8 @@ def fetch_closed_pulls_from_github(
 ) -> List[Dict[str, Any]]:
     # 設定からリポジトリ名を解決します
     cfg = load_gui_config(repo_root)
-    # 対象リポジトリIDを決定します
-    target_repo = str(github_repo or cfg.get("daemon", {}).get("github_repo", "N-Y-Public/marp-slide-mcp")).strip()
+    # 対象リポジトリIDをrepositories[]正本から決定します
+    target_repo = str(github_repo or resolve_active_repository_config(cfg).get("repo_id", DEFAULT_REPO_ID)).strip()
     # リポジトリIDがowner/repo書式に適合し、かつ親ディレクトリ参照(..)を含まないか検証します
     if not REPO_ID_RE.match(target_repo) or ".." in target_repo:
         # 例外送出モード時は入力検証エラーを送出します
@@ -862,33 +848,50 @@ def _load_state_file(
 
 
 # @spec FN-AUT-107 INT-AUT-107 getStateFileSignature
-# SSEストリーム用に daemon_state.json のファイル更新署名 (st_mtime_ns, st_size) を取得する補助関数です
+# SSEストリーム用に全有効repositories[]の状態JSON更新署名タプルを取得する補助関数です
 def _get_state_file_signature(
     repo_root: Path,
     state_json_path: Optional[Path] = None,
-) -> Optional[Tuple[int, int]]:
-    # 状態ファイルパスが明示指定されている場合はそのまま使用します
+) -> Optional[Tuple[Tuple[str, int, int], ...]]:
+    # 状態ファイルパスが明示指定されている場合は単一要素、未指定時は全有効repositories[]を重複排除して監視します
     if state_json_path is not None:
-        # 指定パスを対象とします
-        target_path = state_json_path
+        # 明示指定パスのみを監視対象リストへ設定します
+        target_paths = [Path(state_json_path)]
     else:
-        # 統合設定から既定の daemon.state_file_path を取得します
+        # 統合SSOT設定から全有効リポジトリの重複排除済み状態ファイルパス群を取得します
         cfg = load_gui_config(repo_root)
-        # 設定パスをリポジトリ境界検証付きで安全解決します
-        target_path = resolve_configured_repo_path(
+        # 境界検証済みのユニークパス配列を取得します
+        target_paths = resolve_unique_state_file_paths(
             repo_root=repo_root,
-            configured_path=cfg.get("daemon", {}).get("state_file_path"),
-            default_rel_path="docs/reports/daemon_state.json",
+            cfg=cfg,
+            enabled_only=True,
         )
-    # ファイルメタデータを取得して更新署名タプルを返却します
-    try:
-        # stat 情報を取得します
-        st = target_path.stat()
-        # ナノ秒更新時刻とバイトサイズのタプルを返却します
-        return (int(st.st_mtime_ns), int(st.st_size))
-    except OSError:
-        # ファイル未作成または参照失敗時は例外停止せず None を返却します
+    # 全対象ファイルの署名タプルを収集します
+    sigs: List[Tuple[str, int, int]] = []
+    # 各状態ファイルのstat情報を取得します
+    for target_path in target_paths:
+        # リポジトリ相対識別キーを生成します
+        rel_key = target_path.name
+        try:
+            # 相対パスをキーにできれば採用します
+            rel_key = str(target_path.resolve().relative_to(repo_root.resolve())).replace("\\", "/")
+        except Exception:
+            # 外部明示パス時はファイル名を使用します
+            rel_key = target_path.name
+        try:
+            # stat情報を取得します
+            st = target_path.stat()
+            # パスキー・ナノ秒更新時刻・バイトサイズのタプルを追加します
+            sigs.append((rel_key, int(st.st_mtime_ns), int(st.st_size)))
+        except OSError:
+            # ファイル未作成時は欠損マーカー(-1, -1)で変化を検知可能にします
+            sigs.append((rel_key, -1, -1))
+    # 署名タプルが空または全対象ファイル未作成の場合はNoneを返却します（新規作成時も変化検知可能）
+    if not sigs or all(mtime == -1 and size == -1 for _k, mtime, size in sigs):
+        # 未作成状態としてNoneを返却します
         return None
+    # 全有効リポジトリの状態ファイル署名タプルを返却します
+    return tuple(sigs)
 
 
 # @spec FN-AUT-046 INT-AUT-044 computeElapsedSeconds
@@ -1547,7 +1550,11 @@ def build_dashboard_snapshot(
     max_concurrent_total = 0
     # Open PR総数を初期化します
     open_prs_total = 0
-    # 最新状態（代表レポート読込用）を初期化します
+    # フィルタ対象リポジトリの重複排除済み状態辞書一覧を保持します（マルチリポジトリ横断SSOT集計用）
+    aggregated_states: List[Dict[str, Any]] = []
+    # 集約済みの正規化状態パス集合を初期化します
+    seen_agg_state_paths: Set[str] = set()
+    # 最新状態（代表レポート読込・横断集計用）を初期化します
     primary_state: Dict[str, Any] = normalize_daemon_state({})
     # 最大サイクル番号と最終更新時刻を初期化します
     max_cycle_no = 0
@@ -1588,8 +1595,20 @@ def build_dashboard_snapshot(
         if repo_mutated:
             # 全体の状態変化フラグを立てます
             any_state_mutated = True
-        # 1件目のリポジトリ状態をプライマリとして保持します
-        if idx == 0:
+        # フィルタ対象リポジトリかどうか判定します
+        is_selected_for_agg = selected_repo_id in ("ALL", "", repo_id)
+        # ALL表示時は有効リポジトリのみ、個別指定時は対象リポジトリの状態を重複排除して集約対象へ追加します
+        if is_selected_for_agg and (enabled or selected_repo_id == repo_id):
+            # 正規化パス文字列で二重計上を防ぎます
+            norm_state_key = str(repo_state_path.resolve())
+            # 未登録の状態ファイルのみ追加します
+            if norm_state_key not in seen_agg_state_paths:
+                # 登録済み集合へ追加します
+                seen_agg_state_paths.add(norm_state_key)
+                # 横断集計対象リストへ追加します
+                aggregated_states.append(repo_state)
+        # 1件目のリポジトリ状態をフォールバック基準として保持します
+        if idx == 0 and not aggregated_states:
             # 代表状態を更新します
             primary_state = repo_state
 
@@ -2143,6 +2162,94 @@ def build_dashboard_snapshot(
         # 一覧へ追加します
         env_statuses.append(default_env_status)
 
+    # フィルタ対象かつ重複排除済みの全有効リポジトリ状態を横断集約してprimary_stateを構築します
+    if len(aggregated_states) == 1:
+        # 単一リポジトリ時はそのまま採用します
+        primary_state = aggregated_states[0]
+    elif len(aggregated_states) > 1:
+        # 複数リポジトリ時は重複排除・和集合でスプリットブレインを解消した統合状態を構築します
+        merged_st = normalize_daemon_state({})
+        # 各リポジトリの状態辞書をマージします
+        merged_hc_by_id: Dict[str, Dict[str, Any]] = {}
+        # 承認IDと解消済みHC IDの集合を初期化します
+        merged_approved_ids: Set[str] = set()
+        # 解消済みHC ID集合を初期化します
+        merged_resolved_hc_ids: Set[str] = set()
+        # エスカレーション済みIssue集合を初期化します
+        merged_escalated: Set[int] = set()
+        # サンドボックス監査イベント結合リストを初期化します
+        merged_events: List[Dict[str, Any]] = []
+        # ローカルスタック結合リストを初期化します
+        merged_local_stack: List[Dict[str, Any]] = []
+        # 公開済みスタック履歴結合リストを初期化します
+        merged_pub_history: List[Dict[str, Any]] = []
+        # 非空スタック先端ブランチ名を保持します
+        merged_head_branch = ""
+        # 全リポジトリの状態を走査して統合します
+        for st_item in aggregated_states:
+            # human_check_itemsをID重複排除で統合します
+            for hc_entry in st_item.get("human_check_items", []):
+                # 辞書かつ非空IDの場合のみ統合します
+                if isinstance(hc_entry, dict):
+                    # ID文字列を取得します
+                    hc_key = str(hc_entry.get("id", "")).strip()
+                    # 未登録またはpending優先で保持します
+                    if hc_key and (hc_key not in merged_hc_by_id or hc_entry.get("status") == "pending"):
+                        # 辞書コピーを格納します
+                        merged_hc_by_id[hc_key] = dict(hc_entry)
+            # approved_idsとresolved_hc_idsの和集合を取ります
+            merged_approved_ids.update(str(x) for x in st_item.get("approved_ids", []) if str(x).strip())
+            # resolved_hc_idsの和集合を取ります
+            merged_resolved_hc_ids.update(str(x) for x in st_item.get("resolved_hc_ids", []) if str(x).strip())
+            # escalated_issuesの和集合を取ります
+            for esc_num in st_item.get("escalated_issues", []):
+                # 整数Issue番号のみ統合します
+                if not isinstance(esc_num, bool) and isinstance(esc_num, int):
+                    # 集合へ追加します
+                    merged_escalated.add(esc_num)
+            # pending_escalations辞書を統合します
+            if isinstance(st_item.get("pending_escalations"), dict):
+                # 各キーを反映します
+                merged_st["pending_escalations"].update(st_item["pending_escalations"])
+            # pending_pbi_approvals辞書を統合します
+            if isinstance(st_item.get("pending_pbi_approvals"), dict):
+                # 各キーを反映します
+                merged_st["pending_pbi_approvals"].update(st_item["pending_pbi_approvals"])
+            # report_replies辞書を統合します
+            if isinstance(st_item.get("report_replies"), dict):
+                # 各キーを反映します
+                merged_st["report_replies"].update(st_item["report_replies"])
+            # sandbox_eventsを連結します
+            merged_events.extend(list(st_item.get("sandbox_events", [])))
+            # local_stackを連結します
+            merged_local_stack.extend(list(st_item.get("local_stack", [])))
+            # published_stack_historyを連結します
+            merged_pub_history.extend(list(st_item.get("published_stack_history", [])))
+            # 非空のstack_head_branchがあれば採用します
+            cand_head = str(st_item.get("stack_head_branch") or "").strip()
+            # 非空であれば先端ブランチを更新します
+            if cand_head:
+                # 先端ブランチを更新します
+                merged_head_branch = cand_head
+        # 統合済み各フィールドを格納します
+        merged_st["human_check_items"] = list(merged_hc_by_id.values())
+        # 承認済みID配列をソート格納します
+        merged_st["approved_ids"] = sorted(merged_approved_ids)
+        # 解消済みHC ID配列をソート格納します
+        merged_st["resolved_hc_ids"] = sorted(merged_resolved_hc_ids)
+        # エスカレーションIssue配列をソート格納します
+        merged_st["escalated_issues"] = sorted(merged_escalated)
+        # サンドボックス監査イベントを格納します
+        merged_st["sandbox_events"] = merged_events
+        # ローカルスタック配列を格納します
+        merged_st["local_stack"] = merged_local_stack
+        # 公開済みスタック履歴を格納します
+        merged_st["published_stack_history"] = merged_pub_history
+        # スタック先端ブランチを格納します
+        merged_st["stack_head_branch"] = merged_head_branch
+        # 代表状態を統合済み状態へ差し替えます
+        primary_state = merged_st
+
     # 監査ログ上の直近イベントでESC検知が残っているか確認します
     recent_sandbox_events = list(primary_state.get("sandbox_events", []))
     # 環境ステータスごとの健全性件数を集計します
@@ -2507,15 +2614,11 @@ def get_local_stack_diff_payload(
         raise ValueError("[ERR-VAL-006] issue_number は正の整数で指定してください。")
     # 統合設定を読み込みます
     cfg = load_gui_config(repo_root)
-    # 状態JSONファイルパスを安全解決します
-    resolved_state_path = (
-        state_json_path
-        if state_json_path is not None
-        else resolve_configured_repo_path(
-            repo_root=repo_root,
-            configured_path=cfg.get("daemon", {}).get("state_file_path"),
-            default_rel_path="docs/reports/daemon_state.json",
-        )
+    # 状態JSONファイルパスをrepositories[]正本から安全解決します
+    resolved_state_path = resolve_active_state_file_path(
+        repo_root=repo_root,
+        cfg=cfg,
+        state_json_path=state_json_path,
     )
     # 状態JSONを読み込みます
     curr_state = _load_state_file(resolved_state_path)
@@ -2770,15 +2873,12 @@ def execute_local_stack_gui_action(
     req = dict(body_obj or {})
     # 統合設定を読み込みます
     cfg = load_gui_config(repo_root)
-    # 状態JSONファイルパスを安全解決します
-    resolved_state_path = (
-        state_json_path
-        if state_json_path is not None
-        else resolve_configured_repo_path(
-            repo_root=repo_root,
-            configured_path=cfg.get("daemon", {}).get("state_file_path"),
-            default_rel_path="docs/reports/daemon_state.json",
-        )
+    # 状態JSONファイルパスをrepositories[]正本から安全解決します
+    resolved_state_path = resolve_active_state_file_path(
+        repo_root=repo_root,
+        cfg=cfg,
+        repo_id=str(req.get("repo_id") or "").strip() or None,
+        state_json_path=state_json_path,
     )
     # プロセス内排他ロックを非ブロッキングで取得します
     if not _STACK_ACTION_LOCK.acquire(blocking=False):
@@ -3245,15 +3345,11 @@ def append_report_reply_and_sync_state(
 
     # daemon_state.json パスを解決します
     cfg = load_gui_config(repo_root)
-    # 状態ファイルパスを明示指定優先・設定値時はリポジトリ境界検証付きで決定します
-    resolved_state_path = (
-        state_json_path
-        if state_json_path is not None
-        else resolve_configured_repo_path(
-            repo_root=repo_root,
-            configured_path=cfg.get("daemon", {}).get("state_file_path"),
-            default_rel_path="docs/reports/daemon_state.json",
-        )
+    # 状態ファイルパスを明示指定優先・未指定時はrepositories[]正本から境界検証付きで解決します
+    resolved_state_path = resolve_active_state_file_path(
+        repo_root=repo_root,
+        cfg=cfg,
+        state_json_path=state_json_path,
     )
     # 既存状態を読み込みます
     curr_state = _load_state_file(resolved_state_path)
@@ -3507,24 +3603,16 @@ def _update_repositories_config(
 
     # 設定ファイルパスを取得します
     cfg_path = repo_root / "scripts" / "autonomous_config.json"
-    # repositories 配列を更新します
+    # repositories 配列を更新します（重複6キーのdaemon.*片方向同期は完全廃止）
     full_cfg["repositories"] = normalized_repos
-    # 先頭リポジトリの並行上限やターゲット・使用AI設定と全体ポリシーを daemon セクションへ同期します
-    first_repo = normalized_repos[0]
-    # 既定リポジトリ名を同期します
-    full_cfg["daemon"]["github_repo"] = first_repo["repo_id"]
-    # 既定並行上限を同期します
-    full_cfg["daemon"]["max_concurrent_issues"] = first_repo["max_concurrent_issues"]
-    # 既定プロバイダ名を同期します
-    full_cfg["daemon"]["active_agent_provider"] = first_repo["active_agent_provider"]
-    # 既定モデル名を同期します
-    full_cfg["daemon"]["active_model_name"] = first_repo["model_name"]
-    # 既定思考レベルを同期します
-    full_cfg["daemon"]["active_thinking_level"] = first_repo["thinking_level"]
-    # ブランチ戦略を同期します
+    # グローバル動作ポリシーのみdaemonセクションへ保存します
     full_cfg["daemon"]["branch_strategy"] = resolved_strategy
-    # ポーリング間隔秒数を同期します
+    # ポーリング間隔秒数を保存します
     full_cfg["daemon"]["poll_interval_seconds"] = resolved_poll_seconds
+    # 念のため廃止済み重複キーが残っていないことを保証して除去します
+    for legacy_k in ("github_repo", "max_concurrent_issues", "active_agent_provider", "active_model_name", "active_thinking_level", "state_file_path", "stage_agents"):
+        # 存在すれば削除します
+        full_cfg["daemon"].pop(legacy_k, None)
     # 任意で sandbox_monitor 設定の更新があれば反映します
     if isinstance(body_obj.get("sandbox_monitor"), dict):
         # 許可キーのみ更新します
@@ -3538,34 +3626,40 @@ def _update_repositories_config(
     _atomic_write_json(cfg_path, full_cfg)
     # SSE購読者へ設定変更を通知します
     notify_sse_subscribers()
-    # デーモンが現在稼働中かどうかを取得して保存後の適用タイミング案内を構築します
-    resolved_state_for_check = state_json_path or resolve_configured_repo_path(
+    # 全有効リポジトリの重複排除済み状態ファイルパスを走査していずれかが稼働中か判定します
+    state_paths_for_check = resolve_unique_state_file_paths(
         repo_root=repo_root,
-        configured_path=full_cfg.get("daemon", {}).get("state_file_path"),
-        default_rel_path="docs/reports/daemon_state.json",
+        cfg=full_cfg,
+        enabled_only=True,
+        state_json_path=state_json_path,
     )
-    # 現在のランタイム状態を確認します
-    runtime_stat = get_daemon_runtime_status(repo_root=repo_root, state_json_path=resolved_state_for_check)
-    # 稼働中フラグを取り出します
-    daemon_running = bool(runtime_stat.get("running", False))
+    # 稼働中フラグを初期化します
+    daemon_running = False
+    # 各有効リポジトリの状態ディレクトリで稼働状態を確認します
+    for sp in state_paths_for_check:
+        # 該当パスに対するランタイム状態を取得します
+        rt = get_daemon_runtime_status(repo_root=repo_root, state_json_path=sp)
+        # いずれか1つでも稼働中ならTrueとします
+        if bool(rt.get("running", False)):
+            # 稼働中フラグを立てます
+            daemon_running = True
+            # 早期終了します
+            break
     # 状況に応じた適用タイミング案内文言を設定します
     apply_notice = (
         "設定を保存しました。現在デーモンが稼働中のため、変更内容の反映には次サイクルまたはデーモン再起動が必要です。"
         if daemon_running
         else "設定を保存しました。次回デーモン起動時からこの設定が適用されます。"
     )
-    # サニタイズ済み設定サマリーを返却します
+    # サニタイズ済み設定サマリーを返却します（daemonから重複6キーを完全除去したSSOT契約）
     return sanitize_payload(
         {
             "repositories": normalized_repos,
             "daemon": {
-                "github_repo": full_cfg["daemon"]["github_repo"],
                 "branch_strategy": resolved_strategy,
                 "poll_interval_seconds": resolved_poll_seconds,
-                "max_concurrent_issues": first_repo["max_concurrent_issues"],
-                "active_agent_provider": first_repo["active_agent_provider"],
-                "active_model_name": first_repo["model_name"],
-                "active_thinking_level": first_repo["thinking_level"],
+                "stage_execution_mode": str(full_cfg["daemon"].get("stage_execution_mode", "split")),
+                "sync_origin_main": bool(full_cfg["daemon"].get("sync_origin_main", True)),
                 "total_enabled_concurrency": total_enabled_concurrency,
                 "max_total_concurrent_issues": MAX_TOTAL_CONCURRENT_ISSUES,
             },
@@ -3833,15 +3927,11 @@ def handle_gui_http_request(
                 ),
             )
 
-        # /healthz 以外のAPI処理前に状態JSONファイルパスをリポジトリ境界検証付きで安全解決します
-        resolved_state_path = (
-            state_json_path
-            if state_json_path is not None
-            else resolve_configured_repo_path(
-                repo_root=repo_root,
-                configured_path=cfg.get("daemon", {}).get("state_file_path"),
-                default_rel_path="docs/reports/daemon_state.json",
-            )
+        # /healthz 以外のAPI処理前に状態JSONファイルパスをrepositories[]正本から安全解決します
+        resolved_state_path = resolve_active_state_file_path(
+            repo_root=repo_root,
+            cfg=cfg,
+            state_json_path=state_json_path,
         )
 
         # POST /api/v1/server/shutdown および POST /api/v1/server/restart (EXT-AUT-005)
@@ -4250,13 +4340,8 @@ def handle_gui_http_request(
                     "github_cache_ttl_seconds": gui_cfg["github_cache_ttl_seconds"],
                 },
                 "daemon": {
-                    "github_repo": str(d_cfg.get("github_repo", "N-Y-Public/marp-slide-mcp")),
                     "branch_strategy": str(d_cfg.get("branch_strategy", "local_stacked") or "local_stacked"),
                     "poll_interval_seconds": d_cfg.get("poll_interval_seconds", 30),
-                    "max_concurrent_issues": int(d_cfg.get("max_concurrent_issues", 1)),
-                    "active_agent_provider": str(d_cfg.get("active_agent_provider", "antigravity")),
-                    "active_model_name": str(d_cfg.get("active_model_name", "")),
-                    "active_thinking_level": str(d_cfg.get("active_thinking_level", "default")),
                     "stage_execution_mode": str(d_cfg.get("stage_execution_mode", "split")),
                     "sync_origin_main": bool(d_cfg.get("sync_origin_main", True)),
                     "total_enabled_concurrency": total_enabled_conc,
@@ -4515,8 +4600,8 @@ def handle_gui_http_request(
 # スレッド対応GUI HTTP/SSEサーバーを生成するファクトリ関数です
 def create_gui_http_server(
     repo_root: Path,
-    host: str = "127.0.0.1",
-    port: int = 8787,
+    host: Optional[str] = None,
+    port: Optional[int] = None,
     state_json_path: Optional[Path] = None,
     fetch_github: bool = True,
     github_issues_fetcher: Optional[Callable[[str], List[Dict[str, Any]]]] = None,
@@ -4526,6 +4611,10 @@ def create_gui_http_server(
 ) -> ThreadingHTTPServer:
     # 解決済みリポジトリルートを保持します
     resolved_root = repo_root.resolve()
+    # 未指定時はautonomous_config.jsonのgui_server.{host,port}正本からバインド設定を解決します
+    bind_cfg = load_gui_config(resolved_root)
+    # 厳格検証済みホスト・ポートを確定します（関数引数で明示指定されたport=0のみOS自動割当を許可）
+    host, port = resolve_gui_server_bind_config(bind_cfg, host=host, port=port, allow_ephemeral_port=True)
     # 起動時点の実行環境区分を判定します
     startup_tier = classify_execution_environment()
     # 起動時点の実行モードを決定します
@@ -4880,8 +4969,8 @@ def create_gui_http_server(
 # GUIサーバーを起動し終了まで待機する公開エントリー関数です
 def serve_gui(
     repo_root: Path,
-    host: str = "127.0.0.1",
-    port: int = 8787,
+    host: Optional[str] = None,
+    port: Optional[int] = None,
     state_json_path: Optional[Path] = None,
     fetch_github: bool = True,
 ) -> int:
@@ -4938,10 +5027,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="24H365D自律開発運用監視Web GUIダッシュボードサーバー")
     # リポジトリルートパス引数を追加します
     parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[1], help="リポジトリルートパス")
-    # バインドホスト引数を追加します（既定: 127.0.0.1）
-    parser.add_argument("--host", type=str, default="127.0.0.1", help="リッスンホスト (既定: 127.0.0.1)")
-    # バインドポート引数を追加します（既定: 8787）
-    parser.add_argument("--port", type=int, default=8787, help="リッスンポート (既定: 8787)")
+    # バインドホスト引数を追加します（未指定時はgui_server.host正本参照）
+    parser.add_argument("--host", type=str, default=None, help="リッスンホスト (省略時は設定ファイル gui_server.host 参照)")
+    # バインドポート引数を追加します（未指定時はgui_server.port正本参照）
+    parser.add_argument("--port", type=int, default=None, help="リッスンポート (省略時は設定ファイル gui_server.port 参照)")
     # 状態JSONファイルパス引数を追加します
     parser.add_argument("--state-json", type=Path, default=None, help="状態JSONファイルパス")
     # GitHub自動取得を無効化するフラグ引数を追加します

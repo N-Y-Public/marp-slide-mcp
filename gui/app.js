@@ -2137,9 +2137,9 @@ async function loadAndRenderSettingsDrawer() {
 
   // バインド情報を更新します
   const gCfg = cfg.gui_server || {};
-  // ホスト・ポート・トークン有効化状態を表示します
+  // ホスト・ポート・トークン有効化状態を表示します（欠損時は旧固定値を誤表示しない）
   document.getElementById("cfg-server-bind-info").textContent =
-    `Bind: ${gCfg.host || "127.0.0.1"}:${gCfg.port || 8787} · Origin検証: 有効 · 認証トークン環境設定: ${gCfg.token_configured ? "有効" : "任意未設定"}`;
+    `Bind: ${gCfg.host || "-"}:${gCfg.port || "-"} · Origin検証: 有効 · 認証トークン環境設定: ${gCfg.token_configured ? "有効" : "任意未設定"}`;
   // 保存フィードバックをクリアします
   document.getElementById("cfg-save-feedback").textContent = "";
 }
@@ -3410,8 +3410,8 @@ async function loadAndRenderDaemonDrawer(overrideProvider) {
   const opts = data.started_options || {};
   // 正本daemon設定セクションを取得します
   const cfgDaemon = (cfgData && cfgData.daemon) || {};
-  // 対象リポジトリID候補を解決します
-  const targetRepoIdForSummary = String(cfgDaemon.github_repo || opts.github_repo || "");
+  // 対象リポジトリID候補を解決します（repositories[]を唯一の正本として参照）
+  const targetRepoIdForSummary = String(opts.github_repo || "");
   // 設定内のリポジトリ配列を取得します
   const cfgReposList = (cfgData && Array.isArray(cfgData.repositories) && cfgData.repositories) || [];
   // 概要内のリポジトリ配列を取得します
@@ -3419,31 +3419,31 @@ async function loadAndRenderDaemonDrawer(overrideProvider) {
     (appState.overview && Array.isArray(appState.overview.repositories) && appState.overview.repositories) || [];
   // 対象リポジトリ一致を優先してプライマリリポジトリ設定を解決します
   const primaryRepoCfg =
-    cfgReposList.find((r) => r && String(r.repo_id || "") === targetRepoIdForSummary) ||
+    (targetRepoIdForSummary && cfgReposList.find((r) => r && String(r.repo_id || "") === targetRepoIdForSummary)) ||
     cfgReposList.find((r) => r && r.enabled !== false) ||
     cfgReposList[0] ||
-    ovReposList.find((r) => r && String(r.repo_id || "") === targetRepoIdForSummary) ||
+    (targetRepoIdForSummary && ovReposList.find((r) => r && String(r.repo_id || "") === targetRepoIdForSummary)) ||
     ovReposList[0] ||
     null;
-  // 有効な監視対象リポジトリ名を取得します
-  const summaryRepo = String(cfgDaemon.github_repo || opts.github_repo || (primaryRepoCfg && primaryRepoCfg.repo_id) || "N-Y-Public/marp-slide-mcp");
+  // 有効な監視対象リポジトリ名を取得します（未取得・欠損時は非誤認表示"-"）
+  const summaryRepo = String((primaryRepoCfg && primaryRepoCfg.repo_id) || opts.github_repo || "-");
   // 有効なブランチ戦略を取得します
   const summaryStrategy = String(cfgDaemon.branch_strategy || "local_stacked");
   // 有効合算並行数および単一上限を取得します
   const summaryTotalConc =
     cfgDaemon.total_enabled_concurrency !== undefined
       ? Number(cfgDaemon.total_enabled_concurrency)
-      : Number(opts.max_concurrent_issues || cfgDaemon.max_concurrent_issues || (primaryRepoCfg && primaryRepoCfg.max_concurrent_issues) || 1);
+      : Number(opts.max_concurrent_issues || (primaryRepoCfg && primaryRepoCfg.max_concurrent_issues) || 1);
   // 全体物理上限を取得します
   const summaryMaxCap = Number(cfgDaemon.max_total_concurrent_issues || 10);
   // ポーリング間隔秒数を取得します
   const summaryPoll = Number(opts.poll_interval_seconds || cfgDaemon.poll_interval_seconds || 30);
-  // 既定プロバイダ名を取得します
-  const baseSummaryProvider = String(opts.agent_provider || cfgDaemon.active_agent_provider || (primaryRepoCfg && primaryRepoCfg.active_agent_provider) || pre.agent_provider || "antigravity");
-  // 既定モデル名を取得します
-  const baseSummaryModel = String((opts.model_name !== undefined ? opts.model_name : (cfgDaemon.active_model_name !== undefined ? cfgDaemon.active_model_name : (primaryRepoCfg && primaryRepoCfg.model_name))) || "(CLI既定)");
-  // 既定思考レベルを取得します
-  const baseSummaryThinking = String(opts.thinking_level || cfgDaemon.active_thinking_level || (primaryRepoCfg && primaryRepoCfg.thinking_level) || "default");
+  // 既定プロバイダ名をrepositories[]正本から取得します
+  const baseSummaryProvider = String(opts.agent_provider || (primaryRepoCfg && primaryRepoCfg.active_agent_provider) || pre.agent_provider || "-");
+  // 既定モデル名をrepositories[]正本から取得します
+  const baseSummaryModel = String((opts.model_name !== undefined ? opts.model_name : (primaryRepoCfg && primaryRepoCfg.model_name)) || "(CLI既定)");
+  // 既定思考レベルをrepositories[]正本から取得します
+  const baseSummaryThinking = String(opts.thinking_level || (primaryRepoCfg && primaryRepoCfg.thinking_level) || "default");
   // リポジトリの工程別ハイブリッド設定（stage_agents）を抽出します
   const stageAgentsCfg =
     primaryRepoCfg && primaryRepoCfg.stage_agents && typeof primaryRepoCfg.stage_agents === "object"

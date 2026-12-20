@@ -12,10 +12,10 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 # 起動モード引数（既定: host / docker）を取得します
 MODE="${1:-host}"
-# ホストアドレス（既定: 127.0.0.1）を取得します
-HOST="${2:-127.0.0.1}"
-# ポート番号（既定: 8787）を取得します
-PORT="${3:-8787}"
+# ホストアドレス（未指定時はPython側でautonomous_config.jsonのgui_server.host正本を参照）を取得します
+HOST="${2:-}"
+# ポート番号（未指定時はPython側でautonomous_config.jsonのgui_server.port正本を参照）を取得します
+PORT="${3:-}"
 # 第4引数以降の追加フラグ（例: --restart）を安全に保持します
 EXTRA_FLAGS=()
 # 第4引数が指定されている場合のみ追加フラグへ登録します
@@ -33,10 +33,22 @@ else
     PYTHON_BIN="python"
 fi
 
+# 明示指定されたホスト・ポートのみをオプション配列へ追加します
+BIND_ARGS=()
+# ホストが非空で指定された場合のみ --host を付与します
+if [ -n "${HOST}" ]; then
+    # --host 引数を追加します
+    BIND_ARGS+=(--host "${HOST}")
+fi
+# ポートが非空で指定された場合のみ --port を付与します
+if [ -n "${PORT}" ]; then
+    # --port 引数を追加します
+    BIND_ARGS+=(--port "${PORT}")
+fi
+
 # GUIランチャーCLIを実行してサーバー自動起動とアプリウィンドウ表示を行います
 exec "${PYTHON_BIN}" "${REPO_ROOT}/scripts/gui_desktop_launcher.py" launch \
     --repo-root "${REPO_ROOT}" \
     --mode "${MODE}" \
-    --host "${HOST}" \
-    --port "${PORT}" \
+    "${BIND_ARGS[@]}" \
     "${EXTRA_FLAGS[@]}"

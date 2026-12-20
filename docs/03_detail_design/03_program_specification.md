@@ -2,9 +2,9 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.42.0
+version: 1.44.0
 status: Approved
-date: 2026-12-20
+date: 2026-12-21
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -75,6 +75,7 @@ tags:
 | 1.41.0 | 2026-12-19 | PBI-066 | `PRG-AUT-007`（`FN-AUT-087`/`088`/`090`）の起動時AI上書きキー廃止・実使用ユニークプロバイダ集合統合プリフライト判定・`--agent-provider`/`--model-name`/`--thinking-level` 非付与、および `PRG-AUT-006`（`FN-AUT-100`）の `SCR-012` ハイブリッドサマリー表示、`PRG-AUT-003`（`FN-AUT-006`/`039`/`165`）の `split` 本番経路 `worker_cmd_template=None` 非上書き・`repo_id` 伝播・`AUTONOMOUS_AGENT_PROVIDER` 整合を更新（Approved） |
 | 1.42.0 | 2026-12-20 | PBI-067 | `PRG-AUT-002` へレポートSSOTヘルパー群（`FN-AUT-189`〜`193`）を追加し、`FN-AUT-004`/`018`（`norm_time`・`also_emit_daily_report`・戻り値拡張・`ERR-VAL-006` 検証）、`PRG-AUT-003`（`FN-AUT-005` 単一正規キー統合・`is_relative_to`＋既返答保護）、および `PRG-AUT-004`（`FN-AUT-009`/`048` `slot` 正本化・セクション内限定置換・元ラベル保持・`reportHasReply` 委譲）を更新（Approved） |
 | 1.43.0 | 2026-12-20 | PBI-068 | `PRG-AUT-001` へ SSOT 共通ヘルパー群（`FN-AUT-194`〜`198`）を追加し、`FN-AUT-002`（`unapproved_assumptions` 返却）・`FN-AUT-003`（`now_jst`＋即時HC解消）、`PRG-AUT-002`（`FN-AUT-004` 共通ヘルパー統合・`ASM-NNN` 重複排除・未承認PBI計上）、`PRG-AUT-003`（`FN-AUT-022`/`039`/`172`/`177` `pending_escalations` 最優先・全10種非対象隔離 `non_releasable`・コア委譲と `conflict` `ValueError` 維持）、`PRG-AUT-004`（`FN-AUT-008`/`010`/`048`/`182` 徹底SSOT化・純粋導出・`resolved_elsewhere`・6キー契約）、`PRG-AUT-006`（`FN-AUT-076` `lastSyncedState` 保持・6タグ＋`comment_persists_to_markdown`・L215 `typeof === "number"`）を更新（Approved） |
+| 1.44.0 | 2026-12-21 | PBI-070 | `PRG-AUT-010`（`scripts/autonomous_config_ssot.py`, `FN-AUT-199`〜`204`）を追加し、全スクリプト・GUIサーバー・ランチャー・`gui/app.js` の単一正本設定解決・重複6キー同期廃止・マルチリポジトリ横断監視/集計を反映（Approved） |
 
 # 2 プログラム
 
@@ -7662,3 +7663,35 @@ tags:
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | 不正クエリ値・パス境界逸脱時 | `ERR-VAL-006` | `ValueError` を送出する |
+
+## 2.16 PRG-AUT-010 自律開発設定SSOT解決・検証モジュール
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] |
+| 状態 | Approved |
+| 後継ID | なし |
+| 主要ファイル | `scripts/autonomous_config_ssot.py` |
+
+### 2.16.1 FN-AUT-199 validateAutonomousConfigSchema
+- 入力: 設定辞書 `cfg`（[[02_internal_interface_specification#2.276 INT-AUT-199 validateAutonomousConfigSchema\|INT-AUT-199]]）。
+- 処理論理: `daemon` 配下の廃止重複キー（`github_repo`, `max_concurrent_issues`, `active_agent_provider`, `active_model_name`, `active_thinking_level`, `state_file_path`, `stage_agents`）を検出し1件でもあれば `[ERR-VAL-006]` を送出する。`repositories[]` が1件以上の辞書配列で各 `repo_id` が `owner/repo` 形式であること、`poll_interval_seconds` が `5〜3600` の非 `bool` 数値であること、`gui_server.host` が非空・制御/危険文字・スキーム非混入、`gui_server.port` が `1〜65535` の厳密整数であることを検証する。
+
+### 2.16.2 FN-AUT-200 loadValidatedAutonomousConfig
+- 入力: `repo_root`, `default_factory`（[[02_internal_interface_specification#2.277 INT-AUT-200 loadValidatedAutonomousConfig\|INT-AUT-200]]）。
+- 処理論理: `scripts/autonomous_config.json` を UTF-8（BOM耐性）で読込し（破損JSONは `[ERR-VAL-006]`）、不在時は `default_factory()` で SSOT 既定辞書を生成し、`validate_autonomous_config_schema()` を通過させて返却する。
+
+### 2.16.3 FN-AUT-201 resolveActiveRepositoryConfig
+- 入力: `cfg`, `repo_id=None`（[[02_internal_interface_specification#2.278 INT-AUT-201 resolveActiveRepositoryConfig\|INT-AUT-201]]）。
+- 処理論理: `repo_id` 明示一致 → 先頭 `enabled == true` → 先頭要素の単一規則で対象リポジトリ設定辞書を返却する。
+
+### 2.16.4 FN-AUT-202 resolveUniqueStateFilePaths
+- 入力: `repo_root`, `cfg`, `enabled_only=True`, `state_json_path=None`（[[02_internal_interface_specification#2.279 INT-AUT-202 resolveUniqueStateFilePaths\|INT-AUT-202]]）。
+- 処理論理: `state_json_path` 明示時はそれを優先し、それ以外は対象 `repositories[]` の `state_file_path` をリポジトリ境界検証付きで解決・重複排除して返す。
+
+### 2.16.5 FN-AUT-203 resolveGuiServerBindConfig
+- 入力: `cfg`, `host=None`, `port=None`（[[02_internal_interface_specification#2.280 INT-AUT-203 resolveGuiServerBindConfig\|INT-AUT-203]]）。
+- 処理論理: 未指定項目を `cfg["gui_server"]` から解決し、ホスト・ポートの厳格検証を通過した `(host, port)` タプルを返す。
+
+### 2.16.6 FN-AUT-204 resolveGuiAllowedOrigins
+- 入力: `cfg`, `host=None`, `port=None`（[[02_internal_interface_specification#2.281 INT-AUT-204 resolveGuiAllowedOrigins\|INT-AUT-204]]）。
+- 処理論理: `gui_server.allowed_origins` が明示指定（配列）されていれば尊重し、未指定時は `http://{host}:{port}`（`127.0.0.1`↔`localhost` 対含む）を自動導出して返す。

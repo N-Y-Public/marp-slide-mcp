@@ -48,8 +48,8 @@ case "$COMMAND" in
         # 稼働中の監視GUIサーバーを安全停止してから最新コードで再起動します
         echo "🔄 Restarting 24H365D Autonomous Ops GUI Server & Desktop App..."
         MODE="${1:-host}"
-        HOST="${2:-127.0.0.1}"
-        PORT="${3:-8787}"
+        HOST="${2:-}"
+        PORT="${3:-}"
         bash scripts/launch_gui_desktop.sh "${MODE}" "${HOST}" "${PORT}" --restart
         ;;
     gui-stop)

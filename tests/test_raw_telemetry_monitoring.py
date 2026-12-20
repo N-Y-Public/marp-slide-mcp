@@ -267,14 +267,16 @@ class TestRawTelemetryCollectorUnit(unittest.TestCase):
             (root / "scripts" / "autonomous_config.json").write_text(
                 json.dumps(
                     {
-                        "daemon": {
-                            "github_repo": "N-Y-Public/marp-slide-mcp",
-                            "state_file_path": "docs/reports/daemon_state.json",
-                            "active_agent_provider": "antigravity",
-                            "active_model_name": "gemini-4-neon",
-                            "active_thinking_level": "high",
-                        },
-                        "repositories": [],
+                        "repositories": [
+                            {
+                                "repo_id": "N-Y-Public/marp-slide-mcp",
+                                "enabled": True,
+                                "state_file_path": "docs/reports/daemon_state.json",
+                                "active_agent_provider": "antigravity",
+                                "model_name": "gemini-4-neon",
+                                "thinking_level": "high",
+                            }
+                        ],
                     }
                 ),
                 encoding="utf-8",
@@ -461,9 +463,8 @@ class TestRawTelemetryIntegration(unittest.TestCase):
             (root / "scripts" / "autonomous_config.json").write_text(
                 json.dumps(
                     {
-                        "daemon": {"state_file_path": "docs/reports/daemon_state.json"},
                         "gui_server": {"token_env_var": "AUTONOMOUS_GUI_TOKEN", "allowed_origins": ["http://127.0.0.1:8787"]},
-                        "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True}],
+                        "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "state_file_path": "docs/reports/daemon_state.json"}],
                     }
                 ),
                 encoding="utf-8",
@@ -590,7 +591,7 @@ class TestRawTelemetryIntegration(unittest.TestCase):
 
                 # 5. 設定パス境界逸脱時はHTTP 403 ERR-VAL-006になることを確認します
                 (root / "scripts" / "autonomous_config.json").write_text(
-                    json.dumps({"daemon": {"state_file_path": "../outside_secret.json"}}),
+                    json.dumps({"repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "state_file_path": "../outside_secret.json"}]}),
                     encoding="utf-8",
                 )
                 # リクエストを実行します
@@ -625,7 +626,7 @@ class TestRawTelemetryIntegration(unittest.TestCase):
             (root / "scripts").mkdir(parents=True, exist_ok=True)
             # 最小設定ファイルを配置します
             (root / "scripts" / "autonomous_config.json").write_text(
-                json.dumps({"daemon": {"state_file_path": "docs/reports/daemon_state.json", "dod_commands": ["echo dod-ok"]}}),
+                json.dumps({"daemon": {"dod_commands": ["echo dod-ok"]}, "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "state_file_path": "docs/reports/daemon_state.json"}]}),
                 encoding="utf-8",
             )
             # run_configured_dod_commands を実行します
@@ -761,8 +762,7 @@ class TestCliDaemonTelemetryChk01Integration(unittest.TestCase):
             (root / "scripts" / "autonomous_config.json").write_text(
                 json.dumps(
                     {
-                        "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 1}],
-                        "daemon": {"state_file_path": "docs/reports/daemon_state.json"},
+                        "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 1, "state_file_path": "docs/reports/daemon_state.json"}],
                     }
                 ),
                 encoding="utf-8",

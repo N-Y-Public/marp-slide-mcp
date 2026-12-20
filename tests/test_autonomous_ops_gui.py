@@ -1979,11 +1979,14 @@ class TestGuiHttpModelAndThinkingSelectionIntegration(unittest.TestCase):
             put_res = json.loads(body_put.decode("utf-8"))
             self.assertEqual(put_res["repositories"][0]["model_name"], "opus")
             self.assertEqual(put_res["repositories"][0]["thinking_level"], "xhigh")
-            # daemon設定へ同期されていることを確認します
+            # repositories[0]にのみ保存されdaemon重複キーが存在しないSSOT契約を確認します
             saved_full = json.loads((root / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"))
-            self.assertEqual(saved_full["daemon"]["active_agent_provider"], "claude-code")
-            self.assertEqual(saved_full["daemon"]["active_model_name"], "opus")
-            self.assertEqual(saved_full["daemon"]["active_thinking_level"], "xhigh")
+            self.assertEqual(saved_full["repositories"][0]["active_agent_provider"], "claude-code")
+            self.assertEqual(saved_full["repositories"][0]["model_name"], "opus")
+            self.assertEqual(saved_full["repositories"][0]["thinking_level"], "xhigh")
+            self.assertNotIn("active_agent_provider", saved_full["daemon"])
+            self.assertNotIn("active_model_name", saved_full["daemon"])
+            self.assertNotIn("active_thinking_level", saved_full["daemon"])
 
             # 4. 非対応思考レベルを指定した PUT および POST /api/v1/daemon/start が HTTP 400 で遮断されることを確認します
             bad_put = {
@@ -2135,11 +2138,9 @@ class TestGuiProcessManagerAndCustomReportDirIntegration(unittest.TestCase):
             cfg_path = tmp_root / "scripts" / "autonomous_config.json"
             # 基本設定を読み込みます
             cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
-            # カスタム相対パスを設定します
-            cfg["daemon"]["state_file_path"] = "docs/custom_state/daemon_state.json"
             # PRドラフト出力先をカスタム相対パスへ設定します
             cfg["daemon"]["pr_drafts_dir"] = "docs/custom_pr_drafts"
-            # リポジトリ配列の状態パスもカスタム相対パスへ設定します
+            # リポジトリ配列の状態パスをカスタム相対パスへ設定します
             cfg["repositories"][0]["state_file_path"] = "docs/custom_state/daemon_state.json"
             # 設定を保存します
             cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -2173,10 +2174,10 @@ class TestGuiProcessManagerAndCustomReportDirIntegration(unittest.TestCase):
             self.assertTrue(custom_state_file.is_file())
             self.assertIsNotNone(_get_state_file_signature(tmp_root))
 
-            # 異常系1: daemon.state_file_path へ親ディレクトリ脱出パスを設定して全入口で遮断されることを検証します
+            # 異常系1: repositories[0].state_file_path へ親ディレクトリ脱出パスを設定して全入口で遮断されることを検証します
             bad_cfg = json.loads(json.dumps(cfg))
             # 脱出パスを設定します
-            bad_cfg["daemon"]["state_file_path"] = "../outside/state.json"
+            bad_cfg["repositories"][0]["state_file_path"] = "../outside/state.json"
             # 設定を上書きします
             cfg_path.write_text(json.dumps(bad_cfg, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -2262,8 +2263,8 @@ class TestGuiProcessManagerAndCustomReportDirIntegration(unittest.TestCase):
             cfg_path = tmp_root / "scripts" / "autonomous_config.json"
             # 設定を読み込みます
             cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
-            # カスタム相対パスを設定します
-            cfg["daemon"]["state_file_path"] = "docs/custom_proc/nested/state.json"
+            # repositories[0]にカスタム相対パスを設定します
+            cfg["repositories"][0]["state_file_path"] = "docs/custom_proc/nested/state.json"
             # 設定を書き出します
             cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -2278,7 +2279,7 @@ class TestGuiProcessManagerAndCustomReportDirIntegration(unittest.TestCase):
             # 脱出パスおよび絶対パス設定時は ValueError [ERR-VAL-006] で遮断されることを確認します
             for bad_state in ("../outside/state.json", "/tmp/outside_state.json", "C:" + "\\outside\\state.json"):
                 # 設定値を差し替えます
-                cfg["daemon"]["state_file_path"] = bad_state
+                cfg["repositories"][0]["state_file_path"] = bad_state
                 # 設定を書き出します
                 cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
                 # pid_lock_path の遮断を検証します
@@ -2410,8 +2411,8 @@ class TestSafePathModuleHierarchyAndQ09HygieneSystem(unittest.TestCase):
             cfg_path = tmp_root / "scripts" / "autonomous_config.json"
             # 設定を読み込みます
             cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
-            # 境界外パスを設定します
-            cfg["daemon"]["state_file_path"] = "../outside_sse.json"
+            # 境界外パスをrepositories[0]へ設定します
+            cfg["repositories"][0]["state_file_path"] = "../outside_sse.json"
             # 設定を保存します
             cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
             # ループバック一時ポートでGUIサーバーを起動します
@@ -3075,22 +3076,20 @@ class TestGuiConfigDefaultModelResolutionUnit(unittest.TestCase):
             # 設定ファイルパスを定義します
             cfg_path = root / "scripts" / "autonomous_config.json"
 
-            # ケース1: repositories未定義時は現行デフォルトプロバイダ(antigravity)のdefault_model("")が補完されること
+            # ケース1: repositories未定義は新SSOTスキーマによりERR-VAL-006で拒否されること
             cfg_path.write_text(
-                json.dumps({"daemon": {"active_agent_provider": "antigravity"}}, ensure_ascii=False),
+                json.dumps({"daemon": {"poll_interval_seconds": 30}}, ensure_ascii=False),
                 encoding="utf-8",
             )
-            # 設定を読み込みます
-            cfg_empty_repos = load_gui_config(root)
-            # 既定リポジトリのモデル名が旧ハードコード値ではなく""であることを確認します
-            self.assertNotEqual(cfg_empty_repos["repositories"][0]["model_name"], "Gemini 3.8")
-            self.assertEqual(cfg_empty_repos["repositories"][0]["model_name"], "")
+            with self.assertRaises(ValueError) as empty_ctx:
+                load_gui_config(root)
+            self.assertIn("ERR-VAL-006", str(empty_ctx.exception))
 
             # ケース2: model_name省略・None・明示空文字・未知プロバイダを混在させて検証します
             cfg_path.write_text(
                 json.dumps(
                     {
-                        "daemon": {"active_agent_provider": "antigravity"},
+                        "daemon": {"poll_interval_seconds": 30},
                         "repositories": [
                             {"repo_id": "N-Y-Public/omitted", "active_agent_provider": "antigravity"},
                             {"repo_id": "N-Y-Public/null-model", "active_agent_provider": "antigravity", "model_name": None},
@@ -3166,9 +3165,15 @@ class TestGuiConfigLegacyModelCleanupSystem(unittest.TestCase):
             root = Path(tmpdir)
             # scriptsディレクトリを作成します
             (root / "scripts").mkdir(parents=True, exist_ok=True)
-            # model_name省略の最小設定を書き込みます
+            # model_name省略の最小SSOT設定を書き込みます
             (root / "scripts" / "autonomous_config.json").write_text(
-                json.dumps({"daemon": {"active_agent_provider": "antigravity"}, "repositories": []}, ensure_ascii=False),
+                json.dumps(
+                    {
+                        "daemon": {"poll_interval_seconds": 30},
+                        "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "active_agent_provider": "antigravity"}],
+                    },
+                    ensure_ascii=False,
+                ),
                 encoding="utf-8",
             )
             # HTTPリクエストハンドラ経由でGET /api/v1/configを実行します
@@ -3231,8 +3236,7 @@ class TestQuarantineParentDaemonProtectionIntegration(unittest.TestCase):
             (root / "scripts" / "autonomous_config.json").write_text(
                 json.dumps(
                     {
-                        "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 1}],
-                        "daemon": {"state_file_path": "docs/reports/daemon_state.json"},
+                        "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 1, "state_file_path": "docs/reports/daemon_state.json"}],
                         "sandbox_monitor": {"auto_quarantine_on_escape": True, "require_docker_isolation": True},
                     }
                 ),

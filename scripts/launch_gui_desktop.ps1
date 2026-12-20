@@ -11,11 +11,11 @@ param(
     [ValidateSet("host", "docker")]
     [string]$Mode = "host",
 
-    # GUIサーバーホストアドレス
-    [string]$HostAddress = "127.0.0.1",
+    # GUIサーバーホストアドレス（未指定時はautonomous_config.jsonのgui_server.host正本を参照）
+    [string]$HostAddress = "",
 
-    # GUIサーバーポート番号
-    [int]$Port = 8787,
+    # GUIサーバーポート番号（0は未指定扱いとしautonomous_config.jsonのgui_server.port正本を参照）
+    [int]$Port = 0,
 
     # 稼働中GUIサーバーを安全停止してから再起動するスイッチ
     [switch]$Restart
@@ -83,8 +83,18 @@ try {
     # 外部コマンドの標準エラー出力で即時中断せず終了コードと出力を捕捉します
     $ErrorActionPreference = "Continue"
     try {
-        # ランチャーへ渡す共通引数配列を構築します
-        $launcherArgs = @($LauncherPy, "launch", "--repo-root", $RepoRoot, "--host", $HostAddress, "--port", $Port, "--mode", $Mode)
+        # ランチャーへ渡す共通引数配列を構築します（ホスト・ポートは明示指定時のみ渡し未指定時は正本設定を参照）
+        $launcherArgs = @($LauncherPy, "launch", "--repo-root", $RepoRoot, "--mode", $Mode)
+        # ホストアドレスが明示指定された場合のみ --host オプションを付与します
+        if (-not [string]::IsNullOrWhiteSpace($HostAddress)) {
+            # --host オプションを追加します
+            $launcherArgs += @("--host", $HostAddress)
+        }
+        # ポート番号が明示指定された場合のみ --port オプションを付与します
+        if ($Port -gt 0) {
+            # --port オプションを追加します
+            $launcherArgs += @("--port", $Port)
+        }
         # 再起動スイッチ指定時は --restart オプションを付与します
         if ($Restart) {
             # --restart オプションを追加します

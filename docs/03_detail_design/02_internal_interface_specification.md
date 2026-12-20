@@ -2,9 +2,9 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.32.0
+version: 1.33.0
 status: Approved
-date: 2026-12-20
+date: 2026-12-21
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -62,6 +62,7 @@ tags:
 | 1.30.0 | 2026-12-19 | PBI-065 | `daemon.pid.json` SSOT管理内部I/F（`INT-AUT-185`〜`188`）を追加し、`INT-AUT-006`/`009`/`035`/`038`/`062`/`089`/`090`/`091`/`106`/`110`/`165` のPID分離・親デーモン保護・`ERR-VAL-007`/`006` 伝播契約を更新（Approved） |
 | 1.31.0 | 2026-12-19 | PBI-066 | `INT-AUT-087`/`088`/`090`/`100` へ起動時AI上書きキー廃止（`ERR-VAL-006`）・`override_mode: "ssot_config"`・実使用プロバイダ集合統合プリフライト判定・`SCR-012` ハイブリッドサマリーを反映し、`INT-AUT-003`/`037`/`165` へ `worker_cmd_template=None` 非上書き・任意 `repo_id` 伝播契約を更新（Approved） |
 | 1.32.0 | 2026-12-20 | PBI-067 | レポート識別・未記入マーカー・返答検出SSOT内部I/F（`INT-AUT-189`〜`193`）を追加し、`INT-AUT-002`/`005`/`014`/`046` の契約を更新（Approved） |
+| 1.33.0 | 2026-12-21 | PBI-070 | 共通設定SSOT内部I/F（`INT-AUT-199`〜`204`: `scripts/autonomous_config_ssot.py`）を追加（Approved） |
 
 # 2 内部インターフェース
 
@@ -7190,3 +7191,153 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | 非整数Issue番号・未知 `reason_type` 混入時（フェイルクローズで保留維持） | `ERR-VAL-001` |
+
+## 2.276 INT-AUT-199 validateAutonomousConfigSchema
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `autonomous_config.json` の責務分離型SSOTスキーマ（廃止重複6キー＋`stage_agents` 拒否、`repositories[]` 非空、`poll_interval_seconds`, `gui_server.host`, `gui_server.port`）を検証する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_config_ssot.py`) |
+| 利用元 | `MOD-AUT-001`, `MOD-AUT-002` |
+
+### 2.276.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-199-IN01` | cfg辞書 | 設定JSONパース結果辞書 | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile\|DAT-FIL-005]] |
+
+### 2.276.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-199-OUT01` | 検証済みcfg辞書 | スキーマ検証通過後の設定辞書 | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile\|DAT-FIL-005]] |
+
+### 2.276.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 廃止重複キー混入・空/非配列 `repositories[]`・不正 `host`/`port`/`poll_interval_seconds` | `ERR-VAL-006` |
+
+## 2.277 INT-AUT-200 loadValidatedAutonomousConfig
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 設定JSONを読込（不在時は既定生成関数を使用）し、`INT-AUT-199` 検証を通過した正本辞書を返す |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_config_ssot.py`) |
+| 利用元 | `MOD-AUT-001`, `MOD-AUT-002` |
+
+### 2.277.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-200-IN01` | repo_root / default_factory | リポジトリルートパスおよび不在時既定辞書生成関数 | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile\|DAT-FIL-005]] |
+
+### 2.277.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-200-OUT01` | 検証済みcfg辞書 | 検証通過済みの設定辞書 | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile\|DAT-FIL-005]] |
+
+### 2.277.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 破損JSON・スキーマ違反 | `ERR-VAL-006` |
+
+## 2.278 INT-AUT-201 resolveActiveRepositoryConfig
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `repo_id` 明示一致 → 先頭 `enabled == true` → 先頭要素の単一規則で対象リポジトリ設定辞書を解決する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_config_ssot.py`) |
+| 利用元 | `MOD-AUT-001`, `MOD-AUT-002` |
+
+### 2.278.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-201-IN01` | cfg / repo_id | 設定辞書および任意の `repo_id` | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile\|DAT-FIL-005-F06]] |
+
+### 2.278.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-201-OUT01` | repo_entry辞書 | 解決されたリポジトリ設定辞書 | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile\|DAT-FIL-005-F06]] |
+
+### 2.278.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| `repositories[]` が空または不正型 | `ERR-VAL-006` |
+
+## 2.279 INT-AUT-202 resolveUniqueStateFilePaths
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 全有効（または全）`repositories[]` の `state_file_path` を境界検証＆重複排除して返す |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_config_ssot.py`) |
+| 利用元 | `MOD-AUT-002` (`autonomous_gui_server.py`) |
+
+### 2.279.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-202-IN01` | repo_root / cfg / state_json_path | リポジトリルート、設定辞書、任意明示パス | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile\|DAT-FIL-005-F06]] |
+
+### 2.279.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-202-OUT01` | パス配列 | 重複排除済みの状態JSON絶対パス配列 | 必須 | [[05_file_format_specification#2.7 DAT-FIL-007 DaemonTelemetryStateFile\|DAT-FIL-007]] |
+
+### 2.279.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| パストラバーサル・絶対パス・NUL文字 | `ERR-VAL-006` |
+
+## 2.280 INT-AUT-203 resolveGuiServerBindConfig
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | CLI未指定時に `gui_server.{host,port}` 正本値を解決し、厳格検証済み `(host, port)` を返す |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_config_ssot.py`) |
+| 利用元 | `MOD-AUT-002` (`autonomous_gui_server.py`, `gui_desktop_launcher.py`), `MOD-AUT-001` (`autonomous_dev_loop.py`) |
+
+### 2.280.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-203-IN01` | cfg / host / port | 設定辞書および任意のCLI上書き値 | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile\|DAT-FIL-005-F05]] |
+
+### 2.280.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-203-OUT01` | (host, port) | 検証済みバインドホスト文字列およびポート整数タプル | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile\|DAT-FIL-005-F05]] |
+
+### 2.280.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 不正 `host`（非文字列・空・空白・制御/危険文字・スキーム）または不正 `port`（`1〜65535` 外・`bool`・非整数） | `ERR-VAL-006` |
+
+## 2.281 INT-AUT-204 resolveGuiAllowedOrigins
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `gui_server.allowed_origins` 明示指定時は尊重し、未指定時は `http://{host}:{port}`（`127.0.0.1`↔`localhost` 対含む）を自動導出する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_config_ssot.py`) |
+| 利用元 | `MOD-AUT-002` (`autonomous_gui_server.py`) |
+
+### 2.281.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-204-IN01` | cfg / host / port | 設定辞書および実効ホスト/ポート | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile\|DAT-FIL-005-F05]] |
+
+### 2.281.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-204-OUT01` | allowed_origins配列 | 許可オリジン文字列配列 | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile\|DAT-FIL-005-F05]] |
+
+### 2.281.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| `allowed_origins` が非配列または不正 `host`/`port` | `ERR-VAL-006` |

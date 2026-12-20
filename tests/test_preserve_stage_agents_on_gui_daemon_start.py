@@ -209,10 +209,7 @@ class TestDaemonStartSsotAndIntegratedPreflightUnit(unittest.TestCase):
                 root,
                 cfg_override={
                     "daemon": {
-                        "active_agent_provider": "antigravity",
-                        "github_repo": "N-Y-Public/marp-slide-mcp",
                         "branch_strategy": "local_stacked",
-                        "max_concurrent_issues": 1,
                     },
                     "repositories": [
                         {
@@ -383,16 +380,14 @@ class TestSplitWorkerTemplateDispatchAndScr012UiUnit(unittest.TestCase):
                 root,
                 cfg_override={
                     "daemon": {
-                        "active_agent_provider": "antigravity",
-                        "github_repo": "N-Y-Public/target-repo",
                         "branch_strategy": "current_branch",
                         "stage_execution_mode": "split",
-                        "multi_agent_gate": {"enable_ai_stage_a_review": True, "enable_ai_stage_b_review": False},
                     },
+                    "multi_agent_gate": {"enable_ai_stage_a_review": True, "enable_ai_stage_b_review": False},
                     "repositories": [
                         {
                             "repo_id": "N-Y-Public/other-repo",
-                            "enabled": True,
+                            "enabled": False,
                             "max_concurrent_issues": 1,
                             "active_agent_provider": "antigravity",
                             "model_name": "gemini-4-neon",
@@ -670,17 +665,13 @@ vm.runInContext(`
     if (url === "/api/v1/config") {
       return {
         daemon: {
-          github_repo: "N-Y-Public/repo-2",
           branch_strategy: "local_stacked",
           poll_interval_seconds: 30,
-          active_agent_provider: "antigravity",
-          active_model_name: "gemini-4-neon",
-          active_thinking_level: "default",
           total_enabled_concurrency: 1,
           max_total_concurrent_issues: 10
         },
         repositories: [
-          { repo_id: "N-Y-Public/repo-1", enabled: true, max_concurrent_issues: 1, active_agent_provider: "antigravity", model_name: "gemini-4-neon", thinking_level: "default", stage_agents: {} },
+          { repo_id: "N-Y-Public/repo-1", enabled: false, max_concurrent_issues: 1, active_agent_provider: "antigravity", model_name: "gemini-4-neon", thinking_level: "default", stage_agents: {} },
           {
             repo_id: "N-Y-Public/repo-2",
             enabled: true,

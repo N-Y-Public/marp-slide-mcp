@@ -2,9 +2,9 @@
 id: DOC-TST-002
 title: テスト成績書
 doc_type: test
-version: 1.42.0
+version: 1.44.0
 status: Approved
-date: 2026-12-20
+date: 2026-12-21
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -72,14 +72,15 @@ tags:
 | 1.41.0 | 2026-12-19 | PBI-066 | GUIデーモン起動時9工程ハイブリッド設定(`stage_agents`)保持・起動上書き廃止(`ERR-VAL-006`)・9工程実使用プリフライト統合判定の単体/結合/総合テスト結果（`TRS-UT-050-R01`, `TRS-UT-051-R01`, `TRS-IT-041-R01`, `TRS-ST-054-R01`）追加 |
 | 1.42.0 | 2026-12-20 | PBI-067 | 日報・週報スロット衝突解消（水曜16:00 vs 18:00上書き）・書込前シンボリックリンク脱出防御・未記入マーカー/`slot`キー/返答検出SSOT統一の単体/結合/総合テスト結果（`TRS-UT-052-R01`, `TRS-UT-053-R01`, `TRS-IT-042-R01`, `TRS-ST-055-R01`）追加 |
 | 1.43.0 | 2026-12-20 | PBI-068 | HUMAN-CHECKとエスカレーション状態の徹底SSOT化（`get_pending_human_checks` / `get_live_pending_decisions` / `resolve_human_checks_in_state` / `reconcile_escalated_issues` / 6キー契約 / GUIプレビュー6タグ保持）の単体/結合/総合テスト結果（`TRS-UT-054-R01`, `TRS-UT-055-R01`, `TRS-IT-043-R01`, `TRS-ST-056-R01`）追加 |
+| 1.44.0 | 2026-12-21 | PBI-070 | `autonomous_config.json` 二重管理廃止・責務分離型SSOT化（`PRG-AUT-010` / 重複6キー `[ERR-VAL-006]` Fail-Fast拒否・マルチリポジトリ横断監視/集計・GUI待ち受け/許可オリジン・CLIパリティ・全218テスト追従）の単体/結合/総合テスト結果（`TRS-UT-056-R01`, `TRS-UT-057-R01`, `TRS-IT-044-R01`, `TRS-IT-045-R01`, `TRS-IT-046-R01`, `TRS-ST-057-R01`, `TRS-ST-058-R01`）追加 |
 
 # 2 数値サマリー
 
 ## 2.1 サマリー表
 | 指標 | 計画値 | 実測値 | 判定 |
 | :--- | :--- | :--- | :--- |
-| 総テストケース数 | 154 | 154 | 合格（PASS） |
-| 合格件数 | 154 | 154 | 合格（PASS） |
+| 総テストケース数 | 161 | 161 | 合格（PASS） |
+| 合格件数 | 161 | 161 | 合格（PASS） |
 | 不合格件数 | 0 | 0 | 合格（PASS） |
 | トレーサビリティ断絶件数 | 0 | 0 | 合格（PASS） |
 
@@ -246,6 +247,13 @@ tags:
 | `TRS-UT-055-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-055]] | 2026-12-20 | PASS | `test_human_check_escalation_ssot.py` の `TestGuiReportSsotAndPreviewUnit` 2件合格（3通再掲=1・未登録テキスト=0/`ALL_CLEAR`・`acknowledged`+`resolved_elsewhere=True`・`GET /api/v1/reports` 6キー契約・Node.js `updateReplySyncPreview` 既存6キー保持＋全6タグ＋`comment_persists_to_markdown`＋`typeof === "number"`） | なし |
 | `TRS-IT-043-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-043]] | 2026-12-20 | PASS | `test_human_check_escalation_ssot.py` の `TestHumanCheckAndEscalationSsotIntegration` 2件合格（`resolve-review`→`build_dashboard_snapshot`→日報0件同期、`execute_master_daemon_cycle` の `ASM-001` 解除・`non_releasable` 維持）および更新済み `test_autonomous_ops_gui.py` 合格 | なし |
 | `TRS-ST-056-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-056]] | 2026-12-20 | PASS | Docker内 `npm run build` Exit 0、`test_human_check_escalation_ssot.py` 8/8件合格（`Ran 8 tests in 0.134s, OK`）、全Pythonテストスイート212件中既存210件無退行合格＋修正後2件解消、`verify_rtm.py`（`RESULT: PASS`, 断絶0件）およびQ-09違反0件 | なし |
+| `TRS-UT-056-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-056]] | 2026-12-21 | PASS | `test_autonomous_config_ssot.py` の `test_schema_validation_and_repository_state_resolution` 合格（廃止重複7キーの `[ERR-VAL-006]` Fail-Fast拒否・空 `repositories[]`・破損JSON・`poll_interval_seconds` 境界・対象リポジトリ解決・重複排除 `state_file_path` 解決） | なし |
+| `TRS-UT-057-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-057]] | 2026-12-21 | PASS | `test_autonomous_config_ssot.py` の `test_gui_bind_origins_providers_and_cli_args` 合格（`gui_server.host`/`port` 境界 `1`/`65535`/`0`/`65536`/`bool`・`allowed_origins` 自動導出/明示尊重・8プロバイダ単一導出・`run-daemon --branch-strategy --no-sync-origin-main` パリティ） | なし |
+| `TRS-IT-044-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-044]] | 2026-12-21 | PASS | `test_autonomous_config_ssot.py` の `test_all_modules_resolve_same_repository_ssot` 合格（`validate_daemon_start_params`・`sandbox_monitor.resolve_daemon_pid_lock_path`・`generate_reports._load_report_state`・`raw_telemetry_collector.collect_ai_and_git_raw_telemetry` がカスタム `repositories[]` 正本値を一致参照） | なし |
+| `TRS-IT-045-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-045]] | 2026-12-21 | PASS | `test_autonomous_config_ssot.py` の `test_multi_repo_sse_snapshot_and_ssot_api_contract` 合格（2件目リポジトリ更新のSSE署名変化検知・`"ALL"` 横断集計・`GET /api/v1/config` および `_update_repositories_config` 応答 `daemon` での廃止重複キー非存在・2件目稼働中 `daemon_running=true`/`restart_required=true`）。HTTP 400 `[ERR-VAL-006]` は既存 `test_preserve_stage_agents_on_gui_daemon_start.py`（L788-790）、HTTP 500 `[ERR-SYS-999]` は既存 `test_gui_concurrency_single_config_source.py`（L1024-1043）および `test_preserve_stage_agents_on_gui_daemon_start.py`（L792-806）にて全218件実行時に合格確認済み | なし |
+| `TRS-IT-046-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-046]] | 2026-12-21 | PASS | `test_autonomous_config_ssot.py` の `test_gui_server_port_ssot_across_launchers` 合格（非既定 `gui_server.port=8999` の `gui_desktop_launcher.main(["health", "--repo-root", ...])` 解決検証、および `scripts/launch_gui_desktop.ps1`・`scripts/launch_gui_desktop.sh`・`dev.sh` の固定 `'8787'` 不在静的検証） | なし |
+| `TRS-ST-057-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-057]] | 2026-12-21 | PASS | `test_autonomous_config_ssot.py` の `test_real_config_no_circular_imports_and_q09_hygiene` 合格（実 `scripts/autonomous_config.json` 重複6キー0件・循環インポート0件・`gui/app.js` 重複参照0件・対象全15ファイルのQ-09違反0件） | なし |
+| `TRS-ST-058-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-058]] | 2026-12-21 | PASS | Docker内 `npm run build` Exit 0、全218テストスイート全件合格（`Ran 218 tests in 339.382s, OK`, Exit 0）、`verify_rtm.py`（`RESULT: PASS`, 断絶0件・37図書・63 PBI・`PRG: 16`・`FN: 279`・`INT: 280`・`TEST: 161`・`Rev CodeFns: 304/304/304`、Exit 0）および対象全ファイルのQ-09違反0件 | なし |
 
 # 4 不具合記録
 

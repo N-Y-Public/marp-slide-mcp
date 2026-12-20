@@ -85,14 +85,11 @@ def _setup_temp_repo(root: Path) -> Path:
             (REPO_ROOT / "docs" / "templates" / tpl_name).read_text(encoding="utf-8"),
             encoding="utf-8",
         )
-    # 最小構成の設定JSONを配置します
+    # 最小構成のSSOT設定JSONを配置します
     cfg = {
         "daemon": {
             "poll_interval_seconds": 30,
-            "max_concurrent_issues": 1,
             "branch_strategy": "local_stacked",
-            "state_file_path": "docs/reports/daemon_state.json",
-            "active_agent_provider": "antigravity",
         },
         "daily_report": {
             "output_dir": "docs/reports/daily",
@@ -109,6 +106,8 @@ def _setup_temp_repo(root: Path) -> Path:
                 "repo_id": "N-Y-Public/marp-slide-mcp",
                 "enabled": True,
                 "max_concurrent_issues": 1,
+                "active_agent_provider": "antigravity",
+                "state_file_path": "docs/reports/daemon_state.json",
             }
         ],
     }

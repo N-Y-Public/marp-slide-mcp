@@ -91,17 +91,11 @@ def _prepare_temp_repo(tmp_dir: str, overrides: dict | None = None) -> Path:
             "expected_github_id": 330902043,
         },
         "daemon": {
-            "github_repo": "N-Y-Public/marp-slide-mcp",
-            "max_concurrent_issues": 1,
             "poll_interval_seconds": 30,
             "stage_execution_mode": "split",
             "branch_strategy": "local_stacked",
             "sync_origin_main": True,
-            "state_file_path": "docs/reports/daemon_state.json",
             "pr_drafts_dir": "docs/reports/pr_drafts",
-            "active_agent_provider": "antigravity",
-            "active_model_name": "gemini-4-neon",
-            "active_thinking_level": "default",
         },
         "repositories": [
             {
@@ -284,7 +278,6 @@ class TestConcurrencyPolicyAndValidationUnit(unittest.TestCase):
                 {
                     "daemon": {
                         "branch_strategy": "current_branch",
-                        "max_concurrent_issues": 4,
                         "poll_interval_seconds": 45,
                     },
                     "repositories": [
@@ -348,13 +341,8 @@ class TestCliFallbackAndGuiJsDomUnit(unittest.TestCase):
                 tmp,
                 {
                     "daemon": {
-                        "github_repo": "N-Y-Public/marp-slide-mcp",
                         "branch_strategy": "current_branch",
-                        "max_concurrent_issues": 3,
                         "poll_interval_seconds": 75,
-                        "active_agent_provider": "claude-code",
-                        "active_model_name": "sonnet",
-                        "active_thinking_level": "medium",
                     },
                     "repositories": [
                         {
@@ -918,9 +906,10 @@ class TestGuiConfigApiAndSingleFileSyncIntegration(unittest.TestCase):
             saved_disk = json.loads((root / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"))
             self.assertEqual(saved_disk["daemon"]["branch_strategy"], "current_branch")
             self.assertEqual(saved_disk["daemon"]["poll_interval_seconds"], 60)
-            self.assertEqual(saved_disk["daemon"]["max_concurrent_issues"], 3)
-            self.assertEqual(saved_disk["daemon"]["active_agent_provider"], "claude-code")
+            self.assertNotIn("max_concurrent_issues", saved_disk["daemon"])
+            self.assertNotIn("active_agent_provider", saved_disk["daemon"])
             self.assertEqual(saved_disk["repositories"][0]["max_concurrent_issues"], 3)
+            self.assertEqual(saved_disk["repositories"][0]["active_agent_provider"], "claude-code")
             self.assertEqual(saved_disk["repositories"][1]["max_concurrent_issues"], 4)
 
             # 5. 各種不正入力（合算11、境界外0/-1/11、bool/float/文字列、不正branch_strategy、不正JSON）が HTTP 400 ERR-VAL-006 となることを確認します
@@ -1158,9 +1147,9 @@ class TestIssue69EndToEndSystemAndQ09Hygiene(unittest.TestCase):
 
         # 正本 scripts/autonomous_config.json の不変安全性（既定 local_stacked・1並行・DoDコマンド3種）を検証します
         real_cfg = json.loads((REPO_ROOT / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"))
-        # ブランチ戦略・並行上限・DoDコマンドを確認します
+        # ブランチ戦略・重複6キー非存在・並行上限・DoDコマンドを確認します
         self.assertEqual(real_cfg["daemon"]["branch_strategy"], "local_stacked")
-        self.assertEqual(real_cfg["daemon"]["max_concurrent_issues"], 1)
+        self.assertNotIn("max_concurrent_issues", real_cfg["daemon"])
         self.assertEqual(real_cfg["repositories"][0]["max_concurrent_issues"], 1)
         self.assertEqual(
             real_cfg["daemon"]["dod_commands"],

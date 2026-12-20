@@ -50,6 +50,7 @@ from autonomous_daemon import (  # noqa: E402
     MAX_TOTAL_CONCURRENT_ISSUES,
     STANDARD_WORKFLOW_STAGES,
     _resolve_github_token,
+    get_default_agent_providers,
     get_provider_model_catalog,
     is_running_in_container,
     load_autonomous_config,
@@ -58,6 +59,11 @@ from autonomous_daemon import (  # noqa: E402
     validate_branch_strategy_and_concurrency,
     validate_provider_model_and_thinking,
     validate_repositories_concurrency_policy,
+)
+# 責務分離型SSOT設定解決ヘルパーをインポートします
+from autonomous_config_ssot import (  # noqa: E402
+    DEFAULT_REPO_ID,
+    resolve_active_repository_config,
 )
 # 既存環境監視・サニタイズ・原子的JSON書込・設定パス安全解決関数・PIDロックSSOT関数をインポートします
 from sandbox_monitor import (  # noqa: E402
@@ -183,16 +189,14 @@ def validate_daemon_start_params(
     cfg = load_autonomous_config(repo_root)
     # デーモン設定セクションを取得します
     daemon_cfg = cfg.get("daemon", {})
-    # 登録済みCLIエージェントプロバイダ集合を取得します
+    # 登録済みCLIエージェントプロバイダ集合を取得します（フォールバックは正本8プロバイダから単一導出）
     providers_map = daemon_cfg.get("agent_providers", {})
     # 登録済みプロバイダ名集合を構築します
-    valid_providers = set(providers_map.keys()) if isinstance(providers_map, dict) and providers_map else {
-        "antigravity",
-        "claude-code",
-        "github-copilot",
-        "local-llm",
-        "custom",
-    }
+    valid_providers = (
+        set(providers_map.keys())
+        if isinstance(providers_map, dict) and providers_map
+        else set(get_default_agent_providers().keys())
+    )
 
     # ポーリング間隔秒数を取得して範囲検査（5〜3600秒）を行います
     raw_poll = params.get("poll_interval_seconds", daemon_cfg.get("poll_interval_seconds", 30))
@@ -212,10 +216,14 @@ def validate_daemon_start_params(
         # 範囲外エラーを送出します
         raise ValueError("[ERR-VAL-006] poll_interval_seconds は 5〜3600 秒の範囲で指定してください。")
 
+    # 正本リポジトリ設定をSSOT解決規則で取得します
+    req_repo_hint = params.get("github_repo") if isinstance(params.get("github_repo"), str) else None
+    # 対象リポジトリエントリを特定します
+    active_repo_entry = resolve_active_repository_config(cfg, repo_id=req_repo_hint)
     # ブランチ戦略と最大並行Issue数の整合性（厳密整数 1〜10・local_stacked時1固定）を共通検証関数で検査します
     raw_strategy = daemon_cfg.get("branch_strategy", "local_stacked")
-    # 最大並行Issue数を取得して型・範囲・戦略整合性を検証します
-    raw_conc = params.get("max_concurrent_issues", daemon_cfg.get("max_concurrent_issues", 1))
+    # 最大並行Issue数を取得して型・範囲・戦略整合性を検証します（未指定時はrepositories[]正本）
+    raw_conc = params.get("max_concurrent_issues", active_repo_entry.get("max_concurrent_issues", 1))
     # ブランチ戦略と単一リポジトリ並行上限の整合性を検証します
     resolved_strategy = validate_branch_strategy_and_concurrency(
         branch_strategy=raw_strategy,
@@ -238,7 +246,7 @@ def validate_daemon_start_params(
         raise ValueError("[ERR-VAL-006] simulate_workers および fetch_github は真偽値で指定してください。")
 
     # 任意のリポジトリ指定がある場合は owner/repo 書式とメタ文字非混入を検証します
-    raw_repo = params.get("github_repo", daemon_cfg.get("github_repo", "N-Y-Public/marp-slide-mcp"))
+    raw_repo = params.get("github_repo", active_repo_entry.get("repo_id", DEFAULT_REPO_ID))
     # 文字列型であることを確認します
     if not isinstance(raw_repo, str):
         # 型違反エラーを送出します
@@ -297,31 +305,19 @@ def validate_daemon_start_params(
                 next((r for r in raw_repos if isinstance(r, dict)), None),
             )
 
-    # 正本参照用のプロバイダ名を決定します
-    raw_ref_provider = (
-        (ref_repo_entry.get("active_agent_provider") if ref_repo_entry else None)
-        or daemon_cfg.get("active_agent_provider", "antigravity")
-        or "antigravity"
-    )
+    # 正本参照用のプロバイダ名をrepositories[]正本から決定します
+    raw_ref_provider = (ref_repo_entry.get("active_agent_provider") if ref_repo_entry else None) or "antigravity"
     # 参照プロバイダ文字列を正規化します
     provider = str(raw_ref_provider).strip() or "antigravity"
     # カタログ未登録値の場合は安全な既定値へフォールバックします
     if UNSAFE_SHELL_RE.search(provider) or provider not in valid_providers:
         # 既定プロバイダへフォールバックします
-        provider = str(daemon_cfg.get("active_agent_provider", "antigravity") or "antigravity").strip() or "antigravity"
+        provider = "antigravity"
 
-    # 正本設定のモデル名と思考レベルを取得します
-    raw_ref_model = (
-        ref_repo_entry.get("model_name")
-        if (ref_repo_entry is not None and "model_name" in ref_repo_entry)
-        else daemon_cfg.get("active_model_name", "")
-    )
-    # 正本設定の思考レベルを取得します
-    raw_ref_thinking = (
-        ref_repo_entry.get("thinking_level")
-        if (ref_repo_entry is not None and "thinking_level" in ref_repo_entry)
-        else daemon_cfg.get("active_thinking_level", "default")
-    )
+    # 正本設定のモデル名と思考レベルをrepositories[]正本から取得します
+    raw_ref_model = ref_repo_entry.get("model_name", "") if ref_repo_entry is not None else ""
+    # 正本設定の思考レベルをrepositories[]正本から取得します
+    raw_ref_thinking = ref_repo_entry.get("thinking_level", "default") if ref_repo_entry is not None else "default"
     # レガシー文字列互換を保ちつつ参照用モデル・思考レベルを正規化します
     try:
         # カタログ検証を通して正規化します
@@ -341,7 +337,7 @@ def validate_daemon_start_params(
     raw_stage_map = (
         ref_repo_entry.get("stage_agents")
         if (ref_repo_entry is not None and isinstance(ref_repo_entry.get("stage_agents"), dict))
-        else (daemon_cfg.get("stage_agents") if isinstance(daemon_cfg.get("stage_agents"), dict) else {})
+        else {}
     )
     # 設定済み工程数カウンタを初期化します
     stage_agents_count = 0
@@ -413,10 +409,12 @@ def build_daemon_preflight_report(
     # コンテナ内実行中またはホスト上にdockerコマンドが存在すれば利用可能とします
     docker_dod_available = is_running_in_container() or bool(docker_finder("docker"))
 
-    # 既定プロバイダおよび対象リポジトリIDを取得します
-    default_provider = str(daemon_cfg.get("active_agent_provider", "antigravity") or "antigravity").strip() or "antigravity"
+    # 対象リポジトリ設定をSSOT解決規則で取得します
+    preflight_repo_cfg = resolve_active_repository_config(cfg)
+    # 既定プロバイダおよび対象リポジトリIDをrepositories[]正本から取得します
+    default_provider = str(preflight_repo_cfg.get("active_agent_provider", "antigravity") or "antigravity").strip() or "antigravity"
     # 対象リポジトリIDを取得します
-    target_repo_id = str(daemon_cfg.get("github_repo", "N-Y-Public/marp-slide-mcp") or "N-Y-Public/marp-slide-mcp").strip()
+    target_repo_id = str(preflight_repo_cfg.get("repo_id", DEFAULT_REPO_ID) or DEFAULT_REPO_ID).strip()
 
     # 単一プロバイダプレビュー指定時と標準評価時（9工程実使用プロバイダ集合統合判定）を分岐します
     if agent_provider is not None and str(agent_provider).strip():

@@ -2,9 +2,9 @@
 id: DOC-DD-006
 title: データ構造仕様書
 doc_type: detail_design
-version: 1.23.0
+version: 1.24.0
 status: Approved
-date: 2026-12-19
+date: 2026-12-21
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -52,6 +52,7 @@ tags:
 | 1.21.0 | 2026-12-19 | PBI-063 | `DAT-TYP-016` へ `daemon`（`DAT-TYP-016-F10`：`branch_strategy`, `poll_interval_seconds`, `max_concurrent_issues`）を追加し、`DAT-TYP-016-F06`・`DAT-TYP-018-F03` のリポジトリ単位制約および全有効リポジトリ合算物理上限（`1〜10`）を追記（Approved） |
 | 1.22.0 | 2026-12-19 | PBI-064 | `DAT-TYP-012` へ `local_stack`（`DAT-TYP-012-F10`）を追加し、ローカルスタックDiff・レビュー応答構造体（`DAT-TYP-026 LocalStackDiffResponse`）およびスタック操作実行結果構造体（`DAT-TYP-027 LocalStackActionResult`）を追加（Approved） |
 | 1.23.0 | 2026-12-19 | PBI-066 | `DAT-TYP-017-F07`/`F08`（`override_mode: 'ssot_config'`・`stage_agents_enabled`・`stage_agents_preflight`）を更新し、`DAT-TYP-018`（`F01`/`F08`/`F09`）へ起動API上の廃止・受信時 `ERR-VAL-006` 拒否仕様を明記（Approved） |
+| 1.24.0 | 2026-12-21 | PBI-070 | `DAT-TYP-016`（`F01`, `F02`, `F04`, `F05`, `F10`）を責務分離型SSOT契約へ同期し、`daemon` 配下から廃止済み重複6キーを除去、`host`/`sse_heartbeat_seconds` の物理名および `port`/`allowed_origins` 自動導出仕様を整合（Approved） |
 
 # 2 データ構造
 
@@ -354,16 +355,16 @@ tags:
 ### 2.16.1 フィールド
 | フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `DAT-TYP-016-F01` | バインドアドレス | `bind_host` | `string` | 7〜45 | IPまたはホスト名（既定 `127.0.0.1`） | `'127.0.0.1'` | 必須 |
-| `DAT-TYP-016-F02` | リッスンポート | `port` | `number` | 1〜5 | `1024`〜`65535`（既定 `8787`） | `8787` | 必須 |
+| `DAT-TYP-016-F01` | バインドアドレス | `host` | `string` | 1〜253 | 非空・空白/制御/危険文字/`://` なし（既定 `127.0.0.1`） | `'127.0.0.1'` | 必須 |
+| `DAT-TYP-016-F02` | リッスンポート | `port` | `number` | 1〜5 | 厳密整数 `1`〜`65535`（既定 `8787`。`create_gui_http_server` 直接呼出時のみ `0` 許可） | `8787` | 必須 |
 | `DAT-TYP-016-F03` | トークン認証有効フラグ | `auth_token_enabled` | `boolean` | 4〜5 | 環境変数 `AUTONOMOUS_GUI_TOKEN` 設定時に `true` | `false` | 必須 |
-| `DAT-TYP-016-F04` | 許可Origin一覧 | `allowed_origins` | `string[]` | 1〜20 | `http://127.0.0.1:8787`, `http://localhost:8787` 配列 | `['http://127.0.0.1:8787']` | 必須 |
-| `DAT-TYP-016-F05` | SSEハートビート秒数 | `sse_heartbeat_sec` | `number` | 1〜3 | `5`〜`60` 秒 | `15` | 必須 |
+| `DAT-TYP-016-F04` | 許可Origin一覧 | `allowed_origins` | `string[]` | 1〜20 | 明示指定時は配列値を尊重、未指定/`null` 時は `http://{host}:{port}`（`127.0.0.1`↔`localhost` 対含む）を自動導出 | 自動導出 | 任意 |
+| `DAT-TYP-016-F05` | SSEハートビート秒数 | `sse_heartbeat_seconds` | `number` | 1〜3 | `5`〜`60` 秒 | `15` | 必須 |
 | `DAT-TYP-016-F06` | 監視対象リポジトリ設定配列 | `repositories` | `object[]` | 1〜50 | `owner/repo`・`max_concurrent_issues`（`1〜10` 整数、`branch_strategy == 'local_stacked'` 時は全有効リポジトリ各 `1`、`current_branch` 時は各 `1〜10`、かつ全有効リポジトリ合算 `1〜10`）・プロバイダ・`model_name`・`thinking_level`・環境ポリシー・任意の工程別 `stage_agents`（[[#2.23 DAT-TYP-023 StageAgentOverride|DAT-TYP-023]]）一覧（`GET /api/v1/config` では `agent_providers_catalog` を併せて返却） | なし | 必須 |
 | `DAT-TYP-016-F07` | 脱獄自動隔離ポリシー | `sandbox_policy` | `object` | — | `auto_quarantine_on_escape`（既定 `true`）、`allow_host_local_mode`（既定 `false`）、`allow_host_hybrid_mode`（既定 `true`） | なし | 必須 |
 | `DAT-TYP-016-F08` | 完了レーン最大表示件数 | `done_lane_max_items` | `number` | 1〜2 | `1`〜`50` の整数 | `10` | 任意 |
 | `DAT-TYP-016-F09` | 推奨ハイブリッドプリセット・工程定義 | `recommended_hybrid_preset` | `object` | — | `HC-55-02` 案A準拠の9工程推奨設定マップおよび `standard_workflow_stages` 配列 | `{}` | 任意 |
-| `DAT-TYP-016-F10` | デーモン統合設定サマリー | `daemon` | `object` | — | `branch_strategy`（`'local_stacked' \| 'current_branch'`）、`poll_interval_seconds`（`5〜3600`）、`max_concurrent_issues`（`1〜10`）、`github_repo`、`active_agent_provider`、`active_model_name`、`active_thinking_level`（`scripts/autonomous_config.json` 正本値） | `{}` | 任意 |
+| `DAT-TYP-016-F10` | デーモングローバル設定サマリー | `daemon` | `object` | — | `branch_strategy`（`'local_stacked' \| 'current_branch'`）、`poll_interval_seconds`（`5〜3600`）、`stage_execution_mode`（`'split' \| 'legacy_single'`）、`sync_origin_main`（`boolean`）、`total_enabled_concurrency`（全有効合算）、`max_total_concurrent_issues`（`10`）。廃止済み重複6キー（`github_repo`, `max_concurrent_issues`, `active_agent_provider`, `active_model_name`, `active_thinking_level`, `state_file_path`）および `stage_agents` は保持・返却しない（`repositories[]` が唯一の正本） | `{}` | 任意 |
 
 ## 2.17 DAT-TYP-017 DaemonControlStatus
 | 項目 | 内容 |

@@ -57,6 +57,21 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 # 同一ディレクトリのモジュールをインポート可能にするため検索パスへ追加します
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+# 責務分離型SSOT設定検証・解決ヘルパーをインポートします
+from autonomous_config_ssot import (  # noqa: E402
+    DEFAULT_DONE_LANE_MAX_ITEMS,
+    DEFAULT_GUI_HOST,
+    DEFAULT_GUI_PORT,
+    DEFAULT_POLL_INTERVAL_SECONDS,
+    DEFAULT_PR_DRAFTS_DIR_REL,
+    DEFAULT_REPO_ID,
+    DEFAULT_STATE_FILE_REL,
+    load_validated_autonomous_config,
+    resolve_active_repository_config,
+    resolve_active_state_file_path,
+    validate_autonomous_config_schema,
+)
+
 # 自律開発オーケストレーターの既存コア関数群をインポートします
 from autonomous_dev_loop import (  # noqa: E402
     # メンテナーフィードバック反映関数です
@@ -702,107 +717,105 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
 
 
 # @spec FN-AUT-024 INT-AUT-020 loadAutonomousConfig
-# 自律開発設定ファイル（autonomous_config.json）を読み込む補助関数です
+# 自律開発設定ファイル（autonomous_config.json）をSSOT検証付きで読み込む補助関数です
 def load_autonomous_config(repo_root: Path) -> Dict[str, Any]:
-    # 設定ファイルのパスを構築します
-    cfg_path = repo_root / "scripts" / "autonomous_config.json"
-    # ファイルが存在する場合はJSONとしてパースして返します
-    if cfg_path.is_file():
-        # UTF-8で読み込んで辞書を返却します
-        return json.loads(cfg_path.read_text(encoding="utf-8"))
-    # ファイル不在時のデフォルト設定辞書を返却します
-    default_providers = get_default_agent_providers()
-    # デフォルトの辞書構造を組み立てて返します
-    return {
-        # 日報設定の既定値です
-        "daily_report": {
-            "enabled": True,
-            "schedules_jst": ["07:30", "11:50", "18:00"],
-            "template_path": "docs/templates/tpl_96_daily_report.md",
-            "output_dir": "docs/reports/daily",
-        },
-        # 週報設定の既定値です
-        "weekly_report": {
-            "enabled": True,
-            "day_of_week": "WED",
-            "time_jst": "16:00",
-            "also_emit_daily_report": True,
-            "template_path": "docs/templates/tpl_97_weekly_report.md",
-            "output_dir": "docs/reports/weekly",
-        },
-        # マルチエージェント審査設定の既定値です
-        "multi_agent_gate": {
-            "enforce_distinct_stage_reviewer": True,
-            "enable_ai_stage_a_review": True,
-            "require_human_pbi_approval": False,
-            "enable_ai_stage_b_review": True,
-            "drafter_role": "ROLE-PM",
-            "reviewer_role": "ROLE-ARCH",
-            "stage_b_reviewer_role": "ROLE-QA",
-            "qa_auditor_role": "ROLE-QA",
-            "max_stage_a_retry": 2,
-            "max_stage_b_review_retry": 2,
-        },
-        # アカウント検証ゲート設定の既定値です
-        "identity_gate": {
-            "expected_github_login": "N-Y-Public",
-            "expected_github_id": 330902043,
-        },
-        # デーモン動作設定の既定値です
-        "daemon": {
-            "github_repo": "N-Y-Public/marp-slide-mcp",
-            "max_concurrent_issues": 1,
-            "poll_interval_seconds": 30,
-            "stage_execution_mode": "split",
-            # ローカル完結Stacked Branch戦略の既定値です
-            "branch_strategy": "local_stacked",
-            # 空スタック開始時のorigin/main安全同期フラグです
-            "sync_origin_main": True,
-            "state_file_path": "docs/reports/daemon_state.json",
-            "pr_drafts_dir": "docs/reports/pr_drafts",
-            "active_agent_provider": "antigravity",
-            "active_model_name": "",
-            "active_thinking_level": "default",
-            "agent_providers": default_providers,
-            # トップレベルのワーカーコマンド辞書はユーザーカスタム上書き専用のため既定値は空辞書とします
-            "worker_commands": {},
-            "dod_commands": [
-                "npm run build",
-                "python3 -m unittest discover -s tests -p \"test_*.py\"",
-                "python3 .agents/skills/ipa-traceability-validator/scripts/verify_rtm.py",
-            ],
-        },
-        # GUIサーバー設定の既定値です
-        "gui_server": {
-            "host": "127.0.0.1",
-            "port": 8787,
-            "allowed_origins": ["http://127.0.0.1:8787", "http://localhost:8787"],
-            "token_env_var": "AUTONOMOUS_GUI_TOKEN",
-            "sse_heartbeat_seconds": 15,
-            "github_cache_ttl_seconds": 30,
-        },
-        # 監視リポジトリ配列の既定値です（単一リポジトリ構成）
-        "repositories": [
-            {
-                "repo_id": "N-Y-Public/marp-slide-mcp",
+    # ファイル不在時に返す責務分離型SSOT既定辞書を構築するファクトリです
+    def _build_default_cfg() -> Dict[str, Any]:
+        # 既定の8プロバイダカタログを取得します
+        default_providers = get_default_agent_providers()
+        # 重複キーを含まない責務分離型SSOT既定辞書を返却します
+        return {
+            # 日報設定の既定値です
+            "daily_report": {
                 "enabled": True,
-                "local_rel_path": ".",
-                "max_concurrent_issues": 1,
-                "active_agent_provider": "antigravity",
-                "model_name": "",
-                "thinking_level": "default",
-                "env_policy": "local-vm",
-                "state_file_path": "docs/reports/daemon_state.json",
-            }
-        ],
-        # 実行環境境界監視設定の既定値です
-        "sandbox_monitor": {
-            "require_docker_isolation": True,
-            "allow_host_local_mode": False,
-            "auto_quarantine_on_escape": True,
-            "max_audit_events": 200,
-        },
-    }
+                "schedules_jst": ["07:30", "11:50", "18:00"],
+                "template_path": "docs/templates/tpl_96_daily_report.md",
+                "output_dir": "docs/reports/daily",
+            },
+            # 週報設定の既定値です
+            "weekly_report": {
+                "enabled": True,
+                "day_of_week": "WED",
+                "time_jst": "16:00",
+                "also_emit_daily_report": True,
+                "template_path": "docs/templates/tpl_97_weekly_report.md",
+                "output_dir": "docs/reports/weekly",
+            },
+            # マルチエージェント審査設定の既定値です
+            "multi_agent_gate": {
+                "enforce_distinct_stage_reviewer": True,
+                "enable_ai_stage_a_review": True,
+                "require_human_pbi_approval": False,
+                "enable_ai_stage_b_review": True,
+                "drafter_role": "ROLE-PM",
+                "reviewer_role": "ROLE-ARCH",
+                "stage_b_reviewer_role": "ROLE-QA",
+                "qa_auditor_role": "ROLE-QA",
+                "max_stage_a_retry": 2,
+                "max_stage_b_review_retry": 2,
+            },
+            # アカウント検証ゲート設定の既定値です
+            "identity_gate": {
+                "expected_github_login": "N-Y-Public",
+                "expected_github_id": 330902043,
+            },
+            # デーモングローバル動作設定の既定値です（リポジトリ固有6キーはrepositories[]のみ正本）
+            "daemon": {
+                "poll_interval_seconds": DEFAULT_POLL_INTERVAL_SECONDS,
+                "stage_execution_mode": "split",
+                # ローカル完結Stacked Branch戦略の既定値です
+                "branch_strategy": "local_stacked",
+                # 空スタック開始時のorigin/main安全同期フラグです
+                "sync_origin_main": True,
+                "pr_drafts_dir": DEFAULT_PR_DRAFTS_DIR_REL,
+                "agent_providers": default_providers,
+                # トップレベルのワーカーコマンド辞書はユーザーカスタム上書き専用のため既定値は空辞書とします
+                "worker_commands": {},
+                "dod_commands": [
+                    "npm run build",
+                    "python3 -m unittest discover -s tests -p \"test_*.py\"",
+                    "python3 .agents/skills/ipa-traceability-validator/scripts/verify_rtm.py",
+                ],
+            },
+            # GUIサーバー設定の既定値です
+            "gui_server": {
+                "host": DEFAULT_GUI_HOST,
+                "port": DEFAULT_GUI_PORT,
+                "allowed_origins": [
+                    f"http://{DEFAULT_GUI_HOST}:{DEFAULT_GUI_PORT}",
+                    f"http://localhost:{DEFAULT_GUI_PORT}",
+                ],
+                "token_env_var": "AUTONOMOUS_GUI_TOKEN",
+                "sse_heartbeat_seconds": 15,
+                "github_cache_ttl_seconds": 30,
+                "done_lane_max_items": DEFAULT_DONE_LANE_MAX_ITEMS,
+            },
+            # 監視リポジトリ配列の既定値です（リポジトリ固有設定の唯一の正本）
+            "repositories": [
+                {
+                    "repo_id": DEFAULT_REPO_ID,
+                    "enabled": True,
+                    "local_rel_path": ".",
+                    "max_concurrent_issues": 1,
+                    "active_agent_provider": "antigravity",
+                    "model_name": "",
+                    "thinking_level": "default",
+                    "env_policy": "local-vm",
+                    "state_file_path": DEFAULT_STATE_FILE_REL,
+                    "stage_agents": {},
+                }
+            ],
+            # 実行環境境界監視設定の既定値です
+            "sandbox_monitor": {
+                "require_docker_isolation": True,
+                "allow_host_local_mode": False,
+                "auto_quarantine_on_escape": True,
+                "max_audit_events": 200,
+            },
+        }
+
+    # 共通SSOTローダー経由で読込・スキーマ検証を実行して返却します
+    return load_validated_autonomous_config(repo_root=repo_root, default_factory=_build_default_cfg)
 
 
 # @spec FN-AUT-025 INT-AUT-021 getOsStandardCliPaths
@@ -880,11 +893,13 @@ def resolve_agent_cli_executable(
             # マージ結果を格納します
             providers[k] = merged
 
-    # 有効なプロバイダ名を引数 > 環境変数 > 設定ファイル > デフォルト("antigravity") の優先順で決定します
+    # 対象リポジトリ設定をSSOT解決規則で取得します
+    active_repo_cfg = resolve_active_repository_config(cfg)
+    # 有効なプロバイダ名を引数 > 環境変数 > repositories[]正本 > デフォルト("antigravity") の優先順で決定します
     resolved_provider = (
         agent_provider
         or os.environ.get("AUTONOMOUS_AGENT_PROVIDER")
-        or str(daemon_cfg.get("active_agent_provider", "antigravity"))
+        or str(active_repo_cfg.get("active_agent_provider", "antigravity"))
     ).strip()
 
     # プロバイダ定義を取得します（未定義名の場合は custom 扱いにフォールバックします）
@@ -1053,14 +1068,16 @@ def resolve_worker_command_templates(
             # 保存します
             providers[k] = merged
 
+    # 対象リポジトリ設定をSSOT解決規則で取得します
+    active_repo_cfg = resolve_active_repository_config(cfg)
+    # リポジトリ正本の既定プロバイダ名を取得します
+    cfg_default_provider = str(active_repo_cfg.get("active_agent_provider", "antigravity")).strip()
     # 有効なプロバイダ名を決定します
     active_provider = (
         agent_provider
         or os.environ.get("AUTONOMOUS_AGENT_PROVIDER")
-        or str(daemon_cfg.get("active_agent_provider", "antigravity"))
+        or cfg_default_provider
     ).strip()
-    # 設定ファイルの default active_agent_provider を取得します
-    cfg_default_provider = str(daemon_cfg.get("active_agent_provider", "antigravity")).strip()
 
     # 選択されたプロバイダの worker_commands を取得します
     provider_cmds: Dict[str, str] = {}
@@ -1687,65 +1704,18 @@ def resolve_stage_agent_config(
 
     # 設定ファイルを読み込みます
     cfg = load_autonomous_config(repo_root)
-    # daemon セクションを取得します
-    daemon_cfg = cfg.get("daemon", {}) if isinstance(cfg.get("daemon"), dict) else {}
-    # デーモン既定プロバイダを取得します
-    daemon_provider = str(daemon_cfg.get("active_agent_provider", "antigravity") or "antigravity").strip()
-    # デーモン既定モデル名を取得します
-    daemon_model = str(daemon_cfg.get("active_model_name", "") or "")
-    # デーモン既定思考レベルを取得します
-    daemon_thinking = str(daemon_cfg.get("active_thinking_level", "default") or "default")
-
-    # 対象リポジトリ設定エントリを探索します
-    target_repo: Optional[Dict[str, Any]] = None
-    # repositories 配列を取得します
-    repos_raw = cfg.get("repositories")
-    # 配列が存在する場合に対象エントリを特定します
-    if isinstance(repos_raw, list) and len(repos_raw) > 0:
-        # repo_id が指定された場合は一致エントリを優先探索します
-        if repo_id:
-            # 配列を走査します
-            for item in repos_raw:
-                # 辞書かつ repo_id 一致時に採用します
-                if isinstance(item, dict) and str(item.get("repo_id", "")) == str(repo_id):
-                    # 一致リポジトリを設定します
-                    target_repo = item
-                    # 探索を終了します
-                    break
-        # 一致が見つからない場合は先頭の辞書エントリを採用します
-        if target_repo is None:
-            # 配列先頭から有効な辞書を探します
-            for item in repos_raw:
-                # 辞書であれば採用します
-                if isinstance(item, dict):
-                    # 先頭リポジトリを設定します
-                    target_repo = item
-                    # 探索を終了します
-                    break
-
+    # 対象リポジトリ設定をSSOT解決規則で取得します
+    target_repo_cfg = resolve_active_repository_config(cfg, repo_id=repo_id)
     # フォールバック基準となるプロバイダ・モデル・思考レベルと出所区分を決定します
-    if target_repo is not None:
-        # リポジトリ既定プロバイダを取得します
-        base_provider = str(target_repo.get("active_agent_provider") or daemon_provider).strip() or "antigravity"
-        # リポジトリ既定モデル名を取得します
-        base_model = target_repo.get("model_name") if "model_name" in target_repo else daemon_model
-        # リポジトリ既定思考レベルを取得します
-        base_thinking = target_repo.get("thinking_level") if "thinking_level" in target_repo else daemon_thinking
-        # フォールバック時の解決元ラベルを設定します
-        fallback_source = "repository_default"
-        # 工程別上書き辞書を取得します
-        raw_stage_agents = target_repo.get("stage_agents")
-    else:
-        # デーモン既定プロバイダを設定します
-        base_provider = daemon_provider
-        # デーモン既定モデルを設定します
-        base_model = daemon_model
-        # デーモン既定思考レベルを設定します
-        base_thinking = daemon_thinking
-        # フォールバック時の解決元ラベルを設定します
-        fallback_source = "daemon_default"
-        # デーモン直下の stage_agents があれば参照します
-        raw_stage_agents = daemon_cfg.get("stage_agents")
+    base_provider = str(target_repo_cfg.get("active_agent_provider") or "antigravity").strip() or "antigravity"
+    # リポジトリ既定モデル名を取得します
+    base_model = target_repo_cfg.get("model_name", "")
+    # リポジトリ既定思考レベルを取得します
+    base_thinking = target_repo_cfg.get("thinking_level", "default")
+    # フォールバック時の解決元ラベルを設定します
+    fallback_source = "repository_default"
+    # 工程別上書き辞書を取得します
+    raw_stage_agents = target_repo_cfg.get("stage_agents")
 
     # stage_agents が設定されている場合は全体を検証します
     validated_map = validate_stage_agents_config(
@@ -4629,10 +4599,10 @@ def publish_bottom_stack_branch(
     final_comment_body = final_comment_path.read_text(encoding="utf-8")
     # 投稿前の最終 validate-doc 検証を実施します
     final_val = validate_document_file(final_comment_path, doc_type="issue-comment", is_template=False)
-    # 対象リポジトリ名を設定ファイルから取得します
+    # 対象リポジトリ名を設定ファイル（repositories[]正本）から取得します
     cfg = load_autonomous_config(repo_root)
-    # github_repo 名を確定します
-    target_repo = str(cfg.get("daemon", {}).get("github_repo", "N-Y-Public/marp-slide-mcp"))
+    # 対象リポジトリのrepo_idを確定します
+    target_repo = str(resolve_active_repository_config(cfg).get("repo_id", DEFAULT_REPO_ID))
     # urlopen 関数を決定します
     opener = urlopen_fn or urllib.request.urlopen
     # 完了コメント投稿成否とクローズ成否フラグを初期化します
@@ -5385,8 +5355,8 @@ def fetch_open_issues_from_github(
 ) -> List[Dict[str, Any]]:
     # 設定ファイルを読み込みます
     cfg = load_autonomous_config(repo_root)
-    # 対象リポジトリ名（owner/repo）を決定します
-    target_repo = github_repo or str(cfg.get("daemon", {}).get("github_repo", "N-Y-Public/marp-slide-mcp"))
+    # 対象リポジトリ名（owner/repo）をrepositories[]正本から決定します
+    target_repo = github_repo or str(resolve_active_repository_config(cfg).get("repo_id", DEFAULT_REPO_ID))
     # GitHub Issues API のエンドポイントURLを構築します
     api_url = f"https://api.github.com/repos/{target_repo}/issues?state=open&per_page=100"
     # リクエストヘッダ辞書を初期化します
@@ -5917,7 +5887,7 @@ def execute_stateless_worker_stage(
             # 対象リポジトリが存在する場合はリポジトリ既定値を採用します
             if first_repo is not None:
                 # リポジトリ既定プロバイダを設定します
-                agent_provider = str(first_repo.get("active_agent_provider") or cfg_for_provider.get("daemon", {}).get("active_agent_provider", "antigravity")).strip()
+                agent_provider = str(first_repo.get("active_agent_provider") or "antigravity").strip()
                 # リポジトリ既定モデルを設定します
                 if "model_name" in first_repo and isinstance(first_repo.get("model_name"), str):
                     # モデル名を設定します
@@ -5926,9 +5896,10 @@ def execute_stateless_worker_stage(
                 if "thinking_level" in first_repo and isinstance(first_repo.get("thinking_level"), str):
                     # 思考レベルを設定します
                     thinking_level = first_repo.get("thinking_level")
-    # 明示指定プロバイダまたは設定ファイル既定プロバイダを解決します
+    # 明示指定プロバイダまたはrepositories[]正本の既定プロバイダを解決します
     base_provider = agent_provider or str(
-        cfg_for_provider.get("daemon", {}).get("active_agent_provider", "antigravity") or "antigravity"
+        resolve_active_repository_config(cfg_for_provider, repo_id=repo_id).get("active_agent_provider", "antigravity")
+        or "antigravity"
     )
     # プロバイダカタログから実行方式（cli/http）と接続先情報を取得します
     provider_catalog = get_provider_model_catalog(repo_root)
@@ -7185,8 +7156,10 @@ def execute_master_daemon_cycle(
         }
     # 設定から監視リポジトリID・プロバイダ・モデル名・思考レベル・実行環境区分を解決します
     daemon_cfg = load_autonomous_config(repo_root)
-    # 設定ファイルの並行Issue上限値を取得します
-    cfg_max_conc_raw = daemon_cfg.get("daemon", {}).get("max_concurrent_issues", 1)
+    # 対象リポジトリ設定をSSOT解決規則で取得します
+    cycle_repo_cfg = resolve_active_repository_config(daemon_cfg)
+    # 設定ファイルの並行Issue上限値をrepositories[]正本から取得します
+    cfg_max_conc_raw = cycle_repo_cfg.get("max_concurrent_issues", 1)
     # 引数が省略された場合は設定ファイルの正本値を採用します
     eff_cycle_conc_raw = cfg_max_conc_raw if max_concurrent_issues is None else max_concurrent_issues
     # 型不正や範囲外を検出しつつ同時並行Issue数上限を確定します
@@ -7230,31 +7203,20 @@ def execute_master_daemon_cycle(
         if sync_origin_main is not None
         else daemon_cfg.get("daemon", {}).get("sync_origin_main", True)
     )
-    # 対象リポジトリIDを決定します
-    telemetry_repo_id = str(daemon_cfg.get("daemon", {}).get("github_repo", "N-Y-Public/marp-slide-mcp"))
+    # 対象リポジトリIDをrepositories[]正本から決定します
+    telemetry_repo_id = str(cycle_repo_cfg.get("repo_id", DEFAULT_REPO_ID))
     # アクティブプロバイダ名を決定します
-    telemetry_provider = agent_provider or str(daemon_cfg.get("daemon", {}).get("active_agent_provider", "antigravity"))
+    telemetry_provider = agent_provider or str(cycle_repo_cfg.get("active_agent_provider", "antigravity"))
     # 設定済みリポジトリ定義からモデル名と思考レベルを取得します
-    repo_entry = next(
-        (r for r in daemon_cfg.get("repositories", []) if isinstance(r, dict) and r.get("repo_id") == telemetry_repo_id),
-        {},
-    )
+    repo_entry = cycle_repo_cfg
     # 環境変数からのモデル名・思考レベル指定を取得します
     env_model_name = os.environ.get("AUTONOMOUS_MODEL_NAME")
     # 環境変数からの思考レベル指定を取得します
     env_thinking_level = os.environ.get("AUTONOMOUS_THINKING_LEVEL")
-    # 明示指定・環境変数・設定ファイルの優先順でモデル名を解決します
-    raw_cfg_model = str(
-        repo_entry.get("model_name")
-        if repo_entry.get("model_name") is not None
-        else daemon_cfg.get("daemon", {}).get("active_model_name", "")
-    )
-    # 明示指定・環境変数・設定ファイルの優先順で思考レベルを解決します
-    raw_cfg_thinking = str(
-        repo_entry.get("thinking_level")
-        or daemon_cfg.get("daemon", {}).get("active_thinking_level")
-        or "default"
-    )
+    # repositories[]正本からモデル名を取得します
+    raw_cfg_model = str(repo_entry.get("model_name") if repo_entry.get("model_name") is not None else "")
+    # repositories[]正本から思考レベルを取得します
+    raw_cfg_thinking = str(repo_entry.get("thinking_level") or "default")
     # ワーカーCLI引数の解決用モデル名（明示指定または環境変数がある場合は検証必須）を確定します
     explicit_model = model_name if model_name is not None else env_model_name
     # ワーカーCLI引数の解決用思考レベル（明示指定または環境変数がある場合は検証必須）を確定します
@@ -9568,8 +9530,10 @@ def run_master_orchestrator_daemon(
         if branch_strategy is not None
         else cfg.get("daemon", {}).get("branch_strategy", "local_stacked")
     )
-    # 設定ファイル側の並行Issue上限を取得します
-    cfg_max_conc_raw = cfg.get("daemon", {}).get("max_concurrent_issues", 1)
+    # 対象リポジトリ設定をSSOT解決規則で取得します
+    active_run_repo = resolve_active_repository_config(cfg, repo_id=github_repo)
+    # 対象リポジトリの並行Issue上限値をrepositories[]正本から取得します
+    cfg_max_conc_raw = active_run_repo.get("max_concurrent_issues", 1)
     # 引数が省略された場合は設定ファイルの正本値を採用します
     eff_conc_raw = cfg_max_conc_raw if max_concurrent_issues is None else max_concurrent_issues
     # 引数側・設定側の双方が1〜10の厳密整数であることを検証します
@@ -9592,7 +9556,7 @@ def run_master_orchestrator_daemon(
         # 明示的に max_concurrent_issues が指定された場合は対象 github_repo に一致するリポジトリ（未一致時は先頭有効）へ反映します
         if check_repos and max_concurrent_issues is not None:
             # 対象リポジトリIDを決定します
-            target_repo_id = str(github_repo or cfg.get("daemon", {}).get("github_repo", "N-Y-Public/marp-slide-mcp")).strip()
+            target_repo_id = str(github_repo or active_run_repo.get("repo_id", DEFAULT_REPO_ID)).strip()
             # 対象リポジトリ一致フラグを初期化します
             matched_repo = False
             # target_repo_id と repo_id が一致する全エントリを更新します
@@ -9615,12 +9579,11 @@ def run_master_orchestrator_daemon(
             validate_repositories_concurrency_policy(branch_strategy=eff_branch_strategy, repositories=check_repos)
     # GUI制御用の停止シグナルファイルパスを決定します
     stop_signal_path = (
-        state_json_path.parent / "daemon.stop.signal"
-        if state_json_path is not None
-        else resolve_configured_repo_path(
-            repo_root,
-            cfg.get("daemon", {}).get("state_file_path"),
-            "docs/reports/daemon_state.json",
+        resolve_active_state_file_path(
+            repo_root=repo_root,
+            cfg=cfg,
+            repo_id=github_repo,
+            state_json_path=state_json_path,
         ).parent
         / "daemon.stop.signal"
     )
@@ -9668,8 +9631,8 @@ def run_master_orchestrator_daemon(
         # 検証済み思考レベルを保持します
         effective_thinking = validated_t
 
-    # 監視対象のGitHubリポジトリ名文字列を決定します
-    resolved_repo = github_repo or str(cfg.get("daemon", {}).get("github_repo", "N-Y-Public/marp-slide-mcp"))
+    # 監視対象のGitHubリポジトリ名文字列をrepositories[]正本から決定します
+    resolved_repo = github_repo or str(active_run_repo.get("repo_id", DEFAULT_REPO_ID))
     # 現在の実行環境区分からGUI同等の一貫したexecution_mode文字列を解決します
     daemon_env_tier = classify_execution_environment()
     # コンテナ内判定も含めて実行モード名を決定します
@@ -9678,11 +9641,15 @@ def run_master_orchestrator_daemon(
         if daemon_env_tier == "cloud"
         else ("docker-isolated" if daemon_env_tier == "local-vm" or is_running_in_container() else "host-hybrid")
     )
+    # repositories[]正本のモデル名と思考レベルを取得します
+    cfg_repo_model = str(active_run_repo.get("model_name", "") or "")
+    # repositories[]正本の思考レベルを取得します
+    cfg_repo_thinking = str(active_run_repo.get("thinking_level", "default") or "default")
     # daemon.pid.jsonへ登録するCLI起動オプション辞書を構築します
     daemon_lock_options: Dict[str, Any] = {
         "agent_provider": str(cli_check["provider"]),
-        "model_name": str(effective_model or ""),
-        "thinking_level": str(effective_thinking or cfg.get("daemon", {}).get("active_thinking_level", "default") or "default"),
+        "model_name": str(effective_model if effective_model is not None else cfg_repo_model),
+        "thinking_level": str(effective_thinking or cfg_repo_thinking),
         "poll_interval_seconds": float(poll_interval_seconds),
         "max_concurrent_issues": resolved_max_concurrent,
         "simulate_workers": bool(allow_builtin_fallback),
@@ -9730,15 +9697,15 @@ def run_master_orchestrator_daemon(
         )
         # 起動時自動回収を反映した状態辞書で更新します
         state = startup_recovery["state"]
-        # バナー表示用のモデル名・思考レベル文字列を準備します
+        # バナー表示用のモデル名・思考レベル文字列をrepositories[]正本から準備します
         banner_model = effective_model if effective_model is not None else (
-            str(cfg.get("daemon", {}).get("active_model_name", "") or "(CLI既定)")
+            str(active_run_repo.get("model_name", "") or "(CLI既定)")
         )
         # 空文字時は表示ラベルへ変換します
         banner_model_disp = banner_model if banner_model else "(CLI既定)"
-        # バナー表示用の思考レベル文字列を準備します
+        # バナー表示用の思考レベル文字列をrepositories[]正本から準備します
         banner_thinking_disp = effective_thinking if effective_thinking is not None else (
-            str(cfg.get("daemon", {}).get("active_thinking_level", "default") or "default")
+            str(active_run_repo.get("thinking_level", "default") or "default")
         )
         # Issue取得モードの説明文字列を作成します
         source_desc = (
@@ -10082,17 +10049,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     # 設定ファイルを読み込んで省略引数の正本値を参照します
     cfg = load_autonomous_config(repo_root)
-    # 引数で明示指定された場合はそのまま使用し、未指定時は設定ファイルから安全解決します
-    if args.state_json is not None:
-        # CLI引数で指定された状態ファイルパスを設定します
-        state_path = args.state_json
-    else:
-        # daemon.state_file_path をリポジトリルート配下へ検証解決します
-        state_path = resolve_configured_repo_path(
-            repo_root,
-            cfg.get("daemon", {}).get("state_file_path"),
-            "docs/reports/daemon_state.json",
-        )
+    # 引数で明示指定された場合はそのまま使用し、未指定時はrepositories[]正本から安全解決します
+    state_path = resolve_active_state_file_path(
+        repo_root=repo_root,
+        cfg=cfg,
+        repo_id=args.github_repo,
+        state_json_path=args.state_json,
+    )
     # ポーリング間隔が未指定の場合は設定ファイルの daemon.poll_interval_seconds を正本参照します
     eff_poll_interval = (
         float(args.poll_interval)

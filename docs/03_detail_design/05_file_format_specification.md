@@ -2,9 +2,9 @@
 id: DOC-DD-005
 title: ファイル形式仕様書
 doc_type: detail_design
-version: 1.20.0
+version: 1.21.0
 status: Approved
-date: 2026-12-20
+date: 2026-12-21
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -48,6 +48,7 @@ tags:
 | 1.18.0 | 2026-12-19 | PBI-063 | `DAT-FIL-005-F04`/`F06` へ唯一変更口ファイルとしての `daemon.max_concurrent_issues`（`1〜10`）および `repositories[].max_concurrent_issues`（`local_stacked` 時は全有効リポジトリ各 `1`、かつ全有効リポジトリ合算 `1〜10`）制約を追記（Approved） |
 | 1.19.0 | 2026-12-19 | PBI-065 | `DAT-FIL-007-F02`（`active_sessions`）へ `daemon_pid`・`worker_pid`・`pid_kind`（`"worker_subprocess"` / `"daemon_in_process"`）分離記録仕様を追記し、`DAT-FIL-009-F05`（`options`）へ `branch_strategy` 同期と `DAT-FIL-009` の CLI/GUI 共通 SSOT 運用仕様を追記（Approved） |
 | 1.20.0 | 2026-12-20 | PBI-067 | `DAT-FIL-006` へ日報 Frontmatter 正本 `slot`（`DAT-FIL-006-F06`）と `schedule_time_jst`（`DAT-FIL-006-F07`）を追記し、未記入マーカー・読者別ラベル正本仕様を `DAT-FIL-006-F04` へ明記（Approved） |
+| 1.21.0 | 2026-12-21 | PBI-070 | `DAT-FIL-005-F04`（`daemon`）から重複6キーおよび `stage_agents` を完全廃止してグローバル8キー専用化し、`DAT-FIL-005-F05`（`gui_server`）の実物理名（`host`, `port`, `allowed_origins`, `token_env_var`, `sse_heartbeat_seconds`, `github_cache_ttl_seconds`, `done_lane_max_items`）を正確化し、`DAT-FIL-005-F06`（`repositories[]`）を必須1〜50・リポジトリ固有10キーの唯一正本へ統一（Approved） |
 
 # 2 ファイル形式
 
@@ -173,9 +174,9 @@ size: 4:3
 | `DAT-FIL-005-F01` | 日報設定 | `daily_report` | `object` | — | スケジュール配列（`07:30`, `11:50`, `18:00`）とテンプレートパス | なし | 必須 |
 | `DAT-FIL-005-F02` | 週報設定 | `weekly_report` | `object` | — | 曜日（`WED`）、時刻（`16:00`）、テンプレートパス | なし | 必須 |
 | `DAT-FIL-005-F03` | マルチエージェント審査設定 | `multi_agent_gate` | `object` | — | 別エージェント審査強制フラグ、Stage A独立AIレビュー有効フラグ（`enable_ai_stage_a_review`, 既定 `true`）、任意人間PBI承認強制フラグ（`require_human_pbi_approval`, 既定 `false`）、Stage B 最終独立AIレビュー有効フラグ（`enable_ai_stage_b_review`, 既定 `true`）、Stage B 最終再実装リトライ上限（`max_stage_b_review_retry`, 既定 `2`）、Stage B 最終審査ロール（`stage_b_reviewer_role`, 既定 `ROLE-QA`。Stage A→B の `reviewer_role` とは別設定）、および最大リトライ回数 | なし | 必須 |
-| `DAT-FIL-005-F04` | 常駐デーモン設定 | `daemon` | `object` | — | ポーリング間隔秒数（`poll_interval_seconds`: `5〜3600`）、最大並行Issue数（`max_concurrent_issues`: `1〜10` 整数、`branch_strategy == 'local_stacked'` 時は `1`）、工程実行モード（`stage_execution_mode`: `'split'` 既定 / `'legacy_single'` 明示退避）、ブランチ戦略（`branch_strategy`: `'local_stacked'` 既定 / `'current_branch'` 退避）、空スタック時 `origin/main` 同期フラグ（`sync_origin_main`: 既定 `true`）、状態ファイルパス（`state_file_path`、リポジトリ内相対パスのみ許可）、PRドラフト出力先（`pr_drafts_dir`、リポジトリ内相対パスのみ許可）、CLI/HTTPエージェントプロバイダ定義（`active_agent_provider`, `active_model_name`, `active_thinking_level`, `agent_providers`［`antigravity`, `hermes`, `pi`, `llama-server`, `claude-code`, `github-copilot`, `local-llm`, `custom` 等。各プロバイダの `execution_mode`（`cli`\|`http`）、`endpoint_url`、`endpoint_env_var`、`api_type`、`default_model`, `default_thinking_level`, `model_flag_template`, `thinking_level_flag_template`, `models[]` カタログ、および分割工程 `stage_b1_req`〜`stage_b6_rtm`・`{issue_title}` 非埋込 `review_ai` / `stage_b_review` 含む `worker_commands`］）、ユーザーカスタム上書き専用ワーカーコマンド辞書（`worker_commands`, 既定 `{}`）、DoD検証コマンド配列 | なし | 任意 |
-| `DAT-FIL-005-F05` | GUIサーバー設定 | `gui_server` | `object` | — | `bind_host`（既定 `127.0.0.1`）、`port`（既定 `8787`）、`allowed_origins`、`sse_heartbeat_sec` | なし | 任意 |
-| `DAT-FIL-005-F06` | マルチリポジトリ設定配列 | `repositories` | `object[]` | 0〜50 | `repo_id`、`github_repo`、`enabled`、`max_concurrent_issues`（`1〜10` 整数、`branch_strategy == 'local_stacked'` 時は全有効リポジトリ各 `1`、`current_branch` 時は各 `1〜10`、かつ全有効リポジトリ合算 `1〜10`）、`active_agent_provider`、`model_name`、`thinking_level`（既定 `'default'`）、`env_policy`、および任意の工程別エージェント上書き辞書 `stage_agents`（9工程キー `A-Plan`〜`B-Review`、`agent_provider`, `model_name`, `thinking_level`, `execution_options`）の定義配列（`repositories[0]` は `daemon.*` と同期） | なし | 任意 |
+| `DAT-FIL-005-F04` | 常駐デーモングローバル設定 | `daemon` | `object` | — | グローバル動作ポリシー・カタログ専用（8キー: `poll_interval_seconds`［`5〜3600` 非bool］, `stage_execution_mode`［`'split'`/`'legacy_single'`］, `branch_strategy`［`'local_stacked'`/`'current_branch'`］, `sync_origin_main`［既定 `true`］, `pr_drafts_dir`［相対パスのみ］, `agent_providers`［8プロバイダ定義］, `worker_commands`［カスタム上書き専用既定 `{}`］, `dod_commands`）。**廃止済み重複キー（`github_repo`, `max_concurrent_issues`, `active_agent_provider`, `active_model_name`, `active_thinking_level`, `state_file_path`, `stage_agents`）混入時は `[ERR-VAL-006]` で Fail-Fast 拒否** | なし | 必須 |
+| `DAT-FIL-005-F05` | GUIサーバー設定 | `gui_server` | `object` | — | `host`（非空・危険文字/スキームなし、既定 `127.0.0.1`）、`port`（`1〜65535` 厳密整数・非bool、既定 `8787`）、`allowed_origins`（任意。未指定時は `http://{host}:{port}` と `127.0.0.1`↔`localhost` 対を自動導出、明示指定時は尊重）、`token_env_var`（既定 `AUTONOMOUS_GUI_TOKEN`）、`sse_heartbeat_seconds`（既定 `15`）、`github_cache_ttl_seconds`（既定 `30`）、`done_lane_max_items`（`1〜50`、既定 `10`） | なし | 任意 |
+| `DAT-FIL-005-F06` | マルチリポジトリ設定配列（唯一正本） | `repositories` | `object[]` | 1〜50 | リポジトリ固有10キー（`repo_id`, `enabled`, `local_rel_path`, `max_concurrent_issues`［`1〜10` 厳密整数、`local_stacked` 時は全有効各 `1`、合算 `1〜10`］, `active_agent_provider`, `model_name`, `thinking_level`［既定 `'default'`］, `env_policy`, `state_file_path`［相対パスのみ］, `stage_agents`［9工程上書き］）の唯一の正本配列（`daemon.*` への重複同期なし） | なし | 必須 |
 | `DAT-FIL-005-F07` | 実行環境隔離監視設定 | `sandbox_monitor` | `object` | — | `auto_quarantine_on_escape`（既定 `true`）、`allow_host_local_mode`、`audit_log_max_lines` | なし | 任意 |
 
 ### 2.5.2 記述例

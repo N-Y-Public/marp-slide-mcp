@@ -54,6 +54,12 @@ from sandbox_monitor import (  # noqa: E402
     resolve_configured_repo_path,
     sanitize_payload,
 )
+# 責務分離型SSOT設定検証・解決ヘルパーをインポートします
+from autonomous_config_ssot import (  # noqa: E402
+    DEFAULT_STATE_FILE_REL,
+    resolve_active_repository_config,
+    validate_autonomous_config_schema,
+)
 
 # 日本標準時（JST: UTC+9）タイムゾーン定数を定義します
 JST = timezone(timedelta(hours=9))
@@ -1168,30 +1174,35 @@ def collect_ai_and_git_raw_telemetry(
         try:
             # 読み込んだ設定辞書を取得します
             raw_cfg = json.loads(cfg_path.read_text(encoding="utf-8", errors="replace"))
-            # 辞書型であれば関連セクションをサニタイズ抽出します
+            # 辞書型であればSSOT検証して関連セクションをサニタイズ抽出します
             if isinstance(raw_cfg, dict):
-                # daemonとrepositories生設定を保持します
+                # スキーマ検証を実行し廃止重複キー混入等を検知します
+                validate_autonomous_config_schema(raw_cfg, require_repositories=True)
+                # daemonグローバル設定とrepositories生設定を保持します
                 config_obj = sanitize_payload(
                     {
                         "daemon": {
-                            "github_repo": (raw_cfg.get("daemon") or {}).get("github_repo", ""),
-                            "max_concurrent_issues": (raw_cfg.get("daemon") or {}).get("max_concurrent_issues", 1),
                             "poll_interval_seconds": (raw_cfg.get("daemon") or {}).get("poll_interval_seconds", 30),
-                            "state_file_path": (raw_cfg.get("daemon") or {}).get("state_file_path", "docs/reports/daemon_state.json"),
-                            "active_agent_provider": (raw_cfg.get("daemon") or {}).get("active_agent_provider", ""),
-                            "active_model_name": (raw_cfg.get("daemon") or {}).get("active_model_name", ""),
-                            "active_thinking_level": (raw_cfg.get("daemon") or {}).get("active_thinking_level", "default"),
+                            "stage_execution_mode": (raw_cfg.get("daemon") or {}).get("stage_execution_mode", "split"),
+                            "branch_strategy": (raw_cfg.get("daemon") or {}).get("branch_strategy", "local_stacked"),
+                            "sync_origin_main": (raw_cfg.get("daemon") or {}).get("sync_origin_main", True),
                         },
                         "repositories": raw_cfg.get("repositories", []),
                         "sandbox_monitor": raw_cfg.get("sandbox_monitor", {}),
                     }
                 )
         except Exception as exc:
-            # 破損時はエラー情報を保持します
+            # 破損またはスキーマ違反時はエラー情報を保持します
             config_obj = {"parse_error": mask_raw_telemetry_text(str(exc))}
 
-    # 2. daemon_state.json のパス解決と生データ・鮮度メタ情報を取得します
-    rel_state_cfg = str((config_obj.get("daemon") or {}).get("state_file_path") or "docs/reports/daemon_state.json")
+    # 2. 対象リポジトリのstate_file_pathをSSOT解決し生データ・鮮度メタ情報を取得します
+    rel_state_cfg = DEFAULT_STATE_FILE_REL
+    # 有効なrepositories設定がある場合のみSSOT規則で解決します
+    if isinstance(config_obj.get("repositories"), list) and config_obj["repositories"]:
+        # 対象リポジトリ設定を取得します
+        active_repo_cfg = resolve_active_repository_config(config_obj)
+        # 対象リポジトリの状態ファイル相対パスを取得します
+        rel_state_cfg = str(active_repo_cfg.get("state_file_path") or DEFAULT_STATE_FILE_REL)
     # 状態ファイルパスを解決します
     resolved_state_path = (
         state_json_path
@@ -2055,11 +2066,16 @@ def build_truth_verification_checks(
     # -----------------------------------------------------------------------
     # CHK-03: AIモデル・思考レベル3点照合（設定 vs 起動引数 vs 実コマンド）
     # -----------------------------------------------------------------------
-    cfg_daemon = cfg_raw.get("daemon") or {}
+    # 対象リポジトリ設定をSSOT解決規則で取得します
+    chk_repo_cfg = (
+        resolve_active_repository_config(cfg_raw)
+        if isinstance(cfg_raw.get("repositories"), list) and cfg_raw["repositories"]
+        else {}
+    )
     # 設定ファイル側のモデル・思考レベルを取得します
-    cfg_model = str(cfg_daemon.get("active_model_name") or "")
+    cfg_model = str(chk_repo_cfg.get("model_name") or "")
     # 設定ファイル側の思考レベルを取得します
-    cfg_think = str(cfg_daemon.get("active_thinking_level") or "default")
+    cfg_think = str(chk_repo_cfg.get("thinking_level") or "default")
     # 起動オプション側のモデル・思考レベルを取得します
     opts = pid_lock.get("options") or daemon_stat.get("started_options") or {}
     # 起動時モデルを取得します

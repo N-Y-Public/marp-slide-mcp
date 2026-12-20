@@ -248,17 +248,18 @@ class TestPerStageAgentConfigAndHttpWorkerUnit(unittest.TestCase):
             # フォールバックソースラベルを確認します
             self.assertEqual(b1_res["source"], "repository_default")
 
-            # repositories が空の場合は daemon 既定値へフォールバックすることを確認します
+            # repositories が空の場合は新SSOTスキーマにより ERR-VAL-006 で拒否されることを確認します
             tmp_cfg["repositories"] = []
             # 設定ファイルを上書きします
             (tmp_root / "scripts" / "autonomous_config.json").write_text(
                 json.dumps(tmp_cfg, ensure_ascii=False, indent=2),
                 encoding="utf-8",
             )
-            # A-Plan を解決します
-            a_res = resolve_stage_agent_config(tmp_root, "A-Plan")
-            # デーモン既定ソースであることを確認します
-            self.assertEqual(a_res["source"], "daemon_default")
+            # ERR-VAL-006 送出を検証します
+            with self.assertRaises(ValueError) as empty_repo_ctx:
+                resolve_stage_agent_config(tmp_root, "A-Plan")
+            # エラーコードを確認します
+            self.assertIn("ERR-VAL-006", str(empty_repo_ctx.exception))
 
             # 未知工程キーでは ERR-VAL-006 が送出されることを確認します
             with self.assertRaises(ValueError) as bad_stage_ctx:

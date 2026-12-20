@@ -42,6 +42,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 # 既存の事前アカウント検証ゲート関数をインポートします
 from autonomous_dev_loop import verify_github_identity_gate  # noqa: E402
+# 責務分離型SSOT設定検証・解決ヘルパーをインポートします
+from autonomous_config_ssot import (  # noqa: E402
+    DEFAULT_STATE_FILE_REL,
+    load_validated_autonomous_config,
+    resolve_active_repository_config,
+    resolve_active_state_file_path,
+)
 
 # 日本標準時（JST: UTC+9）タイムゾーン定数を定義します
 JST = timezone(timedelta(hours=9))
@@ -802,27 +809,12 @@ def resolve_daemon_pid_lock_path(repo_root: Path, state_json_path: Optional[Path
     if state_json_path is not None:
         # 状態ファイルと同一ディレクトリ配下のdaemon.pid.jsonパスを返却します
         return Path(state_json_path).parent / "daemon.pid.json"
-    # リポジトリ共通設定ファイルのパスを構築します
-    config_path = Path(repo_root) / "scripts" / "autonomous_config.json"
-    # 既定の状態JSON相対パスを初期化します
-    state_rel = "docs/reports/daemon_state.json"
-    # 設定ファイルが存在する場合はdaemon.state_file_path設定を読み取ります
-    if config_path.exists():
-        # 設定ファイルをUTF-8で読み込みます
-        cfg = json.loads(config_path.read_text(encoding="utf-8-sig"))
-        # 辞書型かつdaemonブロックが存在すれば状態ファイル相対パスを取得します
-        if isinstance(cfg, dict):
-            # daemonセクション辞書を取得します
-            daemon_cfg = cfg.get("daemon", {})
-            # state_file_pathが文字列であれば採用します
-            if isinstance(daemon_cfg, dict) and daemon_cfg.get("state_file_path") is not None:
-                # 設定値文字列を代入します
-                state_rel = str(daemon_cfg["state_file_path"])
-    # 設定パスをリポジトリ境界内で安全解決します（不正パスはERR-VAL-006を送出します）
-    resolved_state = resolve_configured_repo_path(
-        Path(repo_root),
-        state_rel,
-        "docs/reports/daemon_state.json",
+    # リポジトリ共通SSOT設定ファイルを読み込んで検証します
+    cfg = load_validated_autonomous_config(Path(repo_root))
+    # 対象リポジトリ設定からstate_file_pathを境界検証付きで安全解決します
+    resolved_state = resolve_active_state_file_path(
+        repo_root=Path(repo_root),
+        cfg=cfg,
     )
     # 解決済み状態ファイルと同一親ディレクトリにdaemon.pid.jsonを配置します
     return resolved_state.parent / "daemon.pid.json"

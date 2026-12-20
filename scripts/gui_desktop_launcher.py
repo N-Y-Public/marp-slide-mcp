@@ -57,6 +57,11 @@ from raw_telemetry_collector import (  # noqa: E402
     append_raw_command_audit,
     append_raw_console_line,
 )
+# 責務分離型SSOT設定検証・GUIバインド解決ヘルパーをインポートします
+from autonomous_config_ssot import (  # noqa: E402
+    load_validated_autonomous_config,
+    resolve_gui_server_bind_config,
+)
 
 
 # @spec FN-AUT-115 INT-AUT-115 getGuiServerHealthInfo
@@ -118,8 +123,8 @@ def check_gui_server_health(
 # 稼働中の常駐GUIサーバーを安全停止し停止完了まで待機する関数です
 def stop_gui_server(
     repo_root: Path,
-    host: str = "127.0.0.1",
-    port: int = 8787,
+    host: Optional[str] = None,
+    port: Optional[int] = None,
     mode: str = "host",
     confirmed: bool = False,
     stop_daemon_first: bool = False,
@@ -131,6 +136,8 @@ def stop_gui_server(
 ) -> Dict[str, Any]:
     # リポジトリルートを正規化します
     resolved_root = repo_root.resolve()
+    # 未指定時はautonomous_config.jsonのgui_server.{host,port}正本から解決します
+    host, port = resolve_gui_server_bind_config(load_validated_autonomous_config(resolved_root), host=host, port=port)
     # 対象GUI URLを構築します
     target_url = f"http://{host}:{int(port)}/"
     # 詳細ヘルス情報取得関数を決定します
@@ -316,8 +323,8 @@ def stop_gui_server(
 # GUIサーバーが未起動なら起動して待機し、既起動時は鮮度検証を行い旧世代なら安全再起動する関数です
 def ensure_gui_server_running(
     repo_root: Path,
-    host: str = "127.0.0.1",
-    port: int = 8787,
+    host: Optional[str] = None,
+    port: Optional[int] = None,
     mode: str = "host",
     timeout_seconds: float = 30.0,
     restart: bool = False,
@@ -329,6 +336,8 @@ def ensure_gui_server_running(
 ) -> Dict[str, Any]:
     # リポジトリルートを正規化します
     resolved_root = repo_root.resolve()
+    # 未指定時はautonomous_config.jsonのgui_server.{host,port}正本から解決します
+    host, port = resolve_gui_server_bind_config(load_validated_autonomous_config(resolved_root), host=host, port=port)
     # 対象GUI URLを構築します
     target_url = f"http://{host}:{int(port)}/"
     # スリープ関数を決定します
@@ -687,8 +696,8 @@ def detect_app_mode_browser(
 # サーバー確保とアプリモードブラウザ起動を一括実行する関数です
 def launch_gui_desktop_app(
     repo_root: Path,
-    host: str = "127.0.0.1",
-    port: int = 8787,
+    host: Optional[str] = None,
+    port: Optional[int] = None,
     mode: str = "host",
     timeout_seconds: float = 30.0,
     restart: bool = False,
@@ -851,10 +860,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_launch = subparsers.add_parser("launch", help="GUIサーバーを確保してアプリウィンドウで開きます")
     # リポジトリルート引数です
     p_launch.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[1], help="リポジトリルートパス")
-    # ホスト引数です
-    p_launch.add_argument("--host", type=str, default="127.0.0.1", help="GUIサーバーホスト")
-    # ポート引数です
-    p_launch.add_argument("--port", type=int, default=8787, help="GUIサーバーポート")
+    # ホスト引数です（未指定時はgui_server.host正本参照）
+    p_launch.add_argument("--host", type=str, default=None, help="GUIサーバーホスト（省略時は設定ファイル gui_server.host 参照）")
+    # ポート引数です（未指定時はgui_server.port正本参照）
+    p_launch.add_argument("--port", type=int, default=None, help="GUIサーバーポート（省略時は設定ファイル gui_server.port 参照）")
     # 起動モード引数です
     p_launch.add_argument("--mode", type=str, choices=["host", "docker"], default="host", help="起動モード (host | docker)")
     # 待機タイムアウト秒数引数です
@@ -864,19 +873,21 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     # 2. health サブコマンドを定義します
     p_health = subparsers.add_parser("health", help="GUIサーバーの稼働状態を確認します")
-    # ホスト引数です
-    p_health.add_argument("--host", type=str, default="127.0.0.1", help="GUIサーバーホスト")
-    # ポート引数です
-    p_health.add_argument("--port", type=int, default=8787, help="GUIサーバーポート")
+    # リポジトリルート引数です（未指定時はスクリプト配置元リポジトリルートを解決）
+    p_health.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[1], help="リポジトリルートパス")
+    # ホスト引数です（未指定時はgui_server.host正本参照）
+    p_health.add_argument("--host", type=str, default=None, help="GUIサーバーホスト（省略時は設定ファイル gui_server.host 参照）")
+    # ポート引数です（未指定時はgui_server.port正本参照）
+    p_health.add_argument("--port", type=int, default=None, help="GUIサーバーポート（省略時は設定ファイル gui_server.port 参照）")
 
     # 3. stop サブコマンドを定義します
     p_stop = subparsers.add_parser("stop", help="常駐中の監視GUIサーバー本体を安全に停止します")
     # リポジトリルート引数です
     p_stop.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[1], help="リポジトリルートパス")
-    # ホスト引数です
-    p_stop.add_argument("--host", type=str, default="127.0.0.1", help="GUIサーバーホスト")
-    # ポート引数です
-    p_stop.add_argument("--port", type=int, default=8787, help="GUIサーバーポート")
+    # ホスト引数です（未指定時はgui_server.host正本参照）
+    p_stop.add_argument("--host", type=str, default=None, help="GUIサーバーホスト（省略時は設定ファイル gui_server.host 参照）")
+    # ポート引数です（未指定時はgui_server.port正本参照）
+    p_stop.add_argument("--port", type=int, default=None, help="GUIサーバーポート（省略時は設定ファイル gui_server.port 参照）")
     # 起動モード引数です
     p_stop.add_argument("--mode", type=str, choices=["host", "docker"], default="host", help="停止対象モード (host | docker)")
     # デーモン稼働中の確認フラグ引数です
@@ -923,12 +934,25 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     # health コマンドを実行します
     if args.command == "health":
+        # 未指定時はautonomous_config.jsonのgui_server.{host,port}正本から解決します
+        try:
+            # 対象リポジトリのSSOT設定を読み込んでバインド先を検証解決します
+            health_host, health_port = resolve_gui_server_bind_config(
+                load_validated_autonomous_config(args.repo_root.resolve()),
+                host=args.host,
+                port=args.port,
+            )
+        except ValueError as val_exc:
+            # 不正設定時は標準エラー出力へ通知して終了コード2を返却します
+            print(str(val_exc), file=sys.stderr)
+            # 検証エラー終了コード2を返却します
+            return 2
         # 詳細ヘルスチェックを実行します
-        info = get_gui_server_health_info(host=args.host, port=args.port)
+        info = get_gui_server_health_info(host=health_host, port=health_port)
         # 応答辞書が取得できたか判定します
         ok = info is not None
         # 出力ペイロードを構築します
-        out_payload: Dict[str, Any] = {"healthy": ok, "url": f"http://{args.host}:{int(args.port)}/healthz"}
+        out_payload: Dict[str, Any] = {"healthy": ok, "url": f"http://{health_host}:{int(health_port)}/healthz"}
         # 詳細ヘルス情報が取得できていれば追記します
         if info is not None:
             # ヘルス詳細をマージします
