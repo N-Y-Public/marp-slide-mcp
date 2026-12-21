@@ -2,9 +2,9 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.45.0
+version: 1.47.0
 status: Approved
-date: 2026-12-21
+date: 2026-12-22
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -78,6 +78,7 @@ tags:
 | 1.44.0 | 2026-12-21 | PBI-070 | `PRG-AUT-010`（`scripts/autonomous_config_ssot.py`, `FN-AUT-199`〜`204`）を追加し、全スクリプト・GUIサーバー・ランチャー・`gui/app.js` の単一正本設定解決・重複6キー同期廃止・マルチリポジトリ横断監視/集計を反映（Approved） |
 | 1.45.0 | 2026-12-21 | PBI-072 | `PRG-AUT-010` へ `FN-AUT-205`〜`208`（`VALID_ENV_TYPES`・`validate_env_type`・`WORKFLOW_STAGE_TO_WORKER_STAGE` 正本・`build_provider_cli_spec`・`extract_worker_cli_model_and_thinking`・`resolve_expected_stage_agent`）を追加し、`sandbox_monitor.py`・`autonomous_daemon.py`・`autonomous_gui_server.py`・`raw_telemetry_collector.py`・`gui/app.js` の環境区分SSOT統一および `CHK-03` 正本照合仕様を更新（Approved） |
 | 1.46.0 | 2026-12-22 | PBI-073 | `PRG-AUT-003`（`FN-AUT-163`/`FN-AUT-164`）の固定ダミー値・偽 `PASS`・`"該当なし"` 全撤廃・`mkdir` 後置 Fail-Fast・`UNFILLED_MARKER_TOKEN`（`【未記入】`）検証・`Stage-B-Review` 不合格隔離仕様を更新し、`FN-AUT-209`〜`211`（Git 実差分/行範囲抽出・DoD 構造化結果取得・PBI メタ抽出）およびスキル/ルール/テンプレート SSOT 統一仕様を追記（Approved） |
+| 1.47.0 | 2026-12-22 | PBI-074 | `PRG-DOC-002`（`scripts/validation_rules_ssot.py`, `FN-DOC-021`〜`026`）を追加し、`verify_doc_syntax.py`・`verify_rtm.py`（旧 `valid_mods`/`REQ-F-*`/`PBI-002`〜`049` 経過措置撤廃・`verify_custom_files` 後方追跡追加）・`.githooks/pre-commit`（Fail-Closed委譲）・`autonomous_dev_loop.py`・`autonomous_daemon.py`・`generate_reports.py`・`sandbox_monitor.py`・`autonomous_gui_server.py`・`raw_telemetry_collector.py` の統合仕様を追記（Approved） |
 
 # 2 プログラム
 
@@ -7740,3 +7741,46 @@ tags:
 - `scripts/autonomous_daemon.py`: 呼出元 3 箇所（`01_a_plan_to_b1.md`, `02_b1_to_b2.md`〜`06_b5_to_b6.md`, `07_b6_review_report.md`）で `FN-AUT-209`〜`211` と実レビュー結果から全必須証跡辞書を構築して渡し、`hf07_val.get("decision") != "PASS"` 時は違反ログ記録・`current_handoff_path = None`・`STAGE_B_SPLIT_FAILED_SKIPPED` 隔離へ遷移する。`_build_fallback_handoff_template()` も正本 `tpl_87`〜`tpl_93` と同時同期する。
 - `docs/templates/tpl_91_handoff_b4_to_b5.md` / `tpl_92_handoff_b5_to_b6.md`: `HC-77-02` 案A に従い `消化率`・`{{COVERAGE_RATE}}` を撤去し、正本 4 指標（総テストケース数・合格件数・不合格件数・トレーサビリティ断絶件数）へ統一する。
 - `AGENTS.md` / `GEMINI.md`（完全バイト一致維持）、`.agents/rules/ipa-process-gate.md`（24,000B 以内維持）、`.agents/skills/ipa-*/SKILL.md`、`IPA_FRAMEWORK_SETUP.md`（`HC-77-01` 案A / `HC-77-03` 案A）: `--mode templates`・`docs/legacy/`・不在 `01_system_architecture_design.md` / `tpl_01_system_architecture_design.md`・成績書サマリー廃止語・旧 ID（`REQ-F-*`/分類コードなし旧モジュールID/`Q-ID`/`Q-xxx`）・旧テンプレート名・`bugfix` スキップ可表記を現行正本へ統一する。
+
+## 2.18 PRG-DOC-002 検証ルールSSOT共通モジュール
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| ファイルパス | `scripts/validation_rules_ssot.py` |
+| 概要 | Python標準ライブラリのみに依存し、正本規約表の動的読込、ID正規表現、Q-09検出・全体消費マスク、PBI/AC検証、完了判定、およびコミットフック用CLIを一元提供する最下層共通モジュール |
+
+### 2.18.1 FN-DOC-021 loadRuleTableStrict
+- 入力: `path`, `heading_keyword`（[[02_internal_interface_specification#2.289 INT-DOC-021 loadRuleTableStrict\|INT-DOC-021]]）。
+- 処理論理: フェンスドコードブロックを除外して見出しに `heading_keyword` を含む章のMarkdown表第1列バッククォート語集合を抽出する。ファイル不在または抽出0件時は `[RULE-MISSING]` を含む `ValueError` を送出する（Fail-Closed）。既存 `read_rule_table()` 互換の `Optional[Set[str]]` 返却関数も共用定義する。
+
+### 2.18.2 FN-DOC-022 scanQ09Violations
+- 入力: `text`, `check_tokens=True`（[[02_internal_interface_specification#2.290 INT-DOC-022 scanQ09Violations\|INT-DOC-022]]）。
+- 処理論理: 共通ルート接頭辞定数（Unix系 `Users`/`home`/`root` 領域および Windows系 全ドライブ文字の `\`・`/` 双方。否定後読みによりURLスキーム誤検知を回避）から検出用 `HOST_PATH_PATTERN` とパス全体消費マスク用 `HOST_PATH_MASK_RE`（非空白・引用符・括弧前まで全体消費し日本語パスも含めて置換）を分離導出する。あわせて `HANGUL_PATTERN`（`U+AC00`〜`U+D7AF` 含む）、`PRIVATE_KEY_PATTERN`、`TOKEN_MASK_RE` を単一定義し、行番号付きで違反を収集して返す。自己ソースコード内では文字列連結でリテラル自己検知を回避する。
+
+### 2.18.3 FN-DOC-023 parsePbiFrontmatter
+- 入力: `content`（[[02_internal_interface_specification#2.291 INT-DOC-023 parsePbiFrontmatter\|INT-DOC-023]]）。
+- 処理論理: 文書先頭が `---` で開始し終端 `---` が存在する場合のみ YAML Frontmatter 本文を切り出し、トップレベルの `key: value` ペア（引用符・末尾コメント除去済み）を辞書化する。本文中の `status:` 文字列を誤解析しない。
+
+### 2.18.4 FN-DOC-024 evaluatePbiAcCompletion
+- 入力: `content`, `expected_statuses`（[[02_internal_interface_specification#2.292 INT-DOC-024 evaluatePbiAcCompletion\|INT-DOC-024]]）。
+- 処理論理: `parse_pbi_frontmatter()` で抽出した厳密な `status` が `expected_statuses` に含まれ、正規化済みAC一覧に達成済み（`[x]` または `[X]`）が1件以上あり、かつ未達成（`[ ]`）が0件であることを判定する。
+
+### 2.18.5 FN-DOC-025 validatePbiContent
+- 入力: `content`, `dir_name=None`, `rules_root=None`（[[02_internal_interface_specification#2.293 INT-DOC-025 validatePbiContent\|INT-DOC-025]]）。
+- 処理論理: Frontmatter必須9キーと値ドメイン（`pbi_id` 3〜4桁・`type`・`status`・`priority`・`related_issue_numbers`）、`dir_name` 指定時の配置ディレクトリ/`status` 整合、関連Issue引用ブロック整合、必須見出し、`extract_pbi_ac_entries()` による単一行・複数行ACの正規化と全ACに対する `Given→When→Then` 順序検査、`load_rule_table_strict()` による動的禁止曖昧語検査、および `scan_q09_violations()` を一元実行する。
+
+### 2.18.6 FN-DOC-026 validationRulesSsotMain
+- 入力: `argv=None`（[[02_internal_interface_specification#2.294 INT-DOC-026 validationRulesSsotMain\|INT-DOC-026]]）。
+- 処理論理: `--check-added-lines` 指定時に標準入力の `git diff --cached -U0` 出力から `+` 開始（`+++` 除外）の追加行のみを取り出し、`scan_q09_violations(..., check_tokens=True)` を実行する。違反1件以上時は違反内容（機密本文非露出）を標準エラーへ出して終了コード `1`、0件時は `0` を返す。
+
+### 2.18.7 連携ファイル差分（PBI-074）
+- `.agents/skills/ipa-traceability-validator/scripts/verify_doc_syntax.py`: `FIXED_SUB`・`NO_SUB`・`LEDGER_KINDS`・`OWNER_TIERS`・`IGNORED_IDS`・`ID_PATTERN`・`HOST_PATH_PATTERN`・`read_rule_table()`・`judge_id()` を `validation_rules_ssot.py` 参照へ統一。
+- `.agents/skills/ipa-traceability-validator/scripts/verify_rtm.py`: `PAT_PBI`〜`PAT_TAG_TEST`・`ID_PATTERN` を `validation_rules_ssot.py` 参照へ統一（旧 `REQ-F-*`、旧互換 `valid_mods` 集合、`PBI-002`〜`049` 解説章経過措置分岐を完全撤廃）。`verify_pbi_backlog()` が `validate_pbi_content()` を呼び出し、`verify_custom_files()` が前方・後方追跡双方を統一ID規則で検証する。
+- `.githooks/pre-commit`: 旧 Bash `FORBIDDEN_PATTERN` を廃止し、`python3`→`python`（両不在時は明示エラー終了コード `1` の Fail-Closed）で `scripts/validation_rules_ssot.py --check-added-lines` を呼び出す。
+- `scripts/autonomous_dev_loop.py`: ハードコード `FORBIDDEN_WORDS` を撤廃し `HOST_PATH_PATTERN`/`HANGUL_PATTERN`/`REQUIRED_PBI_*` を SSOT 参照へ置換。`evaluate_stage_a_to_b_gate()` に省略可能引数 `rules_root: Optional[Path] = None` を追加して `validate_pbi_content()` を呼び出し、`validate_document_file()` も `scan_q09_violations()` を利用し省略可能 `rules_root` を転送する。サマリー集計内の `PBI` 抽出も `PAT_PBI`（3〜4桁）へ統一する。
+- `scripts/autonomous_daemon.py`: L2405 ハングル置換・`validate_handoff_report_file()`（秘密鍵・トークン検査も統合）・`_scan_publish_safety()`（`_PUBLISH_DIFF_HOST_PATH_RE`/`_PUBLISH_PRIVATE_KEY_RE`/`_PUBLISH_HANGUL_RE`）を SSOT 参照へ統一。`verify_stage_b_completion()` と Stage B完了レジューム判定を `evaluate_pbi_ac_completion()` へ一本化する。
+- `scripts/generate_reports.py`: `_REPORT_PRIVATE_KEY_RE`・`_REPORT_HANGUL_RE` および L333 `PBI` 抽出を SSOT 参照（`PAT_PBI`）へ統一する。
+- `scripts/sandbox_monitor.py`: `HOST_PATH_MASK_RE`・`TOKEN_MASK_RE` を SSOT 参照へ統一する。
+- `scripts/autonomous_gui_server.py` / `scripts/raw_telemetry_collector.py`: `PBI` 3桁固定抽出箇所を SSOT の `PAT_PBI`（3〜4桁）へ統一する。

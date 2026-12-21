@@ -47,6 +47,8 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 # 同一スクリプトディレクトリをモジュール検索パスへ追加します
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+# 検証ルールSSOT共通モジュールからPBI正規表現を読み込みます
+from validation_rules_ssot import PAT_PBI  # noqa: E402
 
 # 既存のサニタイズ・マスク・共通パス安全解決関数群をインポートします
 from sandbox_monitor import (  # noqa: E402
@@ -1372,8 +1374,8 @@ def collect_ai_and_git_raw_telemetry(
                 m_phase = re.match(r"^\[([A-Za-z0-9-]+)\]", subj)
                 # 参照Issue/PBI番号を抽出します
                 issue_refs = [int(x) for x in re.findall(r"(?:#|issue-)(\d+)", subj, flags=re.IGNORECASE)]
-                # PBI参照を抽出します
-                pbi_refs = re.findall(r"\bPBI-\d{3}\b", subj)
+                # PBI参照をSSOT統一正規表現（3〜4桁）で抽出します
+                pbi_refs = PAT_PBI.findall(subj)
                 # コミット構造体を追加します
                 recent_commits.append(
                     {

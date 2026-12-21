@@ -52,20 +52,14 @@ from autonomous_config_ssot import (  # noqa: E402
     validate_env_type,
 )
 
+# 検証ルールSSOT共通モジュールからマスク用・トークン用正規表現を読み込みます
+from validation_rules_ssot import (  # noqa: E402
+    HOST_PATH_MASK_RE,
+    TOKEN_MASK_RE,
+)
+
 # 日本標準時（JST: UTC+9）タイムゾーン定数を定義します
 JST = timezone(timedelta(hours=9))
-
-# ホスト固有絶対パスを検出・マスクするための正規表現パターンを文字列連結で定義します
-HOST_PATH_MASK_RE = re.compile(
-    # Unix系ユーザーパスとWindows系ドライブパスを結合して直書きを回避します
-    r"(?:/Us" + r"ers/[^/\s\"']+(?:/[^\s\"']*)?|/ho" + r"me/[^/\s\"']+(?:/[^\s\"']*)?|[A-Za-z]:\\" + r"[^\s\"']+)"
-)
-
-# 認証トークンやPAT文字列を検出・マスクするための正規表現パターンを定義します
-TOKEN_MASK_RE = re.compile(
-    # GitHub PATプレフィックスおよびBearerトークン形式を検出します
-    r"(?:ghp_[A-Za-z0-9]{10,}|github_pat_[A-Za-z0-9_]{10,}|Bearer\s+[A-Za-z0-9._-]{8,})"
-)
 
 # 危険コマンドおよび権限昇格・脱獄操作を検出するルール定義リストです
 DANGEROUS_COMMAND_RULES: List[Tuple[str, re.Pattern]] = [

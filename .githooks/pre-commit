@@ -25,17 +25,27 @@ if [[ "$AUTHOR_EMAIL" != *"$REQUIRED_DOMAIN"* ]]; then
     exit 1
 fi
 
-# 2. Check staged changes for forbidden local Windows user paths
-FORBIDDEN_PATTERN="[Cc]:[/\\\\][Uu]sers[/\\\\]"
-STAGED_DIFF=$(git diff --cached -U0)
+# 2. Check staged changes using the single-source-of-truth Q-09 validator (Fail-Closed)
+PYTHON_BIN=""
+for CAND in python3 python; do
+    if command -v "$CAND" >/dev/null 2>&1 && "$CAND" -c "import sys" >/dev/null 2>&1; then
+        PYTHON_BIN="$CAND"
+        break
+    fi
+done
 
-if echo "$STAGED_DIFF" | grep -qE "^\+[^\+].*$FORBIDDEN_PATTERN"; then
-    echo "❌ [Pre-Commit Error] Forbidden local path detected in staged files!"
-    echo "   Staged diff contains absolute host path matching '$FORBIDDEN_PATTERN'."
-    echo "   Please replace local absolute paths with relative paths before committing."
-    echo ""
-    echo "$STAGED_DIFF" | grep -E "^\+[^\+].*$FORBIDDEN_PATTERN" | head -n 5
+if [[ -z "$PYTHON_BIN" ]]; then
+    echo "❌ [Pre-Commit Error] Python (python3/python) is required for Q-09 validation (Fail-Closed)." >&2
     exit 1
 fi
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+SSOT_SCRIPT="$REPO_ROOT/scripts/validation_rules_ssot.py"
+if [[ ! -f "$SSOT_SCRIPT" ]]; then
+    echo "❌ [Pre-Commit Error] Missing SSOT validator: scripts/validation_rules_ssot.py (Fail-Closed)." >&2
+    exit 1
+fi
+
+git diff --cached -U0 | "$PYTHON_BIN" "$SSOT_SCRIPT" --check-added-lines
 
 exit 0

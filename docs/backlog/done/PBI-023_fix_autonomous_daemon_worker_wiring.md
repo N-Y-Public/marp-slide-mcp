@@ -14,6 +14,21 @@ related_test_ids: ["TEST-UT-009", "TEST-ST-015"]
 
 > 関連 GitHub Issue: [#26 - fix: autonomous daemon bypasses Antigravity CLI and falls back to empty-success mock stubs (#25)](https://github.com/N-Y-Public/marp-slide-mcp/issues/26)
 
+## 0. 解説
+> 実装作業から離れている技術部門の管理職が内容を正しく理解し、当該図書の承認可否を判断できる粒度で記述する（関数名・引数・ソースコードパス・コードブロック等の実装詳細は記載しない）。
+
+### 背景
+- 常駐統制プログラムで実作業ツールの配線が抜け、未実行のまま空の成果物で完了扱いになる重大不具合があった。
+
+### 作業内容
+- 複数の外部実行ツールを切り替え可能な設定配線へ統一し、未導入や失敗時は即座に異常停止・保留する安全動作へ改める。
+
+### 未対応時の影響・実害
+- 中身のない成果物が完了扱いとなり、品質事故と信頼喪失を引き起こす。
+
+### 実施による効果
+- 確実に実作業ツールを呼び出して検証できる、特定製品に依存しない堅牢な基盤になる。
+
 ## 1. ユーザーストーリー / 背景 (Why & Who)
 - **として (As a):** 本リポジトリの24H365D自律開発運用を実施するメンテナーおよび多様なAIツールを利用するコントリビューター
 - **〜したい (I want to):** 常駐オーケストレーターデーモン（`scripts/autonomous_daemon.py`）において、`scripts/autonomous_config.json` に定義された `worker_commands`（`stage_a`, `stage_b`）および `dod_commands` を実行パイプラインへ完全に配線し、Antigravity CLI（`agy`）のみならず将来的に Claude Code（`claude`）、GitHub Copilot CLI（`gh` / `github-copilot-cli`）、ローカル生成AI（`ollama` / カスタムCLI）等の任意のCLIエージェントへ切り替え可能なプラガブル・プロバイダ拡張性を持たせるとともに、ワーカー未設定・CLI未検出・実行失敗時の空振り成功（`returncode: 0` のモックスタブへの暗黙フォールバック）を廃止してフェイルファストで保留・通知させたい

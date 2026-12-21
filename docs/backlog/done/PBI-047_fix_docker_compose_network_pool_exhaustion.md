@@ -14,6 +14,21 @@ related_test_ids: ["TEST-UT-024", "TEST-IT-020", "TEST-ST-032"]
 
 > 関連 GitHub Issue: [#42 - fix: 複数Worktree環境でのDocker Compose既定アドレスプール枯渇(all predefined address pools have been fully subnetted)の恒久対策](https://github.com/N-Y-Public/marp-slide-mcp/issues/42)
 
+## 0. 解説
+> 実装作業から離れている技術部門の管理職が内容を正しく理解し、当該図書の承認可否を判断できる粒度で記述する（関数名・引数・ソースコードパス・コードブロック等の実装詳細は記載しない）。
+
+### 背景
+- 多数の並行作業領域を併用した際、コンテナ実行基盤の既定ネットワーク枠が枯渇して起動不能になっていた。
+
+### 作業内容
+- 全サービスの接続方式を新規枠を消費しない標準方式へ統一し、未使用ネットワークを安全に整理する補助機能を追加する。
+
+### 未対応時の影響・実害
+- 並行開発が増えるたびに環境起動エラーで作業全体が停止し、手動清掃負担が繰り返される。
+
+### 実施による効果
+- 多数の作業領域を併用しても枯渇せず、安定した開発実行環境を維持できる。
+
 ## 1. ユーザーストーリー / 背景 (Why & Who)
 - **として (As a):** 複数 Git Worktree 環境（Antigravity 2.0 および 24H365D 自律開発デーモン）で Docker Compose 開発・DoD 検証を実行する開発者・メンテナー（`ROLE-DEV` / `ROLE-MAINTAINER`）
 - **〜したい (I want to):** `docker-compose.yml` の全サービス（`app`・`github-mcp`・`autonomous-gui`）を新規サブネット非消費の組み込み `bridge` ネットワーク（`network_mode: bridge`）へ統一し、併せて `dev.ps1` / `dev.sh` に未使用 Compose 既定ネットワークを安全に回収する `prune-networks` 補助コマンドを追加したい

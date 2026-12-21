@@ -24,6 +24,25 @@ from pathlib import Path
 # 型ヒント用の型をインポートします
 from typing import Dict, List, Optional, Set, Tuple
 
+# リポジトリの scripts/ ディレクトリを検索パスへ追加して SSOT モジュールを読み込みます
+_SCRIPTS_DIR = str(Path(__file__).resolve().parents[4] / "scripts")
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+# ID採番規則・Q-09衛生・規約表動的読込を単一正本モジュールから読み込みます
+from validation_rules_ssot import (  # noqa: E402
+    FIXED_SUB,
+    HOST_PATH_PATTERN as PATH_PATTERN,
+    ID_PATTERN,
+    IGNORED_IDS,
+    LEDGER_KINDS,
+    NO_SUB,
+    OWNER_TIERS,
+    TIERS,
+    judge_id,
+    read_rule_table,
+)
+
 # ---------------------------------------------------------------------------
 # 定数の定義
 # ---------------------------------------------------------------------------
@@ -35,46 +54,6 @@ DOC_TYPES = {"charter", "standard", "requirements", "basic_design", "detail_desi
 STATUSES = {"Draft", "Review", "Approved", "Deprecated"}
 # 第1章の固定見出し（レベルと本文）の一覧を定義します
 CH1_HEADINGS = [(1, "1 本書の位置づけ"), (2, "1.1 目的"), (2, "1.2 記述対象"), (2, "1.3 記述対象外と参照先"), (2, "1.4 改版履歴")]
-# 図書階層コードの集合を定義します
-TIERS = {"IDX", "GOV", "REQ", "BD", "DD", "TST", "RTM"}
-# 固定の副種別を持つID種別と、その副種別集合を定義します
-FIXED_SUB: Dict[str, Set[str]] = {
-    # 要件IDの副種別を定義します
-    "REQ": {"BIZ", "FNC", "NFR", "CON"},
-    # データ形式IDの副種別を定義します
-    "DAT": {"DBT", "FIL", "TYP"},
-    # テストケースIDの副種別を定義します
-    "TEST": {"UT", "IT", "ST"},
-    # テスト結果IDの副種別を定義します
-    "TRS": {"UT", "IT", "ST"},
-    # 図書IDの副種別を定義します
-    "DOC": TIERS,
-    # 雛形IDの副種別を定義します
-    "TPL": TIERS,
-}
-# 副種別を持たないID種別の集合を定義します
-NO_SUB = {"PBI", "ADR", "FNC", "SCR", "TRN", "ASM"}
-# 分類コード台帳の分類コードを副種別に使うID種別の集合を定義します
-LEDGER_KINDS = {"EXT", "ERR", "MOD", "CLS", "INT", "PRG", "FN"}
-# ID種別ごとの定義元図書階層を定義します
-OWNER_TIERS: Dict[str, Set[str]] = {
-    # 要件IDは要件定義書で定義します
-    "REQ": {"REQ"},
-    # 方式判断記録・機能・外部I/F・エラーは基本設計で定義します
-    "ADR": {"BD"}, "FNC": {"BD"}, "EXT": {"BD"}, "ERR": {"BD"},
-    # 画面・遷移・モジュール・クラス・内部I/F・プログラム・関数・データ形式は詳細設計で定義します
-    "SCR": {"DD"}, "TRN": {"DD"}, "MOD": {"DD"}, "CLS": {"DD"}, "INT": {"DD"}, "PRG": {"DD"}, "FN": {"DD"}, "DAT": {"DD"},
-    # テストケース・テスト結果はテスト図書で定義します
-    "TEST": {"TST"}, "TRS": {"TST"},
-    # 図書IDは索引で定義します
-    "DOC": {"IDX"},
-}
-# 検査から除外する、ID形式に見えるが規約対象外の語を定義します
-IGNORED_IDS = {"SHA-256", "SHA-384", "SHA-512", "AES-256", "ECMA-376"}
-# ID形式の正規表現（種別・副種別・連番・子ID接尾辞）を定義します
-ID_PATTERN = re.compile(r"(?<![A-Za-z0-9-])([A-Z]{2,5})(?:-([A-Z]{2,4}))?-(\d{3,4})((?:-(?:AC|IN|OUT|F|R|C)\d{2})*)(?![A-Za-z0-9-])")
-# ホスト絶対パスの正規表現（文字列連結でソース内の直書きを避ける）を定義します
-PATH_PATTERN = re.compile("(?:/Us" + "ers/|/ho" + "me/[A-Za-z]|(?<![A-Za-z0-9_])[A-Za-z]:" + r"\\[A-Za-z0-9_.-]{2,}\\" + ")")
 # Obsidianリンクの正規表現を定義します（テーブル内のエスケープ \| にも対応）
 WIKILINK_PATTERN = re.compile(r"\[\[([^\]|#]*)(?:#([^\]|\\]*))?(?:\\?\|[^\]]*)?\]\]")
 # docs内図書へのMarkdown相対リンクの正規表現を定義します
@@ -83,51 +62,6 @@ MDLINK_PATTERN = re.compile(r"\]\((?!https?://|mailto:|#)[^)\s]*\.md(?:#[^)]*)?\
 INLINE_CODE_PATTERN = re.compile(r"`[^`]*`")
 # 検査対象外とするdocs直下のサブディレクトリ名の集合を定義します
 EXCLUDED_DIRS = {"backlog", "legacy"}
-
-
-# @spec FN-DOC-002 INT-DOC-002 readRuleTable
-# 規約表（指定見出し章の表の第1列に書かれたバッククォート付き語）を読み出す関数です
-def read_rule_table(path: Path, heading_keyword: str) -> Optional[Set[str]]:
-    # 規約図書が存在しない場合は取得不能として None を返します
-    if not path.is_file():
-        # 取得不能を返却します
-        return None
-    # 集計結果の集合を初期化します
-    values: Set[str] = set()
-    # 対象章の内部かどうかのフラグを初期化します
-    in_section = False
-    # コードブロック内かどうかのフラグを初期化します
-    in_fence = False
-    # 図書を1行ずつ走査します
-    for line in path.read_text(encoding="utf-8").splitlines():
-        # フェンス行ならフラグを反転して次の行へ進みます
-        if line.lstrip().startswith(("```", "~~~")):
-            # フェンス状態を反転します
-            in_fence = not in_fence
-            # 次の行へ進みます
-            continue
-        # コードブロック内の行は無視します
-        if in_fence:
-            # 次の行へ進みます
-            continue
-        # 見出し行ならば対象章の内外を更新します
-        if re.match(r"^#{1,6} ", line):
-            # 見出しに指定キーワードを含むかで章の内外を判定します
-            in_section = heading_keyword in line
-            # 次の行へ進みます
-            continue
-        # 対象章内の表の行のみ処理します
-        if in_section and line.startswith("|"):
-            # 第1列の文字列を取り出します
-            first_cell = line.strip().strip("|").split("|")[0].strip()
-            # バッククォートで囲まれた語であれば集合へ追加します
-            matched = re.fullmatch(r"`([^`]+)`", first_cell)
-            # 一致した場合のみ登録します
-            if matched:
-                # 語を集合へ追加します
-                values.add(matched.group(1))
-    # 集計結果を返却します
-    return values
 
 
 # @spec FN-DOC-003 INT-DOC-003 parseFrontmatter
@@ -200,33 +134,6 @@ def list_headings(path: Path) -> List[str]:
             result.append(matched.group(1).strip())
     # 見出し一覧を返却します
     return result
-
-
-# @spec FN-DOC-006 INT-DOC-006 judgeId
-# ID文字列が種別・副種別の規約に適合するか判定し、不適合の理由を返す関数です
-def judge_id(match: "re.Match[str]", ledger: Set[str]) -> Optional[str]:
-    # ID全体の文字列を取得します
-    full = match.group(0)
-    # 規約対象外の語であれば適合として扱います
-    if full in IGNORED_IDS:
-        # 問題なしを返却します
-        return None
-    # 種別と副種別を取得します
-    kind, sub = match.group(1), match.group(2)
-    # 副種別を持たない種別の判定です
-    if kind in NO_SUB:
-        # 副種別が付いていれば不適合です
-        return f"種別 {kind} は副種別を持たない" if sub else None
-    # 固定副種別を持つ種別の判定です
-    if kind in FIXED_SUB:
-        # 副種別が許可集合に含まれなければ不適合です
-        return None if sub in FIXED_SUB[kind] else f"種別 {kind} の副種別 '{sub}' は未登録"
-    # 分類コード台帳を使う種別の判定です
-    if kind in LEDGER_KINDS:
-        # 分類コードが台帳に登録済みであれば適合です
-        return None if sub in ledger else f"種別 {kind} の分類コード '{sub}' は台帳に未登録"
-    # 上記以外は未登録の種別として不適合です
-    return f"種別 '{kind}' は未登録"
 
 
 # @spec FN-DOC-007 INT-DOC-007 checkFile

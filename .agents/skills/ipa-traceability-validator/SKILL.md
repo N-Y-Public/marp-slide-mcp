@@ -63,10 +63,10 @@ description: >-
 
 | ID種別 | 正規表現パターン | 定義元（正本） | 必須追跡条件（Q-03基準） |
 | :--- | :--- | :--- | :--- |
-| **PBI ID (`PBI`)** | `PBI-\d{3}` | `docs/backlog/{todo,in_progress,done}/PBI-*.md`<br>（初期構築ベースラインは `PBI-000`） | すべてのRTM行に `PBI` が記録され、完了済み（`done`）PBIの `related_req_ids` / `related_mod_ids` / `related_test_ids` がRTMと完全一致すること |
-| **要件ID (`REQ`)** | `REQ-(?:FNC\|NFR)-\d{3}` | `01_requirements_specification.md`<br>`docs/01_requirements/` | すべての要件がRTMに登録され、少なくとも1つの `PBI-*`, `MOD-*`（または設計要素）および `TEST-*` に紐付いていること |
-| **モジュールID (`MOD`)** | `MOD-(?:[A-Z]{3}-)?\d{3}` | `01_software_structure_design.md`<br>`docs/03_detail_design/` | すべてのモジュールがRTMに登録され、根拠となる `REQ-*` に紐付いていること（孤立モジュール禁止） |
-| **テストID (`TEST`)** | `TEST-(?:UT\|IT\|ST-)?\d{3}` | `01_test_specification.md`<br>`docs/04_test/` | すべてのテストケースが検証根拠となる `REQ-*`（および該当する `MOD-*`）を引用していること（根拠なきテスト禁止） |
+| **PBI ID (`PBI`)** | `PBI-\d{3,4}` | `docs/backlog/{todo,in_progress,done}/PBI-*.md`<br>（初期構築ベースラインは `PBI-000`） | すべてのRTM行に `PBI` が記録され、完了済み（`done`）PBIの `related_req_ids` / `related_mod_ids` / `related_test_ids` がRTMと完全一致すること |
+| **要件ID (`REQ`)** | `REQ-(?:BIZ\|FNC\|NFR\|CON)-\d{3,4}` | `01_requirements_specification.md`<br>`docs/01_requirements/` | すべての要件がRTMに登録され、少なくとも1つの `PBI-*`, `MOD-*`（または設計要素）および `TEST-*` に紐付いていること |
+| **モジュールID (`MOD`)** | `MOD-[A-Z]{2,4}-\d{3,4}` | `01_software_structure_design.md`<br>`docs/03_detail_design/` | すべてのモジュールがRTMに登録され、根拠となる `REQ-*` に紐付いていること（孤立モジュール禁止） |
+| **テストID (`TEST`)** | `TEST-(?:UT\|IT\|ST)-\d{3,4}` | `01_test_specification.md`<br>`docs/04_test/` | すべてのテストケースが検証根拠となる `REQ-*`（および該当する `MOD-*`）を引用していること（根拠なきテスト禁止） |
 
 ---
 

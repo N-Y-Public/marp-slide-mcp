@@ -2,9 +2,9 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.34.0
+version: 1.36.0
 status: Approved
-date: 2026-12-21
+date: 2026-12-22
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -65,6 +65,7 @@ tags:
 | 1.33.0 | 2026-12-21 | PBI-070 | 共通設定SSOT内部I/F（`INT-AUT-199`〜`204`: `scripts/autonomous_config_ssot.py`）を追加（Approved） |
 | 1.34.0 | 2026-12-21 | PBI-072 | 環境区分SSOT・プロバイダCLI解析・工程期待値解決内部I/F（`INT-AUT-205`〜`208`: `scripts/autonomous_config_ssot.py`）を追加（Approved） |
 | 1.35.0 | 2026-12-22 | PBI-073 | ハンドオフ実証跡抽出内部I/F（`INT-AUT-209`〜`211`: `scripts/autonomous_daemon.py`）を追加（Approved） |
+| 1.36.0 | 2026-12-22 | PBI-074 | 検証ルールSSOT共通モジュール内部I/F（`INT-DOC-021`〜`026`: `scripts/validation_rules_ssot.py`）を追加（Approved） |
 
 # 2 内部インターフェース
 
@@ -7518,3 +7519,153 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | 対象 PBI ファイル不在時 | `ERR-NOT-002` |
+
+## 2.289 INT-DOC-021 loadRuleTableStrict
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 正本規約図書（`03_documentation_standard.md` 禁止語リスト・`04_id_numbering_rules.md` 分類コード台帳）から表第1列のバッククォート語集合を動的読込し、取得不能時は Fail-Closed で拒否する |
+| 提供元 | `MOD-DOC-001` (`scripts/validation_rules_ssot.py`) |
+| 利用元 | `MOD-DOC-001`, `MOD-AUT-001` |
+
+### 2.289.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-021-IN01` | path / heading_keyword | 正本規約図書ファイルパスおよび対象章見出しキーワード | 必須 | [[06_data_structure_specification#2 データ構造\|データ構造]] |
+
+### 2.289.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-021-OUT01` | rule_values | 抽出された規約語集合（`Set[str]`） | 必須 | [[06_data_structure_specification#2 データ構造\|データ構造]] |
+
+### 2.289.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 規約図書不在または対象章の表が空・取得不能時（`[RULE-MISSING]`） | `ERR-VAL-005` |
+
+## 2.290 INT-DOC-022 scanQ09Violations
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | テキストに対するQ-09統一禁止パターン（ホスト絶対パス・PEM秘密鍵開始マーカ・ハングル文字・認証トークン）を行単位走査して違反一覧を返す |
+| 提供元 | `MOD-DOC-001` (`scripts/validation_rules_ssot.py`) |
+| 利用元 | `MOD-DOC-001`, `MOD-AUT-001`, `MOD-AUT-002`, `.githooks/pre-commit` |
+
+### 2.290.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-022-IN01` | text / check_tokens | 検査対象テキストおよびトークン検査有無フラグ | 必須 | [[06_data_structure_specification#2 データ構造\|データ構造]] |
+
+### 2.290.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-022-OUT01` | violations | 行番号・種別コード（`Q-09-PATH`/`Q-09-KEY`/`Q-09-CHAR`/`Q-09-TOKEN`）・説明のタプル配列 | 必須 | [[06_data_structure_specification#2 データ構造\|データ構造]] |
+
+### 2.290.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 想定外走査エラー時 | `ERR-SYS-999` |
+
+## 2.291 INT-DOC-023 parsePbiFrontmatter
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | Markdown文書先頭のYAML Frontmatterを厳密抽出し、本文への誤一致を排除したキー辞書・本文開始位置・生Frontmatter本文を返す |
+| 提供元 | `MOD-DOC-001` (`scripts/validation_rules_ssot.py`) |
+| 利用元 | `MOD-DOC-001`, `MOD-AUT-001` |
+
+### 2.291.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-023-IN01` | content | 解析対象のMarkdown文字列 | 必須 | [[06_data_structure_specification#2 データ構造\|データ構造]] |
+
+### 2.291.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-023-OUT01` | parsed_fm | `(data_dict, body_start_idx, raw_fm_body)` タプル | 必須 | [[06_data_structure_specification#2 データ構造\|データ構造]] |
+
+### 2.291.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| Frontmatter不在時は空辞書・`0`・空文字を返す（例外非送出） | `ERR-SYS-999` |
+
+## 2.292 INT-DOC-024 evaluatePbiAcCompletion
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | PBIのFrontmatter `status` 厳密値および全ACチェックボックス状態（`[x]`/`[X]` 達成1件以上かつ `[ ]` 未達成0件）を単一基準で判定する |
+| 提供元 | `MOD-DOC-001` (`scripts/validation_rules_ssot.py`) |
+| 利用元 | `MOD-AUT-001` (`verify_stage_b_completion`, Stage Bレジューム判定) |
+
+### 2.292.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-024-IN01` | content / expected_statuses | PBI全文および許容 `status` 集合 | 必須 | [[06_data_structure_specification#2 データ構造\|データ構造]] |
+
+### 2.292.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-024-OUT01` | completion_result | `(is_complete, detail_dict)` タプル | 必須 | [[06_data_structure_specification#2 データ構造\|データ構造]] |
+
+### 2.292.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 想定外解析エラー時 | `ERR-SYS-999` |
+
+## 2.293 INT-DOC-025 validatePbiContent
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | PBIのFrontmatter値ドメイン・配置ディレクトリ/`status`整合・関連Issue引用ブロック・必須見出し・全ACの `Given→When→Then` 順序・動的禁止曖昧語・統一Q-09衛生を一括検証する |
+| 提供元 | `MOD-DOC-001` (`scripts/validation_rules_ssot.py`) |
+| 利用元 | `MOD-DOC-001` (`verify_pbi_backlog`), `MOD-AUT-001` (`evaluate_stage_a_to_b_gate`) |
+
+### 2.293.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-025-IN01` | content / dir_name / rules_root | PBI全文、配置サブディレクトリ名（任意）、正本規約ルート（任意） | 必須 | [[06_data_structure_specification#2 データ構造\|データ構造]] |
+
+### 2.293.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-025-OUT01` | validation_summary | `pbi_id`, `pbi_status`, `fm_data`, `violations` を含む辞書 | 必須 | [[06_data_structure_specification#2 データ構造\|データ構造]] |
+
+### 2.293.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 規約図書取得不能時は `[RULE-MISSING]` 違反を記録（Fail-Closed） | `ERR-VAL-005` |
+
+## 2.294 INT-DOC-026 validationRulesSsotMain
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `.githooks/pre-commit` から呼び出される標準入力差分検査CLI（`--check-added-lines`）を実行し、違反時は終了コード `1` を返す |
+| 提供元 | `MOD-DOC-001` (`scripts/validation_rules_ssot.py`) |
+| 利用元 | `.githooks/pre-commit` |
+
+### 2.294.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-026-IN01` | argv / stdin | `--check-added-lines` フラグおよび `git diff --cached -U0` 出力 | 必須 | [[06_data_structure_specification#2 データ構造\|データ構造]] |
+
+### 2.294.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-026-OUT01` | exit_code | 違反0件時は `0`、Q-09違反検知または不正時は `1` | 必須 | [[06_data_structure_specification#2 データ構造\|データ構造]] |
+
+### 2.294.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| Q-09違反検知時または引数不正時 | `ERR-ENV-005` |

@@ -14,6 +14,21 @@ related_test_ids: ["TEST-UT-017", "TEST-IT-013", "TEST-ST-025"]
 
 > 関連 GitHub Issue: [#40 - fix: デーモン実行時生成物(daemon_state.json / pr_drafts)がGit作業ツリーを汚染する問題の解消](https://github.com/N-Y-Public/marp-slide-mcp/issues/40)
 
+## 0. 解説
+> 実装作業から離れている技術部門の管理職が内容を正しく理解し、当該図書の承認可否を判断できる粒度で記述する（関数名・引数・ソースコードパス・コードブロック等の実装詳細は記載しない）。
+
+### 背景
+- 実行時に自動生成される状態データや下書きが履歴管理の差分へ残り、作業枝切替や完了判定のノイズになっていた。
+
+### 作業内容
+- 実行時生成物を履歴管理から除外し、ファイル不在時の自動初期化と設定基準の安全な保存先解決へ統一する。
+
+### 未対応時の影響・実害
+- 未保存差分が常に残り、誤った履歴混入や判定ノイズの原因になる。
+
+### 実施による効果
+- 作業領域を常に清潔に保ち、安全な切り替えと正確な完了判定を維持できる。
+
 ## 1. ユーザーストーリー / 背景 (Why & Who)
 - **として (As a):** 24H365D 自律開発デーモン（`scripts/autonomous_daemon.py`）および運用監視 GUI（`scripts/autonomous_gui_server.py`）を運用するメンテナー
 - **〜したい (I want to):** デーモン実行時に自動生成・更新されるランタイム生成物（`docs/reports/daemon_state.json`、原子的書き込み一時ファイル `docs/reports/.tmp_*.json`、および `docs/reports/pr_drafts/PR_issue_*.md`）を Git 管理対象から切り離して `.gitignore` で除外しつつ、状態ファイル不在時の自動初期化と設定ファイル（`daemon.state_file_path` / `daemon.pr_drafts_dir`）準拠のパス解決を統一したい

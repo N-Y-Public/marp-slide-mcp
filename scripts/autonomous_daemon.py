@@ -74,6 +74,14 @@ from autonomous_config_ssot import (  # noqa: E402
     validate_autonomous_config_schema,
     validate_env_type,
 )
+# 検証ルールSSOT共通モジュールからQ-09・完了判定ヘルパーをインポートします
+from validation_rules_ssot import (  # noqa: E402
+    HANGUL_PATTERN as _PUBLISH_HANGUL_RE,
+    HOST_PATH_PATTERN as _PUBLISH_DIFF_HOST_PATH_RE,
+    PRIVATE_KEY_PATTERN as _PUBLISH_PRIVATE_KEY_RE,
+    evaluate_pbi_ac_completion,
+    scan_q09_violations,
+)
 
 # 自律開発オーケストレーターの既存コア関数群をインポートします
 from autonomous_dev_loop import (  # noqa: E402
@@ -2401,8 +2409,8 @@ def generate_stage_handoff_report(
     rendered = re.sub(r"\{\{([A-Z0-9_]+)\}\}", _replace_placeholder, template_text)
     # 最終本文全体に対しても Q-09 マスク処理を適用します
     sanitized = mask_sensitive_text(rendered)
-    # ハングル文字が含まれる場合は安全のため除去します
-    sanitized = re.sub(r"[\uac00-\ud7af\u1100-\u11ff\u3130-\u318f]+", "[MASKED_LANG]", sanitized)
+    # ハングル文字が含まれる場合は安全のため除去します（SSOT統一パターン）
+    sanitized = _PUBLISH_HANGUL_RE.sub("[MASKED_LANG]", sanitized)
     # 全検証・サニタイズ成功後に初めて出力先ディレクトリを作成します
     handoff_dir.mkdir(parents=True, exist_ok=True)
     # ファイルへ書き込みます
@@ -2501,14 +2509,10 @@ def validate_handoff_report_file(
     if UNFILLED_MARKER_TOKEN in text:
         # 未記入マーカー残存違反を記録します
         violations.append(f"[ERR-VAL-008] ハンドオフ文書内に未記入マーカー ({UNFILLED_MARKER_TOKEN}) が残存しています")
-    # Q-09 ハングル混入を検査します
-    if re.search(r"[\uac00-\ud7af\u1100-\u11ff\u3130-\u318f]", text):
-        # 禁止文字混入違反を記録します
-        violations.append("[ERR-VAL-008] Q-09違反: ハンドオフ文書内にハングル文字が混入しています")
-    # Q-09 ホストOS絶対パス混入を検査します
-    if re.search(r"(?:^|[\s`\"'(])(?:[A-Za-z]:\\|/(?:Users|home|root)/)", text, re.MULTILINE):
-        # 絶対パス混入違反を記録します
-        violations.append("[ERR-VAL-008] Q-09違反: ハンドオフ文書内にホスト固有絶対パスが混入しています")
+    # Q-09統一スキャン（ホスト絶対パス・秘密鍵・ハングル・認証トークン）を実行します
+    for _ln, code, desc in scan_q09_violations(text, check_tokens=True):
+        # 違反種別付きで記録します
+        violations.append(f"[ERR-VAL-008] Q-09違反 ({code}): ハンドオフ文書内に{desc}")
 
     # 検証判定と違反詳細辞書を返却します
     return {
@@ -3019,17 +3023,13 @@ def verify_stage_b_completion(
     # 発見したPBIパスと期待ステータスを決定します（done/ならdone、in_progress/ならtesting）
     target_pbi = done_matches[0] if done_matches else in_prog_matches[0]
     # ディレクトリ種別ごとの期待ステータス集合を定義します
-    expected_statuses = ('status: "done"', "status: done") if done_matches else ('status: "testing"', "status: testing")
-    # 発見したPBIを読み込んでステータスとAC達成状況を確認します
+    expected_statuses = {"done"} if done_matches else {"testing"}
+    # 発見したPBIを読み込んでFrontmatter statusとAC達成状況をSSOT単一関数で厳格判定します
     pbi_text = target_pbi.read_text(encoding="utf-8", errors="replace")
-    # 期待ステータスであるか判定します
-    is_valid_status = any(token in pbi_text for token in expected_statuses)
-    # 達成済みACが1件以上存在するか判定します
-    has_checked_ac = bool(re.search(r"^-\s*\[[xX]\]\s*\*\*AC-\d+:\*\*", pbi_text, re.MULTILINE))
-    # 未達成ACが残存していないか判定します
-    has_unchecked_ac = bool(re.search(r"^-\s*\[ \]\s*\*\*AC-\d+:\*\*", pbi_text, re.MULTILINE))
+    # 完了可否をSSOT判定します（本文中の偽 status 誤一致を完全排除）
+    is_completed, _comp_detail = evaluate_pbi_ac_completion(pbi_text, expected_statuses=expected_statuses)
     # いずれかの完了条件を満たさない場合は空完了・未完として遮断します
-    if not (is_valid_status and has_checked_ac and not has_unchecked_ac):
+    if not is_completed:
         # 期待ステータス表示名を決定します
         exp_label = "done" if done_matches else "testing"
         # 不合格結果を返却します
@@ -3819,14 +3819,6 @@ def isolate_and_rollback_stacked_branch(
     }
 
 
-# 公開前差分スキャン用の誤検知抑止ホスト固有ユーザーパス正規表現です
-_PUBLISH_DIFF_HOST_PATH_RE = re.compile(
-    "(?:/Us" + "ers/[A-Za-z0-9_-]+|/ho" + "me/[A-Za-z0-9_-]+|(?<![A-Za-z0-9_])[A-Za-z]:" + r"\\[Uu]sers\\[A-Za-z0-9_.-]+" + ")"
-)
-# 公開前差分スキャン用の秘密鍵ヘッダ正規表現です
-_PUBLISH_PRIVATE_KEY_RE = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
-# 公開前スキャン用のハングル文字検出正規表現です
-_PUBLISH_HANGUL_RE = re.compile(r"[\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f]")
 # コミット性質記号として許可されるプレフィックス集合です
 _ALLOWED_SQUASH_TYPES: Tuple[str, ...] = ("feat", "fix", "docs", "refactor", "test", "chore")
 
@@ -6528,14 +6520,12 @@ def execute_stateless_worker_stage(
             and existing_pbi.is_file()
             and existing_pbi.parent.name == "done"
         ):
-            # PBI全文を読み込みます
+            # PBI全文を読み込み、SSOT完了判定（Frontmatter status厳密一致 + 全AC達成[xX]）を実行します
             done_text = existing_pbi.read_text(encoding="utf-8", errors="replace")
-            # status: done かつ未達成ACが残っていないことを確認します
-            if (
-                ('status: "done"' in done_text or "status: done" in done_text)
-                and "- [x] **AC-1:" in done_text
-                and "- [ ] **AC-" not in done_text
-            ):
+            # 完了可否を単一正本関数で判定します
+            is_done_complete, _done_detail = evaluate_pbi_ac_completion(done_text, expected_statuses={"done"})
+            # 完了基準を満たす場合のみ冪等レジューム採用します
+            if is_done_complete:
                 # 冪等レジューム結果を返却します
                 return {
                     "stage": stage_name,

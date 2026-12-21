@@ -14,6 +14,21 @@ related_test_ids: ["TEST-UT-025", "TEST-IT-021", "TEST-ST-033"]
 
 > 関連 GitHub Issue: [#52 - fix: デーモン起動時・サイクル開始時に終了済みPIDの孤立セッションとin_progress_issuesを自動回収する](https://github.com/N-Y-Public/marp-slide-mcp/issues/52)
 
+## 0. 解説
+> 実装作業から離れている技術部門の管理職が内容を正しく理解し、当該図書の承認可否を判断できる粒度で記述する（関数名・引数・ソースコードパス・コードブロック等の実装詳細は記載しない）。
+
+### 背景
+- 処理途中の異常終了や端末再起動後に、終了済み作業の記録が残留して次案件へ進めなくなる停止状態が発生していた。
+
+### 作業内容
+- 起動時および監視開始時に記録済みプロセスの生存を確認し、終了済みの孤立記録と進行枠を自動回収・記録する。
+
+### 未対応時の影響・実害
+- 毎回手動で状態記録を修復しないと開発が再開できず、無人運用が途絶える。
+
+### 実施による効果
+- 障害や再起動後も自動的に健全状態へ復旧し、連続自律運用の耐障害性が向上する。
+
 ## 1. ユーザーストーリー / 背景 (Why & Who)
 - **として (As a):** 24H365D 自律開発デーモン（`scripts/autonomous_daemon.py`）および運用監視 GUI（`scripts/daemon_process_manager.py` / `scripts/autonomous_gui_server.py`）を運用するメンテナー（`ROLE-MAINTAINER`）
 - **〜したい (I want to):** デーモン起動時（`run_master_orchestrator_daemon()`）および各監視サイクル開始時（`execute_master_daemon_cycle()`）に、`docs/reports/daemon_state.json` の `active_sessions` に記録された各セッションの `pid` について OS 上の生存確認を実施し、終了済み PID または不正 PID の孤立セッションを除去して紐づく Issue 番号を `in_progress_issues` から自動解放し、リアルタイムログおよび監査履歴へ記録したい

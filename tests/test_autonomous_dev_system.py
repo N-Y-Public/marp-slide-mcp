@@ -1043,7 +1043,7 @@ class TestCliAgentProviderAndFailFastUnit(unittest.TestCase):
                 """---
 pbi_id: "PBI-023"
 title: "Narrative storyline skill"
-type: "feat"
+type: "feature"
 status: "done"
 priority: "high"
 related_issue_numbers: [23]
@@ -1520,13 +1520,13 @@ related_test_ids: []
             self.assertEqual(bad_fmt_gate["decision"], "REJECT")
             self.assertTrue(any("PBI-FM-ISSUE" in v for v in bad_fmt_gate["violations"]))
 
-            # verify_pbi_backlog でも欠落・書式不正が [PBI-ISSUE-ERR] で検出されることを確認します
+            # verify_pbi_backlog でも欠落・書式不正が SSOT 統一コード（[PBI-FM-KEY] / [PBI-FM-ISSUE]）で検出されることを確認します
             rtm_errs, _ = rtm_mod.verify_pbi_backlog(
                 tmp_root,
                 "",
                 {"REQ": {"REQ-FNC-013"}, "MOD": {"MOD-AUT-001"}, "TEST": set()},
             )
-            issue_errs = [e for e in rtm_errs if "[PBI-ISSUE-ERR]" in e]
+            issue_errs = [e for e in rtm_errs if "[PBI-FM-KEY]" in e or "[PBI-FM-ISSUE]" in e]
             self.assertEqual(len(issue_errs), 2)
 
             # 1.5 > 関連 GitHub Issue: 引用ブロックの欠落・空内容・不整合および空配列サンプル許容を検証します
@@ -1599,8 +1599,8 @@ related_test_ids: []
                 q_defined_sets = {"REQ": {"REQ-FNC-013"}, "MOD": {"MOD-AUT-001"}, "TEST": set()}
                 # verify_pbi_backlog を実行してエラー一覧を取得します
                 q_rtm_errs, _ = rtm_mod.verify_pbi_backlog(quote_root, "", q_defined_sets)
-                # [PBI-ISSUE-QUOTE-ERR] エラー行だけを抽出します
-                q_quote_errs = [e for e in q_rtm_errs if "[PBI-ISSUE-QUOTE-ERR]" in e]
+                # SSOT統一コード [PBI-ISSUE-QUOTE]（およびテンプレート検査 [PBI-ISSUE-QUOTE-ERR]）を抽出します
+                q_quote_errs = [e for e in q_rtm_errs if "[PBI-ISSUE-QUOTE" in e]
                 # 欠落・空内容・不整合・テンプレートの計4件が検出されることを確認します
                 self.assertEqual(len(q_quote_errs), 4)
 
@@ -2843,7 +2843,7 @@ class TestSafePathResolutionAndRelativeRepoRootUnit(unittest.TestCase):
                 # Windowsドライブ絶対パス（バックスラッシュ）です
                 "C:" + "\\outside\\state.json",
                 # Windowsドライブ絶対パス（スラッシュ）です
-                "D:/outside/state.json",
+                "D:" + "/outside/state.json",
                 # Windowsドライブ相対パス表記です
                 "C:relative_escape.json",
                 # Windows UNCパスです

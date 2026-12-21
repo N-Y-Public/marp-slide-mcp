@@ -14,6 +14,21 @@ related_test_ids: ["TEST-UT-016", "TEST-ST-024"]
 
 > 関連 GitHub Issue: [#43 - fix: autonomous_config.jsonのトップレベルworker_commandsによるプロバイダ別stage_aプロンプト上書き・同期ズレの是正](https://github.com/N-Y-Public/marp-slide-mcp/issues/43)
 
+## 0. 解説
+> 実装作業から離れている技術部門の管理職が内容を正しく理解し、当該図書の承認可否を判断できる粒度で記述する（関数名・引数・ソースコードパス・コードブロック等の実装詳細は記載しない）。
+
+### 背景
+- 共通設定の二重定義により古い作業指示が新しいプロバイダ別指示を上書きし、必須記載漏れが生じていた。
+
+### 作業内容
+- プロバイダ別の設定定義を唯一の正本とし、既定状態で古い共通定義による上書きが起きない構造へ解消する。
+
+### 未対応時の影響・実害
+- 規約更新を行っても現場の作業指示へ反映されず、再発的な記載漏れを起こす。
+
+### 実施による効果
+- 設定の同期ずれを根絶し、常に最新の運用規約が作業指示へ確実に届く。
+
 ## 1. ユーザーストーリー / 背景 (Why & Who)
 - **として (As a):** 24H365D 自律開発デーモン（`scripts/autonomous_daemon.py`）をデフォルトプロバイダ（`antigravity`）および複数 CLI エージェントプロバイダで運用するメンテナー
 - **〜したい (I want to):** `scripts/autonomous_config.json` におけるトップレベル `daemon.worker_commands` と `daemon.agent_providers.*.worker_commands` の二重定義を解消し、既定状態ではプロバイダ別定義を唯一の正本（SSOT）として参照し、トップレベル `daemon.worker_commands` はユーザーカスタム上書き専用とすることで、全組み込みプロバイダの `stage_a` プロンプトに最新の規約指示（`related_issue_numbers` および `'> 関連 GitHub Issue:'` 引用ブロック付与）が確実に展開されるようにしたい

@@ -2,9 +2,9 @@
 id: DOC-BD-001
 title: システム方式設計書
 doc_type: basic_design
-version: 1.15.0
+version: 1.16.0
 status: Approved
-date: 2026-12-19
+date: 2026-12-22
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -46,6 +46,7 @@ tags:
 | 1.13.0 | 2026-12-16 | PBI-060 | ローカル完結Stacked Branch連鎖管理・`local_stack[]` 台帳永続化・非昇格隔離ロールバック方式（ADR-014）の追加（Approved） |
 | 1.14.0 | 2026-12-17 | PBI-061 | オーナー専用最下層スタックローカルSquashマージ＆`main`公開・拡充完了コメント自動投稿・上位自動Restack方式（ADR-015）の追加（Approved） |
 | 1.15.0 | 2026-12-19 | PBI-063 | 唯一の変更口設定ファイル更新一本化およびGUI/デーモン間2段階並行数制約方式（ADR-016）の追加（Approved） |
+| 1.16.0 | 2026-12-22 | PBI-074 | ID採番・Q-09衛生・禁止語動的読込・PBI/AC検証・完了レジューム判定のハイブリッドSSOTモジュール統合方式（ADR-017）の追加（Approved） |
 
 # 2 システム構成
 
@@ -317,3 +318,14 @@ flowchart TB
 | 判断 | 確定方針（`HC-69-01`〜`06` すべて案A、`SHOULD-1`/`2`・`NITS-1`/`2` 全件対応）に基づき以下を採用する。（1）GUI からの設定変更は `SCR-011` → `PUT /api/v1/config/repositories` → `scripts/autonomous_config.json`（単一設定更新ヘルパー経由で `daemon.*` と `repositories[0].*` を原子的同期）を唯一の変更口へ一本化し、`SCR-012` の重複入力欄を廃止して読み取り専用正本サマリー＋`SCR-011` 誘導導線へ整理する。（2）`POST /api/v1/daemon/start` および `autonomous_daemon.py` CLI 引数（`--max-concurrent-issues`, `--poll-interval`, `--agent-provider`, `--model-name`, `--thinking-level`, `--github-repo`, `--branch-strategy`）は未指定時に `scripts/autonomous_config.json` を正本参照し、API後方互換入力にも共通検証規則を適用する。（3）`branch_strategy` 制約はリポジトリ単位（`local_stacked` 時は全有効リポジトリ各 `1`、別リポジトリ間は各 `1` 並行可）とし、PC物理リソース保護のため全有効リポジトリ合算の `max_concurrent_issues` 上限を全経路で `1〜10` に統一する（`bool`/`float`/境界外/未定義戦略は `[ERR-VAL-006]` 拒否、稼働中保存は `200` 許可＋UI案内）。Python標準ライブラリと既存 Web SPA のみで実現し新規外部パッケージは導入しない |
 | 代替案 | `SCR-011` と `SCR-012` の双方に入力フォームを残して個別にパッチ同期し続ける案（変更口分散による再発リスクが高いため却下）、および `max_concurrent_issues` 上限 `10` をリポジトリ個別のみに適用する案（複数リポジトリ同時稼働時にPC物理リソース保護目的を果たせないため却下） |
 | 影響 | 唯一の設定ファイルを起点としたGUI・起動制御・デーモン間の完全な設定一貫性と、リポジトリ単位・合算リソース上限の二段階安全統制を実現できる |
+
+## 3.17 ADR-017 ID採番・Q-09衛生・PBI/AC検証のハイブリッドSSOT統合方式
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `REQ-FNC-010` `REQ-FNC-013` `REQ-NFR-005` `REQ-NFR-007` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 背景 | ID正規表現、Q-09ホスト絶対パス・秘密鍵・ハングル・トークン検出、禁止曖昧語リスト、PBI/AC構文、およびStage B完了レジューム判定が複数スクリプトおよびコミットフックへ個別ハードコードされていたため、工程間の判定矛盾・抜け穴・誤判定が発生していた |
+| 判断 | `autonomous_config_ssot.py` と同型の最下層共通モジュール `scripts/validation_rules_ssot.py`（Python標準ライブラリのみ依存・循環インポート構造的排除）を新設し、正本ルール図書（`03_documentation_standard.md` §3.6「禁止語リスト」・`04_id_numbering_rules.md` §4.1「分類コード台帳」）を動的読込（取得不能時は `[RULE-MISSING]` Fail-Closed）するハイブリッドSSOT方式を採用する。ホストパスは共通ルート接頭辞から検出用（`HOST_PATH_PATTERN`）と全体消費マスク用（`HOST_PATH_MASK_RE`）を責務分離導出し、`.githooks/pre-commit` は `python3`→`python`（両不在時は終了コード1でFail-Closed）経由で同モジュールCLIへ委譲する。旧互換定義・経過措置分岐は後方互換より堅牢性・単純さを優先して完全撤廃し、過去完了PBI（`PBI-002`〜`PBI-049`）へも解説章を付与する |
+| 代替案 | 各スクリプト内に正規表現コピーを残したままテストで一致監視する案（Issue #78 の根本原因である分散・再乖離リスクを残すため却下）、および `.githooks/pre-commit` に Bash `grep -E` パターンを重複維持する案（Windows/Unix境界差が再発するため却下） |
+| 影響 | 全検査工程とコミットフックが単一の正本基準で一貫動作し、今後のルール変更時も1箇所更新で全工程へ反映できる |

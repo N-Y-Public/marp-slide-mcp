@@ -14,6 +14,21 @@ related_test_ids: ["TEST-UT-022", "TEST-IT-018", "TEST-ST-030"]
 
 > 関連 GitHub Issue: [#46 - fix: 自律開発周辺スクリプト(GUI・プロセス管理・レポート生成)の設定パス安全解決・設定参照不統一の是正](https://github.com/N-Y-Public/marp-slide-mcp/issues/46)
 
+## 0. 解説
+> 実装作業から離れている技術部門の管理職が内容を正しく理解し、当該図書の承認可否を判断できる粒度で記述する（関数名・引数・ソースコードパス・コードブロック等の実装詳細は記載しない）。
+
+### 背景
+- 設定ファイルで指定する各出力先パスの境界確認が周辺ツールまで統一されておらず、保存先と読込先のずれも残っていた。
+
+### 作業内容
+- 全周辺ツールのパス解決を共通の境界検証処理へ統一し、相対基準の判定と出力先参照を一致させる。
+
+### 未対応時の影響・実害
+- 手動編集された設定による領域外アクセスや、日報の生成先と閲覧先の不一致が発生する。
+
+### 実施による効果
+- 全ツールで安全なパス検証と一貫した参照先が保たれ、堅牢性と保守性が高まる。
+
 ## 1. ユーザーストーリー / 背景 (Why & Who)
 - **として (As a):** 24H365D 自律開発デーモン（`scripts/autonomous_daemon.py`）、定期レポート生成ツール（`scripts/generate_reports.py`）、および運用監視 GUI（`scripts/autonomous_gui_server.py` / `scripts/daemon_process_manager.py`）を運用するメンテナー（`ROLE-MAINTAINER`）
 - **〜したい (I want to):** `scripts/autonomous_config.json` から読み込まれるすべてのファイルパス・ディレクトリパス設定（`daemon.state_file_path`、`daemon.pr_drafts_dir`、`repositories[].state_file_path`、`daily_report.template_path`、`daily_report.output_dir`、`weekly_report.template_path`、`weekly_report.output_dir`）の解決を共通のリポジトリ境界検証付きヘルパー（`resolve_configured_repo_path()`, `FN-AUT-111`）へ統一し、レポート生成側・GUI 閲覧/返答側・デーモンフィードバック走査側の出力先参照と `repo_root.resolve()` 基準の相対パス判定を完全に整合させたい
@@ -42,7 +57,7 @@ related_test_ids: ["TEST-UT-022", "TEST-IT-018", "TEST-ST-030"]
   - `scripts/autonomous_daemon.py` が `scripts/generate_reports.py` をトップレベルでインポートしている構造に伴う循環インポートを回避するため、実体を依存最下層の共通モジュール（`scripts/sandbox_monitor.py`）へ配置し、`scripts/autonomous_daemon.py` から再エクスポートして既存インポート互換を維持する。
   - 以下の検証を必須とする:
     - 空文字または `None` の場合は既定相対パス（`default_rel_path`）へフォールバックする。
-    - NUL 文字（`\x00`）を含む値、POSIX 絶対パス（`/` 開始）、Windows ドライブ絶対パス（例: `C:\...` / `C:/...`）および UNC パス（`\\server\share`）を含む絶対パスを `ValueError("[ERR-VAL-006] ...")` で拒否する。
+    - NUL 文字（`\x00`）を含む値、POSIX 絶対パス（`/` 開始）、Windows ドライブ絶対パス（バックスラッシュ形式およびスラッシュ形式）および UNC パス（`\\server\share`）を含む絶対パスを `ValueError("[ERR-VAL-006] ...")` で拒否する。
     - `(resolved_root / candidate_path).resolve()` が `resolved_root = repo_root.resolve()` 配下に厳密包含される（`is_relative_to(resolved_root)` が `True` かつリポジトリ外へのシンボリックリンク脱出も含めて遮断）ことを検証し、逸脱時は `ValueError("[ERR-VAL-006] ...")` を送出する。
     - 送出するエラーメッセージには `mask_sensitive_text()` を適用し、ホスト固有絶対パスや PII を露出しない（Q-09）。
 - **2. `scripts/autonomous_gui_server.py`（`MOD-AUT-002` / `PRG-AUT-004`）の設定パス安全解決・出力先参照統一:**

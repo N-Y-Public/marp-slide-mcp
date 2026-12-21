@@ -33,74 +33,24 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 # ---------------------------------------------------------------------------
-# 定数・正規表現パターンの定義
+# 定数・正規表現パターンの定義（検証ルールSSOT共通モジュールへ集約）
 # ---------------------------------------------------------------------------
-# 設計図書記述標準（DOC-GOV-003）で定義された禁止曖昧語の集合です
-FORBIDDEN_WORDS: Set[str] = {
-    # 判断基準が不明な語です
-    "適宜",
-    # 例外条件が不明な語です
-    "原則として",
-    # 時間基準が不明な語です
-    "速やかに",
-    # 適否基準が不明な語です
-    "適切に",
-    # 量基準が不明な語です
-    "十分な",
-    # 範囲が不明な語です
-    "など",
-    # 数値化できない誇張語です
-    "極めて",
-    # 数値化できない誇張語です
-    "比類なき",
-    # 主観評価語です
-    "美しく",
-}
-# ホスト固有絶対パスを検出する正規表現です（文字列連結で直書きを回避します）
-HOST_PATH_PATTERN = re.compile(
-    # Unix系およびWindows系の絶対パスパターンを結合します
-    "(?:/Us" + "ers/|/ho" + "me/[A-Za-z]|(?<![A-Za-z0-9_])[A-Za-z]:" + r"\\[A-Za-z0-9_.-]{2,}\\" + ")"
+# 同一ディレクトリをモジュール検索パスへ追加して SSOT モジュールを読み込みます
+_SELF_SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if _SELF_SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SELF_SCRIPTS_DIR)
+
+# Q-09検出・PBI/AC検証・動的禁止語読込を単一正本モジュールから読み込みます
+from validation_rules_ssot import (  # noqa: E402
+    HANGUL_PATTERN,
+    HOST_PATH_PATTERN,
+    PRIVATE_KEY_PATTERN,
+    REQUIRED_PBI_FM_KEYS,
+    REQUIRED_PBI_HEADINGS,
+    load_forbidden_words,
+    scan_q09_violations,
+    validate_pbi_content,
 )
-# ハングル文字（U+AC00〜U+D7A3, U+1100〜U+11FF, U+3130〜U+318F）の混入を検出する正規表現です
-HANGUL_PATTERN = re.compile(r"[\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f]")
-# PBIテンプレート（tpl_98_pbi_template.md）で必須となるFrontmatterキー一覧です
-REQUIRED_PBI_FM_KEYS: List[str] = [
-    # PBI識別子です
-    "pbi_id",
-    # タイトルです
-    "title",
-    # 種別です
-    "type",
-    # ステータスです
-    "status",
-    # 優先度です
-    "priority",
-    # 関連Issue番号配列です
-    "related_issue_numbers",
-    # 関連要件ID配列です
-    "related_req_ids",
-    # 関連モジュールID配列です
-    "related_mod_ids",
-    # 関連テストID配列です
-    "related_test_ids",
-]
-# PBIファイルで必須となる見出し一覧です
-REQUIRED_PBI_HEADINGS: List[str] = [
-    # 第1章見出しです
-    "## 1. ユーザーストーリー / 背景 (Why & Who)",
-    # 第2章見出しです
-    "## 2. スコープと仕様概要 (What)",
-    # 第2.1節見出しです
-    "### 2.1 やること (In Scope)",
-    # 第2.2節見出しです
-    "### 2.2 やらないこと (Out of Scope)",
-    # 第3章見出しです
-    "## 3. 受け入れ基準 (Acceptance Criteria)",
-    # 第4章見出しです
-    "## 4. 影響範囲・技術的メモ (Impact & Notes)",
-    # 第5章見出しです
-    "## 5. 実行ログ・トレーサビリティ記録 (AI記入欄)",
-]
 # 5種対象ドキュメント別の必須「解説」章見出しを定義します
 EXPLANATION_DOC_HEADINGS: Dict[str, str] = {
     # PBIの解説章見出しです
@@ -293,6 +243,7 @@ def evaluate_stage_a_to_b_gate(
     drafter_agent_id: str,
     reviewer_agent_id: str,
     approved_assumptions: Optional[Set[str]] = None,
+    rules_root: Optional[Path] = None,
 ) -> Dict[str, Any]:
     # 違反メッセージのリストを初期化します
     violations: List[str] = []
@@ -338,148 +289,21 @@ def evaluate_stage_a_to_b_gate(
 
     # PBI全文をUTF-8で読み込みます
     content = pbi_path.read_text(encoding="utf-8")
-    # PBI IDの初期値を設定します
-    pbi_id = "UNKNOWN"
-    # Frontmatterの関連Issue番号集合を初期化します
-    fm_issue_nums: Set[int] = set()
+    # 単一正本バリデータ（Frontmatter/値ドメイン/配置整合/引用/見出し/全AC順序/動的禁止語/Q-09）を実行します
+    parent_name = pbi_path.parent.name if pbi_path.parent.name in ("todo", "in_progress", "done") else None
+    # PBI共通検証結果を算出します
+    pbi_res = validate_pbi_content(content, dir_name=parent_name, rules_root=rules_root)
+    # 抽出したPBI IDを取得します
+    pbi_id = pbi_res["pbi_id"]
+    # 共通検証の違反をすべて取り込みます
+    violations.extend(pbi_res["violations"])
 
-    # 2. YAML Frontmatter の検証
-    fm_match = re.match(r"^---\r?\n([\s\S]*?)\r?\n---\r?\n", content)
-    # Frontmatterが存在しない場合
-    if not fm_match:
-        # Frontmatter欠落違反を記録します
-        violations.append("[PBI-FM-ERR] 有効なYAML Frontmatterが存在しません。")
-    else:
-        # Frontmatter本文を取得します
-        fm_body = fm_match.group(1)
-        # pbi_id を抽出します
-        id_match = re.search(r'^pbi_id:\s*"?(PBI-\d{3})"?', fm_body, re.MULTILINE)
-        # pbi_id が取得できた場合は記録します
-        if id_match:
-            # PBI IDを更新します
-            pbi_id = id_match.group(1)
-        # 必須キーがすべて存在するか走査します
-        for req_key in REQUIRED_PBI_FM_KEYS:
-            # キーが行頭に存在するか検査します
-            if not re.search(rf"^{re.escape(req_key)}:", fm_body, re.MULTILINE):
-                # 必須キー欠落違反を記録します
-                violations.append(f"[PBI-FM-KEY] Frontmatter必須キー '{req_key}' が欠落しています。")
-        # related_issue_numbers 行が存在する場合は整数配列書式であることを検証します
-        issue_nums_match = re.search(r"^related_issue_numbers:\s*(.+)$", fm_body, re.MULTILINE)
-        # related_issue_numbers 行が定義されている場合
-        if issue_nums_match:
-            # 値部分から行末コメントを除去して書式検査します
-            raw_issue_val = issue_nums_match.group(1).strip()
-            # 整数配列書式の正規表現照合結果を取得します
-            fmt_match = re.match(r"^\[\s*(\d+(?:\s*,\s*\d+)*)?\s*\](?:\s*#.*)?$", raw_issue_val)
-            # 整数配列書式に適合しない場合は違反を記録します
-            if not fmt_match:
-                # related_issue_numbers 書式違反を記録します
-                violations.append("[PBI-FM-ISSUE] Frontmatterキー 'related_issue_numbers' は整数配列（例: [35] または []）形式で記述してください。")
-            elif fmt_match.group(1):
-                # Frontmatterの整数Issue番号集合を抽出します
-                fm_issue_nums = {int(tok.strip()) for tok in fmt_match.group(1).split(",") if tok.strip().isdigit()}
+    # 平易「解説」章および統一4項目の検証（管理職向け平易表現チェックを含む）
+    violations.extend(
+        validate_plain_explanation_section(content, doc_type="pbi", is_template=False, rules_root=rules_root)
+    )
 
-    # 2.5 必須引用ブロック（> 関連 GitHub Issue:）の有無・非空・Frontmatter整合性を検証します
-    content_lines = content.splitlines()
-    # 引用ヘッダー行インデックスを初期化します
-    quote_start_idx: Optional[int] = None
-    # ヘッダー行直後の値文字列を初期化します
-    quote_inline_val = ""
-    # 行配列を走査して引用ヘッダー行を探索します
-    for idx, line in enumerate(content_lines):
-        # 関連 GitHub Issue 引用ヘッダー行に一致するか判定します
-        m_quote = re.match(r"^>\s*関連\s*GitHub\s*Issue:(.*)$", line)
-        # 一致した場合は位置とヘッダー直後文字列を記録して走査を終了します
-        if m_quote:
-            # 開始行インデックスを記録します
-            quote_start_idx = idx
-            # ヘッダー直後の文字列を保持します
-            quote_inline_val = m_quote.group(1).strip()
-            # 最初の引用ブロックのみ検証するためループを抜けます
-            break
-    # 引用ヘッダー行が存在しない場合は違反を記録します
-    if quote_start_idx is None:
-        # 引用ブロック欠落違反を記録します
-        violations.append("[PBI-ISSUE-QUOTE] 必須の関連Issue引用ブロック（'> 関連 GitHub Issue: ...'）が存在しません。")
-    else:
-        # 引用ヘッダー行を含む連続引用行リストを初期化します
-        quote_lines = [content_lines[quote_start_idx]]
-        # 次行インデックスを設定します
-        next_q_idx = quote_start_idx + 1
-        # 連続する引用行を追加収集します
-        while next_q_idx < len(content_lines) and content_lines[next_q_idx].lstrip().startswith(">"):
-            # 継続引用行を追加します
-            quote_lines.append(content_lines[next_q_idx])
-            # 次の行へ進みます
-            next_q_idx += 1
-        # ヘッダー直後文字列または継続引用行本文に非空内容が存在するか判定します
-        has_quote_body = bool(quote_inline_val) or any(re.sub(r"^>\s*", "", ql).strip() for ql in quote_lines[1:])
-        # 引用ブロックの内容が空の場合は違反を記録します
-        if not has_quote_body:
-            # 引用ブロック空内容違反を記録します
-            violations.append("[PBI-ISSUE-QUOTE] 関連Issue引用ブロック（'> 関連 GitHub Issue:'）の内容が空です。")
-        elif fm_issue_nums:
-            # 収集した引用ブロック全体を結合します
-            quote_block_text = "\n".join(quote_lines)
-            # 引用ブロック内の全Issue番号を抽出します
-            quote_nums = {int(m) for m in re.findall(r"(?:Issue\s*#|\[#|/issues/|#)(\d+)", quote_block_text, flags=re.IGNORECASE)}
-            # FrontmatterのIssue番号のうち引用ブロックに含まれない番号を特定します
-            missing_quote_nums = sorted(fm_issue_nums - quote_nums)
-            # 欠落番号が存在する場合は不整合違反を記録します
-            if missing_quote_nums:
-                # 引用ブロックとの不整合違反を記録します
-                violations.append(f"[PBI-ISSUE-QUOTE] 関連Issue引用ブロック（'> 関連 GitHub Issue:'）に Frontmatter の related_issue_numbers ({missing_quote_nums}) が含まれていません。")
-
-    # 3. 必須章節構造（tpl_98_pbi_template.md 準拠）の検証
-    for req_heading in REQUIRED_PBI_HEADINGS:
-        # 見出しが本文中に存在するか確認します
-        if req_heading not in content:
-            # 見出し欠落違反を記録します
-            violations.append(f"[PBI-HDG-ERR] 必須見出し '{req_heading}' が存在しません。")
-
-    # 3.5 平易「解説」章および統一4項目の検証（管理職向け平易表現チェックを含む）
-    violations.extend(validate_plain_explanation_section(content, doc_type="pbi", is_template=False))
-
-    # 4. 受け入れ基準（AC）の Given-When-Then 形式および禁止曖昧語検査
-    ac_lines = [
-        # AC定義行を抽出します
-        line.strip()
-        for line in content.splitlines()
-        if re.match(r"^-\s*\[[ xX]\]\s*\*\*AC-\d+:\*\*", line.strip())
-    ]
-    # ACが1件も定義されていない場合
-    if not ac_lines:
-        # AC未定義違反を記録します
-        violations.append("[PBI-AC-EMPTY] 受け入れ基準（AC-1〜）が1件も定義されていません。")
-    else:
-        # 各AC行についてGiven/When/Thenと禁止語を検査します
-        for ac_line in ac_lines:
-            # Given / When / Then の全キーワードが含まれるか確認します
-            if not ("Given" in ac_line and "When" in ac_line and "Then" in ac_line):
-                # Given-When-Then形式違反を記録します
-                violations.append(f"[PBI-AC-GWT] ACがGiven-When-Then形式を満たしていません: {ac_line[:60]}...")
-            # インラインコードを除いたテキストを作成します
-            plain_ac = re.sub(r"`[^`]*`", "", ac_line)
-            # 禁止曖昧語が含まれていないか走査します
-            for word in sorted(FORBIDDEN_WORDS):
-                # 禁止語が検出された場合
-                if word in plain_ac:
-                    # 禁止語違反を記録します
-                    violations.append(f"[PBI-AC-FORBIDDEN] AC内に禁止曖昧語 '{word}' が含まれています。")
-
-    # 5. セキュリティ・プライバシー・異文字（ホスト絶対パス・韓国語ハングル）検査
-    for idx, line in enumerate(content.splitlines(), start=1):
-        # ホスト絶対パスが含まれる場合
-        if HOST_PATH_PATTERN.search(line):
-            # 絶対パス混入違反を記録します
-            violations.append(f"[Q-09-PATH] {idx}行目にホスト固有絶対パスが含まれています。")
-        # ハングル文字が含まれる場合
-        if HANGUL_PATTERN.search(line):
-            # 非日本語文字混入違反を記録します
-            violations.append(f"[Q-09-CHAR] {idx}行目に韓国語（ハングル文字）が混入しています。")
-
-    # 6. 未承認の仮定マーカー（【仮定: ASM-NNN】）の検出とエスカレーション判定
+    # 未承認の仮定マーカー（【仮定: ASM-NNN】）の検出とエスカレーション判定
     asm_matches = set(re.findall(r"【仮定:\s*(ASM-\d{3})】", content))
     # 未承認の仮定IDを抽出します
     unapproved_asm = sorted(asm_matches - approved_asm)
@@ -1488,6 +1312,7 @@ def validate_plain_explanation_section(
     content: str,
     doc_type: str,
     is_template: bool = False,
+    rules_root: Optional[Path] = None,
 ) -> List[str]:
     # 検出された違反メッセージ一覧を初期化します
     violations: List[str] = []
@@ -1533,16 +1358,10 @@ def validate_plain_explanation_section(
 
     # 解説章領域の行配列を切り出します
     section_lines = lines[sec_start_idx + 1 : sec_end_idx]
-    # 解説章全体のQ-09（ホスト絶対パス・ハングル文字）を検査します
-    for offset, raw_line in enumerate(section_lines, start=sec_start_idx + 2):
-        # ホスト固有絶対パスが含まれるか判定します
-        if HOST_PATH_PATTERN.search(raw_line):
-            # 絶対パス混入違反を追加します
-            violations.append(f"[Q-09-PATH] 解説章の {offset} 行目にホスト固有絶対パスが含まれています。")
-        # ハングル文字が含まれるか判定します
-        if HANGUL_PATTERN.search(raw_line):
-            # ハングル混入違反を追加します
-            violations.append(f"[Q-09-CHAR] 解説章の {offset} 行目に韓国語（ハングル文字）が混入しています。")
+    # 解説章全体のQ-09（ホスト絶対パス・秘密鍵・ハングル・トークン）を統一走査します
+    for offset, code, desc in scan_q09_violations("\n".join(section_lines), check_tokens=True):
+        # 行番号を文書全体基準へ補正して違反を記録します
+        violations.append(f"[{code}] 解説章の {sec_start_idx + 1 + offset} 行目に{desc}")
 
     # 各サブ見出し配下の行一覧を保持する辞書を初期化します
     sub_blocks: Dict[str, List[str]] = {}
@@ -1577,7 +1396,16 @@ def validate_plain_explanation_section(
         # 違反一覧を返却します
         return violations
 
-    # 実文書の場合は各必須項目の非空・プレースホルダ・平易度・禁止語を検査します
+    # 実文書の場合は動的禁止語一覧をSSOTから読み込み、各必須項目を検査します
+    forbidden_words: Set[str] = set()
+    # 禁止語テーブルの読込を試みます（不在時はFail-Closed違反として記録します）
+    try:
+        # 禁止語一覧を正本規約から取得します
+        forbidden_words = load_forbidden_words(rules_root=rules_root)
+    # 規約不在・空テーブル時の例外を違反として取り込みます
+    except ValueError as exc:
+        # 違反メッセージをリストへ追加します
+        violations.append(str(exc))
     for req_sub in REQUIRED_EXPLANATION_SUBHEADINGS:
         # 項目自体が欠落している場合はスキップします
         if req_sub not in sub_blocks:
@@ -1634,8 +1462,8 @@ def validate_plain_explanation_section(
                 violations.append(f"[EXP-TOO-TECHNICAL] 解説項目 '{req_sub}' に難解な実装用語 '{term}' が含まれています。")
         # インラインコードを除いた平文で禁止曖昧語を検査します
         plain_item_text = re.sub(r"`[^`]*`", "", effective_text)
-        # 禁止曖昧語を走査します
-        for word in sorted(FORBIDDEN_WORDS):
+        # 禁止曖昧語を走査します（正本動的読込）
+        for word in sorted(forbidden_words):
             # 禁止語が検出された場合
             if word in plain_item_text:
                 # 禁止曖昧語エラーを追加します
@@ -1651,6 +1479,7 @@ def validate_document_file(
     file_path: Path,
     doc_type: str,
     is_template: bool = False,
+    rules_root: Optional[Path] = None,
 ) -> Dict[str, Any]:
     # 違反リストを初期化します
     violations: List[str] = []
@@ -1686,20 +1515,23 @@ def validate_document_file(
         }
     # ファイル全文をUTF-8で読み込みます
     content = file_path.read_text(encoding="utf-8")
-    # 解説章および4項目の検証を実行します
-    violations.extend(validate_plain_explanation_section(content, doc_type=doc_type, is_template=is_template))
-    # 文書全体のQ-09（ホスト絶対パス・ハングル文字）検査を実行します
-    for idx, raw_line in enumerate(content.splitlines(), start=1):
-        # ホスト固有絶対パスが含まれる場合
-        if HOST_PATH_PATTERN.search(raw_line):
-            # 絶対パス違反を追加します
-            violations.append(f"[Q-09-PATH] {idx}行目にホスト固有絶対パスが含まれています。")
-        # ハングル文字が含まれる場合
-        if HANGUL_PATTERN.search(raw_line):
-            # ハングル混入違反を追加します
-            violations.append(f"[Q-09-CHAR] {idx}行目に韓国語（ハングル文字）が混入しています。")
-        # 実 Issue 完了コメントの場合は全章（## 2. 以降含む）で未置換 {{...}} プレースホルダを検査します
-        if doc_type == "issue-comment" and not is_template:
+    # 解説章および4項目の検証を実行します（ルールルート指定時はそのまま転送します）
+    violations.extend(
+        validate_plain_explanation_section(
+            content,
+            doc_type=doc_type,
+            is_template=is_template,
+            rules_root=rules_root,
+        )
+    )
+    # 文書全体のQ-09（ホスト絶対パス・秘密鍵・ハングル・トークン）検査を統一実行します
+    for idx, code, desc in scan_q09_violations(content, check_tokens=True):
+        # 統一Q-09違反を追加します
+        violations.append(f"[{code}] {idx}行目に{desc}")
+    # 実 Issue 完了コメントの場合は全章（## 2. 以降含む）で未置換 {{...}} プレースホルダを検査します
+    if doc_type == "issue-comment" and not is_template:
+        # 各行の未置換プレースホルダを検索します
+        for idx, raw_line in enumerate(content.splitlines(), start=1):
             # 未置換の波括弧プレースホルダを検索します
             for m_unfilled in re.finditer(r"\{\{[A-Z0-9_]+\}\}", raw_line):
                 # 未置換プレースホルダ残存違反を追加します

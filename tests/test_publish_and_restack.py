@@ -191,9 +191,13 @@ def _init_repo_with_bare_origin(base_dir: Path) -> tuple[Path, Path]:
         (REPO_ROOT / "docs" / "templates" / "tpl_95_issue_completion_comment.md").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
-    # 設定JSONを複製します
+    # 設定JSONおよび検証ルールSSOT共通モジュールを複製します
     (work_dir / "scripts" / "autonomous_config.json").write_text(
         (REPO_ROOT / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    (work_dir / "scripts" / "validation_rules_ssot.py").write_text(
+        (REPO_ROOT / "scripts" / "validation_rules_ssot.py").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
     # .gitignore を複製します
@@ -224,6 +228,7 @@ def _create_stacked_branch(
     file_content: str,
     status: str = "ready_to_publish",
     human_checks: list[dict] | None = None,
+    bypass_pre_commit: bool = False,
 ) -> dict:
     # 分岐元ブランチへチェックアウトします
     subprocess.run(["git", "checkout", base_branch], cwd=str(work_dir), check=True, capture_output=True)
@@ -245,9 +250,10 @@ def _create_stacked_branch(
     target_file.write_text(file_content + "\n# wip step 1\n", encoding="utf-8")
     # 仮実装をステージングします
     subprocess.run(["git", "add", "."], cwd=str(work_dir), check=True, capture_output=True)
-    # 1つ目の7区分コミットを作成します
+    # 1つ目の7区分コミットを作成します（公開前スキャン単体検証用リークケースのみフックバイパス）
+    commit_flags = ["--no-verify"] if bypass_pre_commit else []
     subprocess.run(
-        ["git", "commit", "-m", f"[B4-Impl]feat: Issue #{issue_num} の初回実装"],
+        ["git", "commit", *commit_flags, "-m", f"[B4-Impl]feat: Issue #{issue_num} の初回実装"],
         cwd=str(work_dir),
         check=True,
         capture_output=True,
@@ -260,7 +266,7 @@ def _create_stacked_branch(
     subprocess.run(["git", "add", "."], cwd=str(work_dir), check=True, capture_output=True)
     # 2つ目の7区分コミットを作成します
     subprocess.run(
-        ["git", "commit", "-m", f"[B6-RTM]docs: {pbi_id} を完了確定"],
+        ["git", "commit", *commit_flags, "-m", f"[B6-RTM]docs: {pbi_id} を完了確定"],
         cwd=str(work_dir),
         check=True,
         capture_output=True,
@@ -474,7 +480,7 @@ class PublishAndRestackTest(unittest.TestCase):
                 capture_output=True,
             )
 
-            # 差分へのホスト絶対パスおよびトークン混入拒否を検証します
+            # 差分へのホスト絶対パスおよびトークン混入拒否を検証します（公開前スキャン単体検証のためフックバイパス）
             leak_branch = _create_stacked_branch(
                 work_dir,
                 0,
@@ -485,6 +491,7 @@ class PublishAndRestackTest(unittest.TestCase):
                 "leak.txt",
                 "path=" + "/Us" + "ers/alice/secret\ntoken=" + "ghp_" + "AbCdEf1234567890",
                 status="ready_to_publish",
+                bypass_pre_commit=True,
             )
             # 状態辞書を構築します
             st_leak = autonomous_daemon.normalize_daemon_state({"local_stack": [leak_branch]})

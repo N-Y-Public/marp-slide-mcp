@@ -219,12 +219,12 @@ class TestPlainExplanationSection(unittest.TestCase):
             # [EXP-TOO-TECHNICAL] が含まれることを確認します
             self.assertTrue(any("[EXP-TOO-TECHNICAL]" in v for v in rej_gate["violations"]), rej_gate)
 
-            # verify_pbi_backlog で PBI-049 は経過措置通過し、PBI-051 のみ [EXP-TOO-TECHNICAL] で検出されることを確認します
+            # HC-78-02 案B（経過措置撤廃）に基づき、PBI-049 も PBI-051 も例外なく検査・検出されることを確認します
             defined_sets = {"reqs": {"REQ-FNC-009"}, "mods": {"MOD-DOC-001"}, "tests": set()}
             # RTMテキストはPBI-049/051を含めて渡します
             rtm_errs, _ = RTM_MODULE.verify_pbi_backlog(tmp_root, "PBI-049 PBI-051", defined_sets)
-            # PBI-049 に対する [EXP-*] エラーが0件であることを確認します
-            self.assertFalse(any("PBI-049" in e and "[EXP-" in e for e in rtm_errs), rtm_errs)
+            # PBI-049 に対する [EXP-SEC-MISSING] が検出されることを確認します
+            self.assertTrue(any("PBI-049" in e and "[EXP-SEC-MISSING]" in e for e in rtm_errs), rtm_errs)
             # PBI-051 に対する [EXP-TOO-TECHNICAL] が検出されることを確認します
             self.assertTrue(any("PBI-051" in e and "[EXP-TOO-TECHNICAL]" in e for e in rtm_errs), rtm_errs)
 

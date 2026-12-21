@@ -2,9 +2,9 @@
 id: DOC-DD-001
 title: ソフトウェア構造設計書
 doc_type: detail_design
-version: 1.29.0
+version: 1.30.0
 status: Approved
-date: 2026-12-21
+date: 2026-12-22
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -60,6 +60,7 @@ tags:
 | 1.27.0 | 2026-12-19 | PBI-065 | `MOD-AUT-002`（`scripts/sandbox_monitor.py`）へ `daemon.pid.json` SSOT管理関数群（`FN-AUT-185`〜`188`）および `quarantineEscapedWorker` 親デーモンPID保護ガードを追加して `daemon_process_manager.py` / `autonomous_gui_server.py` の誤殺防止・二重起動防止を統一し、`MOD-AUT-001` へ CLI起動時SSOTロック登録・解放（`ERR-VAL-007` 終了コード `2`）と `active_sessions[]` 親子PID分離記録の責務を追記（Approved） |
 | 1.28.0 | 2026-12-19 | PBI-066 | `MOD-AUT-002`（`FN-AUT-087`, `FN-AUT-088`, `FN-AUT-090`, `FN-AUT-100`）へGUI起動時AI上書きキー廃止（`ERR-VAL-006` 拒否・`override_mode: "ssot_config"`）・実使用ユニークプロバイダ集合統合プリフライト判定・`SCR-012` ハイブリッドサマリー表示を追記し、`MOD-AUT-001`（`FN-AUT-006`, `FN-AUT-039`, `FN-AUT-165`）へ `split` 本番経路 `worker_cmd_template` 非上書き・`repo_id` 伝播・`AUTONOMOUS_AGENT_PROVIDER` 整合を追記（Approved） |
 | 1.29.0 | 2026-12-21 | PBI-070 | `MOD-AUT-001` へ循環インポートゼロの共通設定SSOTモジュール `scripts/autonomous_config_ssot.py`（`FN-AUT-199`〜`204`）を追加し、`MOD-AUT-002` へ重複6キー同期廃止・全有効リポジトリ横断SSE監視/集計・`gui_server.{host,port,allowed_origins}` 統一・8プロバイダ単一導出・`health --repo-root` を追記（Approved） |
+| 1.30.0 | 2026-12-22 | PBI-074 | `MOD-DOC-001` へ循環インポートゼロの検証ルールSSOT共通モジュール `scripts/validation_rules_ssot.py`（`PRG-DOC-002`, `FN-DOC-021`〜`026`）および `.githooks/pre-commit` Fail-Closed 委譲構成を追加し、`MOD-AUT-001`/`MOD-AUT-002` の参照元を統一（Approved） |
 
 # 2 モジュール構成
 
@@ -161,8 +162,8 @@ flowchart LR
 | 上位ID | `FNC-010` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 主要ファイル | `docs/00_project_charter/03_documentation_standard.md`, `verify_doc_syntax.py`, `verify_rtm.py` |
-| 責務 | 図書体系・記述構文・ID附番規則の正本、構文検査器、RTM・プラグイン・MCP設定整合監査、および5種ドキュメント・ひな型・レポート平易「解説」章検査（`FN-DOC-020`） |
+| 主要ファイル | `docs/00_project_charter/03_documentation_standard.md`, `scripts/validation_rules_ssot.py`, `verify_doc_syntax.py`, `verify_rtm.py`, `.githooks/pre-commit` |
+| 責務 | 図書体系・記述構文・ID附番規則の正本、単一正本検証SSOTモジュール（`PRG-DOC-002`: 正本規約表動的読込・ID正規表現・Q-09検出/マスク分離・PBI/AC検証・完了判定・コミットフックCLI）、構文検査器、RTM・プラグイン・MCP設定整合監査、および5種ドキュメント・ひな型・レポート平易「解説」章検査（`FN-DOC-020`） |
 
 ### 2.7.1 依存関係
 ```mermaid

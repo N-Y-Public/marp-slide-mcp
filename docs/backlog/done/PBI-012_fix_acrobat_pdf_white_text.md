@@ -14,6 +14,21 @@ related_test_ids: ["TEST-ST-008"]
 
 > 関連 GitHub Issue: [#18 - fix: 企業環境のAdobe Acrobat Readerで出力PDFを表示すると文字が白くなって読めない](https://github.com/N-Y-Public/marp-slide-mcp/issues/18)
 
+## 0. 解説
+> 実装作業から離れている技術部門の管理職が内容を正しく理解し、当該図書の承認可否を判断できる粒度で記述する（関数名・引数・ソースコードパス・コードブロック等の実装詳細は記載しない）。
+
+### 背景
+- 企業環境でよく使われる文書閲覧ソフトで出力資料を開くと、文字や画像が白く消えて読めない障害が起きていた。
+
+### 作業内容
+- 白飛びの原因となる背景描画・透過構造・埋め込み文字形式を安全な形式へ変更し、広く互換性のある出力に改める。
+
+### 未対応時の影響・実害
+- 社外や社内共有時に閲覧者が資料の内容を読めず、業務上の共有事故が再発する。
+
+### 実施による効果
+- 企業環境の閲覧ソフトでも文字と図表が安定して表示され、安心して配布できる。
+
 ## 1. ユーザーストーリー / 背景 (Why & Who)
 - **として (As a):** 企業環境でMarpスライドからPDFを出力し、メール（Outlook等）添付で社内外へ共有するプレゼンテーション作成者および閲覧者
 - **〜したい (I want to):** 本MCPサーバーおよびMarp CLIで出力したPDFを、企業環境のAdobe Acrobat Reader / Adobe Acrobat（新UI・旧UI、保護ビュー有効環境、アクセシビリティ色置換設定環境、Windows/Linux生成の双方）で開いた際に、すべての文字や画像が白飛びせず正常に視認できるようにしたい
@@ -40,7 +55,7 @@ related_test_ids: ["TEST-ST-008"]
 > テスト仕様書（`TEST-UT-002`, `TEST-IT-002`, `TEST-ST-002`, `TEST-ST-008`）の直接のインプットとなる条件をGiven-When-Then形式で記述する。
 - [x] **AC-1:** Given 標準テーマ（`business-slide-theme.css`）を適用したMarpスライドにおいて、When PDF出力（`export_to_pdf` または `npm run build:pdf`）を実行したとき、Then 生成されたPDFのコンテンツストリームにおいてスライド全面（`960x720` / `720x540`）を覆う `PatternType 2`（`ShadingType 2`）グラデーションパターンが0件であり、背景が標準の単色矩形（`re f`）およびフッター矩形として出力されること。（実測値: `ShadingType 2` = 0件、単色白背景 = 全ページ出力、単色フッター矩形 = 全16ページ出力）
 - [x] **AC-2:** Given 表紙バナーおよび会話吹き出し・表を含むスライドにおいて、When PDF出力を実行したとき、Then 生成されたPDFオブジェクト内にSVG `<mask>` 由来の転送関数（`/TR`）付きソフトマスク（`/SMask`）および吹き出しドロップシャドウのグレースケールJPEGマスクが0件であり、表紙バナーと各スライド要素が欠落なく描画されること。（実測値: `/TR` (`FunctionType 4`) = 0件、`/SMask` = 0件）
-- [x] **AC-3:** Given Dockerコンテナ環境（Linux Chromium）において日本語テキストを含むスライドをPDF出力したとき、Then 生成されたPDF内のフォント辞書において反転した `FontBBox`（`lly > ury`）を持つ `/Subtype /Type3` フォントが0件であり、日本語フォントが標準の `/Subtype /Type0`（`/Subtype /CIDFontType2` TrueTypeアウトライン）として埋め込まれること。（実測値: `/Subtype /Type3` = 0件、反転 `FontBBox` = 0件、`/Subtype /CIDFontType2` = 6件）
+- [x] **AC-3:** Given Dockerコンテナ環境（Linux Chromium）において日本語テキストを含むスライドをPDF出力したとき、When 生成されたPDF内のフォント辞書を検査する、Then 反転した `FontBBox`（`lly > ury`）を持つ `/Subtype /Type3` フォントが0件であり、日本語フォントが標準の `/Subtype /Type0`（`/Subtype /CIDFontType2` TrueTypeアウトライン）として埋め込まれること。（実測値: `/Subtype /Type3` = 0件、反転 `FontBBox` = 0件、`/Subtype /CIDFontType2` = 6件）
 - [x] **AC-4:** Given 既存の4:3および16:9スライドデッキにおいて、When 修正後のテーマCSSでHTML/PDF/PPTXをビルドしたとき、Then 既存の目次自動生成・要素リサイズ・表紙レイアウト機能に一切のデグレが発生せず、全自動テストおよび `verify_rtm.py` がエラー0件で通過すること。（実測値: `TEST-ST-004`〜`TEST-ST-008` 全件合格、`verify_rtm.py` 断絶0件）
 
 ## 4. 影響範囲・技術的メモ (Impact & Notes)

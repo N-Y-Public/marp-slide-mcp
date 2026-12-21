@@ -151,7 +151,12 @@ class CommitStandardTest(unittest.TestCase):
                 check=True,
                 capture_output=True,
             )
-            # core.hooksPathをリポジトリの.githooksへ向けます
+            # core.hooksPathをリポジトリの.githooksへ向け、Fail-Closed検証用SSOTモジュールを一時リポジトリへ配置します
+            (tmp_repo / "scripts").mkdir(parents=True, exist_ok=True)
+            (tmp_repo / "scripts" / "validation_rules_ssot.py").write_text(
+                (REPO_ROOT / "scripts" / "validation_rules_ssot.py").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
             subprocess.run(["git", "config", "core.hooksPath", str(hooks_dir)], cwd=str(tmp_repo), check=True, capture_output=True)
             # 空コミットで規約準拠のN/Aメッセージが両フックを通過することを検証します
             ok_commit = subprocess.run(

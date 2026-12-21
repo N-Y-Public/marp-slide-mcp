@@ -2,7 +2,7 @@
 id: DOC-TST-002
 title: テスト成績書
 doc_type: test
-version: 1.46.0
+version: 1.47.0
 status: Approved
 date: 2026-12-22
 author: N-Y-Public
@@ -75,14 +75,15 @@ tags:
 | 1.44.0 | 2026-12-21 | PBI-070 | `autonomous_config.json` 二重管理廃止・責務分離型SSOT化（`PRG-AUT-010` / 重複6キー `[ERR-VAL-006]` Fail-Fast拒否・マルチリポジトリ横断監視/集計・GUI待ち受け/許可オリジン・CLIパリティ・全218テスト追従）の単体/結合/総合テスト結果（`TRS-UT-056-R01`, `TRS-UT-057-R01`, `TRS-IT-044-R01`, `TRS-IT-045-R01`, `TRS-IT-046-R01`, `TRS-ST-057-R01`, `TRS-ST-058-R01`）追加 |
 | 1.45.0 | 2026-12-21 | PBI-072 | 環境区分（`env_type`/`env_policy`）3値SSOT統一・`env_policy`偽装/監視側上書き撤廃・`CHK-03` 正本照合化の単体/結合/総合テスト結果（`TRS-UT-058-R01`〜`060-R01`, `TRS-IT-047-R01`, `TRS-IT-048-R01`, `TRS-ST-059-R01`, `TRS-ST-060-R01`）追加 |
 | 1.46.0 | 2026-12-22 | PBI-073 | ハンドオフ文書生成の固定ダミー値・偽 `PASS`・`"該当なし"` 全撤廃・`mkdir` 後置 Fail-Fast・`UNFILLED_MARKER_TOKEN`（`【未記入】`）検証・実証跡抽出・`Stage-B-Review` 不合格隔離・CLI/正本定義 SSOT 統一の単体/結合/総合テスト結果（`TRS-UT-061-R01`〜`063-R01`, `TRS-IT-049-R01`, `TRS-ST-061-R01`, `TRS-ST-062-R01`）追加 |
+| 1.47.0 | 2026-12-22 | PBI-074 | ID正規表現・Q-09衛生・禁止語動的読込・PBI/AC検証・Stage B完了レジューム判定のSSOT統合（`PRG-DOC-002`, 過去完了PBI41件整備, `.githooks/pre-commit` Fail-Closed委譲, 4桁 `PBI` 統一）の単体/結合/総合テスト結果（`TRS-UT-064-R01`〜`066-R01`, `TRS-IT-050-R01`, `TRS-IT-051-R01`, `TRS-ST-063-R01`, `TRS-ST-064-R01`）追加 |
 
 # 2 数値サマリー
 
 ## 2.1 サマリー表
 | 指標 | 計画値 | 実測値 | 判定 |
 | :--- | :--- | :--- | :--- |
-| 総テストケース数 | 174 | 174 | 合格（PASS） |
-| 合格件数 | 174 | 174 | 合格（PASS） |
+| 総テストケース数 | 181 | 181 | 合格（PASS） |
+| 合格件数 | 181 | 181 | 合格（PASS） |
 | 不合格件数 | 0 | 0 | 合格（PASS） |
 | トレーサビリティ断絶件数 | 0 | 0 | 合格（PASS） |
 
@@ -269,6 +270,13 @@ tags:
 | `TRS-IT-049-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-049]] | 2026-12-22 | PASS | `test_handoff_dummy_values_and_cli_drift.py` の `TestSplitRelayEvidenceAndReviewFailIsolation` 合格（`split` 全 7 ハンドオフ実証跡リレー `PASS` および `hf07_val != "PASS"` 時 `current_handoff_path=None`＋`STAGE_B_SPLIT_FAILED_SKIPPED` 隔離） | なし |
 | `TRS-ST-061-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-061]] | 2026-12-22 | PASS | `HC-77-04` 案A完全準拠（`allow_builtin_fallback=True` 模擬 DoD/`build_metrics` 注入分岐 4 箇所を全撤廃、`DEFAULT_B5_ESCALATION_RETRY_THRESHOLD` SSOT 統一、`added_trs_ids` の `TRS-*` 実測抽出化）後、関連 11 テストファイル全 136 件合格（`Ran 136 tests in 52.977s, OK`、Exit 0）、`tests/test_verify_doc_syntax.py` 全 11 件合格（`Ran 11 tests in 53.811s, OK`、Exit 0）、先行 `npm run build` Exit 0、および `verify_rtm.py` Exit 0（断絶 0 件）を確認 | なし |
 | `TRS-ST-062-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-062]] | 2026-12-22 | PASS | `test_handoff_dummy_values_and_cli_drift.py` の `TestCliAndDocsSsotAlignmentSystem` 合格（`--mode templates`/`docs/legacy/`/不在 `01_system_architecture_design.md`/旧ID/成績書廃止語/`COVERAGE_RATE` 残存 0 件、`AGENTS.md == GEMINI.md` バイト一致、`ipa-process-gate.md <= 24,000B`、`verify_rtm.py --mode docs` 非 exit 2 受理確認） | なし |
+| `TRS-UT-064-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-064]] | 2026-12-22 | PASS | `test_validation_rules_ssot.py` の `test_id_regex_ssot_and_strict_rule_loader` 合格（8種正当ID抽出・旧 `REQ-F-001` および分類コードなし旧モジュールID非受理・`FORBIDDEN_WORDS`/`valid_mods`/過去PBI免除分岐0件・規約不在/空表時 `[RULE-MISSING]` Fail-Closed） | なし |
+| `TRS-UT-065-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-065]] | 2026-12-22 | PASS | `test_validation_rules_ssot.py` の `test_q09_detection_mask_separation_and_cli` 合格（SSOT自己違反0件・通常URL誤検知0件・Q-09違反8種検出・全体消費マスク後半残存0件・日本語Windowsパス完全マスク・CLI `--check-added-lines` 終了コード1/0・秘密値非露出） | なし |
+| `TRS-UT-066-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-066]] | 2026-12-22 | PASS | `test_validation_rules_ssot.py` の `test_pbi_frontmatter_ac_completion_and_4digit_pbi_refs` 合格（本文偽 `status: "done"` 拒否・大文字 `[X]` `AC-2` 先頭採用・複数行AC受理・逆順AC/配置不整合/不正enum拒否・4箇所すべて `PBI-1000` 抽出） | なし |
+| `TRS-IT-050-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-050]] | 2026-12-22 | PASS | `test_validation_rules_ssot.py` の `test_pre_commit_hook_ssot_delegation_and_fail_closed` 合格（一時Gitリポジトリで違反8種遮断・Python両不在Fail-Closed・`python` フォールバック・正常相対パス通過） | なし |
+| `TRS-IT-051-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-051]] | 2026-12-22 | PASS | `test_validation_rules_ssot.py` の `test_gate_backlog_custom_rtm_and_stage_b_resume_consistency` 合格（一時 `rules_root` 動的禁止語一致・`[RULE-MISSING]` Fail-Closed・`verify_custom_files()` 前方/後方追跡・Stage B完了/レジューム判定一致） | なし |
+| `TRS-ST-063-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-063]] | 2026-12-22 | PASS | Docker内 `npm run build` Exit 0、過去完了PBI41件含む全68 PBI厳格検証エラー0件、全件 `python3 -m unittest discover -s tests -p "test_*.py"` 合格（`Ran 237 tests in 344.689s, OK`, Exit 0）、および `verify_rtm.py` 断絶0件（Exit 0）を確認 | なし |
+| `TRS-ST-064-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-064]] | 2026-12-22 | PASS | `test_validation_rules_ssot.py` の `test_all_q09_enforcement_points_end_to_end` 合格（`validate_handoff_report_file`・`validate_document_file`・`_scan_publish_safety`・`verify_doc_syntax.PATH_PATTERN` の全8種遮断と通常URL誤検知0件） | なし |
 
 # 4 不具合記録
 

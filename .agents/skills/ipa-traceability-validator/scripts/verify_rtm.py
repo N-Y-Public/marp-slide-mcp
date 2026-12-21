@@ -32,29 +32,26 @@ import importlib.util
 # 型ヒント定義用のコレクション型をインポートします
 from typing import Dict, List, Optional, Set, Tuple
 
-# ---------------------------------------------------------------------------
-# 定数・正規表現パターンの定義
-# ---------------------------------------------------------------------------
-# プロダクトバックログアイテムID（PBI-001, PBI-018 等）を抽出する正規表現です
-PAT_PBI = re.compile(r"\bPBI-\d{3}\b")
-# 機能要件・非機能要件ID（REQ-FNC-001, REQ-NFR-001, 旧REQ-F-001 等）を抽出する正規表現です
-PAT_REQ = re.compile(r"\bREQ-(?:FNC|NFR|F)-\d{3}\b")
-# サブシステムモジュールID（MOD-SRV-001, 旧MOD-001, MOD-THEME-001 等）を抽出する正規表現です
-PAT_MOD = re.compile(r"\bMOD-(?:[A-Z0-9]+(?:-[A-Z0-9]+)*)\b")
-# プログラム仕様ID（PRG-SRV-001 等）を抽出する正規表現です
-PAT_PRG = re.compile(r"\bPRG-[A-Z]{3}-\d{3}\b")
-# 内部I/F仕様ID（INT-SRV-001 等）を抽出する正規表現です
-PAT_INT = re.compile(r"\bINT-[A-Z]{3}-\d{3}\b")
-# 関数仕様ID（FN-SRV-001 等）を抽出する正規表現です
-PAT_FN = re.compile(r"\bFN-[A-Z]{3}-\d{3}\b")
-# テストケースID（TEST-UT-001, TEST-IT-001, TEST-ST-001 等）を抽出する正規表現です
-PAT_TEST = re.compile(r"\bTEST-(?:UT|IT|ST)-\d{3}\b")
-# ソースコードのコメント行内 @spec 行全体からID列候補を抽出する正規表現です
-PAT_TAG_SPEC_LINE = re.compile(r"(?:#|//)[^\r\n]*@spec\s+([^\r\n]+)")
-# @spec 行内の有効IDトークンを判定する正規表現です
-PAT_SPEC_TOKEN = re.compile(r"^(?:MOD|PRG|INT|FN|EXT|ERR|SCR|TRN|DAT|REQ|PBI|TEST|TRS)-[A-Z0-9-]+$")
-# テストコード内の @test タグを抽出する正規表現です
-PAT_TAG_TEST = re.compile(r"@test\s+(TEST-(?:UT|IT|ST)-\d{3})")
+# リポジトリの scripts/ ディレクトリを検索パスへ追加して SSOT モジュールを読み込みます
+_SCRIPTS_DIR = str(Path(__file__).resolve().parents[4] / "scripts")
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+# ID採番規則およびPBI/AC検証を単一正本モジュールから読み込みます
+from validation_rules_ssot import (  # noqa: E402
+    PAT_FN,
+    PAT_INT,
+    PAT_MOD,
+    PAT_PBI,
+    PAT_PRG,
+    PAT_REQ,
+    PAT_SPEC_TOKEN,
+    PAT_TAG_SPEC_LINE,
+    PAT_TAG_TEST,
+    PAT_TEST,
+    PBI_DIR_ALLOWED_STATUSES,
+    validate_pbi_content,
+)
 
 
 # @spec FN-DOC-009 INT-DOC-009 extractIds
@@ -316,8 +313,8 @@ def verify_pbi_backlog(repo_root: Path, rtm_text: str, defined_sets: Dict[str, S
     pbi_count = 0
     # バックログルートディレクトリのパスを設定します
     backlog_dir = repo_root / "docs" / "backlog"
-    # 状態別の必須サブディレクトリと許容ステータスの対応辞書を定義します
-    status_dirs = {"todo": {"todo"}, "in_progress": {"designing", "implementing", "testing"}, "done": {"done"}}
+    # 状態別の必須サブディレクトリと許容ステータスの対応辞書をSSOTから参照します
+    status_dirs = PBI_DIR_ALLOWED_STATUSES
     # バックログ内で定義が確認された全PBI IDの集合を初期化します
     defined_pbis: Set[str] = set()
     # RTM内の全PBI IDを抽出します
@@ -325,13 +322,28 @@ def verify_pbi_backlog(repo_root: Path, rtm_text: str, defined_sets: Dict[str, S
 
     # 定義済みID集合を取得します
     valid_reqs = defined_sets.get("reqs", set())
-    # 定義済みMOD集合（新旧含む）を取得します
-    valid_mods = defined_sets.get("mods", set()) | {"MOD-001", "MOD-002", "MOD-003", "MOD-004", "MOD-THEME-001"}
+    # 定義済みMOD集合（旧互換集合なし・正本のみ）を取得します
+    valid_mods = defined_sets.get("mods", set())
     # 定義済みTEST集合を取得します
     valid_tests = defined_sets.get("tests", set())
 
+    # 解説章検証用の autonomous_dev_loop.py を事前解決します
+    loop_mod = None
+    loop_script = repo_root / "scripts" / "autonomous_dev_loop.py"
+    if not loop_script.is_file():
+        loop_script = Path(__file__).resolve().parents[4] / "scripts" / "autonomous_dev_loop.py"
+    if loop_script.is_file():
+        loop_spec = importlib.util.spec_from_file_location("autonomous_dev_loop_pbi_exp", loop_script)
+        loop_mod = importlib.util.module_from_spec(loop_spec)
+        loop_spec.loader.exec_module(loop_mod)
+
+    # 規約ルートディレクトリを解決します（一時テストディレクトリ時は正本リポジトリへフォールバック）
+    rules_root = repo_root / "docs"
+    if not (rules_root / "00_project_charter" / "03_documentation_standard.md").is_file():
+        rules_root = Path(__file__).resolve().parents[4] / "docs"
+
     # 各サブディレクトリの存在と配下のPBIファイルを走査します
-    for sub_name, allowed_statuses in status_dirs.items():
+    for sub_name, _allowed_statuses in status_dirs.items():
         # サブディレクトリのフルパスを構築します
         sub_dir = backlog_dir / sub_name
         # サブディレクトリが存在しない場合はエラーを記録します
@@ -344,147 +356,36 @@ def verify_pbi_backlog(repo_root: Path, rtm_text: str, defined_sets: Dict[str, S
         for pbi_file in sorted(sub_dir.glob("PBI-*.md")):
             # 検証済みPBIファイル数をインクリメントします
             pbi_count += 1
+            # 表示用の相対パス文字列を取得します
+            rel_pbi = pbi_file.relative_to(repo_root).as_posix()
             # PBIファイルのテキストをUTF-8で読み込みます
             content = pbi_file.read_text(encoding="utf-8")
-            # 先頭のYAML Frontmatterブロックを正規表現で抽出します
-            fm_match = re.match(r"^---\r?\n([\s\S]*?)\r?\n---\r?\n", content)
-            # Frontmatterが存在しない場合はエラーを記録します
-            if not fm_match:
-                # Frontmatter欠落エラーを追加します
-                errors.append(f"[PBI-FM-ERR] {pbi_file.relative_to(repo_root)} に有効なYAML Frontmatterがありません。")
-                # 次のファイルへ進みます
-                continue
-            # Frontmatter本文を取得します
-            fm_body = fm_match.group(1)
-            # pbi_id フィールドを抽出します
-            id_match = re.search(r'^pbi_id:\s*"?(PBI-\d{3})"?', fm_body, re.MULTILINE)
-            # type フィールドを抽出します
-            type_match = re.search(r'^type:\s*"?(feature|enhancement|bugfix)"?', fm_body, re.MULTILINE)
-            # status フィールドを抽出します
-            status_match = re.search(r'^status:\s*"?(todo|designing|implementing|testing|done)"?', fm_body, re.MULTILINE)
-            # priority フィールドを抽出します
-            prio_match = re.search(r'^priority:\s*"?(high|medium|low)"?', fm_body, re.MULTILINE)
-            # 必須メタデータのいずれかが欠落している場合はエラーを記録します
-            if not (id_match and type_match and status_match and prio_match):
-                # メタデータ不正エラーを追加します
-                errors.append(f"[PBI-META-ERR] {pbi_file.relative_to(repo_root)} のFrontmatter必須項目 (pbi_id/type/status/priority) が不正です。")
-                # 次のファイルへ進みます
-                continue
-            # 抽出したPBI ID文字列を取得します
-            pbi_id = id_match.group(1)
-            # 抽出したステータス文字列を取得します
-            pbi_status = status_match.group(1)
-            # Frontmatterの関連Issue番号集合を初期化します
-            fm_issue_nums: Set[int] = set()
-            # Frontmatter内の related_issue_numbers 行を抽出します
-            issue_num_match = re.search(r"^related_issue_numbers:\s*(.+)$", fm_body, re.MULTILINE)
-            # related_issue_numbers の整数配列書式を照合します
-            issue_fmt_match = re.match(r"^\[\s*(\d+(?:\s*,\s*\d+)*)?\s*\](?:\s*#.*)?$", issue_num_match.group(1).strip()) if issue_num_match else None
-            # 関連Issue番号配列が未存在または整数配列書式でない場合はエラーを記録します
-            if not issue_fmt_match:
-                # 関連Issue番号書式エラーを追加します
-                errors.append(f"[PBI-ISSUE-ERR] {pbi_file.relative_to(repo_root)} のFrontmatter必須項目 'related_issue_numbers' が未設定または整数配列形式ではありません。")
-            elif issue_fmt_match.group(1):
-                # Frontmatterの整数Issue番号集合を抽出します
-                fm_issue_nums = {int(tok.strip()) for tok in issue_fmt_match.group(1).split(",") if tok.strip().isdigit()}
-            # PBI本文の行配列を取得します
-            content_lines = content.splitlines()
-            # 関連Issue引用ブロックの開始行インデックスを初期化します
-            quote_start_idx: Optional[int] = None
-            # 引用ヘッダー直後の文字列を初期化します
-            quote_inline_val = ""
-            # 行配列を走査して > 関連 GitHub Issue: 行を探索します
-            for idx, line in enumerate(content_lines):
-                # 関連 GitHub Issue 引用ヘッダー行に一致するか判定します
-                m_quote = re.match(r"^>\s*関連\s*GitHub\s*Issue:(.*)$", line)
-                # 一致した場合は位置とヘッダー直後文字列を記録して走査を終了します
-                if m_quote:
-                    # 開始行インデックスを記録します
-                    quote_start_idx = idx
-                    # ヘッダー直後の文字列を保持します
-                    quote_inline_val = m_quote.group(1).strip()
-                    # 最初の引用ブロックのみ検証するためループを抜けます
-                    break
-            # 引用ヘッダー行が存在しない場合はエラーを記録します
-            if quote_start_idx is None:
-                # 引用ブロック欠落エラーを追加します
-                errors.append(f"[PBI-ISSUE-QUOTE-ERR] {pbi_file.relative_to(repo_root)} に必須の関連Issue引用ブロック（'> 関連 GitHub Issue: ...'）がありません。")
-            else:
-                # 引用ヘッダー行を含む連続引用行リストを初期化します
-                quote_lines = [content_lines[quote_start_idx]]
-                # 次行インデックスを設定します
-                next_q_idx = quote_start_idx + 1
-                # 連続する引用行を追加収集します
-                while next_q_idx < len(content_lines) and content_lines[next_q_idx].lstrip().startswith(">"):
-                    # 継続引用行を追加します
-                    quote_lines.append(content_lines[next_q_idx])
-                    # 次の行へ進みます
-                    next_q_idx += 1
-                # ヘッダー直後文字列または継続引用行本文に非空内容が存在するか判定します
-                has_quote_body = bool(quote_inline_val) or any(re.sub(r"^>\s*", "", ql).strip() for ql in quote_lines[1:])
-                # 引用ブロックの内容が空の場合はエラーを記録します
-                if not has_quote_body:
-                    # 引用ブロック空内容エラーを追加します
-                    errors.append(f"[PBI-ISSUE-QUOTE-ERR] {pbi_file.relative_to(repo_root)} の関連Issue引用ブロック（'> 関連 GitHub Issue:'）の内容が空です。")
-                elif fm_issue_nums:
-                    # 収集した引用ブロック全体を結合します
-                    quote_block_text = "\n".join(quote_lines)
-                    # 引用ブロック内の全Issue番号を抽出します
-                    quote_nums = {int(m) for m in re.findall(r"(?:Issue\s*#|\[#|/issues/|#)(\d+)", quote_block_text, flags=re.IGNORECASE)}
-                    # FrontmatterのIssue番号のうち引用ブロックに含まれない番号を特定します
-                    missing_quote_nums = sorted(fm_issue_nums - quote_nums)
-                    # 欠落番号が存在する場合は不整合エラーを記録します
-                    if missing_quote_nums:
-                        # 引用ブロックとの不整合エラーを追加します
-                        errors.append(f"[PBI-ISSUE-QUOTE-ERR] {pbi_file.relative_to(repo_root)} の関連Issue引用ブロック（'> 関連 GitHub Issue:'）に Frontmatter の related_issue_numbers ({missing_quote_nums}) が含まれていません。")
-            # 定義済みPBI集合へ追加します
-            defined_pbis.add(pbi_id)
-            # 配置ディレクトリとstatusフィールドが整合しているか確認します
-            if pbi_status not in allowed_statuses:
-                # ステータス不整合エラーを追加します
-                errors.append(f"[PBI-STATUS-ERR] {pbi_file.relative_to(repo_root)} の status '{pbi_status}' が配置先 '{sub_name}/' と一致しません。")
-            # 必須Markdownセクション（1〜5）が存在するか確認します
-            for sec_num in range(1, 6):
-                # 見出しパターン（## 1. または ## 1 または # 1 または ## 1.1 等）を検査します
-                if not re.search(rf"^(?:##|#)\s+{sec_num}(?:\.|\s+)", content, re.MULTILINE):
-                    # セクション欠落エラーを追加します
-                    errors.append(f"[PBI-SEC-ERR] {pbi_file.relative_to(repo_root)} に必須セクション {sec_num} がありません。")
-            # セクション2の必須サブ見出し（2.1 やること (In Scope)）が存在するか確認します
-            if not re.search(r"^###\s+2\.1\s+やること\s+\(In Scope\)", content, re.MULTILINE):
-                # スコープ見出し2.1欠落エラーを追加します
-                errors.append(f"[PBI-SCOPE-ERR] {pbi_file.relative_to(repo_root)} に必須見出し '### 2.1 やること (In Scope)' がありません。")
-            # セクション2の必須サブ見出し（2.2 やらないこと (Out of Scope)）が存在するか確認します
-            if not re.search(r"^###\s+2\.2\s+やらないこと\s+\(Out of Scope\)", content, re.MULTILINE):
-                # スコープ見出し2.2欠落エラーを追加します
-                errors.append(f"[PBI-SCOPE-ERR] {pbi_file.relative_to(repo_root)} に必須見出し '### 2.2 やらないこと (Out of Scope)' がありません。")
-            # 受け入れ基準（AC-1 等）のGiven-When-Then記述が存在するか確認します
-            if not re.search(r"-\s*\[[ xX]\]\s*\*\*AC-\d+:\*\*\s*Given\s+.+When\s+.+Then\s+", content):
-                # AC形式不正エラーを追加します
-                errors.append(f"[PBI-AC-ERR] {pbi_file.relative_to(repo_root)} に Given-When-Then 形式の受け入れ基準 (AC) がありません。")
-            # PBI番号の整数値を抽出します
-            pbi_num_val = int(pbi_id.split("-")[1])
-            # todo/・in_progress/の全PBIおよびPBI-050以降のdone/PBIに対して平易解説章を検証します（done/PBI-002〜049は経過措置免除）
-            if sub_name in ("todo", "in_progress") or (sub_name == "done" and pbi_num_val >= 50):
-                # autonomous_dev_loop.py のパスを解決します（一時テストディレクトリ時は実リポジトリへフォールバック）
-                loop_script = repo_root / "scripts" / "autonomous_dev_loop.py"
-                # 指定ルート配下に存在しない場合は正本リポジトリ側のスクリプトを参照します
-                if not loop_script.is_file():
-                    # リポジトリルート基準のフォールバックパスを設定します
-                    loop_script = Path(__file__).resolve().parents[4] / "scripts" / "autonomous_dev_loop.py"
-                # 検証モジュールを動的ロードして解説章検査を実行します
-                if loop_script.is_file():
-                    # モジュール仕様を作成します
-                    loop_spec = importlib.util.spec_from_file_location("autonomous_dev_loop_pbi_exp", loop_script)
-                    # モジュールオブジェクトを生成します
-                    loop_mod = importlib.util.module_from_spec(loop_spec)
-                    # モジュールを実行して読み込みます
-                    loop_spec.loader.exec_module(loop_mod)
-                    # 解説章および4項目の違反を検査します
-                    exp_errs = loop_mod.validate_plain_explanation_section(content, doc_type="pbi", is_template=False)
-                    # 検出された解説章違反をエラーリストへ追加します
-                    for exp_err in exp_errs:
-                        # 相対パス付きでエラーを記録します
-                        errors.append(f"{exp_err} ({pbi_file.relative_to(repo_root).as_posix()})")
+            # 単一正本バリデータ（Frontmatter/値ドメイン/配置整合/引用/見出し/全AC順序/動的禁止語/Q-09）を実行します
+            pbi_res = validate_pbi_content(content, dir_name=sub_name, rules_root=rules_root)
+            # 検出された全違反をファイルパス付きで集約します
+            for v in pbi_res["violations"]:
+                # エラーリストへ追加します
+                errors.append(f"{v} ({rel_pbi})")
+            # 抽出したPBI ID・status・生Frontmatter本文を取得します
+            pbi_id = pbi_res["pbi_id"]
+            pbi_status = pbi_res["pbi_status"]
+            fm_body = pbi_res["fm_body"]
+            # 有効PBI IDが抽出できた場合のみ定義済み集合へ登録します
+            if pbi_id != "UNKNOWN":
+                defined_pbis.add(pbi_id)
+            # 経過措置なし（全PBI共通）で平易「解説」章を検証します
+            if loop_mod is not None:
+                # 解説章および4項目の違反を検査します（テスト時のルールルート注入を揃えます）
+                exp_errs = loop_mod.validate_plain_explanation_section(
+                    content,
+                    doc_type="pbi",
+                    is_template=False,
+                    rules_root=rules_root,
+                )
+                # 検出された解説章違反をエラーリストへ追加します
+                for exp_err in exp_errs:
+                    # 相対パス付きでエラーを記録します
+                    errors.append(f"{exp_err} ({rel_pbi})")
             # Frontmatter内の related_req_ids 行からREQ IDを抽出します
             req_line = re.search(r"^related_req_ids:\s*\[([^\]]*)\]", fm_body, re.MULTILINE)
             # Frontmatter内の related_mod_ids 行からMOD IDを抽出します
@@ -1051,23 +952,16 @@ def verify_explanation_documents(repo_root: Path) -> Tuple[List[str], int]:
 
 
 # @spec FN-DOC-017 INT-DOC-017 verifyCustomFiles
-# カスタム指定されたファイル群に対するRTM検査を実行する関数です
+# カスタム指定されたファイル群に対するRTM検査（前方・後方追跡双方・SSOT ID規則）を実行する関数です
 def verify_custom_files(req_file: Path, design_file: Path, test_file: Path, rtm_file: Path) -> Tuple[List[str], Dict[str, int]]:
     # エラーリストを初期化します
     errors: List[str] = []
-    # 汎用要件ID正規表現を定義します
-    pat_req = re.compile(r"\bREQ-[A-Z0-9-]+\b")
-    # 汎用モジュールID正規表現を定義します
-    pat_mod = re.compile(r"\bMOD-[A-Z0-9-]+\b")
-    # 汎用テストID正規表現を定義します
-    pat_test = re.compile(r"\bTEST-[A-Z0-9-]+\b")
-
-    # 各ファイルを読み込んでID集合を抽出します
-    defined_reqs = extract_ids(req_file.read_text(encoding="utf-8"), pat_req)
+    # 各ファイルを読み込んでSSOT統一ID正規表現でID集合を抽出します
+    defined_reqs = extract_ids(req_file.read_text(encoding="utf-8"), PAT_REQ)
     # 設計書からMOD ID集合を抽出します
-    defined_mods = extract_ids(design_file.read_text(encoding="utf-8"), pat_mod)
+    defined_mods = extract_ids(design_file.read_text(encoding="utf-8"), PAT_MOD)
     # テスト仕様書からTEST ID集合を抽出します
-    defined_tests = extract_ids(test_file.read_text(encoding="utf-8"), pat_test)
+    defined_tests = extract_ids(test_file.read_text(encoding="utf-8"), PAT_TEST)
     # RTMファイルを解析します
     rtm_map = parse_project_rtm(rtm_file.read_text(encoding="utf-8"))
 
@@ -1083,6 +977,31 @@ def verify_custom_files(req_file: Path, design_file: Path, test_file: Path, rtm_
         if not rtm_map[req_id]["mods"] or not rtm_map[req_id]["tests"]:
             # エラーを追加します
             errors.append(f"[CUSTOM-RTM-ERR] 要件 {req_id} の MOD または TEST 紐付けが不足しています。")
+
+    # RTM内の全IDに対する後方追跡を検証します
+    rtm_all_reqs = set(rtm_map.keys())
+    # RTM内の全MOD・TEST集合を収集します
+    rtm_all_mods: Set[str] = set()
+    # RTM内の全TEST集合を初期化します
+    rtm_all_tests: Set[str] = set()
+    # 各要件エントリから収集します
+    for entry in rtm_map.values():
+        # MOD集合を統合します
+        rtm_all_mods.update(entry["mods"])
+        # TEST集合を統合します
+        rtm_all_tests.update(entry["tests"])
+    # 未定義REQ参照を検査します
+    for dangling_req in sorted(rtm_all_reqs - defined_reqs):
+        # 後方追跡エラーを追加します
+        errors.append(f"[CUSTOM-RTM-DANGLING] RTMが未定義の要件ID {dangling_req} を参照しています。")
+    # 未定義MOD参照を検査します
+    for dangling_mod in sorted(rtm_all_mods - defined_mods):
+        # 後方追跡エラーを追加します
+        errors.append(f"[CUSTOM-RTM-DANGLING] RTMが未定義のモジュールID {dangling_mod} を参照しています。")
+    # 未定義TEST参照を検査します
+    for dangling_test in sorted(rtm_all_tests - defined_tests):
+        # 後方追跡エラーを追加します
+        errors.append(f"[CUSTOM-RTM-DANGLING] RTMが未定義のテストID {dangling_test} を参照しています。")
 
     # 統計情報を返却します
     stats = {

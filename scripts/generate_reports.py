@@ -38,11 +38,12 @@ from sandbox_monitor import mask_sensitive_text, resolve_configured_repo_path  #
 from autonomous_dev_loop import get_live_pending_decisions, get_pending_human_checks  # noqa: E402
 # 責務分離型SSOT設定解決ヘルパーをインポートします
 from autonomous_config_ssot import resolve_active_repository_config  # noqa: E402
-
-# 秘密鍵ヘッダの混入を検出する正規表現です
-_REPORT_PRIVATE_KEY_RE = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
-# ハングル文字の混入を検出する正規表現です
-_REPORT_HANGUL_RE = re.compile(r"[\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f]")
+# 検証ルールSSOT共通モジュールからQ-09・PBI正規表現を読み込みます
+from validation_rules_ssot import (  # noqa: E402
+    HANGUL_PATTERN as _REPORT_HANGUL_RE,
+    PAT_PBI,
+    PRIVATE_KEY_PATTERN as _REPORT_PRIVATE_KEY_RE,
+)
 # 未記入プレースホルダの単一正本トークンです
 UNFILLED_MARKER_TOKEN = "【未記入】"
 # レポート種別ごとのコメント欄ラベル（読者別表現を維持した単一正本）です
@@ -329,8 +330,8 @@ def collect_backlog_summary(repo_root: Path) -> Dict[str, List[Dict[str, str]]]:
         for pbi_file in sorted(sub_dir.glob("PBI-*.md")):
             # ファイルテキストを読み込みます
             text = pbi_file.read_text(encoding="utf-8")
-            # pbi_id を抽出します
-            id_match = re.search(r'^pbi_id:\s*"?(PBI-\d{3})"?', text, re.MULTILINE)
+            # pbi_id をSSOT統一正規表現（3〜4桁）で抽出します
+            id_match = re.search(rf'^pbi_id:\s*"?({PAT_PBI.pattern})"?', text, re.MULTILINE)
             # title を抽出します
             title_match = re.search(r'^title:\s*"?([^"\r\n]+)"?', text, re.MULTILINE)
             # status を抽出します

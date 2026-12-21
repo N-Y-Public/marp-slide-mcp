@@ -51,6 +51,8 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 # 同一スクリプトディレクトリをモジュール検索パスへ追加します
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+# 検証ルールSSOT共通モジュールからPBI正規表現を読み込みます
+from validation_rules_ssot import PAT_PBI  # noqa: E402
 
 # 自律開発オーケストレーターの状態正規化・モデルカタログ・GitHub Issue取得関数をインポートします
 from autonomous_daemon import (  # noqa: E402
@@ -1079,8 +1081,8 @@ def _parse_report_file(
     )
     # cleaned_body から確定仮定ID（ASM-NNN）を抽出します
     mentioned_asm_ids = sorted(set(re.findall(r"\bASM-\d{3}\b", cleaned_body)))
-    # cleaned_body から確定PBI ID（PBI-NNN）を抽出します
-    mentioned_pbi_ids = sorted(set(re.findall(r"\bPBI-\d{3}\b", cleaned_body)))
+    # cleaned_body から確定PBI ID（3〜4桁SSOT）を抽出します
+    mentioned_pbi_ids = sorted(set(PAT_PBI.findall(cleaned_body)))
     # 記載された全確定管理ID集合を構築します
     mentioned_ids: Set[str] = set(mentioned_hc_ids) | set(mentioned_asm_ids) | set(mentioned_pbi_ids)
 
