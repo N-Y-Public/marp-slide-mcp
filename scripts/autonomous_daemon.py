@@ -66,10 +66,13 @@ from autonomous_config_ssot import (  # noqa: E402
     DEFAULT_PR_DRAFTS_DIR_REL,
     DEFAULT_REPO_ID,
     DEFAULT_STATE_FILE_REL,
+    WORKER_STAGE_TO_WORKFLOW_STAGE,
+    WORKFLOW_STAGE_TO_WORKER_STAGE,
     load_validated_autonomous_config,
     resolve_active_repository_config,
     resolve_active_state_file_path,
     validate_autonomous_config_schema,
+    validate_env_type,
 )
 
 # 自律開発オーケストレーターの既存コア関数群をインポートします
@@ -304,30 +307,6 @@ ALLOWED_STAGE_EXECUTION_MODES: Tuple[str, ...] = ("split", "legacy_single")
 ALLOWED_BRANCH_STRATEGIES: Tuple[str, ...] = ("local_stacked", "current_branch")
 # PC物理リソース保護用の全有効リポジトリ合算最大並行Issue数上限を定義します
 MAX_TOTAL_CONCURRENT_ISSUES: int = 10
-# 標準9工程キーからワーカーコマンドキーへの対応表を定義します
-WORKFLOW_STAGE_TO_WORKER_STAGE: Dict[str, str] = {
-    "A-Plan": "stage_a",
-    "A-Review": "review_ai",
-    "B1-Req": "stage_b1_req",
-    "B2-Arch": "stage_b2_arch",
-    "B3-Detail": "stage_b3_detail",
-    "B4-Impl": "stage_b4_impl",
-    "B5-Test": "stage_b5_test",
-    "B6-RTM": "stage_b6_rtm",
-    "B-Review": "stage_b_review",
-}
-# 既存ステートレスワーカー種別から工程別設定キーへの対応表を定義します（汎用 stage_b は既定値を使用）
-WORKER_STAGE_TO_WORKFLOW_STAGE: Dict[str, str] = {
-    "stage_a": "A-Plan",
-    "review_ai": "A-Review",
-    "stage_b1_req": "B1-Req",
-    "stage_b2_arch": "B2-Arch",
-    "stage_b3_detail": "B3-Detail",
-    "stage_b4_impl": "B4-Impl",
-    "stage_b5_test": "B5-Test",
-    "stage_b6_rtm": "B6-RTM",
-    "stage_b_review": "B-Review",
-}
 # 分割工程ごとの既定ロールIDマップを定義します
 SPLIT_STAGE_DEFAULT_ROLES: Dict[str, str] = {
     "B1-Req": "ROLE-ARCH",
@@ -6361,6 +6340,8 @@ def execute_stateless_worker_stage(
             issue_number=target_issue_num,
             pbi_id=pbi_id,
             session_id=session_id,
+            stage_key=str(target_wf_stage or stage_name),
+            agent_provider=resolved_provider_for_cli,
         )
     except Exception:
         # 無視します
@@ -6493,6 +6474,8 @@ def execute_stateless_worker_stage(
             issue_number=target_issue_num,
             pbi_id=pbi_id,
             session_id=session_id,
+            stage_key=str(target_wf_stage or stage_name),
+            agent_provider=resolved_provider_for_cli,
         )
         # ワーカー実行行および標準出力・標準エラー出力をコンソール生ログへ記録します
         for raw_ln in (f"[{stage_name}] {audit_cmd_label}", *worker_stdout.splitlines()[-50:], *worker_stderr.splitlines()[-50:]):
@@ -6885,6 +6868,8 @@ def _resolve_cycle_stage_context(
     explicit_thinking: Optional[str],
     telemetry_repo_id: str,
 ) -> Dict[str, Any]:
+    # サイクル既定の実行環境区分を正規3値SSOTで厳格検証します（非正規値はERR-VAL-006で即拒否）
+    validated_env_type = validate_env_type(default_env_type, field_name="env_type")
     # 工程別実行オプション辞書を初期化します
     exec_opts: Dict[str, Any] = {}
     # 解決済み設定辞書を初期化します
@@ -6906,6 +6891,12 @@ def _resolve_cycle_stage_context(
             stage_cfg = None
             # 実行オプションを空にします
             exec_opts = {}
+    # 呼び出し方式（cli / http）を実行場所（env_type）と分離して解決します
+    resolved_exec_mode = str(stage_cfg.get("execution_mode", "cli") or "cli").strip().lower() if stage_cfg is not None else "cli"
+    # cli / http 以外は既定cliへ正規化します
+    if resolved_exec_mode not in ("cli", "http"):
+        # 既定のcliモードへ正規化します
+        resolved_exec_mode = "cli"
     # 環境変数 AUTONOMOUS_AGENT_PROVIDER の設定有無を execute_stateless_worker_stage と同じ優先順位で取得します
     env_provider = str(os.environ.get("AUTONOMOUS_AGENT_PROVIDER") or "").strip() or None
     # 明示指定または環境変数による実効プロバイダ上書きを決定します
@@ -6918,7 +6909,8 @@ def _resolve_cycle_stage_context(
             "agent_provider": effective_explicit_provider or default_provider,
             "model_name": explicit_model if explicit_model is not None else default_model,
             "thinking_level": explicit_thinking or default_thinking,
-            "env_type": default_env_type,
+            "env_type": validated_env_type,
+            "execution_mode": resolved_exec_mode,
             "execution_options": exec_opts,
             "provider_arg": effective_explicit_provider,
             "model_arg": explicit_model,
@@ -6931,32 +6923,30 @@ def _resolve_cycle_stage_context(
                 "execution_options": exec_opts,
             },
         }
-    # stage_agents 解決結果が得られた場合はその値をテレメトリへ反映します
+    # stage_agents 解決結果が得られた場合はその値をテレメトリへ反映します（独自値local-http/docker-containerは廃止）
     if stage_cfg is not None:
-        # 環境区分を再分類します
-        resolved_mode = str(stage_cfg.get("execution_mode", "cli") or "cli")
-        # 解決済み環境区分を設定します
-        resolved_env = "local-http" if resolved_mode == "http" else ("docker-container" if is_running_in_container() else default_env_type)
-        # 工程別解決設定を返却します
+        # 工程別解決設定と正規env_type・分離済みexecution_modeを返却します
         return {
             "stage_key": stage_key,
             "agent_provider": stage_cfg["agent_provider"],
             "model_name": stage_cfg["model_name"],
             "thinking_level": stage_cfg["thinking_level"],
-            "env_type": resolved_env,
+            "env_type": validated_env_type,
+            "execution_mode": resolved_exec_mode,
             "execution_options": exec_opts,
             "provider_arg": None,
             "model_arg": None,
             "thinking_arg": None,
             "stage_cfg": stage_cfg,
         }
-    # フォールバックとしてサイクル既定値を返却します
+    # フォールバックとしてサイクル既定値と正規env_type・execution_mode="cli"を返却します
     return {
         "stage_key": stage_key,
         "agent_provider": default_provider,
         "model_name": default_model,
         "thinking_level": default_thinking,
-        "env_type": default_env_type,
+        "env_type": validated_env_type,
+        "execution_mode": "cli",
         "execution_options": exec_opts,
         "provider_arg": None,
         "model_arg": None,

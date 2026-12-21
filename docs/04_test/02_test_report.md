@@ -2,7 +2,7 @@
 id: DOC-TST-002
 title: テスト成績書
 doc_type: test
-version: 1.44.0
+version: 1.45.0
 status: Approved
 date: 2026-12-21
 author: N-Y-Public
@@ -73,14 +73,15 @@ tags:
 | 1.42.0 | 2026-12-20 | PBI-067 | 日報・週報スロット衝突解消（水曜16:00 vs 18:00上書き）・書込前シンボリックリンク脱出防御・未記入マーカー/`slot`キー/返答検出SSOT統一の単体/結合/総合テスト結果（`TRS-UT-052-R01`, `TRS-UT-053-R01`, `TRS-IT-042-R01`, `TRS-ST-055-R01`）追加 |
 | 1.43.0 | 2026-12-20 | PBI-068 | HUMAN-CHECKとエスカレーション状態の徹底SSOT化（`get_pending_human_checks` / `get_live_pending_decisions` / `resolve_human_checks_in_state` / `reconcile_escalated_issues` / 6キー契約 / GUIプレビュー6タグ保持）の単体/結合/総合テスト結果（`TRS-UT-054-R01`, `TRS-UT-055-R01`, `TRS-IT-043-R01`, `TRS-ST-056-R01`）追加 |
 | 1.44.0 | 2026-12-21 | PBI-070 | `autonomous_config.json` 二重管理廃止・責務分離型SSOT化（`PRG-AUT-010` / 重複6キー `[ERR-VAL-006]` Fail-Fast拒否・マルチリポジトリ横断監視/集計・GUI待ち受け/許可オリジン・CLIパリティ・全218テスト追従）の単体/結合/総合テスト結果（`TRS-UT-056-R01`, `TRS-UT-057-R01`, `TRS-IT-044-R01`, `TRS-IT-045-R01`, `TRS-IT-046-R01`, `TRS-ST-057-R01`, `TRS-ST-058-R01`）追加 |
+| 1.45.0 | 2026-12-21 | PBI-072 | 環境区分（`env_type`/`env_policy`）3値SSOT統一・`env_policy`偽装/監視側上書き撤廃・`CHK-03` 正本照合化の単体/結合/総合テスト結果（`TRS-UT-058-R01`〜`060-R01`, `TRS-IT-047-R01`, `TRS-IT-048-R01`, `TRS-ST-059-R01`, `TRS-ST-060-R01`）追加 |
 
 # 2 数値サマリー
 
 ## 2.1 サマリー表
 | 指標 | 計画値 | 実測値 | 判定 |
 | :--- | :--- | :--- | :--- |
-| 総テストケース数 | 161 | 161 | 合格（PASS） |
-| 合格件数 | 161 | 161 | 合格（PASS） |
+| 総テストケース数 | 168 | 168 | 合格（PASS） |
+| 合格件数 | 168 | 168 | 合格（PASS） |
 | 不合格件数 | 0 | 0 | 合格（PASS） |
 | トレーサビリティ断絶件数 | 0 | 0 | 合格（PASS） |
 
@@ -254,6 +255,13 @@ tags:
 | `TRS-IT-046-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-046]] | 2026-12-21 | PASS | `test_autonomous_config_ssot.py` の `test_gui_server_port_ssot_across_launchers` 合格（非既定 `gui_server.port=8999` の `gui_desktop_launcher.main(["health", "--repo-root", ...])` 解決検証、および `scripts/launch_gui_desktop.ps1`・`scripts/launch_gui_desktop.sh`・`dev.sh` の固定 `'8787'` 不在静的検証） | なし |
 | `TRS-ST-057-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-057]] | 2026-12-21 | PASS | `test_autonomous_config_ssot.py` の `test_real_config_no_circular_imports_and_q09_hygiene` 合格（実 `scripts/autonomous_config.json` 重複6キー0件・循環インポート0件・`gui/app.js` 重複参照0件・対象全15ファイルのQ-09違反0件） | なし |
 | `TRS-ST-058-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-058]] | 2026-12-21 | PASS | Docker内 `npm run build` Exit 0、全218テストスイート全件合格（`Ran 218 tests in 339.382s, OK`, Exit 0）、`verify_rtm.py`（`RESULT: PASS`, 断絶0件・37図書・63 PBI・`PRG: 16`・`FN: 279`・`INT: 280`・`TEST: 161`・`Rev CodeFns: 304/304/304`、Exit 0）および対象全ファイルのQ-09違反0件 | なし |
+| `TRS-UT-058-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-058]] | 2026-12-21 | PASS | `test_env_type_and_chk03_ssot.py` の `test_env_type_validation_and_cycle_stage_context_separation` 合格（`VALID_ENV_TYPES` 3値・`env_policy` 省略/不正 `[ERR-VAL-006]`・`classify_execution_environment` Fail-Fast・`_resolve_cycle_stage_context` の `env_type`/`execution_mode` 分離＆非正規値非出力） | なし |
+| `TRS-UT-059-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-059]] | 2026-12-21 | PASS | `test_env_type_and_chk03_ssot.py` の `test_provider_cli_spec_extraction_and_expected_stage_agent` 合格（9工程正本/逆引きマップ・`build_provider_cli_spec`・`pi` `--thinking`・スペース/`=`/カスタムテンプレート・`local-llm` 位置引数・`llama-server` HTTP/空 `()`/CLIフォールスルー・`provider_cfg=None`・`stage_agents` `startup_opts` 非継承） | なし |
+| `TRS-UT-060-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-060]] | 2026-12-21 | PASS | `test_env_type_and_chk03_ssot.py` の `test_inspect_env_fail_closed_and_chk03_edge_cases` 合格（`invalid_env_type_reason` 時 `env_type="unknown"`＋`docker_isolation` `ESCAPE_DETECTED`、`CHK-03` `parse_error`・未抽出 `MISMATCH`） | なし |
+| `TRS-IT-047-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-047]] | 2026-12-21 | PASS | `test_env_type_and_chk03_ssot.py` の `test_gui_env_policy_fail_fast_and_missing_env_type_fail_closed` 合格（`PUT /api/v1/config/repositories` 不正 `env_policy` 400・`GET /api/v1/environments?env=<invalid>` 400・欠損/非正規 `env_type` `unknown`/`ESCAPE_DETECTED`/`by_env_type.unknown=2`・カンバン `unknown`・`gui/app.js` / `gui/index.html` 非誤認表示） | なし |
+| `TRS-IT-048-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-048]] | 2026-12-21 | PASS | `test_env_type_and_chk03_ssot.py` の `test_audit_record_to_chk03_stage_agents_and_all_providers` 合格（`execute_stateless_worker_stage` 監査記録 `stage_key`/`agent_provider`・`worker_review_gate` 除外・`agent_providers` 軽量投影・`B4-Impl`/`B3-Detail`/`B5-Test`/`B1-Req` の `CHK-03` 正本照合） | なし |
+| `TRS-ST-059-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-059]] | 2026-12-21 | PASS | Docker内 `npm run build` Exit 0、全223テスト全件合格（`Ran 223 tests in 245.966s, OK`）、`verify_rtm.py`（`RESULT: PASS`, 断絶0件・`Rev CodeFns: 310/310/310`）、環境区分3値SSOT統一の貫通確認・Q-09違反0件 | なし |
+| `TRS-ST-060-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-060]] | 2026-12-21 | PASS | Docker内 `npm run build` Exit 0、全223テスト全件合格（`test_env_type_and_chk03_ssot.py` 5/5 OK・既存 `test_raw_telemetry_monitoring.py` のOS実PID不一致 `MISMATCH`・`execution_scope="docker-container"` 維持）、`verify_rtm.py`（`RESULT: PASS`, 断絶0件）、循環インポート0件・Q-09違反0件 | なし |
 
 # 4 不具合記録
 

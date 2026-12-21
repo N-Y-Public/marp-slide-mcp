@@ -57,7 +57,11 @@ from sandbox_monitor import (  # noqa: E402
 # 責務分離型SSOT設定検証・解決ヘルパーをインポートします
 from autonomous_config_ssot import (  # noqa: E402
     DEFAULT_STATE_FILE_REL,
+    WORKER_STAGE_TO_WORKFLOW_STAGE,
+    build_provider_cli_spec,
+    extract_worker_cli_model_and_thinking,
     resolve_active_repository_config,
+    resolve_expected_stage_agent,
     validate_autonomous_config_schema,
 )
 
@@ -322,6 +326,8 @@ def append_raw_command_audit(
     max_entries: int = DEFAULT_MAX_AUDIT_ENTRIES,
     max_output_bytes: int = DEFAULT_MAX_OUTPUT_BYTES,
     now_jst: Optional[datetime] = None,
+    stage_key: str = "",
+    agent_provider: str = "",
 ) -> Dict[str, Any]:
     # 出力文字列を指定バイト上限以内へ安全に切り詰めるローカル補助関数です
     def _truncate_utf8_text(text: str, max_bytes: int) -> str:
@@ -410,6 +416,8 @@ def append_raw_command_audit(
             "duration_ms": int(duration_ms) if duration_ms is not None else None,
             "stdout_raw": _truncate_utf8_text(stdout_raw, max_output_bytes),
             "stderr_raw": _truncate_utf8_text(stderr_raw, max_output_bytes),
+            "stage_key": mask_raw_telemetry_text(str(stage_key or "")),
+            "agent_provider": mask_raw_telemetry_text(str(agent_provider or "")),
         }
         # 新規レコードを末尾へ追加し最大件数以内にローテーションします
         existing_records.append(record)
@@ -1178,6 +1186,18 @@ def collect_ai_and_git_raw_telemetry(
             if isinstance(raw_cfg, dict):
                 # スキーマ検証を実行し廃止重複キー混入等を検知します
                 validate_autonomous_config_schema(raw_cfg, require_repositories=True)
+                # daemon.agent_providers からプロンプト本文を排した軽量CLI仕様辞書を投影します
+                raw_providers_map = (raw_cfg.get("daemon") or {}).get("agent_providers") or {}
+                # 各プロバイダの軽量CLI仕様を構築します
+                projected_providers = (
+                    {
+                        str(p_name): build_provider_cli_spec(p_def)
+                        for p_name, p_def in raw_providers_map.items()
+                        if isinstance(p_def, dict)
+                    }
+                    if isinstance(raw_providers_map, dict)
+                    else {}
+                )
                 # daemonグローバル設定とrepositories生設定を保持します
                 config_obj = sanitize_payload(
                     {
@@ -1186,6 +1206,7 @@ def collect_ai_and_git_raw_telemetry(
                             "stage_execution_mode": (raw_cfg.get("daemon") or {}).get("stage_execution_mode", "split"),
                             "branch_strategy": (raw_cfg.get("daemon") or {}).get("branch_strategy", "local_stacked"),
                             "sync_origin_main": (raw_cfg.get("daemon") or {}).get("sync_origin_main", True),
+                            "agent_providers": projected_providers,
                         },
                         "repositories": raw_cfg.get("repositories", []),
                         "sandbox_monitor": raw_cfg.get("sandbox_monitor", {}),
@@ -1367,12 +1388,18 @@ def collect_ai_and_git_raw_telemetry(
                     }
                 )
 
-    # 5. コマンド台帳から最新のワーカー実CLI実行レコードを抽出します
+    # 5. コマンド台帳から最新のAIワーカー実CLI/HTTP実行レコードを抽出します（review_gate等の非AIコマンドは除外）
+    ai_worker_categories = {f"worker_{wk}" for wk in WORKER_STAGE_TO_WORKFLOW_STAGE} | {"worker_stage_b"}
+    # 最新AIワーカー実行レコードを初期化します
     latest_worker_cmd: Dict[str, Any] = {}
     # コマンド一覧が渡されている場合
     for entry in (command_entries or []):
-        # ワーカーカテゴリかつ実コマンドがある場合
-        if str(entry.get("category", "")).startswith("worker_") and entry.get("command_raw"):
+        # 非辞書要素は安全にスキップします
+        if not isinstance(entry, dict):
+            # 次のレコードへ進みます
+            continue
+        # AIワーカーカテゴリかつ実コマンドがある場合のみ採用します
+        if str(entry.get("category", "")) in ai_worker_categories and entry.get("command_raw"):
             # 最新1件を採用してループ終了します
             latest_worker_cmd = entry
             # 探索完了です
@@ -2064,70 +2091,135 @@ def build_truth_verification_checks(
     )
 
     # -----------------------------------------------------------------------
-    # CHK-03: AIモデル・思考レベル3点照合（設定 vs 起動引数 vs 実コマンド）
+    # CHK-03: AIモデル・思考レベル3点照合（正本stage_agents・プロバイダCLIテンプレート準拠）
     # -----------------------------------------------------------------------
+    # 設定ファイル解析・スキーマ違反時は無言MATCHとせず即座にMISMATCHとします
+    cfg_parse_error = str(cfg_raw.get("parse_error") or "").strip()
     # 対象リポジトリ設定をSSOT解決規則で取得します
     chk_repo_cfg = (
         resolve_active_repository_config(cfg_raw)
         if isinstance(cfg_raw.get("repositories"), list) and cfg_raw["repositories"]
         else {}
     )
-    # 設定ファイル側のモデル・思考レベルを取得します
-    cfg_model = str(chk_repo_cfg.get("model_name") or "")
-    # 設定ファイル側の思考レベルを取得します
-    cfg_think = str(chk_repo_cfg.get("thinking_level") or "default")
+    # プロバイダCLI仕様辞書を取得します（未投影時も生辞書を受け取れる共通契約）
+    provider_catalog = ((cfg_raw.get("daemon") or {}).get("agent_providers")) if isinstance(cfg_raw.get("daemon"), dict) else {}
+    # 辞書型でない場合は空辞書へ正規化します
+    if not isinstance(provider_catalog, dict):
+        # 安全な空辞書へ正規化します
+        provider_catalog = {}
     # 起動オプション側のモデル・思考レベルを取得します
     opts = pid_lock.get("options") or daemon_stat.get("started_options") or {}
-    # 起動時モデルを取得します
-    opt_model = str(opts.get("model_name") or cfg_model)
-    # 起動時思考レベルを取得します
-    opt_think = str(opts.get("thinking_level") or cfg_think)
+    # 起動時ベース期待モデルを取得します（OS実PID比較用）
+    opt_model = str(opts.get("model_name") or chk_repo_cfg.get("model_name") or "")
+    # 最新ワーカーレコードから工程キーを特定します（未記録時はcategoryから導出）
+    raw_worker_category = str(latest_worker.get("category") or "")
+    # category から worker_ 接頭辞を除去したステージ名です
+    derived_worker_stage = raw_worker_category[len("worker_"):] if raw_worker_category.startswith("worker_") else ""
+    # 明示 stage_key 優先・未記録時は SSOT 逆引き対応表または汎用 stage_b を採用します
+    chk_stage_key = str(
+        latest_worker.get("stage_key")
+        or WORKER_STAGE_TO_WORKFLOW_STAGE.get(derived_worker_stage)
+        or (derived_worker_stage if derived_worker_stage == "stage_b" else "")
+    ).strip()
+    # SSOT関数で工程別期待プロバイダ・モデル・思考レベルを解決します（stage_agents定義時はstartup_opts非継承）
+    expected_agent = resolve_expected_stage_agent(
+        repo_cfg=chk_repo_cfg,
+        provider_catalog=provider_catalog,
+        startup_opts=opts,
+        stage_key=chk_stage_key,
+    )
+    # 照合対象プロバイダを決定します（期待プロバイダを正本とし、監査レコードは補助情報とします）
+    chk_provider = str(expected_agent.get("agent_provider") or latest_worker.get("agent_provider") or "")
+    # 対象プロバイダのCLI仕様辞書を取得します
+    raw_p_spec = provider_catalog.get(chk_provider)
+    # 軽量CLI仕様へ正規化します（未登録プロバイダ時は抽出不可フラグFalse）
+    chk_p_spec = build_provider_cli_spec(raw_p_spec) if isinstance(raw_p_spec, dict) else None
+    # 期待モデル名を取得します
+    expected_model = str(expected_agent.get("model_name") or "")
+    # local-llm 位置引数方式で空モデル時は autonomous_daemon と同一規則で default_model（codellama）を展開します
+    if chk_p_spec is not None and not expected_model and chk_p_spec.get("uses_positional_local_model") and not chk_p_spec.get("model_flag_template"):
+        # プロバイダ既定モデルを展開します
+        expected_model = str(chk_p_spec.get("default_model") or "codellama")
+    # 期待思考レベルを取得します
+    expected_think = str(expected_agent.get("thinking_level") or "default")
     # OS実PID引数または最新ワーカーコマンドから実モデル・実思考レベルを抽出します
     live_flags = live_pid.get("parsed_flags") or {}
     # 最新ワーカーCLI文字列を取得します
     worker_cmd_str = str(latest_worker.get("command_raw") or "")
-    # ワーカーコマンド内の--model / --effortを抽出します
-    m_w_model = re.search(r"--model\s+\"([^\"]+)\"", worker_cmd_str)
-    # --effortを抽出します
-    m_w_effort = re.search(r"--effort\s+\"([^\"]+)\"", worker_cmd_str)
-    # 実測モデルを決定します
-    actual_model = (m_w_model.group(1) if m_w_model else "") or str(live_flags.get("model_name") or "")
-    # 実測思考レベルを決定します
-    actual_think = (m_w_effort.group(1) if m_w_effort else "") or str(live_flags.get("thinking_level") or "")
+    # 正本CLIテンプレートを用いて実測モデル・実測思考レベルを抽出します
+    extracted_cli = extract_worker_cli_model_and_thinking(worker_cmd_str, chk_p_spec)
+    # ワーカー実コマンド由来の抽出モデルです
+    w_actual_model = str(extracted_cli.get("model_name") or "")
+    # ワーカー実コマンド由来の抽出思考レベルです
+    w_actual_think = str(extracted_cli.get("thinking_level") or "")
+    # 表示用の実測モデルを決定します
+    actual_model = w_actual_model or str(live_flags.get("model_name") or "")
+    # 表示用の実測思考レベルを決定します
+    actual_think = w_actual_think or str(live_flags.get("thinking_level") or "")
+    # HTTP直接送信モードかつ空モデル期待かどうかを判定します
+    is_http_empty_model_expected = (
+        chk_p_spec is not None
+        and chk_p_spec.get("execution_mode") == "http"
+        and worker_cmd_str.lstrip().startswith("HTTP POST ")
+        and expected_model == ""
+    )
 
-    # 比較を実行します（ワーカー実績もOS実CLI引数も空でなければ厳密突き合わせ）
-    if os_alive and live_flags.get("model_name") and opt_model and live_flags["model_name"] != opt_model:
+    # 比較対象コンテキスト表記（工程キー・プロバイダ）を組み立てます
+    stage_ctx_label = f"stage={chk_stage_key or '-'}, provider={chk_provider or '-'}"
+
+    # 比較を実行します（parse_error / OS実PID / 実コマンド抽出 / 未抽出すべてを厳密検査）
+    if cfg_parse_error:
+        # 設定破損・不正env_policy・廃止重複キー混入時は無言MATCHを防ぎMISMATCHとします
+        chk03_status = "MISMATCH"
+        # 不正設定詳細を明示します
+        chk03_detail = f"autonomous_config.json の検証に失敗したためCHK-03照合を実行できません: {cfg_parse_error}"
+    elif os_alive and live_flags.get("model_name") and opt_model and live_flags["model_name"] != opt_model:
         # 起動オプションとOS実引数のモデル不一致を検出します
         chk03_status = "MISMATCH"
         # 不一致詳細を設定します
         chk03_detail = f"起動設定モデル({opt_model})とOS実コマンドライン引数({live_flags['model_name']})が不一致です。"
-    elif m_w_model and opt_model and m_w_model.group(1) != opt_model:
-        # 起動オプションと最新ワーカー実CLIのモデル不一致を検出します
+    elif worker_cmd_str and expected_model and bool(extracted_cli.get("model_extractable")) and not w_actual_model:
+        # 抽出可能方式で期待モデル非空なのに実コマンドから抽出できない場合はMISMATCHとします（HC-76-02案A）
+        chk03_status = "MISMATCH"
+        # 未抽出詳細を設定します
+        chk03_detail = f"期待モデル({expected_model})を最新ワーカー実コマンドから抽出できませんでした（未検査スルー防止 / {stage_ctx_label}）。"
+    elif worker_cmd_str and w_actual_model and expected_model and w_actual_model != expected_model:
+        # 期待モデルと最新ワーカー実コマンド抽出モデルの不一致を検出します
         chk03_status = "MISMATCH"
         # 不一致詳細を設定します
-        chk03_detail = f"起動設定モデル({opt_model})と最新ワーカー実CLI({m_w_model.group(1)})が不一致です。"
-    elif m_w_effort and opt_think not in ("", "default") and m_w_effort.group(1) != opt_think:
+        chk03_detail = f"期待モデル({expected_model})と最新ワーカー実コマンド({w_actual_model})が不一致です（{stage_ctx_label}）。"
+    elif worker_cmd_str and is_http_empty_model_expected and w_actual_model != "":
+        # HTTP空モデル期待時に予期しないモデル名が送信されていた場合はMISMATCHとします
+        chk03_status = "MISMATCH"
+        # 不一致詳細を設定します
+        chk03_detail = f"HTTPサーバー既定（空モデル）期待に対して実コマンドにモデル({w_actual_model})が指定されています（{stage_ctx_label}）。"
+    elif worker_cmd_str and expected_think not in ("", "default") and bool(extracted_cli.get("thinking_extractable")) and not w_actual_think:
+        # 抽出可能方式で期待思考レベル非defaultなのに実コマンドから抽出できない場合はMISMATCHとします（HC-76-02案A）
+        chk03_status = "MISMATCH"
+        # 未抽出詳細を設定します
+        chk03_detail = f"期待思考レベル({expected_think})を最新ワーカー実コマンドから抽出できませんでした（未検査スルー防止 / {stage_ctx_label}）。"
+    elif worker_cmd_str and w_actual_think and expected_think not in ("", "default") and w_actual_think != expected_think:
         # 思考レベル不一致を検出します
         chk03_status = "MISMATCH"
         # 不一致詳細を設定します
-        chk03_detail = f"起動設定思考レベル({opt_think})と最新ワーカー実CLI({m_w_effort.group(1)})が不一致です。"
+        chk03_detail = f"期待思考レベル({expected_think})と最新ワーカー実コマンド({w_actual_think})が不一致です（{stage_ctx_label}）。"
     elif not worker_cmd_str and not os_alive:
         # ワーカー実行実績もOS稼働もない場合は待機中一致とします
         chk03_status = "MATCH"
         # 詳細を設定します
-        chk03_detail = "設定カタログ値を確認済み（ワーカー実実行待ち）。"
+        chk03_detail = f"設定カタログ値を確認済み（ワーカー実実行待ち / {stage_ctx_label}）。"
     else:
         # 一致と判定します
         chk03_status = "MATCH"
         # 詳細を設定します
-        chk03_detail = "設定値・起動引数・実ワーカーCLI引数のモデルと思考レベルが整合しています。"
+        chk03_detail = f"正本設定・工程別上書き・実ワーカーコマンドのモデルと思考レベルが整合しています（{stage_ctx_label}）。"
     # CHK-03を追加します
     checks.append(
         {
             "check_id": "CHK-03",
             "label": "AIモデル・思考レベル3点照合",
             "status": chk03_status,
-            "gui_claim": f"model={opt_model or '(CLI既定)'}, thinking={opt_think}",
+            "gui_claim": f"{stage_ctx_label}, model={expected_model or '(CLI既定)'}, thinking={expected_think}",
             "raw_evidence": f"actual_model={actual_model or '(CLI既定/未検出)'}, actual_thinking={actual_think or '(既定)'}",
             "detail": chk03_detail,
             "target_tab": "ai",

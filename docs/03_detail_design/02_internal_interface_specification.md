@@ -2,7 +2,7 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.33.0
+version: 1.34.0
 status: Approved
 date: 2026-12-21
 author: N-Y-Public
@@ -63,6 +63,7 @@ tags:
 | 1.31.0 | 2026-12-19 | PBI-066 | `INT-AUT-087`/`088`/`090`/`100` へ起動時AI上書きキー廃止（`ERR-VAL-006`）・`override_mode: "ssot_config"`・実使用プロバイダ集合統合プリフライト判定・`SCR-012` ハイブリッドサマリーを反映し、`INT-AUT-003`/`037`/`165` へ `worker_cmd_template=None` 非上書き・任意 `repo_id` 伝播契約を更新（Approved） |
 | 1.32.0 | 2026-12-20 | PBI-067 | レポート識別・未記入マーカー・返答検出SSOT内部I/F（`INT-AUT-189`〜`193`）を追加し、`INT-AUT-002`/`005`/`014`/`046` の契約を更新（Approved） |
 | 1.33.0 | 2026-12-21 | PBI-070 | 共通設定SSOT内部I/F（`INT-AUT-199`〜`204`: `scripts/autonomous_config_ssot.py`）を追加（Approved） |
+| 1.34.0 | 2026-12-21 | PBI-072 | 環境区分SSOT・プロバイダCLI解析・工程期待値解決内部I/F（`INT-AUT-205`〜`208`: `scripts/autonomous_config_ssot.py`）を追加（Approved） |
 
 # 2 内部インターフェース
 
@@ -7341,3 +7342,103 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | `allowed_origins` が非配列または不正 `host`/`port` | `ERR-VAL-006` |
+
+## 2.282 INT-AUT-205 validateEnvType
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 環境区分文字列（`env_policy`/`env_type`/`env_override`）を正規3値 `VALID_ENV_TYPES`（`local`/`local-vm`/`cloud`）に対して厳格検証する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_config_ssot.py`) |
+| 利用元 | `MOD-AUT-001` / `MOD-AUT-002`（全スクリプト） |
+
+### 2.282.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-205-IN01` | raw_env / field_name | 検証対象環境区分値およびエラーメッセージ用項目名 | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile\|DAT-FIL-005-F06]] |
+
+### 2.282.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-205-OUT01` | 正規環境区分 | `strip()` 後に `VALID_ENV_TYPES` 厳密一致した文字列 | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile\|DAT-FIL-005-F06]] |
+
+### 2.282.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| `None`・非文字列・空文字・空白のみ・大文字混入・語彙外（`"local-http"`, `"docker-container"` 等） | `ERR-VAL-006` |
+
+## 2.283 INT-AUT-206 buildProviderCliSpec
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 生プロバイダ定義からプロンプト本文を除外した軽量CLI仕様辞書を導出する（`WORKFLOW_STAGE_TO_WORKER_STAGE` 正本・逆引き生成も保持） |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_config_ssot.py`) |
+| 利用元 | `MOD-AUT-001` (`raw_telemetry_collector.py`) |
+
+### 2.283.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-206-IN01` | provider_cfg | `daemon.agent_providers.<name>` 生定義辞書 | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile\|DAT-FIL-005-F01]] |
+
+### 2.283.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-206-OUT01` | cli_spec辞書 | `execution_mode`, `model_flag_template`, `thinking_level_flag_template`, `default_model`, `uses_positional_local_model` | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile\|DAT-FIL-005-F01]] |
+
+### 2.283.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| なし（非辞書時は安全な既定空仕様辞書を返却） | なし |
+
+## 2.284 INT-AUT-207 extractWorkerCliModelAndThinking
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `autonomous_config.json` のプロバイダ定義（または軽量CLI仕様）を正本として実コマンド文字列からモデル名・思考レベルを抽出する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_config_ssot.py`) |
+| 利用元 | `MOD-AUT-001` (`raw_telemetry_collector.py` `CHK-03`) |
+
+### 2.284.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-207-IN01` | command_raw / provider_cfg | 実実行コマンド文字列およびプロバイダ定義（生辞書または軽量仕様） | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile\|DAT-FIL-005-F01]] |
+
+### 2.284.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-207-OUT01` | 抽出結果辞書 | `model_name`, `thinking_level`, `model_extractable`, `thinking_extractable` | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig\|DAT-TYP-016]] |
+
+### 2.284.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| なし（`provider_cfg=None`/非辞書時は抽出不可フラグ `False` で安全返却） | なし |
+
+## 2.285 INT-AUT-208 resolveExpectedStageAgent
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `CHK-03` 向けに `resolve_stage_agent_config()` と同一優先規則で工程別期待プロバイダ・モデル・思考レベルを解決する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_config_ssot.py`) |
+| 利用元 | `MOD-AUT-001` (`raw_telemetry_collector.py` `CHK-03`) |
+
+### 2.285.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-208-IN01` | repo_cfg / provider_catalog / startup_opts / stage_key | リポジトリ設定、プロバイダ仕様辞書、起動オプション、および対象工程キー | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile\|DAT-FIL-005-F06]] |
+
+### 2.285.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-208-OUT01` | 期待設定辞書 | `agent_provider`, `model_name`, `thinking_level`, `source`（`stage_override` / `startup_or_repository_default`） | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig\|DAT-TYP-016]] |
+
+### 2.285.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| なし（標準9工程外や未定義時はリポジトリ/起動オプション既定値へ安全解決） | なし |

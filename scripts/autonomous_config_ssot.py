@@ -50,6 +50,43 @@ DEFAULT_REPO_ID: str = "N-Y-Public/marp-slide-mcp"
 DEFAULT_POLL_INTERVAL_SECONDS: int = 30
 # 既定の完了レーン最大表示件数を定義します
 DEFAULT_DONE_LANE_MAX_ITEMS: int = 10
+# ワーカー実行環境区分（env_type / env_policy）の正規3値SSOTを定義します
+VALID_ENV_TYPES: Tuple[str, ...] = ("local", "local-vm", "cloud")
+# 標準9工程キーからワーカーコマンドキーへの正本対応表を定義します
+WORKFLOW_STAGE_TO_WORKER_STAGE: Dict[str, str] = {
+    # Stage A PBI起票工程です
+    "A-Plan": "stage_a",
+    # Stage A 独立AIレビュー工程です
+    "A-Review": "review_ai",
+    # Stage B-1 要件定義工程です
+    "B1-Req": "stage_b1_req",
+    # Stage B-2 方式設計工程です
+    "B2-Arch": "stage_b2_arch",
+    # Stage B-3 詳細設計工程です
+    "B3-Detail": "stage_b3_detail",
+    # Stage B-4 実装工程です
+    "B4-Impl": "stage_b4_impl",
+    # Stage B-5 テスト工程です
+    "B5-Test": "stage_b5_test",
+    # Stage B-6 RTM更新工程です
+    "B6-RTM": "stage_b6_rtm",
+    # Stage B 最終独立レビュー工程です
+    "B-Review": "stage_b_review",
+}
+# ワーカーコマンドキーから標準9工程キーへの逆引き対応表をSSOT生成します
+WORKER_STAGE_TO_WORKFLOW_STAGE: Dict[str, str] = {
+    # 正本辞書のキーと値を反転させます
+    worker_k: wf_k
+    for wf_k, worker_k in WORKFLOW_STAGE_TO_WORKER_STAGE.items()
+}
+# CLIフラグの値を二重クォート・単クォート・空白非含有トークンで捕捉する共通パターンです
+_FLAG_VALUE_CAPTURE_PATTERN: str = r"(?:\"(?P<val_dq>[^\"]+)\"|'(?P<val_sq>[^']+)'|(?P<val_bare>\S+))"
+# HTTP直接実行の監査コマンド表記（HTTP POST <url> (<model>)）を解析する正規表現です
+_HTTP_AUDIT_MODEL_RE = re.compile(r"^HTTP\s+POST\s+\S+\s+\(([^)]*)\)\s*$")
+# ローカルLLMの位置引数モデル指定（run <model>）を抽出する正規表現です
+_LOCAL_RUN_MODEL_RE = re.compile(r"\brun\s+(?:\"([^\"]+)\"|'([^']+)'|(\S+))")
+# worker_commands テンプレートが run {local_model_name} 位置引数方式かを判定する正規表現です
+_USES_POSITIONAL_LOCAL_MODEL_RE = re.compile(r"\brun\s+\{local_model_name\}")
 
 # owner/repo形式を検証する正規表現を定義します
 REPO_ID_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -57,6 +94,27 @@ REPO_ID_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 UNSAFE_HOST_RE = re.compile(r"[\x00-\x1f\x7f\s;|&`$<>\"'\\/]|://")
 # Windowsドライブレター付き絶対パスを検出する正規表現を定義します
 WINDOWS_ABS_PATH_RE = re.compile(r"^[A-Za-z]:")
+
+
+# @spec FN-AUT-205 INT-AUT-205 validateEnvType
+# 環境区分文字列（env_policy / env_type / env_override）を正規3値SSOTで厳格検証する関数です
+def validate_env_type(raw_env: Any, field_name: str = "env_policy") -> str:
+    # 文字列型以外（Noneや数値やbool含む）はすべてERR-VAL-006で拒否します
+    if not isinstance(raw_env, str):
+        # 型違反をFail-Fastで拒否します
+        raise ValueError(
+            f"[ERR-VAL-006] {field_name} は {list(VALID_ENV_TYPES)} のいずれかの文字列で指定してください。"
+        )
+    # 前後空白のみ除去して厳密一致（大文字小文字区別あり）を検査します
+    cleaned = raw_env.strip()
+    # 正規3値集合に含まれない場合はすべて拒否します
+    if cleaned not in VALID_ENV_TYPES:
+        # 不正語彙・空文字・大文字混入をFail-Fastで拒否します
+        raise ValueError(
+            f"[ERR-VAL-006] {field_name} の値が不正です（許可値: {list(VALID_ENV_TYPES)}）: {cleaned!r}"
+        )
+    # 検証済みの正規環境区分文字列を返却します
+    return cleaned
 
 
 # @spec FN-AUT-199 INT-AUT-199 validateGuiHost
@@ -166,6 +224,10 @@ def validate_autonomous_config_schema(
             if not isinstance(repo_id, str) or not REPO_ID_RE.match(repo_id.strip()):
                 # 不正repo_idをERR-VAL-006で拒否します
                 raise ValueError(f"[ERR-VAL-006] repositories[{idx}].repo_id は owner/repo 形式で指定してください。")
+            # env_policy が明示指定されている場合は正規3値SSOTで厳格検証します（省略時は呼出元で既定local-vm）
+            if "env_policy" in entry:
+                # null・空文字・空白・大文字・語彙外をすべてERR-VAL-006で拒否します
+                validate_env_type(entry["env_policy"], field_name=f"repositories[{idx}].env_policy")
 
     # gui_serverセクションが存在する場合はhost/port/allowed_originsを検証します
     gui_cfg = cfg.get("gui_server")
@@ -472,3 +534,249 @@ def resolve_gui_allowed_origins(
         origins.append(f"http://127.0.0.1:{eff_port}")
     # 自動導出した許可オリジン一覧を返却します
     return origins
+
+
+# @spec FN-AUT-206 INT-AUT-206 buildProviderCliSpec
+# プロバイダ定義からプロンプト本文を排した軽量CLI仕様辞書を導出する関数です
+def build_provider_cli_spec(provider_cfg: Any) -> Dict[str, Any]:
+    # 非辞書入力時は安全な空仕様辞書を返却します
+    if not isinstance(provider_cfg, dict):
+        # 既定の非抽出可能仕様辞書を返します
+        return {
+            "execution_mode": "cli",
+            "model_flag_template": "",
+            "thinking_level_flag_template": "",
+            "default_model": "",
+            "uses_positional_local_model": False,
+        }
+    # 実行モードを小文字正規化して取得します（既定cli）
+    exec_mode = str(provider_cfg.get("execution_mode") or "cli").strip().lower() or "cli"
+    # モデル指定フラグテンプレート文字列を取得します
+    model_tpl = str(provider_cfg.get("model_flag_template") or "")
+    # 思考レベル指定フラグテンプレート文字列を取得します
+    think_tpl = str(provider_cfg.get("thinking_level_flag_template") or "")
+    # 既定モデル名文字列を取得します
+    default_model = str(provider_cfg.get("default_model") or "")
+    # 既に軽量仕様フラグが明示されている場合はそれを尊重します
+    if "uses_positional_local_model" in provider_cfg:
+        # 既存ブールフラグをそのまま採用します
+        uses_pos = bool(provider_cfg.get("uses_positional_local_model"))
+    else:
+        # worker_commands 辞書から run {local_model_name} 位置引数パターンの有無を判定します
+        raw_cmds = provider_cfg.get("worker_commands")
+        # 辞書型の場合のみ全コマンドテンプレートを走査します
+        uses_pos = (
+            isinstance(raw_cmds, dict)
+            and any(
+                isinstance(cmd_tpl, str) and bool(_USES_POSITIONAL_LOCAL_MODEL_RE.search(cmd_tpl))
+                for cmd_tpl in raw_cmds.values()
+            )
+        )
+    # 5キー軽量CLI仕様辞書を返却します
+    return {
+        "execution_mode": exec_mode,
+        "model_flag_template": model_tpl,
+        "thinking_level_flag_template": think_tpl,
+        "default_model": default_model,
+        "uses_positional_local_model": uses_pos,
+    }
+
+
+# @spec FN-AUT-207 INT-AUT-207 compileFlagValueRegex
+# フラグテンプレートから値抽出用正規表現を安全生成する内部補助関数です
+def _compile_flag_value_regex(template: str, placeholder_name: str) -> Optional[re.Pattern]:
+    # プレースホルダ文字列を組み立てます
+    token = "{" + placeholder_name + "}"
+    # テンプレートが空または対象プレースホルダを含まない場合はNoneを返します
+    if not template or token not in template:
+        # 抽出不可としてNoneを返却します
+        return None
+    # テンプレートをプレースホルダ位置で前後2要素へ分割します
+    prefix, suffix = template.split(token, 1)
+    # プレースホルダを囲む外側クォートを剥がして値内スペースや二重クォート崩れを防止します
+    if prefix.endswith('"') and suffix.startswith('"'):
+        # 二重クォート対を除去します
+        prefix, suffix = prefix[:-1], suffix[1:]
+    elif prefix.endswith("'") and suffix.startswith("'"):
+        # 単クォート対を除去します
+        prefix, suffix = prefix[:-1], suffix[1:]
+    # フラグ本体と区切り（空白または=）を分離して正規表現化します
+    trimmed_prefix = prefix.rstrip(" \t=")
+    # 固定フラグ文字列を安全にエスケープします
+    escaped_flag = re.escape(trimmed_prefix)
+    # プレースホルダ直前の区切りを空白またはイコール許容で組み立てます
+    separator = r"(?:\s+|=)" if (prefix != trimmed_prefix) else ""
+    # プレースホルダ直後の固定接尾辞もエスケープします
+    escaped_suffix = re.escape(suffix)
+    # コンパイル済み正規表現オブジェクトを返却します
+    return re.compile(escaped_flag + separator + _FLAG_VALUE_CAPTURE_PATTERN + escaped_suffix)
+
+
+# @spec FN-AUT-207 INT-AUT-207 extractCapturedValue
+# 値キャプチャ正規表現のマッチ結果からクォート除去済み値を取得する内部補助関数です
+def _extract_captured_value(match_obj: Optional[re.Match]) -> str:
+    # 未一致時は空文字列を返します
+    if match_obj is None:
+        # 空文字列を返却します
+        return ""
+    # 名前付きグループまたは位置グループから最初に一致した値を返します
+    if match_obj.groupdict():
+        # val_dq / val_sq / val_bare の順で非None値を取得します
+        for key in ("val_dq", "val_sq", "val_bare"):
+            # グループ値を取り出します
+            val = match_obj.groupdict().get(key)
+            # 一致値を返却します
+            if val is not None:
+                # 抽出した文字列を返却します
+                return str(val)
+    # 位置グループを順に走査して一致値を返します
+    for grp in match_obj.groups():
+        # 非Noneグループを返却します
+        if grp is not None:
+            # 抽出した文字列を返却します
+            return str(grp)
+    # 該当なしは空文字列を返却します
+    return ""
+
+
+# @spec FN-AUT-207 INT-AUT-207 extractWorkerCliModelAndThinking
+# プロバイダ定義（生辞書または軽量仕様）を正本として実コマンドからモデル・思考レベルを抽出する関数です
+def extract_worker_cli_model_and_thinking(
+    command_raw: Any,
+    provider_cfg: Any,
+) -> Dict[str, Any]:
+    # プロバイダ定義が辞書型でない場合は例外を出さず抽出不可フラグFalseで安全返却します
+    if not isinstance(provider_cfg, dict):
+        # 未定義プロバイダ時の安全な戻り値を返します
+        return {
+            "model_name": "",
+            "thinking_level": "",
+            "model_extractable": False,
+            "thinking_extractable": False,
+        }
+    # 対象コマンド文字列を正規化します
+    cmd_str = str(command_raw or "")
+    # 生定義・軽量仕様いずれの形式でも同一契約のCLI仕様へ正規化します
+    cli_spec = build_provider_cli_spec(provider_cfg)
+    # 抽出結果の初期値を設定します
+    extracted_model = ""
+    # 抽出済み思考レベルの初期値を設定します
+    extracted_thinking = ""
+    # モデル抽出可否フラグの初期値です
+    model_extractable = False
+    # 思考レベル抽出可否フラグの初期値です
+    thinking_extractable = False
+
+    # 規則A: execution_mode="http" かつ HTTP POST 表記で始まる場合は括弧内モデル名を抽出します
+    if cli_spec["execution_mode"] == "http" and cmd_str.lstrip().startswith("HTTP POST "):
+        # HTTP表記から括弧内モデル名を抽出可能として記録します
+        model_extractable = True
+        # 正規表現でモデル名を解析します
+        http_match = _HTTP_AUDIT_MODEL_RE.match(cmd_str.strip())
+        # 一致時は前後空白を除いたモデル名（空括弧()なら空文字）を設定します
+        if http_match is not None:
+            # 括弧内のモデル文字列を取得します
+            extracted_model = str(http_match.group(1) or "").strip()
+        # HTTP直接送信時は思考レベルフラグを持たないためそのまま返却します
+        return {
+            "model_name": extracted_model,
+            "thinking_level": "",
+            "model_extractable": True,
+            "thinking_extractable": False,
+        }
+
+    # 規則B: model_flag_template が定義されている場合はテンプレート駆動でモデル名を抽出します
+    model_re = _compile_flag_value_regex(cli_spec["model_flag_template"], "model_name")
+    # テンプレートに {model_name} が含まれている場合
+    if model_re is not None:
+        # モデル抽出可能フラグを立てます
+        model_extractable = True
+        # 実コマンドからモデル値を抽出します
+        extracted_model = _extract_captured_value(model_re.search(cmd_str))
+    # 規則C: model_flag_template が空かつ位置引数 run {local_model_name} 方式の場合は位置引数を抽出します
+    elif cli_spec["uses_positional_local_model"]:
+        # モデル抽出可能フラグを立てます
+        model_extractable = True
+        # run 直後の位置引数モデル名を抽出します
+        extracted_model = _extract_captured_value(_LOCAL_RUN_MODEL_RE.search(cmd_str))
+
+    # 規則D: thinking_level_flag_template が定義されている場合はテンプレート駆動で思考レベルを抽出します
+    think_re = _compile_flag_value_regex(cli_spec["thinking_level_flag_template"], "thinking_level")
+    # テンプレートに {thinking_level} が含まれている場合
+    if think_re is not None:
+        # 思考レベル抽出可能フラグを立てます
+        thinking_extractable = True
+        # 実コマンドから思考レベル値を抽出します
+        extracted_thinking = _extract_captured_value(think_re.search(cmd_str))
+
+    # 抽出結果辞書を返却します
+    return {
+        "model_name": extracted_model,
+        "thinking_level": extracted_thinking,
+        "model_extractable": model_extractable,
+        "thinking_extractable": thinking_extractable,
+    }
+
+
+# @spec FN-AUT-208 INT-AUT-208 resolveExpectedStageAgent
+# resolve_stage_agent_config() と同一優先規則でCHK-03の期待プロバイダ・モデル・思考レベルを解決する関数です
+def resolve_expected_stage_agent(
+    repo_cfg: Any,
+    provider_catalog: Any,
+    startup_opts: Any,
+    stage_key: str,
+) -> Dict[str, Any]:
+    # 入力辞書群を安全な辞書型へ正規化します
+    repo_map = repo_cfg if isinstance(repo_cfg, dict) else {}
+    # プロバイダ仕様カタログ辞書を正規化します
+    catalog_map = provider_catalog if isinstance(provider_catalog, dict) else {}
+    # 起動オプション辞書を正規化します
+    opts_map = startup_opts if isinstance(startup_opts, dict) else {}
+    # 工程キー文字列を正規化します
+    norm_stage_key = str(stage_key or "").strip()
+    # リポジトリ既定プロバイダを取得します
+    repo_provider = str(repo_map.get("active_agent_provider") or "antigravity").strip() or "antigravity"
+    # リポジトリの stage_agents 辞書を取得します
+    stage_agents = repo_map.get("stage_agents")
+    # 標準9工程かつ stage_agents に個別定義が存在する場合は startup_opts を継承せず正本解決します
+    if (
+        norm_stage_key in WORKFLOW_STAGE_TO_WORKER_STAGE
+        and isinstance(stage_agents, dict)
+        and isinstance(stage_agents.get(norm_stage_key), dict)
+    ):
+        # 対象工程の上書き設定辞書を取得します
+        ov = stage_agents[norm_stage_key]
+        # 未指定プロバイダはリポジトリ既定プロバイダへ解決します
+        eff_provider = str(ov.get("agent_provider") or repo_provider).strip() or repo_provider
+        # 解決済みプロバイダの軽量CLI仕様を取得します
+        p_spec = build_provider_cli_spec(catalog_map.get(eff_provider))
+        # モデル名が明示（非None）されていれば空文字含めて採用し、未指定時はカタログ既定モデルを使います
+        if "model_name" in ov and ov.get("model_name") is not None:
+            # 明示指定モデル文字列を採用します
+            eff_model = str(ov.get("model_name"))
+        else:
+            # カタログ既定モデル文字列を採用します
+            eff_model = str(p_spec.get("default_model") or "")
+        # 未指定思考レベルは startup_opts を継承せず常に "default" とします
+        eff_thinking = str(ov.get("thinking_level") or "default").strip() or "default"
+        # 工程上書き正本結果を返却します
+        return {
+            "agent_provider": eff_provider,
+            "model_name": eff_model,
+            "thinking_level": eff_thinking,
+            "source": "stage_override",
+        }
+
+    # 標準9工程外（汎用 stage_b 等）または stage_agents 未定義時は startup_opts → repo_cfg の順で解決します
+    eff_provider = str(opts_map.get("agent_provider") or repo_provider).strip() or repo_provider
+    # 起動オプションに非空モデル名があれば採用し、なければリポジトリ既定モデル名を使います
+    eff_model = str(opts_map.get("model_name") or repo_map.get("model_name") or "")
+    # 起動オプションの思考レベルを優先し、なければリポジトリ既定値または "default" を使います
+    eff_thinking = str(opts_map.get("thinking_level") or repo_map.get("thinking_level") or "default").strip() or "default"
+    # 起動オプションまたはリポジトリ既定の解決結果を返却します
+    return {
+        "agent_provider": eff_provider,
+        "model_name": eff_model,
+        "thinking_level": eff_thinking,
+        "source": "startup_or_repository_default",
+    }

@@ -2,7 +2,7 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.44.0
+version: 1.45.0
 status: Approved
 date: 2026-12-21
 author: N-Y-Public
@@ -76,6 +76,7 @@ tags:
 | 1.42.0 | 2026-12-20 | PBI-067 | `PRG-AUT-002` へレポートSSOTヘルパー群（`FN-AUT-189`〜`193`）を追加し、`FN-AUT-004`/`018`（`norm_time`・`also_emit_daily_report`・戻り値拡張・`ERR-VAL-006` 検証）、`PRG-AUT-003`（`FN-AUT-005` 単一正規キー統合・`is_relative_to`＋既返答保護）、および `PRG-AUT-004`（`FN-AUT-009`/`048` `slot` 正本化・セクション内限定置換・元ラベル保持・`reportHasReply` 委譲）を更新（Approved） |
 | 1.43.0 | 2026-12-20 | PBI-068 | `PRG-AUT-001` へ SSOT 共通ヘルパー群（`FN-AUT-194`〜`198`）を追加し、`FN-AUT-002`（`unapproved_assumptions` 返却）・`FN-AUT-003`（`now_jst`＋即時HC解消）、`PRG-AUT-002`（`FN-AUT-004` 共通ヘルパー統合・`ASM-NNN` 重複排除・未承認PBI計上）、`PRG-AUT-003`（`FN-AUT-022`/`039`/`172`/`177` `pending_escalations` 最優先・全10種非対象隔離 `non_releasable`・コア委譲と `conflict` `ValueError` 維持）、`PRG-AUT-004`（`FN-AUT-008`/`010`/`048`/`182` 徹底SSOT化・純粋導出・`resolved_elsewhere`・6キー契約）、`PRG-AUT-006`（`FN-AUT-076` `lastSyncedState` 保持・6タグ＋`comment_persists_to_markdown`・L215 `typeof === "number"`）を更新（Approved） |
 | 1.44.0 | 2026-12-21 | PBI-070 | `PRG-AUT-010`（`scripts/autonomous_config_ssot.py`, `FN-AUT-199`〜`204`）を追加し、全スクリプト・GUIサーバー・ランチャー・`gui/app.js` の単一正本設定解決・重複6キー同期廃止・マルチリポジトリ横断監視/集計を反映（Approved） |
+| 1.45.0 | 2026-12-21 | PBI-072 | `PRG-AUT-010` へ `FN-AUT-205`〜`208`（`VALID_ENV_TYPES`・`validate_env_type`・`WORKFLOW_STAGE_TO_WORKER_STAGE` 正本・`build_provider_cli_spec`・`extract_worker_cli_model_and_thinking`・`resolve_expected_stage_agent`）を追加し、`sandbox_monitor.py`・`autonomous_daemon.py`・`autonomous_gui_server.py`・`raw_telemetry_collector.py`・`gui/app.js` の環境区分SSOT統一および `CHK-03` 正本照合仕様を更新（Approved） |
 
 # 2 プログラム
 
@@ -7695,3 +7696,26 @@ tags:
 ### 2.16.6 FN-AUT-204 resolveGuiAllowedOrigins
 - 入力: `cfg`, `host=None`, `port=None`（[[02_internal_interface_specification#2.281 INT-AUT-204 resolveGuiAllowedOrigins\|INT-AUT-204]]）。
 - 処理論理: `gui_server.allowed_origins` が明示指定（配列）されていれば尊重し、未指定時は `http://{host}:{port}`（`127.0.0.1`↔`localhost` 対含む）を自動導出して返す。
+
+### 2.16.7 FN-AUT-205 validateEnvType
+- 入力: `raw_env`, `field_name="env_policy"`（[[02_internal_interface_specification#2.282 INT-AUT-205 validateEnvType\|INT-AUT-205]]）。
+- 処理論理: 非文字列・`None` を `[ERR-VAL-006]` 拒否し、`strip()` 後の値が `VALID_ENV_TYPES`（`("local", "local-vm", "cloud")`）に厳密一致する場合のみ返却、それ以外（空・大文字・`"local-http"`・`"docker-container"` 等）は `[ERR-VAL-006]` を送出する。
+
+### 2.16.8 FN-AUT-206 buildProviderCliSpec
+- 入力: `provider_cfg`（[[02_internal_interface_specification#2.283 INT-AUT-206 buildProviderCliSpec\|INT-AUT-206]]）。
+- 処理論理: `execution_mode`, `model_flag_template`, `thinking_level_flag_template`, `default_model`, および `worker_commands` 内に `re.search(r"\brun\s+\{local_model_name\}", tpl)` が一致するかを示す `uses_positional_local_model` の5キー軽量辞書を導出する。併せて `WORKFLOW_STAGE_TO_WORKER_STAGE` を正本とし `WORKER_STAGE_TO_WORKFLOW_STAGE` を逆引き生成して公開する。
+
+### 2.16.9 FN-AUT-207 extractWorkerCliModelAndThinking
+- 入力: `command_raw`, `provider_cfg`（[[02_internal_interface_specification#2.284 INT-AUT-207 extractWorkerCliModelAndThinking\|INT-AUT-207]]）。
+- 処理論理: `provider_cfg` が非辞書なら両抽出不可フラグ `False` で安全返却する。`execution_mode == "http"` かつ `HTTP POST ` 開始時は `^HTTP\s+POST\s+\S+\s+\(([^)]*)\)\s*$` で抽出（`()` は空モデルで `model_extractable=True`）。CLI時は `model_flag_template` / `thinking_level_flag_template` を `re.escape()`（プレースホルダ外側クォート除去、`=`/空白許容、`"(?P<val_dq>[^"]+)"|'(?P<val_sq>[^']+)'|(?P<val_bare>\S+)`）へ変換して抽出する。`model_flag_template` が空かつ `uses_positional_local_model=True` の場合は `\brun\s+(?:"..."|'...'|\S+)` から抽出する。
+
+### 2.16.10 FN-AUT-208 resolveExpectedStageAgent
+- 入力: `repo_cfg`, `provider_catalog`, `startup_opts`, `stage_key`（[[02_internal_interface_specification#2.285 INT-AUT-208 resolveExpectedStageAgent\|INT-AUT-208]]）。
+- 処理論理: `stage_key` が標準9工程かつ `repo_cfg["stage_agents"]` 定義ありの場合は `startup_opts` を継承せず、`validate_stage_agents_config()` と同一規則（未指定プロバイダ→`repo_cfg.active_agent_provider`、未指定モデル→カタログ `default_model`、未指定思考→`"default"`）で解決し `source="stage_override"` を返す。未定義または標準9工程外（`"stage_b"` 等）の場合は `startup_opts` → `repo_cfg` 順で解決し `source="startup_or_repository_default"` を返す。
+
+### 2.16.11 連携モジュール差分（PBI-072）
+- `scripts/sandbox_monitor.py`: `classify_execution_environment()` は `env_override is not None` 時に `validate_env_type()` で Fail-Fast 検証する。`inspect_worker_environment()` は `invalid_env_type_reason` 指定時に監視側再プローブを行わず `env_type="unknown"` を保持し、既存 `boundary_checks["docker_isolation"]` へ `ESCAPE_DETECTED`（`[ERR-ENV-005]`）と `escape_events` を記録する。
+- `scripts/autonomous_daemon.py`: `_resolve_cycle_stage_context()` は `default_env_type` を `validate_env_type()` で検証して `env_type`（正規3値）と `execution_mode`（`"cli"`/`"http"`）を分離返却する。`execute_stateless_worker_stage()` は `stage_key` と `agent_provider=resolved_provider_for_cli` を監査台帳へ記録する。
+- `scripts/autonomous_gui_server.py`: `load_gui_config()`・`_update_repositories_config()` で `env_policy` を検証し、`GET /api/v1/environments` で `?env=` 検証・`by_env_type.unknown` 計上・欠損/非正規 `env_type` の `invalid_env_type_reason` 経由 Fail-Closed 判定を行う。カンバンカードは欠損/非正規時に `"unknown"` を設定する。
+- `scripts/raw_telemetry_collector.py`: `append_raw_command_audit()` に `stage_key`/`agent_provider` を追加し、`config_obj["daemon"]["agent_providers"]` に軽量仕様投影を格納する。`latest_worker_command` から `worker_review_gate` 等の非AIワーカーコマンドを除外し、`CHK-03` は `parse_error`→`MISMATCH`・`resolve_expected_stage_agent()`（`local-llm` 空モデル→`default_model` 展開）・`extract_worker_cli_model_and_thinking()`・未抽出→`MISMATCH`（`HC-76-02` 案A）で判定する。
+- `gui/app.js`: カンバン `env_type` フォールバックを `"-"`、`SCR-010` テーブル表示を `sess.env_type || "unknown"` とし、`by_env_type.unknown` 件数があれば表示へ反映する。

@@ -79,11 +79,13 @@ from autonomous_config_ssot import (  # noqa: E402
     DEFAULT_POLL_INTERVAL_SECONDS,
     DEFAULT_REPO_ID,
     DEFAULT_STATE_FILE_REL,
+    VALID_ENV_TYPES,
     resolve_active_repository_config,
     resolve_active_state_file_path,
     resolve_gui_allowed_origins,
     resolve_gui_server_bind_config,
     resolve_unique_state_file_paths,
+    validate_env_type,
 )
 # メンテナー指示フィードバック解析関数およびSSOT未決・HC共通ヘルパーをインポートします
 from autonomous_dev_loop import (  # noqa: E402
@@ -277,7 +279,11 @@ def load_gui_config(repo_root: Path) -> Dict[str, Any]:
                 "active_agent_provider": entry_provider,
                 "model_name": resolved_model_name,
                 "thinking_level": str(entry.get("thinking_level", "default") or "default"),
-                "env_policy": str(entry.get("env_policy", "local-vm")),
+                "env_policy": (
+                    validate_env_type(entry["env_policy"], field_name="repositories[].env_policy")
+                    if "env_policy" in entry
+                    else "local-vm"
+                ),
                 "state_file_path": str(entry.get("state_file_path", DEFAULT_STATE_FILE_REL)),
                 "stage_agents": dict(raw_stage_map) if isinstance(raw_stage_map, dict) else {},
             }
@@ -1334,6 +1340,24 @@ def _evaluate_sessions_with_auto_quarantine(
         sess_model_raw = sess.get("model_name")
         # 未指定またはNone時はリポジトリ設定側のモデル名へフォールバックします
         resolved_sess_model = fallback_model_str if sess_model_raw is None else str(sess_model_raw)
+        # セッションのenv_typeをenv_policyへ偽装フォールバックせず厳格検証します
+        raw_sess_env = sess.get("env_type")
+        # 欠損・空・非正規値の場合は理由を記録して監視側上書きを禁止します
+        sess_env_override: Optional[str] = None
+        # 異常理由文字列の初期値です
+        invalid_env_reason: Optional[str] = None
+        # キー不在またはNoneの場合は欠損として扱います
+        if "env_type" not in sess or raw_sess_env is None:
+            # 欠損理由を設定します
+            invalid_env_reason = "env_type is missing"
+        else:
+            # 正規3値SSOTで厳格検証します
+            try:
+                # 正規値のみそのままenv_overrideへ渡します
+                sess_env_override = validate_env_type(raw_sess_env, field_name="active_sessions[].env_type")
+            except ValueError as env_exc:
+                # 非正規値理由を記録します（監視側再プローブは行いません）
+                invalid_env_reason = str(env_exc)
         # 4層境界検査を実行します
         inspected = inspect_worker_environment(
             session_id=s_id,
@@ -1347,9 +1371,10 @@ def _evaluate_sessions_with_auto_quarantine(
             policy=eff_policy,
             actual_github_login=str(sess_login) if sess_login is not None else None,
             actual_github_id=sess_id_num,
-            env_override=str(sess.get("env_type", repo_entry.get("env_policy", "local-vm"))),
+            env_override=sess_env_override,
             now_jst=current_dt,
             runtime_state="QUARANTINED" if already_quarantined else s_runtime,
+            invalid_env_type_reason=invalid_env_reason,
         )
         # 既に隔離済みの場合は重複隔離を実行せず隔離状態を維持します
         if already_quarantined:
@@ -2074,8 +2099,14 @@ def build_dashboard_snapshot(
                 current_dt,
                 fallback_elapsed=src_meta.get("elapsed_seconds") if isinstance(src_meta.get("elapsed_seconds"), int) else None,
             )
-            # 実行環境区分を取得します
-            env_type = str(src_meta.get("env_type", repo_entry.get("env_policy", "local-vm")))
+            # 実行環境区分をenv_policyへ偽装フォールバックせず正規3値検証します（欠損・不正時はunknown）
+            raw_card_env = src_meta.get("env_type")
+            # 正規3値文字列の場合のみ採用し、それ以外は誤認防止のためunknownとします
+            env_type = (
+                raw_card_env.strip()
+                if isinstance(raw_card_env, str) and raw_card_env.strip() in VALID_ENV_TYPES
+                else "unknown"
+            )
 
             # Stage B最終レビューサマリーが記録されている場合は要約辞書を構築します
             stage_b_review_summary = (
@@ -2155,7 +2186,7 @@ def build_dashboard_snapshot(
             agent_and_model="Control Plane · Python 3",
             working_dir=repo_root,
             policy=ctrl_policy,
-            env_override=classify_execution_environment(),
+            env_override=None,
             now_jst=current_dt,
             runtime_state="IDLE",
         )
@@ -2260,11 +2291,12 @@ def build_dashboard_snapshot(
     escape_count = sum(1 for e in env_statuses if e.get("health_status") == "ESCAPE_DETECTED")
     # 隔離済み件数を集計します
     quarantined_count = sum(1 for e in env_statuses if bool(e.get("quarantined", False)))
-    # 環境区分別の稼働件数を集計します
+    # 環境区分別の稼働件数を集計します（欠損・非正規セッションのunknownも含む）
     by_env_type = {
         "local": sum(1 for e in env_statuses if e.get("env_type") == "local"),
         "local_vm": sum(1 for e in env_statuses if e.get("env_type") == "local-vm"),
         "cloud": sum(1 for e in env_statuses if e.get("env_type") == "cloud"),
+        "unknown": sum(1 for e in env_statuses if e.get("env_type") not in VALID_ENV_TYPES),
     }
 
     # レポートディレクトリから未返答・要判断レポートを抽出します
@@ -3523,7 +3555,7 @@ def _update_repositories_config(
     # 正規化済みリポジトリ設定配列を初期化します
     normalized_repos: List[Dict[str, Any]] = []
     # 入力リポジトリ各要素を検証します
-    for item in body_obj["repositories"]:
+    for idx, item in enumerate(body_obj["repositories"]):
         # 辞書型かつ必須の repo_id を持つか検査します
         if not isinstance(item, dict):
             # 不正エントリを拒否します
@@ -3579,6 +3611,12 @@ def _update_repositories_config(
             stage_agents_raw=item.get("stage_agents"),
             default_provider=provider_val,
         )
+        # env_policy はキー省略時のみ既定local-vm、明示指定時はFail-Fastで厳格検証します
+        validated_env_policy = (
+            validate_env_type(item["env_policy"], field_name=f"repositories[{idx}].env_policy")
+            if "env_policy" in item
+            else "local-vm"
+        )
         # 検証通過済みエントリを追加します
         normalized_repos.append(
             {
@@ -3589,7 +3627,7 @@ def _update_repositories_config(
                 "active_agent_provider": provider_val,
                 "model_name": validated_model,
                 "thinking_level": validated_thinking,
-                "env_policy": str(item.get("env_policy", "local-vm")).strip() if item.get("env_policy") in ("local", "local-vm", "cloud") else "local-vm",
+                "env_policy": validated_env_policy,
                 "state_file_path": state_rel,
                 "stage_agents": validated_stage_agents,
             }
@@ -4140,7 +4178,17 @@ def handle_gui_http_request(
         # GET /api/v1/environments (EXT-AUT-003)
         if upper_method == "GET" and req_path == "/api/v1/environments":
             # 環境区分フィルタおよび健全性フィルタを取得します
-            env_filter = str((query.get("env") or ["all"])[0])
+            env_filter = str((query.get("env") or ["all"])[0]).strip()
+            # 不正な環境区分フィルタは無言空配列とせずHTTP 400 ERR-VAL-006で拒否します
+            if env_filter not in ("all", "unknown") + VALID_ENV_TYPES:
+                # 許可値一覧付きで検証エラーを返却します
+                return _json_response(
+                    400,
+                    {
+                        "error_code": "ERR-VAL-006",
+                        "message": f"不正な env クエリ値です（許可値: all, unknown, {', '.join(VALID_ENV_TYPES)}）: {env_filter}",
+                    },
+                )
             # 健全性フィルタを取得します
             health_filter = str((query.get("health") or ["all"])[0])
             # 基準となる現在JST日時を解決します
@@ -4188,7 +4236,7 @@ def handle_gui_http_request(
                         agent_and_model="Control Plane · Python 3",
                         working_dir=repo_root,
                         policy=ctrl_policy,
-                        env_override=classify_execution_environment(),
+                        env_override=None,
                         now_jst=env_now_dt,
                         runtime_state="IDLE",
                     )
@@ -4216,6 +4264,7 @@ def handle_gui_http_request(
                             "local": sum(1 for s in sessions_out if s.get("env_type") == "local"),
                             "local_vm": sum(1 for s in sessions_out if s.get("env_type") == "local-vm"),
                             "cloud": sum(1 for s in sessions_out if s.get("env_type") == "cloud"),
+                            "unknown": sum(1 for s in sessions_out if s.get("env_type") not in VALID_ENV_TYPES),
                         },
                     },
                     "audit_events": list(reversed(curr_state.get("sandbox_events", []))),

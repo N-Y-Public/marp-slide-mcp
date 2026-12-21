@@ -324,6 +324,10 @@
           <span class="env-tier-label">Cloud (隔離クラウド)</span>
           <span id="env-count-cloud" class="env-tier-num mono-num">0</span>
         </div>
+        <div id="env-card-unknown" class="env-tier-card" hidden>
+          <span class="env-tier-label">Unknown (未記録・不正)</span>
+          <span id="env-count-unknown" class="env-tier-num mono-num">0</span>
+        </div>
       </section>
 
       <!-- SCR-010-C03: フィルタバー -->
@@ -333,6 +337,7 @@
           <option value="local">Local</option>
           <option value="local-vm">Docker / Local-VM</option>
           <option value="cloud">Cloud</option>
+          <option value="unknown">Unknown (未記録・不正)</option>
         </select>
         <select id="env-filter-health" class="glass-select" aria-label="健全性フィルタ">
           <option value="all">すべての健全性</option>

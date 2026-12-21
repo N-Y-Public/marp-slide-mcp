@@ -601,7 +601,7 @@ function buildMinimalCardHtml(card) {
         </div>
         <div class="issue-meta-line">
           <span>${escapeHtml(modelText)}</span>
-          <button type="button" class="env-pill-btn" data-env-open="1" title="環境隔離詳細を開く">${escapeHtml(card.env_type || "local-vm")}</button>
+          <button type="button" class="env-pill-btn" data-env-open="1" title="環境隔離詳細を開く">${escapeHtml(card.env_type || "-")}</button>
         </div>
       </div>
     </article>
@@ -1497,6 +1497,22 @@ async function loadAndRenderEnvironmentsDrawer() {
   document.getElementById("env-count-local-vm").textContent = String(byType.local_vm || 0);
   // Cloud件数を更新します
   document.getElementById("env-count-cloud").textContent = String(byType.cloud || 0);
+  // Unknown（未記録・不正env_type）件数を更新し、1件以上時のみ表示します
+  const unknownCountVal = Number(byType.unknown || 0);
+  // Unknown件数表示要素を取得します
+  const unknownCountEl = document.getElementById("env-count-unknown");
+  // Unknownカード要素を取得します
+  const unknownCardEl = document.getElementById("env-card-unknown");
+  // 件数要素が存在する場合は値を更新します
+  if (unknownCountEl) {
+    // 欠損・非正規件数を表示します
+    unknownCountEl.textContent = String(unknownCountVal);
+  }
+  // カード要素が存在する場合は件数に応じて表示を切り替えます
+  if (unknownCardEl) {
+    // 1件以上存在時のみ強調表示します
+    unknownCardEl.hidden = unknownCountVal <= 0;
+  }
 
   // ESCAPE_DETECTED バナー制御を行います
   const bannerEl = document.getElementById("scr-010-c01");
@@ -1549,7 +1565,7 @@ async function loadAndRenderEnvironmentsDrawer() {
         <tr>
           <td class="mono-num">${escapeHtml(sess.session_id)}</td>
           <td>${escapeHtml(sess.repo_id)} #${escapeHtml(sess.issue_number)}</td>
-          <td><span class="micro-pill">${escapeHtml(sess.env_type)}</span></td>
+          <td><span class="micro-pill">${escapeHtml(sess.env_type || "unknown")}</span></td>
           <td class="mono-num">${escapeHtml(sess.worktree_rel_path)}</td>
           <td>${buildBoundaryLedHtml(bc.worktree_containment)} ${buildBoundaryLedHtml(bc.docker_isolation)} ${buildBoundaryLedHtml(bc.command_safety)} ${buildBoundaryLedHtml(bc.identity_gate)}</td>
           <td>${escapeHtml(sess.runtime_state)} ${actionBtn}</td>

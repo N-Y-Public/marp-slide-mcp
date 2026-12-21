@@ -2,7 +2,7 @@
 id: DOC-BD-002
 title: 機能仕様書
 doc_type: basic_design
-version: 1.30.0
+version: 1.31.0
 status: Approved
 date: 2026-12-21
 author: N-Y-Public
@@ -60,6 +60,7 @@ tags:
 | 1.28.0 | 2026-12-19 | PBI-066 | FNC-013・FNC-015へGUI起動API（`POST /api/v1/daemon/start`）からの `agent_provider`/`model_name`/`thinking_level` 上書き廃止による `stage_agents` SSOT保護、実使用プロバイダ集合統合プリフライト判定、`SCR-012` ハイブリッドサマリー表示、および `split` 本番経路での事前解決 `worker_cmd_template` 非上書き・`repo_id` 伝播・`AUTONOMOUS_AGENT_PROVIDER` 整合の振る舞いを追記（Approved） |
 | 1.29.0 | 2026-12-20 | PBI-067 | FNC-013・FNC-014へ水曜 `16:00` 付随日報の夕刊枠（`{date}_18:00_daily`）統合・既返答上書き保護・`also_emit_daily_report` 尊重、および `generate_reports.py` への `slot`/未記入マーカー/返答検出SSOT集約と単方向DAG参照の振る舞いを追記（Approved） |
 | 1.30.0 | 2026-12-21 | PBI-070 | FNC-013・FNC-014・FNC-015へ `scripts/autonomous_config.json` 責務分離型SSOTスキーマ（`daemon` 重複6キー廃止・Fail-Fast `[ERR-VAL-006]` 拒否・共通解決モジュール `scripts/autonomous_config_ssot.py` 新設）、マルチリポジトリ横断SSE監視/集計、`gui_server.{host,port,allowed_origins}` 統一、8プロバイダ単一導出、および `run-daemon --no-sync-origin-main` パリティを反映（Approved） |
+| 1.31.0 | 2026-12-21 | PBI-072 | FNC-013・FNC-014・FNC-016へ環境区分（`env_type`/`env_policy`）3値SSOT統一・`execution_mode`分離・`env_policy`偽装/監視側上書き撤廃（`env_type="unknown"`・`docker_isolation` `ESCAPE_DETECTED`・`by_env_type.unknown`）、および生テレメトリ検証 `CHK-03` の `stage_agents`・全プロバイダCLIテンプレート正本照合化を反映（Approved） |
 
 # 2 機能仕様
 
@@ -220,6 +221,8 @@ Antigravity向けプラグイン（`.agents/plugins/marp-slide-mcp-tools/`）お
 
 さらに設定単一正本化（`PBI-070`）により、`scripts/autonomous_config.json` は `daemon`（グローバルポリシー・カタログ8キーのみ）・`repositories[]`（リポジトリ固有10キーの唯一の正本）・`gui_server`（GUIサーバー設定7キーの唯一の正本）に責務分離し、後方互換の重複6キー（`daemon.{github_repo,max_concurrent_issues,active_agent_provider,active_model_name,active_thinking_level,state_file_path}` および `daemon.stage_agents`）を完全廃止する。循環インポートを排した最下層モジュール `scripts/autonomous_config_ssot.py`（標準ライブラリのみ依存）がスキーマ検証（廃止キー混入・空 `repositories[]`・不正 `host`/`port`/`poll_interval_seconds` 時の `[ERR-VAL-006]` Fail-Fast 拒否）・対象リポジトリ解決・`state_file_path` 重複排除解決・`gui_server` バインド/オリジン解決を一元提供し、デーモン・4スタックCLI・プロセス管理・レポート・テレメトリ・PIDロック・GUIサーバーのすべてが同一窓口を参照する。プロバイダ集合フォールバックも `get_default_agent_providers()` の8種から単一導出する。
 
+加えて環境区分SSOT統一（`PBI-072`）により、`scripts/autonomous_config_ssot.py` が正規3値 `VALID_ENV_TYPES = ("local", "local-vm", "cloud")`・`validate_env_type()`・`WORKFLOW_STAGE_TO_WORKER_STAGE`（および逆引き `WORKER_STAGE_TO_WORKFLOW_STAGE`）・`build_provider_cli_spec()`・`extract_worker_cli_model_and_thinking()`・`resolve_expected_stage_agent()` を一元提供する。`_resolve_cycle_stage_context()` は独自値 `"local-http"` / `"docker-container"` を廃止して `env_type`（実行場所: 正規3値）と `execution_mode`（呼出方式: `"cli"` / `"http"`）を分離返却し、`classify_execution_environment()` は `env_override` 非 `None` の非正規値を無言再プローブせず `[ERR-VAL-006]` で拒否する。`execute_stateless_worker_stage()` は `raw_command_audit.jsonl` へ `stage_key` と `agent_provider`（`resolved_provider_for_cli`）をマスク済み記録する。
+
 ## 2.14 FNC-014 24H365D自律開発運用GUI監視・レポート返答・環境隔離監視機能
 | 項目 | 内容 |
 | :--- | :--- |
@@ -234,6 +237,8 @@ Antigravity向けプラグイン（`.agents/plugins/marp-slide-mcp-tools/`）お
 また、レポート識別・未記入マーカー・返答検出規約は循環インポートを生まない最下層 `scripts/generate_reports.py` を単一正本（SSOT）とし、`autonomous_daemon.py` および `autonomous_gui_server.py` は単方向（DAG）でこれを参照する。`_parse_report_file()` は Frontmatter の `slot` キー（`morning`/`midday`/`evening`）を正本として優先参照し（`slot_code` および `report_id` 末尾コードは後方互換フォールバック）、`append_report_reply_and_sync_state()` はコメント記入欄セクション内（見出し以降・後続 `## ` 直前）に限定して種別別正規未記入マーカーを `GUI経由で記録済み`＋返答行へ置換する（他種別フォールバック時は元ラベル保持）。返答検出はコードフェンス・HTMLコメント・Markdown引用ガイド行を除外したセクション内限定判定により、未返答日報・週報の誤判定および返答本文中の `"【未記入】"` 語句による誤判定を防止する。
 
 あわせてマルチリポジトリ横断一貫化（`PBI-070`）により、`PUT /api/v1/config/repositories` の `daemon.*` 片方向同期処理を削除して設定JSONおよび `GET`/`PUT` APIレスポンスの双方から重複6キーを完全除去する。保存後の `daemon_running`/`restart_required` 判定と `_get_state_file_signature()`（SSE更新検知）は全有効 `repositories[]` の重複排除済み `state_file_path` 集合を対象とし、`build_dashboard_snapshot()`（`ALL` 指定時）も全有効リポジトリの状態から `pending_human_checks`・`live_pending_decisions`・`pending_reports_inbox`・`recent_sandbox_events`・`local_stack`・`stack_head_branch`・`published_stack_history_count` を一貫集計する。GUIバインド設定（`host`, `port`, `allowed_origins`）は CLI 未指定時に必ず `gui_server.*` 正本値を参照し、`allowed_origins` 未指定時は `http://{host}:{port}`（`127.0.0.1`↔`localhost` 対含む）を自動導出する。
+
+さらに環境区分偽装防止・Fail-Closed監視（`PBI-072`）により、`load_gui_config()` および `PUT /api/v1/config/repositories` は明示指定された非正規 `env_policy`（`null`/空/空白/大文字/語彙外）を無言置換せず `[ERR-VAL-006]` で拒否し、`GET /api/v1/environments?env=<invalid>`（`all`/`unknown`/正規3値以外）も HTTP `400 [ERR-VAL-006]` で拒否する。稼働中セッションの `env_type` が欠損・非正規値の場合、`env_policy` へのフォールバックおよび監視側プロセスの環境判定による上書きを行わず、`env_type="unknown"` 保持・`by_env_type.unknown` 計上・既存 `boundary_checks["docker_isolation"]` での `ESCAPE_DETECTED`（`[ERR-ENV-005]`、Fail-Closed隔離、`HC-76-01` 案A）として検出し、カンバンカードおよび `SCR-010` でも `"local-vm"` と誤認表示せず `"unknown"` / `"-"` を表示する。
 
 ## 2.15 FNC-015 監視GUIデスクトップワンクリック起動およびデーモン起動・終了制御機能
 | 項目 | 内容 |
@@ -255,7 +260,7 @@ Antigravity向けプラグイン（`.agents/plugins/marp-slide-mcp-tools/`）お
 | 概要 | 実実行コマンド台帳・PowerShell/コンソール生出力・Docker仮想環境/実処理/諸条件・生成AI/Git履歴/GitHub API実レスポンス時刻・ホストPCプロセス/通信/負荷の各種生データと7軸真実性クロスチェック結果およびプローブ証跡を読み取り専用で収集・検証する機能 |
 
 ### 2.16.1 振る舞い
-メンテナーが通常監視用トップ画面（`SCR-008`）またはドロワー（`SCR-010` / `SCR-012`）から「生データ検証」ボタンを押下して生データ監視ドロワー（[[07_screen_specification#3.13 SCR-013 生データリアルタイム監視・真実性検証ドロワー|SCR-013]]）を開くと、GUIバックエンドがオンデマンドで `GET /api/v1/raw-telemetry`（[[03_external_interface_specification#2.21 EXT-AUT-006 raw_telemetry_monitoring_api|EXT-AUT-006]]）を処理する（ドロワー閉鎖中は重いライブプローブを実行しない）。バックエンドでは、デーモン・ワーカー・DoD・起動ランチャーの実行ごとに追記ローテーションされたコマンド監査台帳（`docs/reports/raw_command_audit.jsonl`、最大500件・出力上限16KB）および生コンソールログ（`docs/reports/raw_console_output.log`、最大1,000行）を読み込むとともに、完全読み取り専用かつ固定コマンド（`shell=False`・5秒タイムアウト）でDocker生ステータス（`info`・`ps -a`・`top`・`stats`・`inspect`）・生成AI/Git生ステータス（`autonomous_config.json`・`daemon.pid.json` とOS実コマンドライン照合・`daemon_state.json` 鮮度・`git log -n 10`・`git worktree list`・GitHub API実レスポンス時刻/キャッシュ鮮度）・ホストPC生ステータス（`execution_scope` 別CPU/メモリ/プロセス上位100件/ネットワーク `LISTEN`・外部 `ESTABLISHED` 分類）を収集する。さらに全プローブへ実行コマンド・JST取得時刻・`rc`・所要ミリ秒・取得状態（`OK`/`UNAVAILABLE`/`TIMEOUT`/`ERROR`）を付与して取得失敗を正常と偽装せず、7軸の真実性クロスチェック（PID実在＆`--simulate-workers`、状態鮮度、モデル・思考レベル3点照合、Docker隔離諸条件、ホスト安全性、直近 `git log` コミット vs カンバン進捗、GitHub API実レスポンス時刻）を算出する。すべての生ログおよびAPI応答からはホスト固有絶対パスとシークレット値を常時マスクする。
+メンテナーが通常監視用トップ画面（`SCR-008`）またはドロワー（`SCR-010` / `SCR-012`）から「生データ検証」ボタンを押下して生データ監視ドロワー（[[07_screen_specification#3.13 SCR-013 生データリアルタイム監視・真実性検証ドロワー|SCR-013]]）を開くと、GUIバックエンドがオンデマンドで `GET /api/v1/raw-telemetry`（[[03_external_interface_specification#2.21 EXT-AUT-006 raw_telemetry_monitoring_api|EXT-AUT-006]]）を処理する（ドロワー閉鎖中は重いライブプローブを実行しない）。バックエンドでは、デーモン・ワーカー・DoD・起動ランチャーの実行ごとに追記ローテーションされたコマンド監査台帳（`docs/reports/raw_command_audit.jsonl`、最大500件・出力上限16KB）および生コンソールログ（`docs/reports/raw_console_output.log`、最大1,000行）を読み込むとともに、完全読み取り専用かつ固定コマンド（`shell=False`・5秒タイムアウト）でDocker生ステータス（`info`・`ps -a`・`top`・`stats`・`inspect`）・生成AI/Git生ステータス（`autonomous_config.json`・`daemon.pid.json` とOS実コマンドライン照合・`daemon_state.json` 鮮度・`git log -n 10`・`git worktree list`・GitHub API実レスポンス時刻/キャッシュ鮮度）・ホストPC生ステータス（`execution_scope` 別CPU/メモリ/プロセス上位100件/ネットワーク `LISTEN`・外部 `ESTABLISHED` 分類）を収集する。さらに全プローブへ実行コマンド・JST取得時刻・`rc`・所要ミリ秒・取得状態（`OK`/`UNAVAILABLE`/`TIMEOUT`/`ERROR`）を付与して取得失敗を正常と偽装せず、7軸の真実性クロスチェック（PID実在＆`--simulate-workers`、状態鮮度、モデル・思考レベル3点照合、Docker隔離諸条件、ホスト安全性、直近 `git log` コミット vs カンバン進捗、GitHub API実レスポンス時刻）を算出する。なお `CHK-03` は `PBI-072` により `config_obj["daemon"]["agent_providers"]` 軽量CLI仕様投影・`worker_review_gate` 除外済み `latest_worker_command`・`resolve_expected_stage_agent()`（`stage_agents` 定義時は `startup_opts` 非継承）・`extract_worker_cli_model_and_thinking()`（全プロバイダテンプレート/`local-llm` 位置引数/`llama-server` HTTP表記対応）を唯一の正本として照合し、`config_obj.parse_error` 存在時および抽出可能方式での未抽出時は未検査スルーせず `MISMATCH`（`HC-76-02` 案A）と判定する（プローブ観測範囲 `execution_scope="docker-container"` は別概念として維持）。すべての生ログおよびAPI応答からはホスト固有絶対パスとシークレット値を常時マスクする。
 
 # 3 業務フローおよび状態遷移
 

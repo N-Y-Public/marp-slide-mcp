@@ -45,9 +45,11 @@ from autonomous_dev_loop import verify_github_identity_gate  # noqa: E402
 # 責務分離型SSOT設定検証・解決ヘルパーをインポートします
 from autonomous_config_ssot import (  # noqa: E402
     DEFAULT_STATE_FILE_REL,
+    VALID_ENV_TYPES,
     load_validated_autonomous_config,
     resolve_active_repository_config,
     resolve_active_state_file_path,
+    validate_env_type,
 )
 
 # 日本標準時（JST: UTC+9）タイムゾーン定数を定義します
@@ -124,10 +126,10 @@ def classify_execution_environment(
     env_vars: Optional[Dict[str, str]] = None,
     dockerenv_exists: Optional[bool] = None,
 ) -> str:
-    # 明示的に妥当な環境区分が指定されている場合はその値を優先返却します
-    if env_override in ("local", "local-vm", "cloud"):
-        # 明示指定値を返却します
-        return str(env_override)
+    # 明示指定（非None）時は正規3値SSOTで厳格検証し、不正値の無言再プローブを禁止します
+    if env_override is not None:
+        # 非正規値（docker-container / local-http / 空文字 / 非文字列等）をERR-VAL-006で拒否します
+        return validate_env_type(env_override, field_name="env_type")
     # 検査対象の環境変数辞書を決定します
     vars_map = os.environ if env_vars is None else env_vars
     # クラウド実行環境を示す代表環境変数のいずれかが設定されているか確認します
@@ -285,6 +287,7 @@ def inspect_worker_environment(
     dockerenv_exists: Optional[bool] = None,
     now_jst: Optional[datetime] = None,
     runtime_state: str = "RUNNING",
+    invalid_env_type_reason: Optional[str] = None,
 ) -> Dict[str, Any]:
     # 基準となるJST現在時刻を決定します
     current_dt = now_jst or datetime.now(JST)
@@ -299,12 +302,17 @@ def inspect_worker_environment(
     # 脱獄検知時の自動隔離フラグ（既定True）を取得します
     auto_quarantine = bool(eff_policy.get("auto_quarantine_on_escape", True))
 
-    # 1. 実行環境種別（local / local-vm / cloud）を判定します
-    env_type = classify_execution_environment(
-        env_override=env_override,
-        env_vars=env_vars,
-        dockerenv_exists=dockerenv_exists,
-    )
+    # 1. 実行環境種別を確定します（欠損・非正規時は監視側再プローブせず unknown 保持）
+    if invalid_env_type_reason:
+        # 監視側プロセス環境での上書きを排するため unknown をそのまま保持します
+        env_type = "unknown"
+    else:
+        # 正規3値検証付きで実行環境区分を判定します
+        env_type = classify_execution_environment(
+            env_override=env_override,
+            env_vars=env_vars,
+            dockerenv_exists=dockerenv_exists,
+        )
 
     # 検査用の基準Worktreeルートを実パスへ解決します
     root_path = repo_root.resolve()
@@ -370,8 +378,28 @@ def inspect_worker_environment(
         re.search(r"\bdocker\s+compose\s+run\b", str(cmd or ""))
         for cmd in (executed_commands or [])
     )
+    # 実行環境区分が欠損・非正規の場合はFail-Closedとして第2層をESCAPE_DETECTEDにします
+    if invalid_env_type_reason:
+        # 隔離環境を検証不能なためERR-ENV-005で異常検知します
+        dk_detail = mask_sensitive_text(
+            f"[ERR-ENV-005] 実行環境区分（env_type）が欠損または不正です（env_policy偽装・監視側上書きを禁止し隔離対象とします）: {invalid_env_type_reason}"
+        )
+        # 既存4層LED契約を維持するため docker_isolation 層へ異常を格納します
+        boundary_checks["docker_isolation"] = {"status": "ESCAPE_DETECTED", "detail": dk_detail}
+        # 証跡イベントリストへ追加します
+        escape_events.append(
+            {
+                "timestamp_jst": ts_iso,
+                "session_id": session_id,
+                "repo_id": repo_id,
+                "issue_number": int(issue_number),
+                "layer": "docker_isolation",
+                "error_code": "ERR-ENV-005",
+                "detail": dk_detail,
+            }
+        )
     # ホスト上でのローカル実行かつDocker隔離必須時の判定を行います
-    if env_type == "local" and require_docker and not allow_host_local and not has_docker_delegation_evidence:
+    elif env_type == "local" and require_docker and not allow_host_local and not has_docker_delegation_evidence:
         # Docker強制環境で許可なくホスト実行されているため境界違反と判定します
         dk_detail = "[ERR-ENV-005] Docker隔離外（host local）での無許可ワーカー実行を検知しました。"
         # 第2層結果を格納します
