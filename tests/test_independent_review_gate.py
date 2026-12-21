@@ -220,10 +220,16 @@ def _prepare_minimal_review_repo(
     cfg["multi_agent_gate"]["enable_ai_stage_b_review"] = enable_stage_b_review
     cfg["multi_agent_gate"]["max_stage_a_retry"] = 2
     cfg["daemon"]["dod_commands"] = []
+    cfg["daemon"]["branch_strategy"] = "current_branch"
     (tmp_root / "scripts" / "autonomous_config.json").write_text(
         json.dumps(cfg, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
+    # Fail-Fastハンドオフ実証跡抽出用にGitリポジトリを初期化します
+    if str(REPO_ROOT / "tests") not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT / "tests"))
+    from _handoff_test_support import ensure_test_git_repo
+    ensure_test_git_repo(tmp_root)
     # 日報・週報テンプレートを実リポジトリから複製します
     for tpl_name in ("tpl_96_daily_report.md", "tpl_97_weekly_report.md"):
         src_tpl = REPO_ROOT / "docs" / "templates" / tpl_name
@@ -232,6 +238,14 @@ def _prepare_minimal_review_repo(
                 src_tpl.read_text(encoding="utf-8"),
                 encoding="utf-8",
             )
+
+
+# テスト用DoD実測結果配列を返す補助関数です
+def _sample_dod() -> list[dict]:
+    if str(REPO_ROOT / "tests") not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT / "tests"))
+    from _handoff_test_support import sample_dod_command_results
+    return sample_dod_command_results(total_tests=5, passed=True)
 
 
 # 静的レビュー（review-gate）を確実に通過するPBI Markdownを生成する補助関数です
@@ -367,6 +381,7 @@ class TestIndependentAiReviewIntegration(unittest.TestCase):
                     "agent_role": agent_role,
                     "returncode": 0,
                     "pbi_path": str(in_prog_pbi if in_prog_pbi.is_file() else todo_pbi),
+                    "build_metrics": {"build_exit_code": 0, "build_error_count": 0},
                     "session_destroyed": True,
                 }
 
@@ -415,7 +430,8 @@ class TestIndependentAiReviewIntegration(unittest.TestCase):
                 now_jst=datetime.fromisoformat("2026-12-10T07:30:00+09:00"),
                 worker_runner=mock_worker_runner,
                 ai_review_runner=mock_ai_review_runner,
-                dod_checker=lambda r, i: (True, "dod ok"),
+                b5_test_checker=lambda r, i: (True, "dod ok", _sample_dod()),
+                dod_checker=lambda r, i: (True, "dod ok", _sample_dod()),
                 actual_github_login="N-Y-Public",
                 actual_github_id=330902043,
                 allow_builtin_fallback=False,
@@ -587,21 +603,26 @@ class TestIndependentReviewEndToEndAndHygieneSystem(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp_dir:
             tmp_root = Path(tmp_dir)
             _prepare_minimal_review_repo(tmp_root, enable_ai_review=True, enable_stage_b_review=True)
-            summary = autonomous_daemon.run_master_orchestrator_daemon(
-                repo_root=tmp_root,
-                issues=[
-                    {
-                        "number": 99,
-                        "title": "feat: verify simulation independent review flow",
-                        "state": "open",
-                        "labels": ["feature"],
-                        "blocked_by": [],
-                    }
-                ],
-                max_iterations=1,
-                allow_builtin_fallback=True,
-                verbose=False,
-            )
+            # HC-77-04案A準拠でテスト側から明示モック実測値を供給します
+            from _handoff_test_support import explicit_simulated_split_metrics
+            # 明示注入下でシミュレーションデーモンを実行します
+            with explicit_simulated_split_metrics(autonomous_daemon, total_tests=3, passed=True):
+                # 1サイクル実行します
+                summary = autonomous_daemon.run_master_orchestrator_daemon(
+                    repo_root=tmp_root,
+                    issues=[
+                        {
+                            "number": 99,
+                            "title": "feat: verify simulation independent review flow",
+                            "state": "open",
+                            "labels": ["feature"],
+                            "blocked_by": [],
+                        }
+                    ],
+                    max_iterations=1,
+                    allow_builtin_fallback=True,
+                    verbose=False,
+                )
             self.assertEqual(summary["completed_issues"], [99])
             review_records = [item for item in summary["state"]["worker_history"] if item.get("stage") == "review_ai"]
             self.assertEqual(len(review_records), 1)

@@ -41,7 +41,7 @@ description: >-
 - **要件追跡マトリクス（正本）**: `@[docs/05_traceability/01_traceability_matrix.md](../../../docs/05_traceability/01_traceability_matrix.md)`
 - **要件定義書**: `@[docs/01_requirements/01_requirements_specification.md](../../../docs/01_requirements/01_requirements_specification.md)`
 - **基本設計書群**:
-  - `@[docs/02_basic_design/01_system_architecture_design.md](../../../docs/02_basic_design/01_system_architecture_design.md)`
+  - `@[docs/02_basic_design/01_system_architecture.md](../../../docs/02_basic_design/01_system_architecture.md)`
   - `@[docs/02_basic_design/02_functional_specification.md](../../../docs/02_basic_design/02_functional_specification.md)`
   - `@[docs/02_basic_design/03_external_interface_specification.md](../../../docs/02_basic_design/03_external_interface_specification.md)`
 - **詳細設計書群**:
@@ -79,8 +79,8 @@ description: >-
 # デフォルト実行（docs/ 正本設計図書および docs/templates/ の両方を自動検査）
 docker compose run --rm app python3 .agents/skills/ipa-traceability-validator/scripts/verify_rtm.py
 
-# テンプレート群（docs/templates/）のみを対象に厳格検査する場合
-docker compose run --rm app python3 .agents/skills/ipa-traceability-validator/scripts/verify_rtm.py --mode templates
+# 正本設計図書RTMおよび記述構文のみを検査する場合（テンプレート群含む全体検査は引数なし / --mode all）
+docker compose run --rm app python3 .agents/skills/ipa-traceability-validator/scripts/verify_rtm.py --mode docs
 
 # Markdown形式の監査レポートを標準出力に生成する場合
 docker compose run --rm app python3 .agents/skills/ipa-traceability-validator/scripts/verify_rtm.py --format markdown

@@ -49,7 +49,7 @@ created_at_jst: "{{CREATED_AT_JST}}"
   5. `docs/04_test/02_test_report.md` の数値サマリー・改版履歴・結果表（`TRS-*`）を実測値で更新し、PBI の全 AC チェックボックスを `[x]` に更新して `[B5-Test]` コミットを作成する。
 - **完了条件（Exit Criteria）:**
   - [ ] すべての対象 `TEST-*` に対応するテストが Docker コンテナ内で合格していること
-  - [ ] `docs/04_test/02_test_report.md` に数値サマリー（計画/実測/合格件数/消化率100%）が記録されていること
+  - [ ] `docs/04_test/02_test_report.md` に数値サマリー（総テストケース数/合格件数/不合格件数/トレーサビリティ断絶件数）が記録されていること
   - [ ] PBI の `status` が `"testing"`、全 AC が `[x]` であること（この時点では `in_progress/` 維持）
   - [ ] `[B5-Test]` コミットを 1 件作成し、次工程用ハンドオフ文書（`06_b5_to_b6.md`）を出力したこと
 

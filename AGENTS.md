@@ -119,15 +119,15 @@ flowchart LR
 > - 工程間の引き継ぎおよび最終独立レビュー `REJECT` 時の修正工程への差し戻しには、`docs/templates/tpl_87_handoff_a_plan_to_b1.md`〜`tpl_93_handoff_b6_review_report.md`（全7種：前工程完了証跡・64K枠等ローカルLLM向け局所化入力一覧・Exit Criteria・制約事項を完備）を用い、実体は `docs/reports/handoff/PBI-xxx/` 配下に配置して `.gitignore` によりリポジトリ非汚染（コミット対象外）とする。
 >
 > **PBI駆動・実装前設計書差分レビュー強制原則 (PBI Pre-Implementation Design Gate)**:
-> **実装コード（`src/`, `pptx_converter/`, `themes/`, `marp.config.js`）の変更は、対象となる `PBI-xxx.md` が存在し、かつそのPBIに対応する詳細設計書（`docs/03_detail_design/` または `docs/legacy/templates/05_software_design.md`）の差分更新が完了している場合のみ許可する。**
+> **実装コード（`src/`, `pptx_converter/`, `themes/`, `marp.config.js`）の変更は、対象となる `PBI-xxx.md` が存在し、かつそのPBIに対応する詳細設計書（`docs/03_detail_design/` または `docs/templates/tpl_01_software_structure_design.md`）の差分更新が完了している場合のみ許可する。**
 > - **Living Documentation（差分更新原則）**: PBIごとにゼロから巨大な設計書を作るのではなく、既存のマスター設計書に対してPBI単位で差分を追記・更新する。
-> - **PBI種別テーラリング**: `feature`（全工程実施）、`enhancement`（影響設計書の差分更新＋実装＋テスト＋RTM）、`bugfix`（原因特定・詳細設計乖離確認＋修正実装＋回帰テスト＋RTM、方式設計はスキップ可）。
+> - **PBI種別テーラリング**: `feature`（全工程実施）、`enhancement`（影響設計書の差分更新＋実装＋テスト＋RTM）、`bugfix`（原因特定・詳細設計乖離確認＋修正実装＋回帰テスト＋RTM、方式設計・結合テスト仕様とも変更不要時のみ `[B2-Arch]chore: N/A {理由}` 空コミット）。
 > - **越境ルール**: 宣言された現在工程の外の作業を行う必要がある場合は、黙って越境せず、必ずユーザー（承認者）へ「現在の工程はXですが、工程Yの作業へ越境しますか？」と確認し、合意と理由を記録してから着手すること。
 
 ### 4.2 Ambiguity & Assumption Control (曖昧さ排除・仮定管理)
 
 1. **テスト可能な要件・PBI受入基準記述**:
-   - PBIの受入基準（AC）および機能要件（`REQ-F-xxx` / `REQ-FNC-xxx`）は、`Given（前提）/ When（操作）/ Then（観測可能な期待結果）` 形式で記述する。「適切に」「速やかに」「使いやすく」等の曖昧表現は禁止する。
+   - PBIの受入基準（AC）および機能要件（`REQ-FNC-xxx`）は、`Given（前提）/ When（操作）/ Then（観測可能な期待結果）` 形式で記述する。「適切に」「速やかに」「使いやすく」等の曖昧表現は禁止する。
 2. **曖昧さ4分類の検出とエスカレーション**:
    - 要件や仕様に **【未定義】【多義】【暗黙】【矛盾】** を発見した場合は、AIの独断で仕様を捏造せず、推奨案付きの選択肢形式でユーザーへ確認を行う。
 3. **仮定マーカー (`【仮定: ASM-NNN】`)**:
@@ -152,7 +152,7 @@ flowchart LR
 | **工程統制ルール** | `@[ipa-process-gate](.agents/rules/ipa-process-gate.md)` | PBI駆動V字/W字工程順序の強制、実装前設計差分ゲート判定、越境管理、QCD基準審査 | 全テンプレート共通 | `docs/README.md` |
 | **0. PBI統制司令塔** | `ipa-pbi-orchestrator` | PBI起票・解析（`## 0. 解説` 4項目含む）、4区分独立レビュー統制、工程別独立実行・7種ハンドオフ連携、Step 1〜5（要件→設計差分→実装→テスト→RTM）の直列実行 | `tpl_98_pbi_template.md`, `tpl_95_issue_completion_comment.md`, `tpl_94_independent_review.md`, `tpl_87`〜`tpl_93` | `docs/backlog/{todo,in_progress,done}/`, `docs/reports/handoff/` (`.gitignore`) |
 | **1. 要件定義(差分)** | `ipa-requirements-analyst` | PBIに基づく業務/機能要件（`REQ-FNC-*`）・AC差分追記、IPA非機能要求グレード6大項目定義、**総合テスト仕様（`TEST-ST-*`）同時編集** | `tpl_01_requirements_specification.md` | `docs/01_requirements/` |
-| **2. 方式設計(差分)** | `ipa-system-architect` | システム構成（Mermaid）、基盤環境、外部I/F差分更新、エラーコード空間閉鎖、方式審査、**結合テスト仕様（`TEST-IT-*`）同時編集** | `tpl_01_system_architecture_design.md` | `docs/02_basic_design/` |
+| **2. 方式設計(差分)** | `ipa-system-architect` | システム構成（Mermaid）、基盤環境、外部I/F差分更新、エラーコード空間閉鎖、方式審査、**結合テスト仕様（`TEST-IT-*`）同時編集** | `tpl_01_system_architecture.md` | `docs/02_basic_design/` |
 | **3. 詳細設計(差分)** | `ipa-detail-designer` | ER図・データモデル、モジュール分割（`MOD-*`）、内部I/F・処理論理の差分更新、**単体テスト仕様（`TEST-UT-*`）同時編集**、規約準拠実装 | `tpl_01_software_structure_design.md` | `docs/03_detail_design/` |
 | **4. 品質保証・テスト** | `ipa-qa-engineer` | `[B1-Req]`〜`[B3-Detail]` で設計図書と同時編集する単体/結合/総合テスト仕様（`TEST-*`）策定、`[B5-Test]` でのテスト実装・実行・成績書記録、`[B6-RTM]` 後・`done/` 移動前の独立セッション Stage B 7観点レビュー（既定 `ROLE-QA`、4区分判定） | `tpl_01_test_specification.md`, `tpl_94_independent_review.md` | `docs/04_test/` |
 | **5. 追跡性検証** | `ipa-traceability-validator` | `PBI` ↔ `REQ` ↔ `MOD` ↔ `TEST` の双方向RTM更新・`verify_rtm.py` による機械的整合性検証 | `tpl_01_traceability_matrix.md` | `docs/05_traceability/` |

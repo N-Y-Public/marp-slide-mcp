@@ -20,7 +20,7 @@ description: >-
 1. **PBI種別（`type`）に応じたテーラリング**:
    - `feature`（新機能）: 影響するシステム構成図、外部I/F仕様（`EXT-*`）、エラーコード一覧（最終行の未定義エラー受け皿含む）をマスター方式設計書に差分追記する。
    - `enhancement`（改善）: 外部I/Fや構成に変更がある場合のみ該当箇所を差分更新する（内部実装のみの改善で外部I/F不変の場合は影響なしと記録して詳細設計へ進む）。
-   - `bugfix`（バグ修正）: 原則として方式設計はスキップ可（外部I/F仕様自体の欠陥修正時のみ差分更新を実施）。
+   - `bugfix`（バグ修正）: 外部I/F仕様自体の欠陥修正時のみ差分更新を実施（方式設計・結合テスト仕様とも変更不要時のみ `[B2-Arch]chore: N/A {理由}` 空コミットを記録）。
 
 ---
 
@@ -30,13 +30,13 @@ description: >-
 
 ### PBIバックログおよび参照テンプレート（差分更新・方式審査の基準）
 - **対象PBIファイル**: `docs/backlog/in_progress/PBI-xxx*.md`（または `todo/`）
-- **システム方式設計テンプレート**: `@[docs/templates/tpl_01_system_architecture_design.md](../../../docs/templates/tpl_01_system_architecture_design.md)`
+- **システム方式設計テンプレート**: `@[docs/templates/tpl_01_system_architecture.md](../../../docs/templates/tpl_01_system_architecture.md)`
 - **ソフトウェア構造設計テンプレート**: `@[docs/templates/tpl_01_software_structure_design.md](../../../docs/templates/tpl_01_software_structure_design.md)`
 - **要件追跡マトリクス (RTM) テンプレート**: `@[docs/templates/tpl_01_traceability_matrix.md](../../../docs/templates/tpl_01_traceability_matrix.md)`
 
 ### 上流入力および本リポジトリの正本配置先（更新対象）
 - **要件定義書（上流入力）**: `@[docs/01_requirements/01_requirements_specification.md](../../../docs/01_requirements/01_requirements_specification.md)`
-- **システム方式設計書（基本設計正本）**: `@[docs/02_basic_design/01_system_architecture_design.md](../../../docs/02_basic_design/01_system_architecture_design.md)`
+- **システム方式設計書（基本設計正本）**: `@[docs/02_basic_design/01_system_architecture.md](../../../docs/02_basic_design/01_system_architecture.md)`
 - **機能仕様書（基本設計正本）**: `@[docs/02_basic_design/02_functional_specification.md](../../../docs/02_basic_design/02_functional_specification.md)`
 - **外部I/F仕様書（基本設計正本）**: `@[docs/02_basic_design/03_external_interface_specification.md](../../../docs/02_basic_design/03_external_interface_specification.md)`
 - **要件追跡マトリクス（正本）**: `@[docs/05_traceability/01_traceability_matrix.md](../../../docs/05_traceability/01_traceability_matrix.md)`
@@ -48,7 +48,7 @@ description: >-
 ## 2. 着手前提条件（Entry Criteria）
 
 以下の条件を満たさない場合は方式設計に着手せず、`ipa-requirements-analyst` へ差し戻すこと：
-1. 対象 `PBI-xxx.md` が存在し、対応する機能要件ID（`REQ-F-*` / `REQ-FNC-*`）および受入基準（AC）が定義・紐付け済みであること（独立エージェント実行時は `docs/reports/handoff/PBI-xxx/02_b1_to_b2.md`［`tpl_88` 準拠］の局所化入力から着手する）。
+1. 対象 `PBI-xxx.md` が存在し、対応する機能要件ID（`REQ-FNC-*`）および受入基準（AC）が定義・紐付け済みであること（独立エージェント実行時は `docs/reports/handoff/PBI-xxx/02_b1_to_b2.md`［`tpl_88` 準拠］の局所化入力から着手する）。
 2. 非機能要件（性能・可用性・セキュリティ・稼働環境）に要求値（仮置き含む）が設定されていること。
 3. 未確定要件に依存する箇所がある場合、`【仮定: ASM-NNN】` マーカーが付与されていること。
 
@@ -68,7 +68,7 @@ flowchart TD
 2. 層の責務越境（例：テーマ層にビジネスロジックを混入させる、MCP層で直接DOM操作を行う等）がないか検証する。
 
 ### Phase 2: システム方式設計（構成図・基盤環境・セキュリティ境界）
-1. `@[docs/templates/tpl_01_system_architecture_design.md](../../../docs/templates/tpl_01_system_architecture_design.md)` に従い、以下を設計・記述する：
+1. `@[docs/templates/tpl_01_system_architecture.md](../../../docs/templates/tpl_01_system_architecture.md)` に従い、以下を設計・記述する：
    - **システム全体構成図（Mermaid `flowchart` / `sequenceDiagram`）**: コンポーネント間の呼び出し方向、プロトコル（Stdio JSON-RPC、CLI、Puppeteer IPC）、データの流れを明記する。
    - **基盤環境・コンテナ構成**: Docker Dev Container（Node.js 22 LTS、Chromium、Noto CJKフォント）における稼働条件、環境変数（`CHROME_PATH`, `PUPPETEER_ARGS` 等）、障害時のフォールバック方式（多段階ブラウザ探索等）。
    - **信頼境界とセキュリティ設計**: 外部入力（MCPクライアントからのJSONペイロード、ファイルパス指定）のバリデーション境界、ローカルファイルアクセス制限、PII・絶対パス遮断方式。

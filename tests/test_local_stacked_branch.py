@@ -47,6 +47,14 @@ SAMPLE_B_CHECKLIST = SAMPLE_A_CHECKLIST + [
 
 
 # テスト用の一時Gitリポジトリ（-b main 初期コミット済み）を構築する補助関数です
+# テスト用DoD実測結果配列を返す補助関数です
+def _sample_dod_stack() -> list[dict]:
+    if str(REPO_ROOT / "tests") not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT / "tests"))
+    from _handoff_test_support import sample_dod_command_results
+    return sample_dod_command_results(total_tests=5, passed=True)
+
+
 def _init_temp_git_repo(tmp_root: Path, branch_strategy: str = "local_stacked", sync_origin_main: bool = True) -> None:
     # 必須ディレクトリを作成します
     for rel_dir in (
@@ -545,7 +553,7 @@ class TestLocalStackedBranchIntegrationCycle(unittest.TestCase):
                     # [B4-Impl] コミットします
                     subprocess.run(["git", "commit", "-m", f"[B4-Impl]feat: impl {inum}"], cwd=str(repo_root), check=True, capture_output=True)
                     # 正常終了を返却します
-                    return {"returncode": 0, "stdout": "ok", "stderr": ""}
+                    return {"returncode": 0, "stdout": "ok", "stderr": "", "build_metrics": {"build_exit_code": 0, "build_error_count": 0}}
                 # B5-Test: ACを[x]に更新してコミットします
                 if stage_name == "stage_b5_test":
                     # in_progressのPBIパスを取得します
@@ -560,7 +568,7 @@ class TestLocalStackedBranchIntegrationCycle(unittest.TestCase):
                     # [B5-Test] コミットします
                     subprocess.run(["git", "commit", "-m", f"[B5-Test]test: test {inum}"], cwd=str(repo_root), check=True, capture_output=True)
                     # 正常終了を返却します
-                    return {"returncode": 0, "stdout": "ok", "stderr": ""}
+                    return {"returncode": 0, "stdout": "ok", "stderr": "", "build_metrics": {"build_exit_code": 0, "build_error_count": 0}}
                 # その他の工程（B2/B3/B6）は空コミットで7区分記録を進めます
                 return {"returncode": 0, "stdout": "ok", "stderr": ""}
 
@@ -605,7 +613,8 @@ class TestLocalStackedBranchIntegrationCycle(unittest.TestCase):
                 now_jst=datetime(2026, 12, 16, 10, 0, tzinfo=JST),
                 worker_runner=_git_worker_runner,
                 ai_review_runner=_review_runner,
-                dod_checker=lambda _r, _i: (True, "ok"),
+                dod_checker=lambda _r, _i: (True, "ok", _sample_dod_stack()),
+                b5_test_checker=lambda _r, _i: (True, "ok", _sample_dod_stack()),
                 verbose=False,
                 cycle_number=1,
             )
@@ -630,7 +639,8 @@ class TestLocalStackedBranchIntegrationCycle(unittest.TestCase):
                 now_jst=datetime(2026, 12, 16, 10, 5, tzinfo=JST),
                 worker_runner=_git_worker_runner,
                 ai_review_runner=_review_runner,
-                dod_checker=lambda _r, _i: (True, "ok"),
+                dod_checker=lambda _r, _i: (True, "ok", _sample_dod_stack()),
+                b5_test_checker=lambda _r, _i: (True, "ok", _sample_dod_stack()),
                 verbose=False,
                 cycle_number=2,
             )
@@ -654,7 +664,8 @@ class TestLocalStackedBranchIntegrationCycle(unittest.TestCase):
                 now_jst=datetime(2026, 12, 16, 10, 10, tzinfo=JST),
                 worker_runner=_git_worker_runner,
                 ai_review_runner=_review_runner,
-                dod_checker=lambda _r, _i: (True, "ok"),
+                dod_checker=lambda _r, _i: (True, "ok", _sample_dod_stack()),
+                b5_test_checker=lambda _r, _i: (True, "ok", _sample_dod_stack()),
                 verbose=False,
                 cycle_number=3,
             )
@@ -675,7 +686,8 @@ class TestLocalStackedBranchIntegrationCycle(unittest.TestCase):
                 actual_github_login="WrongAccount",
                 worker_runner=_git_worker_runner,
                 ai_review_runner=_review_runner,
-                dod_checker=lambda _r, _i: (True, "ok"),
+                dod_checker=lambda _r, _i: (True, "ok", _sample_dod_stack()),
+                b5_test_checker=lambda _r, _i: (True, "ok", _sample_dod_stack()),
                 verbose=False,
                 cycle_number=4,
             )
@@ -694,7 +706,8 @@ class TestLocalStackedBranchIntegrationCycle(unittest.TestCase):
                 now_jst=datetime(2026, 12, 16, 10, 20, tzinfo=JST),
                 worker_runner=_git_worker_runner,
                 ai_review_runner=_review_runner,
-                dod_checker=lambda _r, _i: (True, "ok"),
+                dod_checker=lambda _r, _i: (True, "ok", _sample_dod_stack()),
+                b5_test_checker=lambda _r, _i: (True, "ok", _sample_dod_stack()),
                 verbose=False,
                 cycle_number=5,
             )
@@ -734,7 +747,7 @@ class TestLocalStackedBranchSystemE2E(unittest.TestCase):
                     # DoD 失敗を返します
                     return (False, "simulated dod failure on #302")
                 # その他は合格を返します
-                return (True, "ok")
+                return (True, "ok", _sample_dod_stack())
 
             # 3件のIssueリストを定義します
             issues_list = [
@@ -752,19 +765,23 @@ class TestLocalStackedBranchSystemE2E(unittest.TestCase):
                 # 実ローカルGitプロセスを実行して返却します
                 return subprocess.run(["git", *args_list], cwd=str(root_p), capture_output=True, text=False, check=False)
 
+            # HC-77-04案A準拠でテスト側から明示モック実測値を供給します
+            from _handoff_test_support import explicit_simulated_split_metrics
             # 3サイクル連続実行（allow_builtin_fallback=True）を行います
-            summary = autonomous_daemon.run_master_orchestrator_daemon(
-                repo_root=tmp_root,
-                issues=issues_list,
-                state_json_path=state_path,
-                max_iterations=3,
-                now_jst_provider=lambda idx: datetime(2026, 12, 16, 11, idx, tzinfo=JST),
-                fetch_github_issues=False,
-                allow_builtin_fallback=True,
-                dod_checker=_dod_fn,
-                verbose=False,
-                git_runner=_spy_git_runner,
-            )
+            with explicit_simulated_split_metrics(autonomous_daemon, total_tests=3, passed=True):
+                # デーモンを実行します
+                summary = autonomous_daemon.run_master_orchestrator_daemon(
+                    repo_root=tmp_root,
+                    issues=issues_list,
+                    state_json_path=state_path,
+                    max_iterations=3,
+                    now_jst_provider=lambda idx: datetime(2026, 12, 16, 11, idx, tzinfo=JST),
+                    fetch_github_issues=False,
+                    allow_builtin_fallback=True,
+                    dod_checker=_dod_fn,
+                    verbose=False,
+                    git_runner=_spy_git_runner,
+                )
             # #301と#303が完了し、#302が隔離されたことを確認します
             self.assertEqual(summary["completed_issues"], [301, 303])
             self.assertEqual(summary["escalated_issues"], [302])

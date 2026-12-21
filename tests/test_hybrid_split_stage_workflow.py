@@ -28,8 +28,22 @@ if str(SCRIPTS_DIR) not in sys.path:
     # モジュール検索パスへスクリプトディレクトリを追加します
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+# テストディレクトリをインポートパスへ追加します
+TESTS_DIR = REPO_ROOT / "tests"
+# 未登録の場合のみ先頭へ追加します
+if str(TESTS_DIR) not in sys.path:
+    # 追加します
+    sys.path.insert(0, str(TESTS_DIR))
+
 # テスト対象のデーモンモジュールをインポートします
 import autonomous_daemon  # noqa: E402
+from _handoff_test_support import (  # noqa: E402
+    build_complete_handoff_context,
+    ensure_test_git_repo,
+    explicit_simulated_split_metrics,
+    sample_build_metrics,
+    sample_dod_command_results,
+)
 # テスト対象のゲート検証モジュールをインポートします
 import autonomous_dev_loop  # noqa: E402
 # テスト対象のGUIサーバーモジュールをインポートします
@@ -93,6 +107,8 @@ def _prepare_test_repo(tmp_root: Path, cfg_override: dict | None = None) -> None
             )
     # 実リポジトリの設定JSONを読み込みます
     cfg = json.loads((REPO_ROOT / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"))
+    # 非スタック系テストでGit初期化後の未コミット汚染検知と衝突しないよう current_branch を既定にします
+    cfg["daemon"]["branch_strategy"] = "current_branch"
     # 上書き辞書が渡された場合はマージ適用します
     if cfg_override:
         # トップレベルキーごとにマージします
@@ -109,6 +125,8 @@ def _prepare_test_repo(tmp_root: Path, cfg_override: dict | None = None) -> None
         json.dumps(cfg, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
+    # Fail-Fastハンドオフ実証跡抽出用にGitリポジトリを初期化します
+    ensure_test_git_repo(tmp_root)
 
 
 # 規約準拠の最小有効PBIファイルを作成する補助関数です
@@ -285,14 +303,18 @@ class TestHandoffReportGenerationAndValidationUnit(unittest.TestCase):
                     issue_number=67,
                     from_stage=from_st,
                     to_stage=to_st,
-                    context={
-                        "all_changed_files": many_files,
-                        "impl_changed_files": many_files,
-                        "req_diff_summary": "ホストパス混入テスト C:\\Users\\alice\\secret.key",
-                        "context_window_tokens": 4096,
-                        "review_decision": "REJECT" if from_st == "Stage-B-Review" else "PASS",
-                        "rework_target_stage": to_st,
-                    },
+                    context=build_complete_handoff_context(
+                        from_st,
+                        all_changed_files=many_files,
+                        impl_changed_files=many_files,
+                        target_impl_files=many_files,
+                        req_diff_summary="ホストパス混入テスト C:\\Users\\alice\\secret.key",
+                        context_window_tokens=4096,
+                        review_decision="REJECT" if from_st == "Stage-B-Review" else "PASS",
+                        rework_target_stage=to_st,
+                        next_or_rework_stage=to_st,
+                        target_role="ROLE-QA" if to_st == "B5-Test" else "ROLE-ARCH",
+                    ),
                     now_jst=now_dt,
                 )
                 # ファイル名が設計書通りであることを確認します
@@ -522,6 +544,10 @@ class TestSplitRelayAndB5SelfDebugEscalationIntegration(unittest.TestCase):
                     src.unlink(missing_ok=True)
                     # 更新後パスを返します
                     return {"returncode": 0, "pbi_path": str(dst)}
+                # B4-Impl 時は実測ビルドメトリクスを返却します
+                if st_name == "stage_b4_impl":
+                    # ビルドメトリクス付きで返却します
+                    return {"returncode": 0, "pbi_path": str(pbi_p or ""), "build_metrics": sample_build_metrics(0, 0)}
                 # B5-Test 時は testing / AC完了状態へ更新します
                 if st_name == "stage_b5_test":
                     # 進行中パスを構築します
@@ -540,7 +566,8 @@ class TestSplitRelayAndB5SelfDebugEscalationIntegration(unittest.TestCase):
                 state={},
                 now_jst=datetime(2026, 12, 15, 10, 0, tzinfo=JST),
                 worker_runner=_hybrid_worker,
-                dod_checker=lambda _r, _i: (True, "ok"),
+                b5_test_checker=lambda _r, _i: (True, "ok", sample_dod_command_results(total_tests=5, passed=True)),
+                dod_checker=lambda _r, _i: (True, "ok", sample_dod_command_results(total_tests=5, passed=True)),
                 verbose=False,
             )
             # 完了ステータスと実行モードを検証します
@@ -751,6 +778,10 @@ class TestHumanPbiApprovalGatePauseAndResumeSystem(unittest.TestCase):
                     src.unlink(missing_ok=True)
                     # パスを返します
                     return {"returncode": 0, "pbi_path": str(dst)}
+                # B4-Impl 時は実測ビルドメトリクスを返却します
+                if st_name == "stage_b4_impl":
+                    # ビルドメトリクス付きで返却します
+                    return {"returncode": 0, "pbi_path": str(pbi_p or ""), "build_metrics": sample_build_metrics(0, 0)}
                 # B5-Test 時は testing / AC完了状態へ更新します
                 if st_name == "stage_b5_test":
                     # 進行中パスを構築します
@@ -795,7 +826,8 @@ class TestHumanPbiApprovalGatePauseAndResumeSystem(unittest.TestCase):
                 state=res1["state"],
                 now_jst=datetime(2026, 12, 15, 11, 50, tzinfo=JST),
                 worker_runner=_gate_worker,
-                dod_checker=lambda _r, _i: (True, "ok"),
+                b5_test_checker=lambda _r, _i: (True, "ok", sample_dod_command_results(total_tests=5, passed=True)),
+                dod_checker=lambda _r, _i: (True, "ok", sample_dod_command_results(total_tests=5, passed=True)),
                 verbose=False,
             )
             # Issue完了ステータスを確認します
@@ -830,21 +862,23 @@ class TestSimulateWorkersE2EAndStageBReworkRoutingSystem(unittest.TestCase):
             )
             # 状態JSON出力先を定義します
             state_json = tmp_root / "docs" / "reports" / "daemon_state.json"
-            # CLIエントリポイントを既定 split モードで実行します
-            rc = autonomous_daemon.main(
-                [
-                    "--repo-root",
-                    str(tmp_root),
-                    "--issues-json",
-                    str(issues_json),
-                    "--state-json",
-                    str(state_json),
-                    "--no-github-fetch",
-                    "--simulate-workers",
-                    "--once",
-                    "--quiet",
-                ]
-            )
+            # HC-77-04案A準拠でテスト側から明示モック実測値を供給しCLIエントリポイントを既定 split モードで実行します
+            with explicit_simulated_split_metrics(autonomous_daemon, total_tests=3, passed=True):
+                # CLI実行を行います
+                rc = autonomous_daemon.main(
+                    [
+                        "--repo-root",
+                        str(tmp_root),
+                        "--issues-json",
+                        str(issues_json),
+                        "--state-json",
+                        str(state_json),
+                        "--no-github-fetch",
+                        "--simulate-workers",
+                        "--once",
+                        "--quiet",
+                    ]
+                )
             # 正常終了コード 0 を確認します
             self.assertEqual(rc, 0)
             # 状態JSONを読み込んで全分割工程の実行と Issue #801 完了を確認します
@@ -909,6 +943,10 @@ class TestSimulateWorkersE2EAndStageBReworkRoutingSystem(unittest.TestCase):
                     (repo_r / "docs" / "backlog" / "todo" / "PBI-802_rework.md").unlink(missing_ok=True)
                     # パスを返します
                     return {"returncode": 0, "pbi_path": str(dst)}
+                # B4-Impl 時は実測ビルドメトリクスを返却します
+                if st_name == "stage_b4_impl":
+                    # ビルドメトリクス付きで返却します
+                    return {"returncode": 0, "pbi_path": str(pbi_p or ""), "build_metrics": sample_build_metrics(0, 0)}
                 # B5-Test 時は testing / AC完了状態へ更新します
                 if st_name == "stage_b5_test":
                     # 進行中パスを構築します
@@ -957,7 +995,8 @@ class TestSimulateWorkersE2EAndStageBReworkRoutingSystem(unittest.TestCase):
                 now_jst=datetime(2026, 12, 15, 11, 0, tzinfo=JST),
                 worker_runner=_rework_worker,
                 ai_review_runner=_rework_ai_review,
-                dod_checker=lambda _r, _i: (True, "ok"),
+                b5_test_checker=lambda _r, _i: (True, "ok", sample_dod_command_results(total_tests=5, passed=True)),
+                dod_checker=lambda _r, _i: (True, "ok", sample_dod_command_results(total_tests=5, passed=True)),
                 verbose=False,
             )
             # 最終完了を確認します

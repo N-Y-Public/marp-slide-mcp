@@ -44,7 +44,7 @@ description: >-
 - **総合テスト（`TEST-ST-xxx`）の根拠**:
   - `@[docs/01_requirements/01_requirements_specification.md](../../../docs/01_requirements/01_requirements_specification.md)`
 - **結合テスト（`TEST-IT-xxx`）の根拠**:
-  - `@[docs/02_basic_design/01_system_architecture_design.md](../../../docs/02_basic_design/01_system_architecture_design.md)`
+  - `@[docs/02_basic_design/01_system_architecture.md](../../../docs/02_basic_design/01_system_architecture.md)`
   - `@[docs/02_basic_design/02_functional_specification.md](../../../docs/02_basic_design/02_functional_specification.md)`
   - `@[docs/02_basic_design/03_external_interface_specification.md](../../../docs/02_basic_design/03_external_interface_specification.md)`
 - **単体テスト（`TEST-UT-xxx`）およびコード監査の根拠**:
@@ -65,7 +65,7 @@ description: >-
 | :--- | :--- | :--- | :--- | :--- |
 | **単体テスト (UT)** | `TEST-UT-xxx` | 詳細設計書 (`MOD-*` / `INT-*` / `PRG-*`) | 関数・モジュールの入出力仕様、分岐網羅、境界値、準正常/異常系処理 | **`[B3-Detail]`（詳細設計と同時編集）** |
 | **結合テスト (IT)** | `TEST-IT-xxx` | 方式・基本設計書 (`FNC-*` / `EXT-*`) | MCPツールI/F、CLI引数連携、Marpエンジン↔テーマCSS↔PPTX変換のデータ授受、エラーコード全行網羅 | **`[B2-Arch]`（方式設計と同時編集）** |
-| **総合テスト (ST)** | `TEST-ST-xxx` | 要件定義書 (`REQ-F-*` / `REQ-FNC-*` / `REQ-NFR-*`) | 業務シナリオ一気通貫（スライド生成→更新→PDF/PPTX出力）、非機能要件（性能・Docker再現性・セキュリティ） | **`[B1-Req]`（要件定義と同時編集）** |
+| **総合テスト (ST)** | `TEST-ST-xxx` | 要件定義書 (`REQ-FNC-*` / `REQ-NFR-*`) | 業務シナリオ一気通貫（スライド生成→更新→PDF/PPTX出力）、非機能要件（性能・Docker再現性・セキュリティ） | **`[B1-Req]`（要件定義と同時編集）** |
 
 ---
 
@@ -105,7 +105,7 @@ flowchart TD
    - `[B6-RTM]` コミット完了後・PBI の `done/` 移動および `detach` 直前に、実装セッションとは分離された独立セッション（Stage B 最終審査ロール、既定 `ROLE-QA`。Stage A→B の `ROLE-ARCH` とは別ロール設定）で `docs/templates/tpl_94_independent_review.md` の Stage B 最終レビュー7観点について「確認根拠（参照ファイル・箇所）＋判定」を表形式記入し（根拠なしの一言通過禁止）、指摘を **`MUST`**（格下げ禁止・1件で無条件 `REJECT` し追加コミットで是正・`max_stage_b_review_retry`=2回上限）・**`HUMAN-CHECK`**（4点セット必須、手動時は完了報告明示／24H365D時は日報計上）・**`SHOULD`**（「今回対応」または「新規PBI/Issue切り出し」の二択必須で放置禁止）・**`NITS`**（対応・起票不要の完全任意）の4区分で分類する。審査結果は `docs/templates/tpl_93_handoff_b6_review_report.md` に準拠して `docs/reports/handoff/PBI-xxx/07_b6_review_report.md` へ出力し、`REJECT` 時は修正担当工程へ渡す差し戻し作業依頼書として引き継ぎ、`PASS` 後に限り `done/` 移動を許可する（Stage A→B と審査手順・共通解析契約を共有し、ロールと観点数のみ分離）。なお独立エージェント運用時、`B5-Test` は `05_b4_to_b5.md`（`tpl_91`）から着手（自己デバッグ反復・詰まり時エスカレーション対応）し完了時に `06_b5_to_b6.md`（`tpl_92`）を出力する。
 
 ### Phase 4: 数値サマリー表の記録とRTM検証連携
-1. テスト仕様書兼成績書の冒頭にある **「数値サマリー表（計画件数 / 実施件数 / 合格 / 不合格 / スキップ / 消化率 / 実行時間 / 不具合密度 Q-06）」** を実測値で埋める（数値なしの合否報告は無効）。
+1. テスト成績書（正本: `docs/04_test/02_test_report.md` / 雛形: `docs/templates/tpl_02_test_report.md`）の冒頭にある **「数値サマリー表（総テストケース数 / 合格件数 / 不合格件数 / トレーサビリティ断絶件数）」** を実測値で埋める（数値なしの合否報告は無効）。
 2. `ipa-traceability-validator` スキル（`verify_rtm.py`）を呼び出し、`REQ` ↔ `MOD` ↔ `TEST` の双方向トレーサビリティ断絶が **0件** であることを確認する。
 
 ---

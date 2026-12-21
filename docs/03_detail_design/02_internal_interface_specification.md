@@ -64,6 +64,7 @@ tags:
 | 1.32.0 | 2026-12-20 | PBI-067 | レポート識別・未記入マーカー・返答検出SSOT内部I/F（`INT-AUT-189`〜`193`）を追加し、`INT-AUT-002`/`005`/`014`/`046` の契約を更新（Approved） |
 | 1.33.0 | 2026-12-21 | PBI-070 | 共通設定SSOT内部I/F（`INT-AUT-199`〜`204`: `scripts/autonomous_config_ssot.py`）を追加（Approved） |
 | 1.34.0 | 2026-12-21 | PBI-072 | 環境区分SSOT・プロバイダCLI解析・工程期待値解決内部I/F（`INT-AUT-205`〜`208`: `scripts/autonomous_config_ssot.py`）を追加（Approved） |
+| 1.35.0 | 2026-12-22 | PBI-073 | ハンドオフ実証跡抽出内部I/F（`INT-AUT-209`〜`211`: `scripts/autonomous_daemon.py`）を追加（Approved） |
 
 # 2 内部インターフェース
 
@@ -7442,3 +7443,78 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | なし（標準9工程外や未定義時はリポジトリ/起動オプション既定値へ安全解決） | なし |
+
+## 2.286 INT-AUT-209 collectHandoffGitEvidence
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 実 Git コミット・差分ファイル一覧・対象ドキュメントの実変更行範囲を抽出する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` (`execute_master_daemon_cycle`) |
+
+### 2.286.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-209-IN01` | repo_root / base_ref | 対象リポジトリルートおよび比較基準 Git 参照（任意） | 必須 | [[05_file_format_specification#2.12 DAT-FIL-012 HandoffReportMarkdownFile\|DAT-FIL-012]] |
+
+### 2.286.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-209-OUT01` | git_evidence | `commit_hash`, `base_ref`, `changed_files`, `line_ranges` 辞書 | 必須 | [[05_file_format_specification#2.12 DAT-FIL-012 HandoffReportMarkdownFile\|DAT-FIL-012]] |
+
+### 2.286.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| `.git` 不在または `git rev-parse` 失敗時 | `ERR-VAL-008` |
+
+## 2.287 INT-AUT-210 parseDodMetricsFromResult
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | DoD コマンド実行結果からビルド/テスト/RTM の実測終了コード・件数・断絶数を構造化抽出する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` (`execute_master_daemon_cycle`) |
+
+### 2.287.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-210-IN01` | dod_ok / dod_msg / command_results | DoD 実行合否・出力本文・コマンド別実行結果辞書配列 | 必須 | [[06_data_structure_specification#2.24 DAT-TYP-024 HandoffValidationResult\|DAT-TYP-024]] |
+
+### 2.287.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-210-OUT01` | dod_metrics | ビルド/テスト/RTM 終了コード、エラー数、総数/合格/不合格、断絶数を含む辞書 | 必須 | [[05_file_format_specification#2.12 DAT-FIL-012 HandoffReportMarkdownFile\|DAT-FIL-012]] |
+
+### 2.287.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 解析不能時はダミー値を返さず `None` を設定（後段 `FN-AUT-163` が検証） | `ERR-VAL-008` |
+
+## 2.288 INT-AUT-211 extractPbiHandoffMetadata
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | PBI ファイル Frontmatter・本文から種別・状態・パス・関連 ID 群を実測抽出する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` (`execute_master_daemon_cycle`) |
+
+### 2.288.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-211-IN01` | pbi_path / repo_root | 対象 PBI パスとリポジトリルート | 必須 | [[05_file_format_specification#2.12 DAT-FIL-012 HandoffReportMarkdownFile\|DAT-FIL-012]] |
+
+### 2.288.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-211-OUT01` | pbi_metadata | `pbi_type`, `status`, `pbi_rel_path`, `pbi_dir`, `pbi_file`, 関連 `REQ`/`MOD`/`TEST` ID 群辞書 | 必須 | [[05_file_format_specification#2.12 DAT-FIL-012 HandoffReportMarkdownFile\|DAT-FIL-012]] |
+
+### 2.288.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 対象 PBI ファイル不在時 | `ERR-NOT-002` |

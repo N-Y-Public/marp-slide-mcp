@@ -90,6 +90,7 @@ def _setup_stage_b_review_repo(
     cfg["multi_agent_gate"]["stage_b_reviewer_role"] = stage_b_reviewer_role
     # DoD外部コマンドを空にしてモックDoDへ委譲します
     cfg["daemon"]["dod_commands"] = []
+    cfg["daemon"]["branch_strategy"] = "current_branch"
     # 設定ファイル出力先パスを構築します
     cfg_out_path = tmp_root / "scripts" / "autonomous_config.json"
     # 設定ファイルを一時リポジトリへ書き込みます
@@ -104,6 +105,19 @@ def _setup_stage_b_review_repo(
         if src_tpl.is_file():
             # UTF-8で書き出します
             dst_tpl.write_text(src_tpl.read_text(encoding="utf-8"), encoding="utf-8")
+    # Fail-Fastハンドオフ実証跡抽出用にGitリポジトリを初期化します
+    if str(REPO_ROOT / "tests") not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT / "tests"))
+    from _handoff_test_support import ensure_test_git_repo
+    ensure_test_git_repo(tmp_root)
+
+
+# テスト用DoD実測結果配列を返す補助関数です
+def _sample_dod() -> list[dict]:
+    if str(REPO_ROOT / "tests") not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT / "tests"))
+    from _handoff_test_support import sample_dod_command_results
+    return sample_dod_command_results(total_tests=5, passed=True)
 
 
 # テスト用の有効なPBI Markdownファイルを生成する補助関数です
@@ -431,7 +445,7 @@ class TestStageBFinalReviewIntegration(unittest.TestCase):
                 # 1回目の時点では done/ に移動されていないことを検証します
                 self.assertFalse((repo_root / "docs" / "backlog" / "done" / "PBI-082_issue_82.md").exists())
                 # Stage B 成功辞書を返却します
-                return {"session_id": f"sb-{len(stage_b_feedbacks)}", "stage": stage_name, "agent_role": agent_role, "returncode": 0, "pbi_path": str(in_prog_p), "session_destroyed": True}
+                return {"session_id": f"sb-{len(stage_b_feedbacks)}", "stage": stage_name, "agent_role": agent_role, "returncode": 0, "pbi_path": str(in_prog_p), "build_metrics": {"build_exit_code": 0, "build_error_count": 0}, "session_destroyed": True}
 
             # モック独立レビューランナーを定義します（review_ai は PASS、stage_b_review は1回目 MUST→2回目 PASS）
             def mock_ai_review(stage_name: str, issue_info: Dict[str, Any], repo_root: Path, agent_role: str, pbi_path: Path | None) -> Dict[str, Any]:
@@ -485,7 +499,8 @@ class TestStageBFinalReviewIntegration(unittest.TestCase):
                 now_jst=datetime.fromisoformat("2026-12-13T10:00:00+09:00"),
                 worker_runner=mock_worker,
                 ai_review_runner=mock_ai_review,
-                dod_checker=lambda r, i: (True, "dod ok"),
+                b5_test_checker=lambda r, i: (True, "dod ok", _sample_dod()),
+                dod_checker=lambda r, i: (True, "dod ok", _sample_dod()),
                 actual_github_login="N-Y-Public",
                 actual_github_id=330902043,
                 allow_builtin_fallback=False,
@@ -574,7 +589,7 @@ class TestStageBFinalReviewIntegration(unittest.TestCase):
                 # in_progress/ に testing 状態で書き出します
                 _write_pbi_markdown(in_prog_p, "PBI-083", 83, status="testing", ac_done=True)
                 # Stage B 結果を返します
-                return {"session_id": f"sb-83-{sb_count}", "stage": stage_name, "agent_role": agent_role, "returncode": 0, "pbi_path": str(in_prog_p), "session_destroyed": True}
+                return {"session_id": f"sb-83-{sb_count}", "stage": stage_name, "agent_role": agent_role, "returncode": 0, "pbi_path": str(in_prog_p), "build_metrics": {"build_exit_code": 0, "build_error_count": 0}, "session_destroyed": True}
 
             # 常に観点7欠落で失敗するモックAIレビュアーを定義します
             def mock_ai_always_reject(stage_name: str, issue_info: Dict[str, Any], repo_root: Path, agent_role: str, pbi_path: Path | None) -> Dict[str, Any]:
@@ -591,7 +606,8 @@ class TestStageBFinalReviewIntegration(unittest.TestCase):
                 now_jst=datetime.fromisoformat("2026-12-13T10:00:00+09:00"),
                 worker_runner=mock_worker_limit,
                 ai_review_runner=mock_ai_always_reject,
-                dod_checker=lambda r, i: (True, "ok"),
+                b5_test_checker=lambda r, i: (True, "ok", _sample_dod()),
+                dod_checker=lambda r, i: (True, "ok", _sample_dod()),
                 actual_github_login="N-Y-Public",
                 actual_github_id=330902043,
                 allow_builtin_fallback=False,
@@ -654,7 +670,7 @@ class TestStageBFinalReviewIntegration(unittest.TestCase):
                 # PBIを書き出します
                 _write_pbi_markdown(in_prog_p, "PBI-084", 84, status="testing", ac_done=True)
                 # Stage B 結果を返します
-                return {"session_id": "sb-84", "stage": stage_name, "agent_role": agent_role, "returncode": 0, "pbi_path": str(in_prog_p), "session_destroyed": True}
+                return {"session_id": "sb-84", "stage": stage_name, "agent_role": agent_role, "returncode": 0, "pbi_path": str(in_prog_p), "build_metrics": {"build_exit_code": 0, "build_error_count": 0}, "session_destroyed": True}
 
             # cli_missing=True / returncode=127 を返すモックレビュアーを定義します
             def mock_ai_cli_missing(stage_name: str, issue_info: Dict[str, Any], repo_root: Path, agent_role: str, pbi_path: Path | None) -> Dict[str, Any]:
@@ -669,7 +685,8 @@ class TestStageBFinalReviewIntegration(unittest.TestCase):
                 now_jst=datetime.fromisoformat("2026-12-13T10:00:00+09:00"),
                 worker_runner=mock_worker_cli,
                 ai_review_runner=mock_ai_cli_missing,
-                dod_checker=lambda r, i: (True, "ok"),
+                b5_test_checker=lambda r, i: (True, "ok", _sample_dod()),
+                dod_checker=lambda r, i: (True, "ok", _sample_dod()),
                 actual_github_login="N-Y-Public",
                 actual_github_id=330902043,
                 allow_builtin_fallback=False,
@@ -710,7 +727,7 @@ class TestStageBFinalReviewIntegration(unittest.TestCase):
                 # PBIを書き出します
                 _write_pbi_markdown(in_prog_p, "PBI-085", 85, status="testing", ac_done=True)
                 # Stage B 結果を返します
-                return {"session_id": "sb-85", "stage": stage_name, "agent_role": agent_role, "returncode": 0, "pbi_path": str(in_prog_p), "session_destroyed": True}
+                return {"session_id": "sb-85", "stage": stage_name, "agent_role": agent_role, "returncode": 0, "pbi_path": str(in_prog_p), "build_metrics": {"build_exit_code": 0, "build_error_count": 0}, "session_destroyed": True}
 
             # 進行中GUI確認と ESCALATE 返却を行うモックAIレビュアーを定義します
             def mock_ai_hc(stage_name: str, issue_info: Dict[str, Any], repo_root: Path, agent_role: str, pbi_path: Path | None) -> Dict[str, Any]:
@@ -760,7 +777,8 @@ class TestStageBFinalReviewIntegration(unittest.TestCase):
                 now_jst=datetime.fromisoformat("2026-12-13T11:50:00+09:00"),
                 worker_runner=mock_worker_hc,
                 ai_review_runner=mock_ai_hc,
-                dod_checker=lambda r, i: (True, "ok"),
+                b5_test_checker=lambda r, i: (True, "ok", _sample_dod()),
+                dod_checker=lambda r, i: (True, "ok", _sample_dod()),
                 actual_github_login="N-Y-Public",
                 actual_github_id=330902043,
                 allow_builtin_fallback=False,
@@ -902,7 +920,7 @@ class TestStageBFinalReviewIntegration(unittest.TestCase):
                 # 従来どおり done 状態で書き出します
                 _write_pbi_markdown(done_p, "PBI-086", 86, status="done", ac_done=True)
                 # Stage B 結果を返します
-                return {"session_id": "sb-86", "stage": stage_name, "agent_role": agent_role, "returncode": 0, "pbi_path": str(done_p), "session_destroyed": True}
+                return {"session_id": "sb-86", "stage": stage_name, "agent_role": agent_role, "returncode": 0, "pbi_path": str(done_p), "build_metrics": {"build_exit_code": 0, "build_error_count": 0}, "session_destroyed": True}
 
             # ai_review_runner を渡さずに1サイクルを実行します
             res_leg = autonomous_daemon.execute_master_daemon_cycle(
@@ -911,7 +929,8 @@ class TestStageBFinalReviewIntegration(unittest.TestCase):
                 state=norm_state,
                 now_jst=datetime.fromisoformat("2026-12-13T10:00:00+09:00"),
                 worker_runner=mock_legacy_worker,
-                dod_checker=lambda r, i: (True, "ok"),
+                b5_test_checker=lambda r, i: (True, "ok", _sample_dod()),
+                dod_checker=lambda r, i: (True, "ok", _sample_dod()),
                 actual_github_login="N-Y-Public",
                 actual_github_id=330902043,
                 allow_builtin_fallback=False,
@@ -932,14 +951,18 @@ class TestStageBFinalReviewSystem(unittest.TestCase):
             tmp_root = Path(tmp_dir)
             # AIレビュー両対応のテストリポジトリを準備します
             _setup_stage_b_review_repo(tmp_root, enable_stage_a_ai=True, enable_stage_b_ai=True, stage_b_reviewer_role="ROLE-QA")
+            # HC-77-04案A準拠でテスト側から明示モック実測値を供給します
+            from _handoff_test_support import explicit_simulated_split_metrics
             # シミュレーションモードでデーモンを実行します
-            summary = autonomous_daemon.run_master_orchestrator_daemon(
-                repo_root=tmp_root,
-                issues=[{"number": 98, "title": "feat: full sim with stage b review", "state": "open", "labels": ["feature"], "blocked_by": []}],
-                max_iterations=1,
-                allow_builtin_fallback=True,
-                verbose=False,
-            )
+            with explicit_simulated_split_metrics(autonomous_daemon, total_tests=3, passed=True):
+                # 1サイクル実行します
+                summary = autonomous_daemon.run_master_orchestrator_daemon(
+                    repo_root=tmp_root,
+                    issues=[{"number": 98, "title": "feat: full sim with stage b review", "state": "open", "labels": ["feature"], "blocked_by": []}],
+                    max_iterations=1,
+                    allow_builtin_fallback=True,
+                    verbose=False,
+                )
             # Issue #98 が完了済みになることを確認します
             self.assertEqual(summary["completed_issues"], [98])
             # ワーカー履歴一覧を取得します

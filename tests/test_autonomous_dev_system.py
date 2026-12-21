@@ -654,11 +654,18 @@ class TestMasterOrchestratorDaemonSystem(unittest.TestCase):
                 (REPO_ROOT / "docs" / "templates" / "tpl_97_weekly_report.md").read_text(encoding="utf-8"),
                 encoding="utf-8",
             )
-            # 設定ファイルをコピーします
+            # 設定ファイルをコピーします（非スタック系テスト向けにcurrent_branch）
+            cfg_658 = json.loads((REPO_ROOT / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"))
+            cfg_658["daemon"]["branch_strategy"] = "current_branch"
             (tmp_root / "scripts" / "autonomous_config.json").write_text(
-                (REPO_ROOT / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"),
+                json.dumps(cfg_658, ensure_ascii=False, indent=2),
                 encoding="utf-8",
             )
+            # Fail-Fastハンドオフ実証跡抽出用にGitリポジトリを初期化します
+            if str(REPO_ROOT / "tests") not in sys.path:
+                sys.path.insert(0, str(REPO_ROOT / "tests"))
+            from _handoff_test_support import ensure_test_git_repo
+            ensure_test_git_repo(tmp_root)
 
             # 日報にメンテナーからの優先度変更指示（#42 を #41 より優先）と仮定承認を配置します
             feedback_file = tmp_root / "docs" / "reports" / "daily" / "2026-11-04_evening.md"
@@ -699,21 +706,27 @@ class TestMasterOrchestratorDaemonSystem(unittest.TestCase):
                 # 該当時刻を返却します
                 return times.get(iteration, datetime(2026, 11, 5, 18, 0, tzinfo=JST))
 
+            # HC-77-04案A準拠でテスト側から明示モック実測値を供給します
+            import autonomous_daemon as _ad_mod
+            # 明示注入ヘルパーをインポートします
+            from _handoff_test_support import explicit_simulated_split_metrics
             # 常駐オーケストレーターデーモン（FN-AUT-007）を --issues-json 省略（github_fetcher経由の自動取得・並行上限1件・シミュレーション明示）で3サイクル連続実行します
-            summary = run_master_orchestrator_daemon(
-                repo_root=tmp_root,
-                issues=None,
-                github_fetcher=lambda: issues,
-                max_concurrent_issues=1,
-                state_json_path=state_json,
-                max_iterations=3,
-                poll_interval_seconds=0.0,
-                now_jst_provider=_clock_provider,
-                drafter_role="ROLE-PM",
-                reviewer_role="ROLE-ARCH",
-                developer_role="ROLE-DEV",
-                allow_builtin_fallback=True,
-            )
+            with explicit_simulated_split_metrics(_ad_mod, total_tests=3, passed=True):
+                # 3サイクル連続実行を行います
+                summary = run_master_orchestrator_daemon(
+                    repo_root=tmp_root,
+                    issues=None,
+                    github_fetcher=lambda: issues,
+                    max_concurrent_issues=1,
+                    state_json_path=state_json,
+                    max_iterations=3,
+                    poll_interval_seconds=0.0,
+                    now_jst_provider=_clock_provider,
+                    drafter_role="ROLE-PM",
+                    reviewer_role="ROLE-ARCH",
+                    developer_role="ROLE-DEV",
+                    allow_builtin_fallback=True,
+                )
 
             # 3サイクル実行されたことを確認します
             self.assertEqual(summary["iterations"], 3)
@@ -1352,11 +1365,23 @@ elif stage in ("stage_b2_arch", "stage_b3_detail", "stage_b4_impl", "stage_b6_rt
             # 旧構成テストのため独立AIレビュー併用は無効化して配線検証のみを行います
             cfg.setdefault("multi_agent_gate", {})["enable_ai_stage_a_review"] = False
             cfg["multi_agent_gate"]["enable_ai_stage_b_review"] = False
-            # Stage B で生成された stage_b_executed.txt の存在を検証する DoD コマンドを設定します
+            # Stage B で生成された stage_b_executed.txt の存在を検証する DoD コマンド（実測stdout出力付き）を設定します
+            cfg["daemon"]["branch_strategy"] = "current_branch"
             cfg["daemon"]["dod_commands"] = [
-                f'"{py_exe}" -c "import pathlib, sys; sys.exit(0 if pathlib.Path(\'stage_b_executed.txt\').is_file() else 1)"'
+                f'"{py_exe}" -c "import pathlib, sys; print(\'npm run build ok\'); sys.exit(0 if pathlib.Path(\'stage_b_executed.txt\').is_file() else 1)"'
             ]
             # 設定ファイルを一時リポジトリへ保存します
+            (tmp_root / "scripts" / "autonomous_config.json").write_text(
+                json.dumps(cfg, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            # 実Gitリポジトリを初期化し、split経路の実証跡検証を通過させます
+            if str(REPO_ROOT / "tests") not in sys.path:
+                sys.path.insert(0, str(REPO_ROOT / "tests"))
+            from _handoff_test_support import ensure_test_git_repo
+            ensure_test_git_repo(tmp_root)
+            # 本テストはワーカー/DoD配線検証のため legacy_single 退避経路を使用します
+            cfg["daemon"]["stage_execution_mode"] = "legacy_single"
             (tmp_root / "scripts" / "autonomous_config.json").write_text(
                 json.dumps(cfg, ensure_ascii=False, indent=2),
                 encoding="utf-8",
@@ -1800,6 +1825,8 @@ related_test_ids: []
             cfg.setdefault("multi_agent_gate", {})["enable_ai_stage_a_review"] = False
             cfg["multi_agent_gate"]["enable_ai_stage_b_review"] = False
             cfg.setdefault("daemon", {})["branch_strategy"] = "current_branch"
+            # 空完了遮断の直接検証のため legacy_single 退避経路を使用します
+            cfg["daemon"]["stage_execution_mode"] = "legacy_single"
             cfg["daemon"]["dod_commands"] = [f'"{py_exe}" -c "import sys; sys.exit(0)"']
             (tmp_root / "scripts" / "autonomous_config.json").write_text(
                 json.dumps(cfg, ensure_ascii=False, indent=2),
@@ -2340,17 +2367,23 @@ class TestRuntimeArtifactsGitNonPollutionSystem(unittest.TestCase):
 
             # 状態ファイル出力先を定義します
             state_json = tmp_root / "docs" / "reports" / "daemon_state.json"
+            # HC-77-04案A準拠でテスト側から明示モック実測値を供給します
+            import autonomous_daemon as _ad_mod
+            # 明示注入ヘルパーをインポートします
+            from _handoff_test_support import explicit_simulated_split_metrics
             # 非定刻の疑似JST時刻（10:00）を指定して1サイクル実行します
-            summary = run_master_orchestrator_daemon(
-                repo_root=tmp_root,
-                issues=[{"number": 40, "title": "fix: runtime cleanup", "state": "open", "labels": ["bug"], "blocked_by": []}],
-                state_json_path=state_json,
-                max_iterations=1,
-                now_jst_provider=lambda _idx: datetime(2026, 12, 5, 10, 0, tzinfo=JST),
-                fetch_github_issues=False,
-                allow_builtin_fallback=True,
-                verbose=False,
-            )
+            with explicit_simulated_split_metrics(_ad_mod, total_tests=3, passed=True):
+                # 1サイクル実行します
+                summary = run_master_orchestrator_daemon(
+                    repo_root=tmp_root,
+                    issues=[{"number": 40, "title": "fix: runtime cleanup", "state": "open", "labels": ["bug"], "blocked_by": []}],
+                    state_json_path=state_json,
+                    max_iterations=1,
+                    now_jst_provider=lambda _idx: datetime(2026, 12, 5, 10, 0, tzinfo=JST),
+                    fetch_github_issues=False,
+                    allow_builtin_fallback=True,
+                    verbose=False,
+                )
             # 1サイクルが正常完了したことを確認します
             self.assertEqual(summary["completed_issues"], [40])
             # ローカルへ daemon_state.json が生成されていることを確認します
@@ -2968,9 +3001,11 @@ class TestSafePathResolutionAndRelativeRepoRootUnit(unittest.TestCase):
             ):
                 # ディレクトリを作成します
                 (tmp_root / rel_d).mkdir(parents=True, exist_ok=True)
-            # 設定ファイルとテンプレートを複製します
+            # 設定ファイルとテンプレートを複製します（非スタック系テスト向けにcurrent_branch）
+            cfg_2972 = json.loads((REPO_ROOT / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"))
+            cfg_2972["daemon"]["branch_strategy"] = "current_branch"
             (tmp_root / "scripts" / "autonomous_config.json").write_text(
-                (REPO_ROOT / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"),
+                json.dumps(cfg_2972, ensure_ascii=False, indent=2),
                 encoding="utf-8",
             )
             # テンプレートファイルを複製します
@@ -2980,6 +3015,11 @@ class TestSafePathResolutionAndRelativeRepoRootUnit(unittest.TestCase):
                     (REPO_ROOT / "docs" / "templates" / tpl_name).read_text(encoding="utf-8"),
                     encoding="utf-8",
                 )
+            # Fail-Fastハンドオフ実証跡抽出用にGitリポジトリを初期化します
+            if str(REPO_ROOT / "tests") not in sys.path:
+                sys.path.insert(0, str(REPO_ROOT / "tests"))
+            from _handoff_test_support import ensure_test_git_repo, sample_build_metrics, sample_dod_command_results
+            ensure_test_git_repo(tmp_root)
             # 絶対パスでPBIを返し、かつ done/ へも配置するモックワーカーランナーを定義します
             def _abs_path_worker(stage: str, cmd: str, cwd: Path, timeout_sec: int, env_vars: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
                 # Stage A時は絶対パスを返すPBIを作成します
@@ -3014,7 +3054,9 @@ class TestSafePathResolutionAndRelativeRepoRootUnit(unittest.TestCase):
                         src_pbi.unlink()
                     # 正常終了を返却します
                     return {"returncode": 0, "pbi_path": str(dst_pbi)}
-                # review_gate等は空成功返却とします
+                # review_gate等は空成功返却とします（B4-Impl時はビルド実測メトリクスを返却）
+                if stage == "stage_b4_impl":
+                    return {"returncode": 0, "build_metrics": sample_build_metrics(0, 0)}
                 return {"returncode": 0}
 
             # 親ディレクトリへ移動して相対 Path(tmp_root.name) で 1 サイクル実行します
@@ -3036,7 +3078,8 @@ class TestSafePathResolutionAndRelativeRepoRootUnit(unittest.TestCase):
                         state={},
                         now_jst=datetime(2026, 12, 9, 10, 0, tzinfo=JST),
                         worker_runner=_abs_path_worker,
-                        dod_checker=lambda _r, _i: (True, "ok"),
+                        b5_test_checker=lambda _r, _i: (True, "ok", sample_dod_command_results(total_tests=5, passed=True)),
+                        dod_checker=lambda _r, _i: (True, "ok", sample_dod_command_results(total_tests=5, passed=True)),
                         verbose=True,
                         state_json_path=rel_root / "docs" / "reports" / "daemon_state.json",
                     )
@@ -3402,6 +3445,19 @@ class TestStaleDaemonSessionRecoveryIntegration(unittest.TestCase):
                 (REPO_ROOT / "docs" / "templates" / tpl_name).read_text(encoding="utf-8"),
                 encoding="utf-8",
             )
+        # Fail-Fastハンドオフ実証跡抽出用にGitリポジトリを初期化します
+        if str(REPO_ROOT / "tests") not in sys.path:
+            sys.path.insert(0, str(REPO_ROOT / "tests"))
+        from _handoff_test_support import ensure_test_git_repo
+        ensure_test_git_repo(tmp_root)
+
+
+# テスト用DoD実測結果配列を返す補助関数です
+def _sample_dod_ads() -> list[dict]:
+    if str(REPO_ROOT / "tests") not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT / "tests"))
+    from _handoff_test_support import sample_dod_command_results
+    return sample_dod_command_results(total_tests=5, passed=True)
 
     # AC-2: 死亡PIDの孤立セッション残留状態でrun_master_orchestrator_daemonを起動し次Issueへ進む検証メソッドです
     def test_daemon_startup_recovers_stale_session_and_proceeds_to_next_issue(self) -> None:
@@ -3457,7 +3513,7 @@ class TestStaleDaemonSessionRecoveryIntegration(unittest.TestCase):
                     now_jst_provider=lambda _i: datetime(2026, 12, 9, 9, 0, tzinfo=JST),
                     max_concurrent_issues=1,
                     allow_builtin_fallback=True,
-                    dod_checker=lambda _r, _i: (True, "ok"),
+                    dod_checker=lambda _r, _i: (True, "ok", _sample_dod_ads()),
                     verbose=True,
                     pid_alive_fn=lambda _pid: False,
                 )
@@ -3519,7 +3575,7 @@ class TestStaleDaemonSessionRecoveryIntegration(unittest.TestCase):
                     now_jst=datetime(2026, 12, 9, 10, 0, tzinfo=JST),
                     max_concurrent_issues=1,
                     allow_builtin_fallback=True,
-                    dod_checker=lambda _r, _i: (True, "ok"),
+                    dod_checker=lambda _r, _i: (True, "ok", _sample_dod_ads()),
                     verbose=True,
                     cycle_number=2,
                     state_json_path=state_path,

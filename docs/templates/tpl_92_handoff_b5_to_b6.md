@@ -20,7 +20,7 @@ created_at_jst: "{{CREATED_AT_JST}}"
 - **確定コミット:** `{{COMMIT_HASH}}` (`[B5-Test]...`)
 - **テスト実行実測サマリー:**
   - 実行コマンド: `{{TEST_COMMANDS}}`
-  - 結果: 計画 `{{PLANNED_COUNT}}` 件 / 実行 `{{EXECUTED_COUNT}}` 件 / 合格 `{{PASSED_COUNT}}` 件 / 失敗 `{{FAILED_COUNT}}` 件（消化率 `{{COVERAGE_RATE}}`%）
+  - 結果: 総テストケース数 `{{PLANNED_COUNT}}` 件 / 合格 `{{PASSED_COUNT}}` 件 / 不合格 `{{FAILED_COUNT}}` 件 / トレーサビリティ断絶 `{{RTM_GAPS_COUNT}}` 件（終了コード `{{TEST_EXIT_CODE}}`）
   - 追加・更新した `TRS-*` ID: `{{ADDED_TRS_IDS}}`
 - **自己デバッグ中のエスカレーション有無:**
   - 有無: `{{ESCALATION_OCCURRED}}`（`なし` または `あり: 詳細と解決内容`）

@@ -90,6 +90,16 @@ from autonomous_daemon import (  # noqa: E402
 # デーモンプロセスマネージャーの内部レジストリをインポートします
 from daemon_process_manager import _REGISTRY  # noqa: E402
 from generate_reports import generate_daily_and_weekly_reports  # noqa: E402
+# tests ディレクトリをインポートパスへ追加します
+if str(REPO_ROOT / "tests") not in sys.path:
+    # 追加します
+    sys.path.insert(0, str(REPO_ROOT / "tests"))
+from _handoff_test_support import (  # noqa: E402
+    ensure_test_git_repo,
+    explicit_simulated_split_metrics,
+    sample_build_metrics,
+    sample_dod_command_results,
+)
 
 
 # テスト用の一時ワークスペース内に最低限の設定とテンプレートを準備する補助関数です
@@ -98,8 +108,10 @@ def _prepare_temp_repo(tmp_root: Path) -> None:
     (tmp_root / "scripts").mkdir(parents=True, exist_ok=True)
     # 現在の実設定ファイルを一時環境へ複製します
     cfg_src = REPO_ROOT / "scripts" / "autonomous_config.json"
-    # 設定JSONを書き出します
-    (tmp_root / "scripts" / "autonomous_config.json").write_text(cfg_src.read_text(encoding="utf-8"), encoding="utf-8")
+    # 設定JSONを読み込んで非スタック系テスト向けにcurrent_branchを設定して書き出します
+    cfg_data = json.loads(cfg_src.read_text(encoding="utf-8"))
+    cfg_data["daemon"]["branch_strategy"] = "current_branch"
+    (tmp_root / "scripts" / "autonomous_config.json").write_text(json.dumps(cfg_data, ensure_ascii=False, indent=2), encoding="utf-8")
     # テンプレートディレクトリを作成します
     (tmp_root / "docs" / "templates").mkdir(parents=True, exist_ok=True)
     # 日報および週報テンプレートを複製します
@@ -118,6 +130,8 @@ def _prepare_temp_repo(tmp_root: Path) -> None:
             (REPO_ROOT / "gui" / asset_name).read_text(encoding="utf-8"),
             encoding="utf-8",
         )
+    # Fail-Fastハンドオフ実証跡抽出用にGitリポジトリを初期化します
+    ensure_test_git_repo(tmp_root)
 
 
 # @test TEST-UT-011
@@ -774,10 +788,14 @@ class TestRealtimeKanbanProgressAndSseIntegration(unittest.TestCase):
                 (REPO_ROOT / "docs" / "templates" / "tpl_97_weekly_report.md").read_text(encoding="utf-8"),
                 encoding="utf-8",
             )
+            cfg_790 = json.loads((REPO_ROOT / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"))
+            cfg_790["daemon"]["branch_strategy"] = "current_branch"
             (tmp_root / "scripts" / "autonomous_config.json").write_text(
-                (REPO_ROOT / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"),
+                json.dumps(cfg_790, ensure_ascii=False, indent=2),
                 encoding="utf-8",
             )
+            # Fail-Fastハンドオフ実証跡抽出用にGitリポジトリを初期化します
+            ensure_test_git_repo(tmp_root)
 
             # 1. _map_stage_to_kanban の dod 写像を確認します
             self.assertEqual(_map_stage_to_kanban("dod", "running"), ("implement_verify", 85))
@@ -889,15 +907,19 @@ related_test_ids: ["TEST-IT-011"]
                         encoding="utf-8",
                     )
                     return {"returncode": 0, "pbi_path": str(p_file)}
+                # B4-Impl時は実測ビルドメトリクスを返却します
+                if stage_name == "stage_b4_impl":
+                    # ビルドメトリクスを返却します
+                    return {"returncode": 0, "pbi_path": str(pbi_path_arg or ""), "build_metrics": sample_build_metrics(0, 0)}
                 # Stage B の場合は成功を返却します
-                return {"returncode": 0}
+                return {"returncode": 0, "pbi_path": str(pbi_path_arg or "")}
 
             # DoD実行直前の状態も観測するモックチェッカー関数です
             def _observing_dod(_repo_arg: Path, _issue_arg: Dict[str, Any]) -> Any:
                 # dod 工程がディスク保存されていることを確認します
                 _capture_disk_snapshot("dod")
                 # 合格を返却します
-                return True, "OK"
+                return True, "OK", sample_dod_command_results(total_tests=5, passed=True)
 
             # 1サイクルを実行します
             cyc = execute_master_daemon_cycle(
@@ -906,6 +928,7 @@ related_test_ids: ["TEST-IT-011"]
                 state={},
                 now_jst=datetime(2026, 12, 4, 9, 0, tzinfo=JST),
                 worker_runner=_observing_worker,
+                b5_test_checker=lambda _r, _i: (True, "OK", sample_dod_command_results(total_tests=5, passed=True)),
                 dod_checker=_observing_dod,
                 state_json_path=default_state_path,
                 verbose=False,
@@ -931,17 +954,21 @@ related_test_ids: ["TEST-IT-011"]
             self.assertEqual(final_disk["in_progress_issues"], [])
             self.assertEqual(final_disk["active_sessions"], [])
 
+            # HC-77-04案A準拠でテスト側から明示モック実測値を供給してDoD失敗経路を検証します
+            import autonomous_daemon as _ad_mod
             # 3. 失敗終了経路（DoD失敗）でも active_sessions と in_progress_issues がクリアされることを確認します
-            fail_cyc = execute_master_daemon_cycle(
-                repo_root=tmp_root,
-                issues=[{"number": 25, "title": "fix: fail clear", "state": "open", "labels": ["bug"], "blocked_by": []}],
-                state={},
-                now_jst=datetime(2026, 12, 4, 9, 5, tzinfo=JST),
-                allow_builtin_fallback=True,
-                dod_checker=lambda _r, _i: (False, "Forced failure"),
-                state_json_path=default_state_path,
-                verbose=False,
-            )
+            with explicit_simulated_split_metrics(_ad_mod, total_tests=3, passed=True):
+                # DoD失敗サイクルを実行します
+                fail_cyc = execute_master_daemon_cycle(
+                    repo_root=tmp_root,
+                    issues=[{"number": 25, "title": "fix: fail clear", "state": "open", "labels": ["bug"], "blocked_by": []}],
+                    state={},
+                    now_jst=datetime(2026, 12, 4, 9, 5, tzinfo=JST),
+                    allow_builtin_fallback=True,
+                    dod_checker=lambda _r, _i: (False, "Forced failure"),
+                    state_json_path=default_state_path,
+                    verbose=False,
+                )
             # DoD失敗終了を確認します
             self.assertEqual(fail_cyc["status"], "DOD_FAILED_SKIPPED")
             # ディスク状態で作業中セッションがクリアされていることを確認します
@@ -1355,12 +1382,15 @@ class TestDodEnvTypeAndBannerConsistencySystem(unittest.TestCase):
                     # 最初のアクティブセッションを記録します
                     observed_dod_session.update(disk["active_sessions"][0])
                 # 合格を返却します
-                return True, "DoD observed"
+                return True, "DoD observed", sample_dod_command_results(total_tests=5, passed=True)
 
+            # HC-77-04案A準拠でテスト側から明示モック実測値を供給します
+            import autonomous_daemon as _ad_mod
             # ホスト実行環境（local / コンテナ外）を模擬してサイクルを実行します
             with (
                 mock.patch("autonomous_daemon.classify_execution_environment", return_value="local"),
                 mock.patch("autonomous_daemon.is_running_in_container", return_value=False),
+                explicit_simulated_split_metrics(_ad_mod, total_tests=5, passed=True),
             ):
                 # 1サイクルを実行します
                 cyc_res = execute_master_daemon_cycle(

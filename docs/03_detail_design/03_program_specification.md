@@ -77,6 +77,7 @@ tags:
 | 1.43.0 | 2026-12-20 | PBI-068 | `PRG-AUT-001` へ SSOT 共通ヘルパー群（`FN-AUT-194`〜`198`）を追加し、`FN-AUT-002`（`unapproved_assumptions` 返却）・`FN-AUT-003`（`now_jst`＋即時HC解消）、`PRG-AUT-002`（`FN-AUT-004` 共通ヘルパー統合・`ASM-NNN` 重複排除・未承認PBI計上）、`PRG-AUT-003`（`FN-AUT-022`/`039`/`172`/`177` `pending_escalations` 最優先・全10種非対象隔離 `non_releasable`・コア委譲と `conflict` `ValueError` 維持）、`PRG-AUT-004`（`FN-AUT-008`/`010`/`048`/`182` 徹底SSOT化・純粋導出・`resolved_elsewhere`・6キー契約）、`PRG-AUT-006`（`FN-AUT-076` `lastSyncedState` 保持・6タグ＋`comment_persists_to_markdown`・L215 `typeof === "number"`）を更新（Approved） |
 | 1.44.0 | 2026-12-21 | PBI-070 | `PRG-AUT-010`（`scripts/autonomous_config_ssot.py`, `FN-AUT-199`〜`204`）を追加し、全スクリプト・GUIサーバー・ランチャー・`gui/app.js` の単一正本設定解決・重複6キー同期廃止・マルチリポジトリ横断監視/集計を反映（Approved） |
 | 1.45.0 | 2026-12-21 | PBI-072 | `PRG-AUT-010` へ `FN-AUT-205`〜`208`（`VALID_ENV_TYPES`・`validate_env_type`・`WORKFLOW_STAGE_TO_WORKER_STAGE` 正本・`build_provider_cli_spec`・`extract_worker_cli_model_and_thinking`・`resolve_expected_stage_agent`）を追加し、`sandbox_monitor.py`・`autonomous_daemon.py`・`autonomous_gui_server.py`・`raw_telemetry_collector.py`・`gui/app.js` の環境区分SSOT統一および `CHK-03` 正本照合仕様を更新（Approved） |
+| 1.46.0 | 2026-12-22 | PBI-073 | `PRG-AUT-003`（`FN-AUT-163`/`FN-AUT-164`）の固定ダミー値・偽 `PASS`・`"該当なし"` 全撤廃・`mkdir` 後置 Fail-Fast・`UNFILLED_MARKER_TOKEN`（`【未記入】`）検証・`Stage-B-Review` 不合格隔離仕様を更新し、`FN-AUT-209`〜`211`（Git 実差分/行範囲抽出・DoD 構造化結果取得・PBI メタ抽出）およびスキル/ルール/テンプレート SSOT 統一仕様を追記（Approved） |
 
 # 2 プログラム
 
@@ -4238,12 +4239,13 @@ tags:
 | `FN-AUT-163-OUT01` | handoff_path | 生成済みハンドオフファイル `Path` | 必須 | [[05_file_format_specification#2.12 DAT-FIL-012 HandoffReportMarkdownFile|DAT-FIL-012]] |
 
 #### 2.9.43.3 処理論理
-1. `from_stage` に応じたテンプレート（`tpl_87`〜`tpl_93`、不在時は組み込み構造テンプレート）を読み込み、全プレースホルダを実証跡値へ展開し、`context_window_tokens` に応じて過大な変更一覧を局所化丸めし、`mask_sensitive_text` で Q-09 マスク処理した上で `docs/reports/handoff/{pbi_id}/` へ保存して [[02_internal_interface_specification#2.240 INT-AUT-163 generateStageHandoffReport|INT-AUT-163]] に従って返す。
+1. `from_stage` に応じたテンプレート（`tpl_87`〜`tpl_93`、不在時は同期済み `_build_fallback_handoff_template()`）を読み込み、テンプレート内の全 `{{KEY}}` プレースホルダを検証する。別案件固定ダミー値・偽 `PASS` 判定・定型完了文言・未知キー catch-all `"該当なし"` のフォールバック注入を一切行わず、`from_stage` ごとの必須証跡キー辞書から未指定・`None`・空文字を検知した場合は（数値 `0` は有効実測値として受理）**ディレクトリ作成（`mkdir`）およびファイル書き込みより前**に `[ERR-VAL-008]` `ValueError` を送出して Fail-Fast する。全値充足時のみ `context_window_tokens` に応じて過大な変更一覧を局所化丸めし、`mask_sensitive_text` で Q-09 マスク・ハングル除去後に `docs/reports/handoff/{pbi_id}/` を作成・保存して [[02_internal_interface_specification#2.240 INT-AUT-163 generateStageHandoffReport|INT-AUT-163]] に従って返す。
 
 #### 2.9.43.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | 未対応ステージ遷移または不正パス時 | `ERR-VAL-006` | `ValueError` を送出する |
+| 必須証跡キー欠落・`None`・空文字、またはテンプレート内未定義 `{{KEY}}` 検出時 | `ERR-VAL-008` | ディレクトリ/ファイルを作成せず `ValueError` を送出する |
 
 ### 2.9.44 FN-AUT-164 validateHandoffReportFile
 | 項目 | 内容 |
@@ -4263,13 +4265,13 @@ tags:
 | `FN-AUT-164-OUT01` | validation_result | `decision` (`PASS`/`FAIL`) と `violations` 配列 | 必須 | [[06_data_structure_specification#2.24 DAT-TYP-024 HandoffValidationResult|DAT-TYP-024]] |
 
 #### 2.9.44.3 処理論理
-1. YAML Frontmatter・必須4セクション見出し・未置換 `{{...}}` / `【TBD】` 非存在・Q-09（ホスト絶対パス・ハングル文字）非混入を検査し、結果を [[02_internal_interface_specification#2.241 INT-AUT-164 validateHandoffReportFile|INT-AUT-164]] に従って返す。
+1. YAML Frontmatter・必須4セクション見出し・未置換 `{{...}}` / `【TBD】` / `\bTBD\b` / `UNFILLED_MARKER_TOKEN`（`"【未記入】"`, `scripts/generate_reports.py` から直接インポート）非存在・Q-09（ホスト絶対パス・ハングル文字）非混入を検査し、結果を [[02_internal_interface_specification#2.241 INT-AUT-164 validateHandoffReportFile|INT-AUT-164]] に従って返す。
 
 #### 2.9.44.4 異常系
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | ファイル不在時 | `ERR-NOT-002` | `decision: "FAIL"` と違反メッセージを返却する |
-| 必須構造欠落・Q-09違反時 | `ERR-VAL-008` | `decision: "FAIL"` と違反一覧を返却する |
+| 必須構造欠落・`【未記入】`/`【TBD】`/`{{...}}`残存・Q-09違反時 | `ERR-VAL-008` | `decision: "FAIL"` と違反一覧を返却する |
 
 ### 2.9.45 FN-AUT-165 executeB5TestSelfDebugLoop
 | 項目 | 内容 |
@@ -7719,3 +7721,22 @@ tags:
 - `scripts/autonomous_gui_server.py`: `load_gui_config()`・`_update_repositories_config()` で `env_policy` を検証し、`GET /api/v1/environments` で `?env=` 検証・`by_env_type.unknown` 計上・欠損/非正規 `env_type` の `invalid_env_type_reason` 経由 Fail-Closed 判定を行う。カンバンカードは欠損/非正規時に `"unknown"` を設定する。
 - `scripts/raw_telemetry_collector.py`: `append_raw_command_audit()` に `stage_key`/`agent_provider` を追加し、`config_obj["daemon"]["agent_providers"]` に軽量仕様投影を格納する。`latest_worker_command` から `worker_review_gate` 等の非AIワーカーコマンドを除外し、`CHK-03` は `parse_error`→`MISMATCH`・`resolve_expected_stage_agent()`（`local-llm` 空モデル→`default_model` 展開）・`extract_worker_cli_model_and_thinking()`・未抽出→`MISMATCH`（`HC-76-02` 案A）で判定する。
 - `gui/app.js`: カンバン `env_type` フォールバックを `"-"`、`SCR-010` テーブル表示を `sess.env_type || "unknown"` とし、`by_env_type.unknown` 件数があれば表示へ反映する。
+
+## 2.17 ハンドオフ実証跡抽出および正本 SSOT 統一差分（PBI-073）
+
+### 2.17.1 FN-AUT-209 collectHandoffGitEvidence
+- 入力: `repo_root`, `base_ref=None`（[[02_internal_interface_specification#2.286 INT-AUT-209 collectHandoffGitEvidence\|INT-AUT-209]]）。
+- 処理論理: `.git` 存在下で `git rev-parse --short HEAD` により実コミットハッシュを取得し、未コミット差分（`git status --porcelain`）および `base_ref` 指定時のコミット済み差分（`git diff --name-only <base_ref>..HEAD`）を統合する。さらに設計書・テスト仕様書・成績書・RTM 各ファイルの `git diff --unified=0` ハンクヘッダから実変更行範囲（例: `"12-28"`、差分なし時は `"N/A（変更なし）"`）を算出し、`line_ranges` 辞書・`commit_hash`・`base_ref`・`changed_files` を返却する。Git 不在または `git rev-parse` 失敗時はダミー値を返さず `ValueError("[ERR-VAL-008] ...")` を送出する。
+
+### 2.17.2 FN-AUT-210 parseDodMetricsFromResult
+- 入力: `dod_ok`, `dod_msg`, `command_results`（[[02_internal_interface_specification#2.287 INT-AUT-210 parseDodMetricsFromResult\|INT-AUT-210]]）。
+- 処理論理: `run_configured_dod_commands()` 拡張結果（コマンド別終了コード・標準出力/標準エラー）から、ビルド終了コード・エラー件数、テストコマンド・終了コード・総テストケース数・合格件数・不合格件数（`Ran N tests` / `FAILED (failures=..., errors=...)`）、および RTM 終了コード・断絶件数（`断絶` / `errors` 実測）を構造化抽出する。テスト件数や終了コードが未実測・解析不能な場合はダミーの `0`/`1` を返さず `None` またはエラーで明示する。`run_configured_dod_commands(..., return_details=True)` で構造化辞書を直接取得可能にする（既定 `False` は既存 `(bool, str)` 契約維持）。
+
+### 2.17.3 FN-AUT-211 extractPbiHandoffMetadata
+- 入力: `pbi_path`, `repo_root`（[[02_internal_interface_specification#2.288 INT-AUT-211 extractPbiHandoffMetadata\|INT-AUT-211]]）。
+- 処理論理: 対象 PBI ファイルの YAML Frontmatter および本文を解析し、`pbi_type`, `status`, `pbi_rel_path`, `pbi_dir`, `pbi_file`, `related_req_ids`, `related_mod_ids`, `related_test_ids`, `added_test_st_ids`, `added_test_it_ids`, `added_test_ut_ids` を抽出する。関連 ID が未記入の工程（例: `A-Plan` 時点での `MOD`/`TEST`）は明示的な未設定文字列ではなく `from_stage` 契約と整合した値として呼び出し元が渡し、別案件固定 ID は一切混入させない。
+
+### 2.17.4 連携ファイル差分（PBI-073）
+- `scripts/autonomous_daemon.py`: 呼出元 3 箇所（`01_a_plan_to_b1.md`, `02_b1_to_b2.md`〜`06_b5_to_b6.md`, `07_b6_review_report.md`）で `FN-AUT-209`〜`211` と実レビュー結果から全必須証跡辞書を構築して渡し、`hf07_val.get("decision") != "PASS"` 時は違反ログ記録・`current_handoff_path = None`・`STAGE_B_SPLIT_FAILED_SKIPPED` 隔離へ遷移する。`_build_fallback_handoff_template()` も正本 `tpl_87`〜`tpl_93` と同時同期する。
+- `docs/templates/tpl_91_handoff_b4_to_b5.md` / `tpl_92_handoff_b5_to_b6.md`: `HC-77-02` 案A に従い `消化率`・`{{COVERAGE_RATE}}` を撤去し、正本 4 指標（総テストケース数・合格件数・不合格件数・トレーサビリティ断絶件数）へ統一する。
+- `AGENTS.md` / `GEMINI.md`（完全バイト一致維持）、`.agents/rules/ipa-process-gate.md`（24,000B 以内維持）、`.agents/skills/ipa-*/SKILL.md`、`IPA_FRAMEWORK_SETUP.md`（`HC-77-01` 案A / `HC-77-03` 案A）: `--mode templates`・`docs/legacy/`・不在 `01_system_architecture_design.md` / `tpl_01_system_architecture_design.md`・成績書サマリー廃止語・旧 ID（`REQ-F-*`/分類コードなし旧モジュールID/`Q-ID`/`Q-xxx`）・旧テンプレート名・`bugfix` スキップ可表記を現行正本へ統一する。

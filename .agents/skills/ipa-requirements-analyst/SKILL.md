@@ -1,7 +1,7 @@
 ---
 name: ipa-requirements-analyst
 description: >-
-  Define and analyze business requirements, functional requirements (REQ-F-xxx / REQ-FNC-xxx)
+  Define and analyze business requirements, functional requirements (REQ-FNC-xxx)
   with Given/When/Then Acceptance Criteria, and IPA Non-Functional Requirements Grade
   (6 major categories). Use when initiating a new feature, analyzing user requests or RFPs,
   detecting specification ambiguities, or performing change impact analysis.
@@ -20,7 +20,7 @@ description: >-
 本スキルは、設計書の新規作成だけでなく、**指定された `PBI-xxx`（`docs/backlog/*/PBI-xxx*.md`）に基づく既存マスター設計書へのインクリメンタルな追記・修正**を標準動作とする。
 1. **PBI入力の解析**: `ipa-pbi-orchestrator` から呼び出された場合（またはPBI指定時）、対象 `PBI-xxx.md` の「1. ユーザーストーリー」「2. スコープ」「3. 受け入れ基準（AC）」を読み込む。
 2. **PBI種別（`type`）に応じたテーラリング**:
-   - `feature`（新機能）: マスター要件定義書に新規 `REQ-F-xxx` / `REQ-FNC-xxx` および `Given/When/Then` のACを追記し、必要に応じて非機能要件（`REQ-NFR-xxx`）を更新する。
+   - `feature`（新機能）: マスター要件定義書に新規 `REQ-FNC-xxx` および `Given/When/Then` のACを追記し、必要に応じて非機能要件（`REQ-NFR-xxx`）を更新する。
    - `enhancement`（改善）: 既存の該当 `REQ-*` に受入基準（AC）や仕様条件を差分追記・更新する（または新規 `REQ-*` を追加する）。
    - `bugfix`（バグ修正）: 修正対象が本来満たすべき既存の `REQ-*` およびACを特定・照合する（要件自体の変更が不要な場合はID特定のみ）。
 3. **PBIへのトレーサビリティ記録**: 採番・特定した要件ID（`REQ-*`）を対象 `PBI-xxx.md` の YAML Frontmatter（`related_req_ids`）および「5. 実行ログ・トレーサビリティ記録」へ記録する。
@@ -34,10 +34,8 @@ description: >-
 ### PBIバックログおよび参照テンプレート（差分更新・項目監査の基準）
 - **対象PBIファイル**: `docs/backlog/todo/PBI-xxx*.md` または `docs/backlog/in_progress/PBI-xxx*.md`
 - **PBIテンプレート**: `@[docs/templates/tpl_98_pbi_template.md](../../../docs/templates/tpl_98_pbi_template.md)`
-- **業務要件定義テンプレート**: `@[docs/legacy/templates/01_business_requirements.md](../../../docs/legacy/templates/01_business_requirements.md)`
-- **機能要件定義テンプレート**: `@[docs/legacy/templates/02_functional_requirements.md](../../../docs/legacy/templates/02_functional_requirements.md)`
-- **非機能要件グレードテンプレート**: `@[docs/legacy/templates/03_non_functional_requirements.md](../../../docs/legacy/templates/03_non_functional_requirements.md)`
-- **要件追跡マトリクス (RTM) テンプレート**: `@[docs/legacy/templates/99_traceability_matrix.md](../../../docs/legacy/templates/99_traceability_matrix.md)`
+- **要件定義テンプレート**: `@[docs/templates/tpl_01_requirements_specification.md](../../../docs/templates/tpl_01_requirements_specification.md)`
+- **要件追跡マトリクス (RTM) テンプレート**: `@[docs/templates/tpl_01_traceability_matrix.md](../../../docs/templates/tpl_01_traceability_matrix.md)`
 
 ### 本リポジトリの正本配置先（更新対象）
 - **プロジェクト憲章**: `@[docs/00_project_charter/01_project_charter.md](../../../docs/00_project_charter/01_project_charter.md)`
@@ -57,7 +55,7 @@ flowchart TD
 ```
 
 ### Phase 1: 起動時確認と曖昧さ検出（4分類）
-1. `docs/00_project_charter/01_project_charter.md` および `docs/01_requirements/01_requirements_specification.md` を読み、既存の要件ID体系（`REQ-F-xxx` / `REQ-FNC-xxx` / `REQ-NFR-xxx`）とスコープを確認する。
+1. `docs/00_project_charter/01_project_charter.md` および `docs/01_requirements/01_requirements_specification.md` を読み、既存の要件ID体系（`REQ-FNC-xxx` / `REQ-NFR-xxx`）とスコープを確認する。
 2. ユーザーの要求文・入力資料から以下の **曖昧さ4分類** を全件洗い出す：
    - **【未定義】**: 境界値、文字数・件数上限、エラー時挙動、タイムゾーン、文字コード、デフォルト値の欠落。
    - **【多義】**: 「原則として」「適宜」「速やかに」「〜など」「使いやすい」等の複数解釈が可能な表現。
@@ -107,7 +105,7 @@ flowchart TD
 作業完了時は、作成した設計書の全文をチャットに貼り付けず、以下の要約のみを報告すること：
 1. **作成・更新したファイルパス**と要件件数（機能要件 X件、AC Y件、非機能要件 Z件）
 2. **検出した曖昧さ指摘トップ3**と推奨案付きの質問事項
-3. **残存する仮定（`Q-ID`）一覧**
+3. **残存する仮定（`ASM-NNN`）一覧**
 4. **次工程（`ipa-system-architect`）への引き継ぎ事項**
 
 > **設計図書の記述規約**: 設計図書の記述は `docs/00_project_charter/03_documentation_standard.md`（`DOC-GOV-003`）と `docs/00_project_charter/04_id_numbering_rules.md`（`DOC-GOV-004`）に従い、図書別の章構造は `docs/templates/tpl_*.md` を正本とする。規約適合は `verify_doc_syntax.py`（`verify_rtm.py` から呼び出し）で機械検査する。

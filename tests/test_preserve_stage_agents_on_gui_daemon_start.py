@@ -36,6 +36,9 @@ sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
 # デーモン本体・プロセス管理・GUIサーバーのテスト対象をインポートします
 import autonomous_daemon  # noqa: E402
+if str(REPO_ROOT / "tests") not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT / "tests"))
+from _handoff_test_support import sample_dod_command_results  # noqa: E402
 import autonomous_gui_server  # noqa: E402
 import daemon_process_manager  # noqa: E402
 
@@ -110,9 +113,15 @@ def _prepare_stage_agents_repo(
             base_cfg["repositories"] = cfg_override["repositories"]
 
     # 設定ファイルを書き出します
+    base_cfg["daemon"]["branch_strategy"] = "current_branch"
     cfg_path = root / "scripts" / "autonomous_config.json"
     # UTF-8で保存します
     cfg_path.write_text(json.dumps(base_cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    # Fail-Fastハンドオフ実証跡抽出用にGitリポジトリを初期化します
+    if str(REPO_ROOT / "tests") not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT / "tests"))
+    from _handoff_test_support import ensure_test_git_repo
+    ensure_test_git_repo(root)
     # 状態ファイルパスを返却します
     return root / "docs" / "reports" / "daemon_state.json"
 
@@ -415,8 +424,16 @@ class TestSplitWorkerTemplateDispatchAndScr012UiUnit(unittest.TestCase):
             # HTTP送信URL記録用リストです
             http_urls: List[str] = []
 
+            # 実Popenを退避してgitコマンドはそのまま実実行へパススルーします
+            import subprocess as _sp_orig
+            orig_popen = _sp_orig.Popen
+
             # 外部ワーカーサブプロセス実行を模擬するフェイクPopenです
             def _fake_worker_popen(cmd: Any, **_kwargs: Any) -> Any:
+                # git証跡収集コマンドは実プロセスへパススルーします
+                if isinstance(cmd, (list, tuple)) and cmd and str(cmd[0]) == "git":
+                    # 実Gitコマンドを実行します
+                    return orig_popen(cmd, **_kwargs)
                 # 実行コマンド文字列を記録します
                 cmd_str = cmd if isinstance(cmd, str) else " ".join(cmd)
                 # コマンド文字列リストへ追加します
@@ -442,6 +459,9 @@ class TestSplitWorkerTemplateDispatchAndScr012UiUnit(unittest.TestCase):
                     _write_valid_pbi_file(dst, "PBI-720", 720, status="designing", ac_done=False)
                     # 旧ファイルを除去します
                     src.unlink(missing_ok=True)
+                elif "B4-Impl" in joined:
+                    # 成果物変更差分を作成します（verify_stage_b_completion検証用）
+                    (root / "impl_marker.txt").write_text("ok\n", encoding="utf-8")
                 elif "B5-Test" in joined:
                     # testing / AC完了状態へ更新します
                     dst = root / "docs" / "backlog" / "in_progress" / "PBI-720_split_dispatch.md"
@@ -503,7 +523,8 @@ class TestSplitWorkerTemplateDispatchAndScr012UiUnit(unittest.TestCase):
 
             # CLIバイナリ検出・Popen・HTTPオープナーを差し替えて worker_commands=None かつ CLI上書きなしでサイクルを実行します
             with mock.patch("autonomous_daemon.subprocess.Popen", side_effect=_fake_worker_popen), \
-                 mock.patch("autonomous_daemon.urllib.request.urlopen", side_effect=_fake_urlopen):
+                 mock.patch("autonomous_daemon.urllib.request.urlopen", side_effect=_fake_urlopen), \
+                 mock.patch("autonomous_daemon.run_configured_dod_commands", return_value=(True, "ok", sample_dod_command_results(total_tests=5, passed=True))):
                 # 1サイクルを実行します
                 res = autonomous_daemon.execute_master_daemon_cycle(
                     repo_root=root,
@@ -517,8 +538,8 @@ class TestSplitWorkerTemplateDispatchAndScr012UiUnit(unittest.TestCase):
                     worker_commands=None,
                     allow_builtin_fallback=False,
                     which_fn=lambda name: f"/mock/bin/{name}" if name in ("agy", "pi", "hermes") else None,
-                    b5_test_checker=lambda _r, _i: (True, "ok"),
-                    dod_checker=lambda _r, _i: (True, "ok"),
+                    b5_test_checker=lambda _r, _i: (True, "ok", sample_dod_command_results(total_tests=5, passed=True)),
+                    dod_checker=lambda _r, _i: (True, "ok", sample_dod_command_results(total_tests=5, passed=True)),
                     verbose=False,
                 )
 
@@ -806,6 +827,11 @@ class TestGuiDaemonStartPreserveStageAgentsIntegration(unittest.TestCase):
                 self.assertEqual(json.loads(err500_body.decode("utf-8"))["error_code"], "ERR-SYS-999")
 
             # 4. 工程別プロバイダの CLI 未導入時は [ERR-ENV-004] (returncode=127 / CLI_AGENT_MISSING_SKIPPED) で安全隔離されることを確認します
+            # 直前のPUT設定反映と日報自動生成の未コミット衝突を避けるため .gitignore を配置しコミットします
+            import subprocess as _sp
+            (root / ".gitignore").write_text("docs/reports/daily/*.md\ndocs/reports/weekly/*.md\ndocs/reports/handoff/\ndocs/reports/daemon_state.json\n", encoding="utf-8")
+            _sp.run(["git", "add", "."], cwd=str(root), check=True, capture_output=True)
+            _sp.run(["git", "commit", "-m", "[A-Plan]docs: PUT設定反映"], cwd=str(root), check=True, capture_output=True)
             res_missing_cli = autonomous_daemon.execute_master_daemon_cycle(
                 repo_root=root,
                 issues=[{"number": 721, "title": "fix: missing cli", "state": "open", "labels": ["bug"], "blocked_by": []}],

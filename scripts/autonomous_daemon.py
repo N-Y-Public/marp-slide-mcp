@@ -104,6 +104,8 @@ from autonomous_dev_loop import (  # noqa: E402
 )
 # テンプレート駆動の日報・週報生成関数およびSSOTスロット/返答判定ヘルパーをインポートします
 from generate_reports import (  # noqa: E402
+    # 未記入マーカーSSOT定数です
+    UNFILLED_MARKER_TOKEN,
     # 日報・週報生成関数です
     generate_daily_and_weekly_reports,
     # 返答有無判定SSOTヘルパーです
@@ -1969,25 +1971,117 @@ def _localize_handoff_list(items: Any, context_window_tokens: Optional[int], emp
 
 
 # @spec FN-AUT-163 INT-AUT-163 _buildFallbackHandoffTemplate
-# テンプレート不在時またはフォールバック時に用いる標準構造ハンドオフMarkdownを組み立てる内部補助関数です
+# テンプレート不在時に用いる工程別同期済みフォールバックMarkdownを組み立てる内部補助関数です
 def _build_fallback_handoff_template(spec: Tuple[str, str, str, str, str, str], from_stage: str) -> str:
     # 遷移メタデータタプルを展開します
     _, tpl_id, _, default_to_stage, author_role, default_target_role = spec
     # 最終レビュー報告用は status/to_stage にレビュー判定プレースホルダを使用します
     if from_stage == "Stage-B-Review":
-        # 最終レビュー用のFrontmatter変数群を設定します
+        # 遷移先ステージ変数名を設定します
         to_stage_val = "{{NEXT_OR_REWORK_STAGE}}"
         # 対象ロール変数名を設定します
         target_role_val = "{{TARGET_ROLE}}"
         # 状態変数名を設定します
         status_val = "{{REVIEW_DECISION}}"
-    else:
-        # 通常工程引き継ぎ用の固定値・変数名を設定します
+        # 本文セクションを正本tpl_93の必須キーに同期して構築します
+        body_lines = [
+            "## 1. 前工程の完了証跡",
+            "- **対象 Issue / PBI:** `#{{TARGET_ISSUE}}` / `{{PBI_ID}}` (`type: {{PBI_TYPE}}`)",
+            "- **確定コミット:** `{{B6_RTM_COMMIT_HASH}}`",
+            "- **レビュー結果:** `{{REVIEW_DECISION}}` (`MUST={{MUST_COUNT}}`, `HUMAN-CHECK={{HUMAN_CHECK_COUNT}}`, `SHOULD={{SHOULD_COUNT}}`, `NITS={{NITS_COUNT}}`)",
+            "## 2. 次工程の入力ファイル一覧（局所化対象）",
+            "- **対象 PBI:** `docs/backlog/{{PBI_DIR}}/{{PBI_FILE}}`",
+            "- **参照設計・テスト:** {{RELATED_DESIGN_AND_TEST_REFS}}",
+            "## 3. 実施依頼内容・完了条件（Exit Criteria）",
+            "- [ ] 差し戻し先: `{{REWORK_TARGET_STAGE}}` / 指摘詳細: {{MUST_ITEMS_DETAIL}}",
+            "- [ ] 7観点根拠要約: {{SEVEN_PERSPECTIVE_EVIDENCE_SUMMARY}}",
+            "## 4. 制約事項・引き継ぎ注意事項",
+            "- **Q-09 遵守:** PII・ホスト絶対パス・秘密鍵・ハングル文字を含めないこと。",
+            "- **人間確認事項:** {{HUMAN_CHECK_FOUR_POINTS}}",
+        ]
+    elif from_stage == "A-Plan":
+        # 遷移先ステージを設定します
         to_stage_val = default_to_stage
         # 対象ロールを設定します
         target_role_val = default_target_role
         # 状態変数名を設定します
         status_val = "{{STATUS}}"
+        # 本文セクションを正本tpl_87の必須キーに同期して構築します
+        body_lines = [
+            "## 1. 前工程の完了証跡",
+            "- **対象 Issue / PBI:** `#{{TARGET_ISSUE}}` / `{{PBI_ID}}` (`type: {{PBI_TYPE}}`)",
+            "- **確定コミット:** `{{COMMIT_HASH}}`",
+            "- **レビュー結果:** gate=`{{REVIEW_GATE_DECISION}}` / AI=`{{INDEPENDENT_REVIEW_DECISION}}` (`MUST={{MUST_COUNT}}`, `HUMAN-CHECK={{HUMAN_CHECK_COUNT}}`, `SHOULD={{SHOULD_COUNT}}`)",
+            "- **承認済み方針:** {{APPROVED_DECISIONS}}",
+            "## 2. 次工程の入力ファイル一覧（局所化対象）",
+            "- **対象 PBI:** `{{PBI_REL_PATH}}`",
+            "- **参照行範囲:** 要件 `L{{REQ_LINE_RANGE}}` / 総合テスト `L{{TEST_ST_LINE_RANGE}}`",
+            "## 3. 実施依頼内容・完了条件（Exit Criteria）",
+            "- [ ] 関連要件 ID (`{{RELATED_REQ_IDS}}`) の差分整合を維持すること",
+            "## 4. 制約事項・引き継ぎ注意事項",
+            "- **Q-09 遵守:** PII・ホスト絶対パス・秘密鍵・ハングル文字を含めないこと。",
+        ]
+    elif from_stage == "B4-Impl":
+        # 遷移先ステージを設定します
+        to_stage_val = default_to_stage
+        # 対象ロールを設定します
+        target_role_val = default_target_role
+        # 状態変数名を設定します
+        status_val = "{{STATUS}}"
+        # 本文セクションを正本tpl_91の必須キーに同期して構築します
+        body_lines = [
+            "## 1. 前工程の完了証跡",
+            "- **対象 Issue / PBI:** `#{{TARGET_ISSUE}}` / `{{PBI_ID}}` (`type: {{PBI_TYPE}}`)",
+            "- **確定コミット:** `{{COMMIT_HASH}}`",
+            "- **ビルド実測:** exit=`{{BUILD_EXIT_CODE}}` / errors=`{{BUILD_ERROR_COUNT}}`",
+            "## 2. 次工程の入力ファイル一覧（局所化対象）",
+            "- **対象 PBI:** `docs/backlog/in_progress/{{PBI_FILE}}`",
+            "- **実装・テスト対象:** {{IMPL_CHANGED_FILES}} | {{TARGET_TEST_FILES}}",
+            "## 3. 実施依頼内容・完了条件（Exit Criteria）",
+            "- [ ] 関連 ID (`{{RELATED_REQ_IDS}}` / `{{RELATED_MOD_IDS}}` / `{{RELATED_TEST_IDS}}`) の整合を維持すること",
+            "## 4. 制約事項・引き継ぎ注意事項",
+            "- **Q-09 遵守:** PII・ホスト絶対パス・秘密鍵・ハングル文字を含めないこと。",
+        ]
+    elif from_stage == "B5-Test":
+        # 遷移先ステージを設定します
+        to_stage_val = default_to_stage
+        # 対象ロールを設定します
+        target_role_val = default_target_role
+        # 状態変数名を設定します
+        status_val = "{{STATUS}}"
+        # 本文セクションを正本tpl_92の必須キーに同期して構築します
+        body_lines = [
+            "## 1. 前工程の完了証跡",
+            "- **対象 Issue / PBI:** `#{{TARGET_ISSUE}}` / `{{PBI_ID}}` (`type: {{PBI_TYPE}}`)",
+            "- **確定コミット:** `{{COMMIT_HASH}}`",
+            "- **テスト実測:** 総数=`{{PLANNED_COUNT}}` / 合格=`{{PASSED_COUNT}}` / 不合格=`{{FAILED_COUNT}}` / 断絶=`{{RTM_GAPS_COUNT}}` (exit=`{{TEST_EXIT_CODE}}`)",
+            "- **変更一覧:** {{ALL_CHANGED_FILES}}",
+            "## 2. 次工程の入力ファイル一覧（局所化対象）",
+            "- **対象 PBI:** `docs/backlog/in_progress/{{PBI_FILE}}` (base=`{{BASE_REF}}`, rtm=`L{{RTM_LINE_RANGE}}`)",
+            "## 3. 実施依頼内容・完了条件（Exit Criteria）",
+            "- [ ] テストコマンド: `{{TEST_COMMANDS}}` / エスカレーション: `{{ESCALATION_OCCURRED}}`",
+            "## 4. 制約事項・引き継ぎ注意事項",
+            "- **Q-09 遵守:** PII・ホスト絶対パス・秘密鍵・ハングル文字を含めないこと。",
+        ]
+    else:
+        # B1-Req / B2-Arch / B3-Detail 共通の最小同期テンプレートを構築します
+        to_stage_val = default_to_stage
+        # 対象ロールを設定します
+        target_role_val = default_target_role
+        # 状態変数名を設定します
+        status_val = "{{STATUS}}"
+        # 本文セクションを各工程共通の必須キーに同期して構築します
+        body_lines = [
+            "## 1. 前工程の完了証跡",
+            "- **対象 Issue / PBI:** `#{{TARGET_ISSUE}}` / `{{PBI_ID}}` (`type: {{PBI_TYPE}}`)",
+            "- **確定コミット:** `{{COMMIT_HASH}}`",
+            "## 2. 次工程の入力ファイル一覧（局所化対象）",
+            "- **対象 PBI:** `docs/backlog/in_progress/{{PBI_FILE}}`",
+            "## 3. 実施依頼内容・完了条件（Exit Criteria）",
+            "- [ ] 関連要件 ID (`{{RELATED_REQ_IDS}}`) の差分整合を維持すること",
+            "## 4. 制約事項・引き継ぎ注意事項",
+            "- **Q-09 遵守:** PII・ホスト絶対パス・秘密鍵・ハングル文字を含めないこと。",
+        ]
     # 4セクション構造を満たす標準ハンドオフテンプレート文字列を返却します
     return "\n".join(
         [
@@ -2006,29 +2100,106 @@ def _build_fallback_handoff_template(spec: Tuple[str, str, str, str, str, str], 
             "",
             f"# {from_stage} 完了報告 / 次工程作業依頼書 ({{{{PBI_ID}}}})",
             "",
-            "## 1. 前工程の完了証跡",
-            "- **対象 Issue / PBI:** `#{{TARGET_ISSUE}}` / `{{PBI_ID}}` (`type: {{PBI_TYPE}}`)",
-            "- **確定コミット:** `{{COMMIT_HASH}}`",
-            "- **変更ファイル一覧:** {{ALL_CHANGED_FILES}}",
-            "- **要約:** {{REQ_DIFF_SUMMARY}} / {{DETAIL_DESIGN_SUMMARY}} / {{ESCALATION_OCCURRED}}",
-            "",
-            "## 2. 次工程の入力ファイル一覧（局所化対象）",
-            "- **対象 PBI:** `{{PBI_REL_PATH}}`",
-            "- **実装・設計参照:** {{TARGET_IMPL_FILES}} | {{TARGET_TEST_FILES}}",
-            "",
-            "## 3. 実施依頼内容・完了条件（Exit Criteria）",
-            "- [ ] 関連 ID (`{{RELATED_REQ_IDS}}` / `{{RELATED_MOD_IDS}}` / `{{RELATED_TEST_IDS}}`) の整合を維持すること",
-            "- [ ] 差し戻し先: `{{REWORK_TARGET_STAGE}}` / 指摘詳細: {{MUST_ITEMS_DETAIL}}",
-            "",
-            "## 4. 制約事項・引き継ぎ注意事項",
-            "- **Q-09 遵守:** PII・ホスト絶対パス・秘密鍵・ハングル文字を含めないこと。",
-            "- **人間確認事項:** {{HUMAN_CHECK_FOUR_POINTS}}",
+            *body_lines,
         ]
     )
 
 
+# ハンドオフ文書で許可する全プレースホルダキー集合を定義します（SSOT: tpl_87〜tpl_93）
+KNOWN_HANDOFF_PLACEHOLDERS: Tuple[str, ...] = (
+    "ADDED_TEST_IT_IDS",
+    "ADDED_TEST_ST_IDS",
+    "ADDED_TEST_UT_IDS",
+    "ADDED_TRS_IDS",
+    "ALL_CHANGED_FILES",
+    "API_BOUNDARY_SUMMARY",
+    "APPROVED_DECISIONS",
+    "ARCH_DIRECTION_NOTES",
+    "ARCH_LINE_RANGE",
+    "B2_CHANGED_FILES_OR_NA",
+    "B3_CHANGED_FILES",
+    "B6_RTM_COMMIT_HASH",
+    "BASE_REF",
+    "BUILD_ERROR_COUNT",
+    "BUILD_EXIT_CODE",
+    "COMMIT_HASH",
+    "CREATED_AT_JST",
+    "DAT_LINE_RANGE",
+    "DAT_SCR_LINE_RANGE",
+    "DETAIL_DESIGN_SUMMARY",
+    "ESCALATION_OCCURRED",
+    "EXT_LINE_RANGE",
+    "FAILED_COUNT",
+    "FNC_LINE_RANGE",
+    "HUMAN_CHECK_COUNT",
+    "HUMAN_CHECK_FOUR_POINTS",
+    "IMPL_CHANGED_FILES",
+    "INDEPENDENT_REVIEW_DECISION",
+    "MAX_SELF_DEBUG_RETRIES",
+    "MOD_LINE_RANGE",
+    "MUST_COUNT",
+    "MUST_ITEMS_DETAIL",
+    "NEXT_OR_REWORK_STAGE",
+    "NITS_COUNT",
+    "PASSED_COUNT",
+    "PBI_DIR",
+    "PBI_FILE",
+    "PBI_ID",
+    "PBI_REL_PATH",
+    "PBI_TYPE",
+    "PLANNED_COUNT",
+    "PRG_LINE_RANGE",
+    "RELATED_ARCH_IDS",
+    "RELATED_DESIGN_AND_TEST_REFS",
+    "RELATED_MOD_AND_FN_IDS",
+    "RELATED_MOD_IDS",
+    "RELATED_REQ_IDS",
+    "RELATED_TEST_IDS",
+    "REPORT_LINE_RANGE",
+    "REQ_DIFF_SUMMARY",
+    "REQ_LINE_RANGE",
+    "REVIEW_ATTEMPT",
+    "REVIEW_DECISION",
+    "REVIEW_GATE_DECISION",
+    "REWORK_TARGET_STAGE",
+    "RTM_EXIT_CODE",
+    "RTM_GAPS_COUNT",
+    "RTM_LINE_RANGE",
+    "SEVEN_PERSPECTIVE_EVIDENCE_SUMMARY",
+    "SHOULD_COUNT",
+    "STATUS",
+    "TARGET_IMPL_FILES",
+    "TARGET_ISSUE",
+    "TARGET_MOD_IDS",
+    "TARGET_REWORK_FILES_AND_LINES",
+    "TARGET_ROLE",
+    "TARGET_TEST_FILES",
+    "TEST_COMMANDS",
+    "TEST_EXIT_CODE",
+    "TEST_IT_LINE_RANGE",
+    "TEST_ST_LINE_RANGE",
+    "TEST_UT_LINE_RANGE",
+)
+# 行範囲抽出対象の設計・テスト・RTMドキュメント対応表を定義します
+HANDOFF_DOC_LINE_RANGE_TARGETS: Dict[str, Tuple[str, ...]] = {
+    "req_line_range": ("docs/01_requirements/01_requirements_specification.md",),
+    "arch_line_range": ("docs/02_basic_design/01_system_architecture.md",),
+    "fnc_line_range": ("docs/02_basic_design/02_functional_specification.md",),
+    "ext_line_range": ("docs/02_basic_design/03_external_interface_specification.md",),
+    "mod_line_range": ("docs/03_detail_design/01_software_structure_design.md",),
+    "prg_line_range": ("docs/03_detail_design/03_program_specification.md",),
+    "dat_line_range": ("docs/03_detail_design/06_data_structure_specification.md",),
+    "dat_scr_line_range": ("docs/03_detail_design/06_data_structure_specification.md", "docs/03_detail_design/07_screen_specification.md"),
+    "test_st_line_range": ("docs/04_test/01_test_specification.md",),
+    "test_it_line_range": ("docs/04_test/01_test_specification.md",),
+    "test_ut_line_range": ("docs/04_test/01_test_specification.md",),
+    "report_line_range": ("docs/04_test/02_test_report.md",),
+    "rtm_line_range": ("docs/05_traceability/01_traceability_matrix.md",),
+}
+
+
 # @spec FN-AUT-163 INT-AUT-163 generateStageHandoffReport
-# 工程遷移に応じたハンドオフテンプレート(tpl_87〜tpl_93)を展開し、Q-09マスク済みで保存する関数です
+# 工程遷移に応じたハンドオフテンプレート(tpl_87〜tpl_93)を実証跡のみで展開し、欠落時は生成前にFail-Fast拒否する関数です
 def generate_stage_handoff_report(
     repo_root: Path,
     pbi_id: str,
@@ -2052,7 +2223,7 @@ def generate_stage_handoff_report(
     # 遷移仕様タプルを展開します
     spec = HANDOFF_STAGE_SPECS[from_stage]
     # テンプレートファイル名・出力ファイル名・遷移先既定値を取得します
-    tpl_filename, _, out_filename, default_to_stage, _, default_target_role = spec
+    tpl_filename, _, out_filename, _, _, _ = spec
     # コンテキスト辞書を複製して正規化します
     ctx: Dict[str, Any] = dict(context or {})
     # 現在JST日時を確定します
@@ -2062,10 +2233,8 @@ def generate_stage_handoff_report(
     # 整数またはNoneへ正規化します
     ctx_tokens = int(raw_ctx_tokens) if isinstance(raw_ctx_tokens, (int, float)) and int(raw_ctx_tokens) > 0 else None
 
-    # 出力先ディレクトリ（docs/reports/handoff/{pbi_id}）をリポジトリ境界内で安全解決します
+    # 出力先ディレクトリパスをリポジトリ境界内で安全解決します（検証完了まで作成しません）
     handoff_dir = resolve_configured_repo_path(repo_root, f"docs/reports/handoff/{safe_pbi_id}", f"docs/reports/handoff/{safe_pbi_id}")
-    # 出力先ディレクトリを作成します
-    handoff_dir.mkdir(parents=True, exist_ok=True)
     # 出力先ファイルパスを構築します
     out_path = handoff_dir / out_filename
 
@@ -2079,111 +2248,154 @@ def generate_stage_handoff_report(
         # テンプレート不在時は構造化フォールバックテンプレートを使用します
         template_text = _build_fallback_handoff_template(spec, from_stage)
 
-    # PBI相対パスおよびディレクトリ・ファイル名を解決します
-    pbi_rel_raw = str(ctx.get("pbi_rel_path") or f"docs/backlog/in_progress/{safe_pbi_id}.md").replace("\\", "/")
-    # PBIディレクトリ種別を判定します
-    pbi_dir_name = "done" if "/done/" in pbi_rel_raw else ("todo" if "/todo/" in pbi_rel_raw else "in_progress")
-    # PBIファイル名を抽出します
-    pbi_file_name = Path(pbi_rel_raw).name or f"{safe_pbi_id}.md"
-    # 遷移先ステージを決定します
-    resolved_to_stage = str(to_stage or ctx.get("next_or_rework_stage") or default_to_stage)
-    # 各ファイル一覧をコンテキスト長に応じて局所化丸めします
-    all_changed = _localize_handoff_list(ctx.get("all_changed_files") or ctx.get("changed_files"), ctx_tokens, empty_label="変更対象ファイル記録済み")
-    # B2変更一覧を局所化します
-    b2_changed = _localize_handoff_list(ctx.get("b2_changed_files_or_na"), ctx_tokens, empty_label="N/A（方式設計変更なし）")
-    # B3変更一覧を局所化します
-    b3_changed = _localize_handoff_list(ctx.get("b3_changed_files"), ctx_tokens, empty_label="docs/03_detail_design/ 差分確認済み")
-    # 実装ファイル一覧を局所化します
-    impl_changed = _localize_handoff_list(ctx.get("impl_changed_files") or ctx.get("target_impl_files"), ctx_tokens, empty_label="src/ および scripts/ 対象ファイル")
-    # テストファイル一覧を局所化します
-    test_files = _localize_handoff_list(ctx.get("target_test_files"), ctx_tokens, empty_label="tests/ 対象テスト")
+    # テンプレートが実際に参照する全 {{KEY}} プレースホルダを動的抽出します（SSOT）
+    template_keys = sorted(set(re.findall(r"\{\{([A-Z0-9_]+)\}\}", template_text)))
+    # 未定義プレースホルダが含まれていないか検証します
+    unknown_keys = [k for k in template_keys if k not in KNOWN_HANDOFF_PLACEHOLDERS]
+    # 未知キーが存在する場合はディレクトリ作成前に ERR-VAL-008 を送出します
+    if unknown_keys:
+        # 未知プレースホルダエラーを送出します
+        raise ValueError(f"[ERR-VAL-008] ハンドオフテンプレートに未定義プレースホルダが含まれます: {unknown_keys}")
 
-    # tpl_87〜tpl_93 の全74プレースホルダへ実証跡値を割り当てます
-    placeholder_values: Dict[str, Any] = {
+    # コンテキストの値を非空文字列（数値0は"0"として有効受理）へ変換する内部補助関数です
+    def _opt_str(key_name: str) -> Optional[str]:
+        # コンテキスト辞書から対象値を取得します
+        raw_val = ctx.get(key_name)
+        # Noneは未指定として返却します
+        if raw_val is None:
+            # 未指定を返却します
+            return None
+        # boolは数値0/1と誤認しないようそのまま文字列化します
+        if isinstance(raw_val, bool):
+            # 不正型防止のため文字列化せず未指定扱いではなく明示エラー用に空を返さず文字列化します
+            return str(raw_val)
+        # 文字列化して前後空白を除去します
+        text_val = str(raw_val).strip()
+        # 非空であれば返却し、空文字であればNoneを返します
+        return text_val if text_val else None
+
+    # リスト型または文字列型のファイル一覧をコンテキスト長に応じて局所化します（空ラベル偽装なし）
+    def _opt_list(primary_key: str, fallback_key: Optional[str] = None) -> Optional[str]:
+        # 主キーの値を取得します
+        raw_val = ctx.get(primary_key)
+        # 主キーが未指定で補助キーがあれば参照します
+        if raw_val is None and fallback_key is not None:
+            # 補助キーの値を取得します
+            raw_val = ctx.get(fallback_key)
+        # 未指定時はNoneを返します
+        if raw_val is None:
+            # 未指定を返却します
+            return None
+        # 空文字を返させて必須チェックで検知します
+        formatted = _localize_handoff_list(raw_val, ctx_tokens, empty_label="")
+        # 結果が非空であれば返却します
+        return formatted if formatted.strip() else None
+
+    # PBI相対パスが明示されている場合のみパス関連値を導出します
+    raw_pbi_rel = _opt_str("pbi_rel_path")
+    # スラッシュ区切りへ正規化します
+    norm_pbi_rel = raw_pbi_rel.replace("\\", "/") if raw_pbi_rel is not None else None
+    # PBIディレクトリ種別を実パスから導出します
+    derived_pbi_dir = (
+        ("done" if "/done/" in norm_pbi_rel else ("todo" if "/todo/" in norm_pbi_rel else "in_progress"))
+        if norm_pbi_rel is not None
+        else None
+    )
+    # PBIファイル名を実パスから導出します
+    derived_pbi_file = (Path(norm_pbi_rel).name or None) if norm_pbi_rel is not None else None
+
+    # 引数・コンテキスト由来の実証跡値のみを辞書へ格納します（固定ダミー値・偽PASS・"該当なし"ゼロ）
+    placeholder_values: Dict[str, Optional[str]] = {
         "PBI_ID": safe_pbi_id,
         "TARGET_ISSUE": str(issue_number),
-        "STATUS": str(ctx.get("status") or "ready"),
-        "CREATED_AT_JST": str(ctx.get("created_at_jst") or dt_jst.isoformat(timespec="seconds")),
-        "PBI_TYPE": str(ctx.get("pbi_type") or "enhancement"),
-        "COMMIT_HASH": str(ctx.get("commit_hash") or "HEAD"),
-        "PBI_REL_PATH": pbi_rel_raw,
-        "PBI_DIR": str(ctx.get("pbi_dir") or pbi_dir_name),
-        "PBI_FILE": str(ctx.get("pbi_file") or pbi_file_name),
-        "REVIEW_GATE_DECISION": str(ctx.get("review_gate_decision") or "PASS"),
-        "INDEPENDENT_REVIEW_DECISION": str(ctx.get("independent_review_decision") or ctx.get("review_decision") or "PASS"),
-        "REVIEW_DECISION": str(ctx.get("review_decision") or "PASS"),
-        "REVIEW_ATTEMPT": str(ctx.get("review_attempt") or "1"),
-        "MUST_COUNT": str(ctx.get("must_count") if ctx.get("must_count") is not None else 0),
-        "HUMAN_CHECK_COUNT": str(ctx.get("human_check_count") if ctx.get("human_check_count") is not None else 0),
-        "SHOULD_COUNT": str(ctx.get("should_count") if ctx.get("should_count") is not None else 0),
-        "NITS_COUNT": str(ctx.get("nits_count") if ctx.get("nits_count") is not None else 0),
-        "APPROVED_DECISIONS": str(ctx.get("approved_decisions") or "承認済み方針に基づき進行"),
-        "RELATED_REQ_IDS": str(ctx.get("related_req_ids") or "REQ-FNC-013"),
-        "RELATED_ARCH_IDS": str(ctx.get("related_arch_ids") or "ADR-013"),
-        "RELATED_MOD_IDS": str(ctx.get("related_mod_ids") or "MOD-AUT-001"),
-        "RELATED_MOD_AND_FN_IDS": str(ctx.get("related_mod_and_fn_ids") or ctx.get("related_mod_ids") or "MOD-AUT-001"),
-        "RELATED_TEST_IDS": str(ctx.get("related_test_ids") or "TEST-UT-034"),
-        "ADDED_TEST_ST_IDS": str(ctx.get("added_test_st_ids") or "該当TEST-ST"),
-        "ADDED_TEST_IT_IDS": str(ctx.get("added_test_it_ids") or "該当TEST-IT"),
-        "ADDED_TEST_UT_IDS": str(ctx.get("added_test_ut_ids") or "該当TEST-UT"),
-        "ADDED_TRS_IDS": str(ctx.get("added_trs_ids") or "該当TRS"),
-        "REQ_LINE_RANGE": str(ctx.get("req_line_range") or "1-120"),
-        "ARCH_LINE_RANGE": str(ctx.get("arch_line_range") or "1-120"),
-        "FNC_LINE_RANGE": str(ctx.get("fnc_line_range") or "1-120"),
-        "EXT_LINE_RANGE": str(ctx.get("ext_line_range") or "1-120"),
-        "MOD_LINE_RANGE": str(ctx.get("mod_line_range") or "1-120"),
-        "PRG_LINE_RANGE": str(ctx.get("prg_line_range") or "1-120"),
-        "DAT_LINE_RANGE": str(ctx.get("dat_line_range") or "1-120"),
-        "DAT_SCR_LINE_RANGE": str(ctx.get("dat_scr_line_range") or "1-120"),
-        "TEST_ST_LINE_RANGE": str(ctx.get("test_st_line_range") or "1-120"),
-        "TEST_IT_LINE_RANGE": str(ctx.get("test_it_line_range") or "1-120"),
-        "TEST_UT_LINE_RANGE": str(ctx.get("test_ut_line_range") or "1-120"),
-        "REPORT_LINE_RANGE": str(ctx.get("report_line_range") or "1-120"),
-        "RTM_LINE_RANGE": str(ctx.get("rtm_line_range") or "1-120"),
-        "REQ_DIFF_SUMMARY": str(ctx.get("req_diff_summary") or "PBI受け入れ基準に対応する要件差分を反映済み"),
-        "ARCH_DIRECTION_NOTES": str(ctx.get("arch_direction_notes") or "方式設計方針を確認し詳細設計へ引き継ぎ"),
-        "API_BOUNDARY_SUMMARY": str(ctx.get("api_boundary_summary") or "既存外部インターフェース境界を維持"),
-        "DETAIL_DESIGN_SUMMARY": str(ctx.get("detail_design_summary") or "詳細設計・関数仕様を更新済み"),
-        "B2_CHANGED_FILES_OR_NA": b2_changed,
-        "B3_CHANGED_FILES": b3_changed,
-        "IMPL_CHANGED_FILES": impl_changed,
-        "ALL_CHANGED_FILES": all_changed,
-        "TARGET_IMPL_FILES": impl_changed,
-        "TARGET_MOD_IDS": str(ctx.get("target_mod_ids") or ctx.get("related_mod_ids") or "MOD-AUT-001"),
-        "TARGET_TEST_FILES": test_files,
-        "BASE_REF": str(ctx.get("base_ref") or "HEAD"),
-        "BUILD_EXIT_CODE": str(ctx.get("build_exit_code") if ctx.get("build_exit_code") is not None else 0),
-        "BUILD_ERROR_COUNT": str(ctx.get("build_error_count") if ctx.get("build_error_count") is not None else 0),
-        "TEST_COMMANDS": str(ctx.get("test_commands") or "docker compose run --rm app python3 -m unittest discover -s tests -p \"test_*.py\""),
-        "TEST_EXIT_CODE": str(ctx.get("test_exit_code") if ctx.get("test_exit_code") is not None else 0),
-        "PLANNED_COUNT": str(ctx.get("planned_count") if ctx.get("planned_count") is not None else 1),
-        "EXECUTED_COUNT": str(ctx.get("executed_count") if ctx.get("executed_count") is not None else 1),
-        "PASSED_COUNT": str(ctx.get("passed_count") if ctx.get("passed_count") is not None else 1),
-        "FAILED_COUNT": str(ctx.get("failed_count") if ctx.get("failed_count") is not None else 0),
-        "COVERAGE_RATE": str(ctx.get("coverage_rate") or "100%"),
-        "MAX_SELF_DEBUG_RETRIES": str(ctx.get("max_self_debug_retries") if ctx.get("max_self_debug_retries") is not None else 3),
-        "ESCALATION_OCCURRED": str(ctx.get("escalation_occurred") or "なし"),
-        "RTM_EXIT_CODE": str(ctx.get("rtm_exit_code") if ctx.get("rtm_exit_code") is not None else 0),
-        "RTM_GAPS_COUNT": str(ctx.get("rtm_gaps_count") if ctx.get("rtm_gaps_count") is not None else 0),
-        "B6_RTM_COMMIT_HASH": str(ctx.get("b6_rtm_commit_hash") or ctx.get("commit_hash") or "HEAD"),
-        "NEXT_OR_REWORK_STAGE": resolved_to_stage,
-        "TARGET_ROLE": str(ctx.get("target_role") or default_target_role),
-        "REWORK_TARGET_STAGE": str(ctx.get("rework_target_stage") or "なし（PASS）"),
-        "MUST_ITEMS_DETAIL": str(ctx.get("must_items_detail") or "なし"),
-        "SEVEN_PERSPECTIVE_EVIDENCE_SUMMARY": str(ctx.get("seven_perspective_evidence_summary") or "7観点すべての根拠と実証跡を確認済み"),
-        "TARGET_REWORK_FILES_AND_LINES": str(ctx.get("target_rework_files_and_lines") or "修正不要（PASS）"),
-        "RELATED_DESIGN_AND_TEST_REFS": str(ctx.get("related_design_and_test_refs") or "docs/04_test/02_test_report.md / docs/05_traceability/01_traceability_matrix.md"),
-        "HUMAN_CHECK_FOUR_POINTS": str(ctx.get("human_check_four_points") or "なし"),
+        "CREATED_AT_JST": _opt_str("created_at_jst") or dt_jst.isoformat(timespec="seconds"),
+        "STATUS": _opt_str("status"),
+        "PBI_TYPE": _opt_str("pbi_type"),
+        "COMMIT_HASH": _opt_str("commit_hash"),
+        "PBI_REL_PATH": norm_pbi_rel,
+        "PBI_DIR": _opt_str("pbi_dir") or derived_pbi_dir,
+        "PBI_FILE": _opt_str("pbi_file") or derived_pbi_file,
+        "REVIEW_GATE_DECISION": _opt_str("review_gate_decision"),
+        "INDEPENDENT_REVIEW_DECISION": _opt_str("independent_review_decision"),
+        "REVIEW_DECISION": _opt_str("review_decision"),
+        "REVIEW_ATTEMPT": _opt_str("review_attempt"),
+        "MUST_COUNT": _opt_str("must_count"),
+        "HUMAN_CHECK_COUNT": _opt_str("human_check_count"),
+        "SHOULD_COUNT": _opt_str("should_count"),
+        "NITS_COUNT": _opt_str("nits_count"),
+        "APPROVED_DECISIONS": _opt_str("approved_decisions"),
+        "RELATED_REQ_IDS": _opt_str("related_req_ids"),
+        "RELATED_ARCH_IDS": _opt_str("related_arch_ids"),
+        "RELATED_MOD_IDS": _opt_str("related_mod_ids"),
+        "RELATED_MOD_AND_FN_IDS": _opt_str("related_mod_and_fn_ids") or _opt_str("related_mod_ids"),
+        "RELATED_TEST_IDS": _opt_str("related_test_ids"),
+        "ADDED_TEST_ST_IDS": _opt_str("added_test_st_ids"),
+        "ADDED_TEST_IT_IDS": _opt_str("added_test_it_ids"),
+        "ADDED_TEST_UT_IDS": _opt_str("added_test_ut_ids"),
+        "ADDED_TRS_IDS": _opt_str("added_trs_ids"),
+        "REQ_LINE_RANGE": _opt_str("req_line_range"),
+        "ARCH_LINE_RANGE": _opt_str("arch_line_range"),
+        "FNC_LINE_RANGE": _opt_str("fnc_line_range"),
+        "EXT_LINE_RANGE": _opt_str("ext_line_range"),
+        "MOD_LINE_RANGE": _opt_str("mod_line_range"),
+        "PRG_LINE_RANGE": _opt_str("prg_line_range"),
+        "DAT_LINE_RANGE": _opt_str("dat_line_range"),
+        "DAT_SCR_LINE_RANGE": _opt_str("dat_scr_line_range"),
+        "TEST_ST_LINE_RANGE": _opt_str("test_st_line_range"),
+        "TEST_IT_LINE_RANGE": _opt_str("test_it_line_range"),
+        "TEST_UT_LINE_RANGE": _opt_str("test_ut_line_range"),
+        "REPORT_LINE_RANGE": _opt_str("report_line_range"),
+        "RTM_LINE_RANGE": _opt_str("rtm_line_range"),
+        "REQ_DIFF_SUMMARY": _opt_str("req_diff_summary"),
+        "ARCH_DIRECTION_NOTES": _opt_str("arch_direction_notes"),
+        "API_BOUNDARY_SUMMARY": _opt_str("api_boundary_summary"),
+        "DETAIL_DESIGN_SUMMARY": _opt_str("detail_design_summary"),
+        "B2_CHANGED_FILES_OR_NA": _opt_list("b2_changed_files_or_na"),
+        "B3_CHANGED_FILES": _opt_list("b3_changed_files"),
+        "IMPL_CHANGED_FILES": _opt_list("impl_changed_files", "target_impl_files"),
+        "ALL_CHANGED_FILES": _opt_list("all_changed_files", "changed_files"),
+        "TARGET_IMPL_FILES": _opt_list("target_impl_files", "impl_changed_files"),
+        "TARGET_MOD_IDS": _opt_str("target_mod_ids") or _opt_str("related_mod_ids"),
+        "TARGET_TEST_FILES": _opt_list("target_test_files"),
+        "BASE_REF": _opt_str("base_ref"),
+        "BUILD_EXIT_CODE": _opt_str("build_exit_code"),
+        "BUILD_ERROR_COUNT": _opt_str("build_error_count"),
+        "TEST_COMMANDS": _opt_str("test_commands"),
+        "TEST_EXIT_CODE": _opt_str("test_exit_code"),
+        "PLANNED_COUNT": _opt_str("planned_count"),
+        "EXECUTED_COUNT": _opt_str("executed_count"),
+        "PASSED_COUNT": _opt_str("passed_count"),
+        "FAILED_COUNT": _opt_str("failed_count"),
+        "MAX_SELF_DEBUG_RETRIES": _opt_str("max_self_debug_retries"),
+        "ESCALATION_OCCURRED": _opt_str("escalation_occurred"),
+        "RTM_EXIT_CODE": _opt_str("rtm_exit_code"),
+        "RTM_GAPS_COUNT": _opt_str("rtm_gaps_count"),
+        "B6_RTM_COMMIT_HASH": _opt_str("b6_rtm_commit_hash") or _opt_str("commit_hash"),
+        "NEXT_OR_REWORK_STAGE": str(to_stage or "").strip() or _opt_str("next_or_rework_stage"),
+        "TARGET_ROLE": _opt_str("target_role"),
+        "REWORK_TARGET_STAGE": _opt_str("rework_target_stage"),
+        "MUST_ITEMS_DETAIL": _opt_str("must_items_detail"),
+        "SEVEN_PERSPECTIVE_EVIDENCE_SUMMARY": _opt_str("seven_perspective_evidence_summary"),
+        "TARGET_REWORK_FILES_AND_LINES": _opt_str("target_rework_files_and_lines"),
+        "RELATED_DESIGN_AND_TEST_REFS": _opt_str("related_design_and_test_refs"),
+        "HUMAN_CHECK_FOUR_POINTS": _opt_str("human_check_four_points"),
     }
 
-    # テンプレート内のすべての {{KEY}} プレースホルダを安全に置換します
+    # テンプレート内で必須の全キーが非空で提供されているか検証します（欠落時はmkdir前にFail-Fast）
+    missing_keys = [k for k in template_keys if placeholder_values.get(k) is None or not str(placeholder_values.get(k)).strip()]
+    # 必須証跡キーが1件でも欠落していれば ERR-VAL-008 で拒否します
+    if missing_keys:
+        # 欠落エラーを送出します
+        raise ValueError(f"[ERR-VAL-008] ハンドオフ文書 ({from_stage}) の必須証跡キーが欠落または空です: {missing_keys}")
+
+    # 検証済みの値のみを使用してプレースホルダを置換します（catch-allなし）
     def _replace_placeholder(match: re.Match) -> str:
         # マッチしたキー名を取得します
         key = str(match.group(1))
-        # 実証跡値または汎用フォールバック値を取得します
-        raw_val = placeholder_values.get(key, str(ctx.get(key.lower(), "該当なし")))
+        # 検証済み実証跡値を取得します
+        val_str = str(placeholder_values[key])
         # Q-09 マスク処理を施して返却します
-        return mask_sensitive_text(str(raw_val))
+        return mask_sensitive_text(val_str)
 
     # 全プレースホルダを一括置換します
     rendered = re.sub(r"\{\{([A-Z0-9_]+)\}\}", _replace_placeholder, template_text)
@@ -2191,7 +2403,9 @@ def generate_stage_handoff_report(
     sanitized = mask_sensitive_text(rendered)
     # ハングル文字が含まれる場合は安全のため除去します
     sanitized = re.sub(r"[\uac00-\ud7af\u1100-\u11ff\u3130-\u318f]+", "[MASKED_LANG]", sanitized)
-    # 原子的にファイルへ書き込みます
+    # 全検証・サニタイズ成功後に初めて出力先ディレクトリを作成します
+    handoff_dir.mkdir(parents=True, exist_ok=True)
+    # ファイルへ書き込みます
     out_path.write_text(sanitized, encoding="utf-8")
     # 生成済みハンドオフファイルパスを返却します
     return out_path
@@ -2283,6 +2497,10 @@ def validate_handoff_report_file(
     if "【TBD】" in text or re.search(r"\bTBD\b", text):
         # 未定語残存違反を記録します
         violations.append("[ERR-VAL-008] ハンドオフ文書内に未決定マーカー (TBD / 【TBD】) が残存しています")
+    # UNFILLED_MARKER_TOKEN（【未記入】）残存を検査します（SSOT: generate_reports.py）
+    if UNFILLED_MARKER_TOKEN in text:
+        # 未記入マーカー残存違反を記録します
+        violations.append(f"[ERR-VAL-008] ハンドオフ文書内に未記入マーカー ({UNFILLED_MARKER_TOKEN}) が残存しています")
     # Q-09 ハングル混入を検査します
     if re.search(r"[\uac00-\ud7af\u1100-\u11ff\u3130-\u318f]", text):
         # 禁止文字混入違反を記録します
@@ -2298,6 +2516,10 @@ def validate_handoff_report_file(
         "violations": violations,
         "frontmatter": frontmatter,
     }
+
+
+# B5-Test 自己デバッグ連続失敗エスカレーション閾値の正本既定値です
+DEFAULT_B5_ESCALATION_RETRY_THRESHOLD = 3
 
 
 # @spec FN-AUT-165 INT-AUT-165 executeB5TestSelfDebugLoop
@@ -2328,8 +2550,8 @@ def execute_b5_test_self_debug_loop(
     exec_opts = stage_cfg.get("execution_options", {}) if isinstance(stage_cfg.get("execution_options"), dict) else {}
     # 連続失敗エスカレーション閾値（未設定時3、1〜10範囲）を確定します
     raw_threshold = exec_opts.get("escalation_retry_threshold")
-    # 閾値整数を正規化します
-    threshold = max(1, min(10, int(raw_threshold))) if raw_threshold is not None else 3
+    # 閾値整数を正規化します（未設定時は正本既定値を使用）
+    threshold = max(1, min(10, int(raw_threshold))) if raw_threshold is not None else DEFAULT_B5_ESCALATION_RETRY_THRESHOLD
     # 二層Docker隔離強制フラグを取得します
     require_docker = bool(exec_opts.get("require_docker_isolation", False))
     # エスカレーション先プロバイダ・モデル・思考レベルを取得します
@@ -2346,18 +2568,40 @@ def execute_b5_test_self_debug_loop(
     attempts: List[Dict[str, Any]] = []
     # 最終エラー詳細文字列を初期化します
     last_err = ""
+    # 直近のDoD実行コマンド詳細リストを初期化します
+    last_dod_results: Optional[List[Dict[str, Any]]] = None
 
     # B5-Test の客観的テストコマンドまたは注入チェッカーを実行する内部補助関数です
     def _verify_b5_tests(curr_issue: Dict[str, Any]) -> Tuple[bool, str]:
+        # 直近のDoD詳細リストを外部変数へ保存します
+        nonlocal last_dod_results
         # カスタムテスト検証コールバックが注入されている場合は最優先で呼び出します
         if b5_test_checker is not None:
             # 注入チェッカーを実行して結果を返します
-            return b5_test_checker(repo_root, curr_issue)
+            chk_res = b5_test_checker(repo_root, curr_issue)
+            # 3要素タプル返却時はコマンド詳細も受け取ります
+            if isinstance(chk_res, tuple) and len(chk_res) == 3:
+                # 詳細を保存します
+                last_dod_results = list(chk_res[2]) if chk_res[2] is not None else None
+                # 合否・メッセージを返します
+                return bool(chk_res[0]), str(chk_res[1])
+            # 2要素タプル時は詳細なしとして返します
+            last_dod_results = None
+            # 結果を返します
+            return chk_res
         # 本番モードまたは DoD コマンド実行有効時は設定ファイルの dod_commands をDocker隔離ルール付きで実行します
         if run_configured_dod or ((not allow_builtin_fallback) and (worker_runner is None)):
-            # Docker隔離対応済み DoD コマンド検証を呼び出します
-            return run_configured_dod_commands(repo_root, curr_issue, force_docker=require_docker)
-        # シミュレーションまたはモック環境で個別チェッカー未設定時は成功とみなします
+            # Docker隔離対応済み DoD コマンド検証を詳細付きで呼び出します
+            ok_flag, msg_str, cmd_details = run_configured_dod_commands(
+                repo_root, curr_issue, force_docker=require_docker, return_details=True
+            )
+            # 詳細リストを保持します
+            last_dod_results = cmd_details
+            # 合否・メッセージを返します
+            return ok_flag, msg_str
+        # モック環境で個別チェッカー未設定時は構造化実測詳細をNoneのまま返します（HC-77-04案A: 模擬0件注入なし）
+        last_dod_results = None
+        # 結果を返します
         return (True, "Simulated B5-Test verification passed")
 
     # 閾値回数まで一次担当者（ローカルLLM等）で自己デバッグ反復を実行します
@@ -2425,6 +2669,7 @@ def execute_b5_test_self_debug_loop(
                 "attempts": attempts,
                 "last_result": res,
                 "error_message": "",
+                "dod_command_results": last_dod_results,
             }
 
         # 不合格時はエラー文脈を次試行のフィードバックへ設定します
@@ -2512,6 +2757,7 @@ def execute_b5_test_self_debug_loop(
             "attempts": attempts,
             "last_result": esc_res,
             "error_message": "" if esc_ok else str(esc_msg),
+            "dod_command_results": last_dod_results,
         }
 
     # エスカレーション先が未設定のまま閾値へ到達した場合は不合格を返却します
@@ -5163,7 +5409,8 @@ def run_configured_dod_commands(
     issue_info: Dict[str, Any],
     dod_commands: Optional[List[str]] = None,
     force_docker: bool = False,
-) -> Tuple[bool, str]:
+    return_details: bool = False,
+) -> Any:
     # コマンド配列が未指定の場合は設定ファイルから読み込みます
     if dod_commands is None:
         # 設定ファイルを読み込みます
@@ -5176,9 +5423,14 @@ def run_configured_dod_commands(
         # 引数のリストを使用します
         commands = [str(c) for c in dod_commands if str(c).strip()]
 
+    # コマンド別実行詳細リストを初期化します
+    command_results: List[Dict[str, Any]] = []
     # コマンドが1件も定義されていない場合は成功として返します
     if not commands:
         # 検証スキップメッセージを返却します
+        if return_details:
+            # 詳細付きで返却します
+            return True, "No DoD commands configured", command_results
         return True, "No DoD commands configured"
 
     # サブプロセス用の環境変数を複製します
@@ -5265,15 +5517,34 @@ def run_configured_dod_commands(
         except Exception:
             # 無視します
             pass
+        # コマンド実行詳細を記録します
+        command_results.append(
+            {
+                "command": raw_cmd,
+                "returncode": int(rc),
+                "stdout": out_tail,
+                "stderr": err_tail,
+            }
+        )
         # 終了コードが0以外の場合は直ちにDoD失敗として詳細を返します
         if rc != 0:
             # エラー出力または標準出力の末尾を取得します
             detail_tail = (err_tail or out_tail or "exit code non-zero")[:300]
             # 失敗結果を返却します
-            return False, f"DoD command [{idx}/{len(commands)}] failed (rc={rc}): {raw_cmd} | {detail_tail}"
+            fail_msg = f"DoD command [{idx}/{len(commands)}] failed (rc={rc}): {raw_cmd} | {detail_tail}"
+            # 詳細付き要求時は3要素タプルを返却します
+            if return_details:
+                # 詳細付き失敗結果を返却します
+                return False, fail_msg, command_results
+            return False, fail_msg
 
     # 全コマンドが終了コード0で通過した場合は合格を返します
-    return True, f"All {len(commands)} DoD commands passed"
+    ok_msg = f"All {len(commands)} DoD commands passed"
+    # 詳細付き要求時は3要素タプルを返却します
+    if return_details:
+        # 詳細付き合格結果を返却します
+        return True, ok_msg, command_results
+    return True, ok_msg
 
 
 # @spec FN-AUT-033 INT-AUT-029 resolveGithubToken
@@ -6013,7 +6284,7 @@ def execute_stateless_worker_stage(
             else f"Simulated {stage_name} in isolated stateless session {session_id}"
         )
         # シミュレーション完了結果を返却します
-        return {
+        sim_out: Dict[str, Any] = {
             "stage": stage_name,
             "stage_key": str(target_wf_stage or stage_name),
             "agent_role": agent_role,
@@ -6030,6 +6301,8 @@ def execute_stateless_worker_stage(
             "stderr": "",
             "session_destroyed": True,
         }
+        # シミュレーション辞書を返却します（HC-77-04案A: build_metricsの模擬注入は行いません）
+        return sim_out
 
     # 3. 外部コマンドテンプレートの解決（引数指定がない場合は設定ファイルとプロバイダ定義から自動解決します）
     effective_template = worker_cmd_template
@@ -6134,7 +6407,7 @@ def execute_stateless_worker_stage(
                     else f"Simulated {stage_name} (fallback due to missing CLI in simulate mode)"
                 )
                 # シミュレーションフォールバック結果を返却します
-                return {
+                fb_out: Dict[str, Any] = {
                     "stage": stage_name,
                     "stage_key": str(target_wf_stage or stage_name),
                     "agent_role": agent_role,
@@ -6151,6 +6424,8 @@ def execute_stateless_worker_stage(
                     "stderr": "",
                     "session_destroyed": True,
                 }
+                # シミュレーション結果を返却します（HC-77-04案A: build_metricsの模擬注入は行いません）
+                return fb_out
             # 本番モードでは空振り成功を絶対に返さず、導入案内メッセージ付きで returncode=127 を返却します
             return {
                 "stage": stage_name,
@@ -6987,6 +7262,308 @@ def _collect_repo_diff_snapshot(repo_root: Path) -> Tuple[List[str], str]:
     except Exception:
         # 取得失敗時は空情報を返します
         return ([], "")
+
+
+# @spec FN-AUT-209 INT-AUT-209 collectHandoffGitEvidence
+# Gitリポジトリから実コミットハッシュ・変更ファイル一覧・対象ドキュメントの実変更行範囲を抽出する関数です
+def collect_handoff_git_evidence(repo_root: Path, base_ref: Optional[str] = None) -> Dict[str, Any]:
+    # Git管理リポジトリでない場合はダミー値を返さず ERR-VAL-008 で拒否します
+    if not (repo_root / ".git").exists():
+        # 非Gitエラーを送出します
+        raise ValueError(f"[ERR-VAL-008] ハンドオフ実証跡取得失敗: .git ディレクトリが存在しません ({repo_root.name})")
+    # 実コミットハッシュを取得します
+    head_proc = subprocess.run(
+        ["git", "rev-parse", "--short", "HEAD"],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=False,
+        check=False,
+    )
+    # 取得結果をデコードします
+    commit_hash = _decode_subprocess_output(head_proc.stdout).strip()
+    # HEADハッシュ取得失敗時は ERR-VAL-008 で拒否します
+    if head_proc.returncode != 0 or not commit_hash:
+        # 失敗詳細を取得します
+        err_text = _decode_subprocess_output(head_proc.stderr).strip() or "HEAD commit unavailable"
+        # エラーを送出します
+        raise ValueError(f"[ERR-VAL-008] ハンドオフ実証跡取得失敗 (git rev-parse HEAD): {err_text}")
+
+    # 比較基準参照を検証・決定します
+    resolved_base = str(base_ref or "").strip() or commit_hash
+    # 未コミット変更ファイル一覧を取得します
+    uncommitted_files, _ = _collect_repo_diff_snapshot(repo_root)
+    # コミット済み変更ファイル一覧を収集します
+    committed_files: List[str] = []
+    # base_ref が現在HEADと異なる場合はコミット間差分を取得します
+    if base_ref and str(base_ref).strip():
+        # git diff --name-only を実行します
+        diff_names_proc = subprocess.run(
+            ["git", "diff", "--name-only", f"{resolved_base}..HEAD"],
+            cwd=str(repo_root),
+            capture_output=True,
+            text=False,
+            check=False,
+        )
+        # 正常終了時のみファイル一覧を反映します
+        if diff_names_proc.returncode == 0:
+            # 行ごとに正規化して格納します
+            committed_files = [ln.strip().replace("\\", "/") for ln in _decode_subprocess_output(diff_names_proc.stdout).splitlines() if ln.strip()]
+
+    # 重複を除きつつ変更ファイル一覧を統合します
+    merged_files: List[str] = []
+    # コミット済み・未コミットの順に追加します
+    for rel_f in [*committed_files, *[f.replace("\\", "/") for f in uncommitted_files]]:
+        # 未追加ファイルのみ格納します
+        if rel_f and rel_f not in merged_files:
+            # リストへ追記します
+            merged_files.append(rel_f)
+
+    # 特定ファイル群の実変更行範囲を git diff --unified=0 から算出する内部補助関数です
+    def _extract_file_line_range(rel_paths: Tuple[str, ...]) -> str:
+        # 開始・終了行番号を収集します
+        min_ln: Optional[int] = None
+        # 最大行番号を初期化します
+        max_ln: Optional[int] = None
+        # 対象ファイルごとに差分を確認します
+        for rel_p in rel_paths:
+            # 差分取得コマンドリスト（未コミットとコミット済み）を定義します
+            diff_cmds = [["git", "diff", "--unified=0", "--", rel_p]]
+            # base_ref 明示時はコミット間差分も検査します
+            if base_ref and str(base_ref).strip():
+                # base_ref..HEAD 差分コマンドを追加します
+                diff_cmds.append(["git", "diff", "--unified=0", f"{resolved_base}..HEAD", "--", rel_p])
+            # 各差分コマンドを実行します
+            for cmd in diff_cmds:
+                # git diff を実行します
+                d_proc = subprocess.run(cmd, cwd=str(repo_root), capture_output=True, text=False, check=False)
+                # 失敗時はスキップします
+                if d_proc.returncode != 0:
+                    # 次コマンドへ進みます
+                    continue
+                # 出力からハンクヘッダ（@@ -a,b +c,d @@）を抽出します
+                for h_match in re.finditer(r"@@\s+-\d+(?:,\d+)?\s+\+(\d+)(?:,(\d+))?\s+@@", _decode_subprocess_output(d_proc.stdout)):
+                    # 開始行番号を取得します
+                    start_ln = int(h_match.group(1))
+                    # 変更行数を取得します
+                    span_cnt = int(h_match.group(2)) if h_match.group(2) is not None else 1
+                    # 終了行番号を算出します
+                    end_ln = start_ln + max(0, span_cnt - 1)
+                    # 最小・最大を更新します
+                    min_ln = start_ln if min_ln is None else min(min_ln, start_ln)
+                    # 最大行を更新します
+                    max_ln = end_ln if max_ln is None else max(max_ln, end_ln)
+        # 実差分が見つかった場合は実範囲文字列を返却します
+        if min_ln is not None and max_ln is not None:
+            # 行範囲文字列を返却します
+            return f"{min_ln}-{max_ln}"
+        # 差分なし時は実証に基づく非該当文字列を返却します
+        return "N/A（変更なし）"
+
+    # 13種の設計・テスト・RTMドキュメント実変更行範囲辞書を構築します
+    line_ranges: Dict[str, str] = {
+        key: _extract_file_line_range(paths) for key, paths in HANDOFF_DOC_LINE_RANGE_TARGETS.items()
+    }
+    # 実証跡辞書を返却します
+    return {
+        "commit_hash": commit_hash,
+        "base_ref": resolved_base,
+        "changed_files": merged_files,
+        "line_ranges": line_ranges,
+    }
+
+
+# @spec FN-AUT-210 INT-AUT-210 parseDodMetricsFromResult
+# DoDコマンド実行結果からビルド/テスト/RTMの実測終了コード・件数・断絶件数を抽出する関数です
+def parse_dod_metrics_from_result(
+    dod_ok: bool,
+    dod_msg: str,
+    command_results: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    # コマンド結果リストを正規化します
+    results = list(command_results or [])
+    # 各指標を未実測（None）で初期化します（ダミー値0/1は絶対に入れません）
+    build_exit_code: Optional[int] = None
+    # ビルドエラー件数を初期化します
+    build_error_count: Optional[int] = None
+    # テスト実行コマンドを初期化します
+    test_commands_list: List[str] = []
+    # テスト終了コードを初期化します
+    test_exit_code: Optional[int] = None
+    # 総テストケース数を初期化します
+    planned_count: Optional[int] = None
+    # 合格件数を初期化します
+    passed_count: Optional[int] = None
+    # 不合格件数を初期化します
+    failed_count: Optional[int] = None
+    # RTM終了コードを初期化します
+    rtm_exit_code: Optional[int] = None
+    # RTM断絶件数を初期化します
+    rtm_gaps_count: Optional[int] = None
+
+    # 各コマンド結果から実測数値を解析します
+    for rec in results:
+        # コマンド文字列と終了コードを取得します
+        cmd_str = str(rec.get("command") or "")
+        # 終了コード整数を取得します
+        rc_val = rec.get("returncode")
+        # 整数へ正規化します
+        rc_int = int(rc_val) if rc_val is not None else None
+        # 標準出力と標準エラーを結合して解析対象本文を作成します
+        body = f"{rec.get('stdout') or ''}\n{rec.get('stderr') or ''}"
+        # ビルドコマンド判定を行います
+        if "npm run build" in cmd_str or "tsc" in cmd_str:
+            # ビルド終了コードを記録します
+            build_exit_code = rc_int
+            # TypeScriptエラー行数を数えます
+            ts_errs = len(re.findall(r"\berror TS\d+:", body))
+            # 終了コード0なら実測0、非0なら抽出件数または1以上を記録します
+            build_error_count = 0 if rc_int == 0 else max(1, ts_errs)
+        # unittestコマンド判定を行います
+        if "unittest" in cmd_str:
+            # テストコマンドを記録します
+            test_commands_list.append(cmd_str)
+            # テスト終了コードを記録します
+            test_exit_code = rc_int
+            # Ran N tests を抽出します
+            ran_match = re.search(r"Ran\s+(\d+)\s+tests?\s+in", body)
+            # 一致した場合は総テストケース数と合否件数を算出します
+            if ran_match:
+                # 総件数を取得します
+                total = int(ran_match.group(1))
+                # 失敗・エラー件数を抽出します
+                fail_match = re.search(r"failures=(\d+)", body)
+                # エラー件数を抽出します
+                err_match = re.search(r"errors=(\d+)", body)
+                # 不合格合計を算出します
+                bad = (int(fail_match.group(1)) if fail_match else 0) + (int(err_match.group(1)) if err_match else 0)
+                # 実測件数を設定します
+                planned_count = total
+                # 不合格件数を設定します
+                failed_count = bad
+                # 合格件数を設定します
+                passed_count = max(0, total - bad)
+        # verify_rtm.pyコマンド判定を行います
+        if "verify_rtm.py" in cmd_str:
+            # RTM終了コードを記録します
+            rtm_exit_code = rc_int
+            # 断絶件数表記（JSONまたはテキスト）を抽出します
+            gap_match = re.search(r"(?:断絶(?:件数)?\s*[:=]\s*(\d+)|\"error_count\"\s*:\s*(\d+))", body)
+            # 抽出できた場合は整数を記録します
+            if gap_match:
+                # 実測断絶件数を設定します
+                rtm_gaps_count = int(gap_match.group(1) or gap_match.group(2))
+            elif rc_int == 0:
+                # 終了コード0時は断絶0件として記録します
+                rtm_gaps_count = 0
+
+    # 実測辞書を返却します（解析不能項目はNoneのまま返却します）
+    return {
+        "dod_ok": bool(dod_ok),
+        "dod_msg": str(dod_msg or ""),
+        "build_exit_code": build_exit_code,
+        "build_error_count": build_error_count,
+        "test_commands": " ; ".join(test_commands_list) if test_commands_list else None,
+        "test_exit_code": test_exit_code,
+        "planned_count": planned_count,
+        "passed_count": passed_count,
+        "failed_count": failed_count,
+        "rtm_exit_code": rtm_exit_code,
+        "rtm_gaps_count": rtm_gaps_count,
+    }
+
+
+# @spec FN-AUT-211 INT-AUT-211 extractPbiHandoffMetadata
+# 対象PBIファイルのFrontmatterと本文から種別・状態・相対パス・関連ID群を実測抽出する関数です
+def extract_pbi_handoff_metadata(pbi_path: Optional[Path], repo_root: Path) -> Dict[str, Any]:
+    # PBI不在時はダミー値を返さず ERR-NOT-002 で拒否します
+    if pbi_path is None or not Path(pbi_path).is_file():
+        # 不在エラーを送出します
+        raise ValueError(f"[ERR-NOT-002] ハンドオフ実証跡取得失敗: PBIファイルが存在しません ({pbi_path})")
+    # 正規化絶対パスを取得します
+    resolved_pbi = Path(pbi_path).resolve()
+    # リポジトリルート配下であれば相対POSIXパスに変換します
+    try:
+        # 相対パスを算出します
+        pbi_rel = resolved_pbi.relative_to(repo_root.resolve()).as_posix()
+    except ValueError:
+        # 相対化できない場合はファイル名のみを用います
+        pbi_rel = resolved_pbi.name
+    # PBI全文を読み込みます
+    text = resolved_pbi.read_text(encoding="utf-8", errors="replace")
+    # Frontmatter辞書を初期化します
+    fm_raw = ""
+    # Frontmatterブロックを抽出します
+    fm_match = re.match(r"^---\r?\n([\s\S]*?)\r?\n---\r?\n", text)
+    # 存在する場合は保持します
+    if fm_match:
+        # 本文を取得します
+        fm_raw = fm_match.group(1)
+
+    # スカラー値抽出補助関数です
+    def _fm_scalar(key: str) -> Optional[str]:
+        # 対象キー行を探索します
+        m = re.search(rf"^{key}\s*:\s*([^\r\n#]+)", fm_raw, re.MULTILINE)
+        # 一致すれば引用符を除去して返します
+        return m.group(1).strip().strip('"\'') if m else None
+
+    # 配列値抽出補助関数です
+    def _fm_list(key: str) -> List[str]:
+        # 対象キー行を探索します
+        m = re.search(rf"^{key}\s*:\s*\[([^\]]*)\]", fm_raw, re.MULTILINE)
+        # 一致しない場合は空リストを返します
+        if not m:
+            # 空リストを返却します
+            return []
+        # 要素ごとに引用符と空白を除去して返却します
+        return [tok.strip().strip('"\'') for tok in m.group(1).split(",") if tok.strip().strip('"\'')]
+
+    # 関連IDリストを抽出します
+    req_ids = _fm_list("related_req_ids")
+    # モジュールIDリストを抽出します
+    mod_ids = _fm_list("related_mod_ids")
+    # テストIDリストを抽出します
+    test_ids = _fm_list("related_test_ids")
+    # 種別別テストIDリストを分類します
+    st_ids = [t for t in test_ids if t.startswith("TEST-ST-")]
+    # 結合テストIDを抽出します
+    it_ids = [t for t in test_ids if t.startswith("TEST-IT-")]
+    # 単体テストIDを抽出します
+    ut_ids = [t for t in test_ids if t.startswith("TEST-UT-")]
+    # 関連テストIDに紐づくTRS-*実績IDをテスト成績書から実測抽出します
+    trs_ids: List[str] = []
+    # テスト成績書パスを組み立てます
+    report_path = repo_root / "docs" / "04_test" / "02_test_report.md"
+    # 成績書が存在し関連テストIDがある場合のみ走査します
+    if test_ids and report_path.is_file():
+        # 照合用テストID集合を作成します
+        test_id_set = set(test_ids)
+        # 成績書本文を読み込みます
+        for line in report_path.read_text(encoding="utf-8", errors="replace").splitlines():
+            # テーブル行かついずれかの関連テストIDを含む行を対象にします
+            if line.lstrip().startswith("|") and any(tid in line for tid in test_id_set):
+                # 行内の TRS-* ID を抽出します
+                for trs_hit in re.findall(r"\bTRS-[A-Z]+-\d+-R\d+\b", line):
+                    # 重複を除外して追加します
+                    if trs_hit not in trs_ids:
+                        # 実績IDを追記します
+                        trs_ids.append(trs_hit)
+    # ディレクトリ種別を判定します
+    pbi_dir = "done" if "/done/" in pbi_rel else ("todo" if "/todo/" in pbi_rel else "in_progress")
+    # 実測メタ辞書を返却します
+    return {
+        "pbi_rel_path": pbi_rel,
+        "pbi_dir": pbi_dir,
+        "pbi_file": resolved_pbi.name,
+        "pbi_type": _fm_scalar("type"),
+        "status": _fm_scalar("status"),
+        "related_req_ids": req_ids,
+        "related_mod_ids": mod_ids,
+        "related_test_ids": test_ids,
+        "added_test_st_ids": st_ids,
+        "added_test_it_ids": it_ids,
+        "added_test_ut_ids": ut_ids,
+        "added_trs_ids": trs_ids,
+    }
 
 
 # @spec FN-AUT-039 INT-AUT-003 _extractReworkTargetStage
@@ -8295,23 +8872,44 @@ def execute_master_daemon_cycle(
                     explicit_thinking=explicit_thinking,
                     telemetry_repo_id=telemetry_repo_id,
                 )
-                # 01_a_plan_to_b1.md を生成します
-                hf01_path = generate_stage_handoff_report(
-                    repo_root=repo_root,
-                    pbi_id=pbi_id,
-                    issue_number=issue_num,
-                    from_stage="A-Plan",
-                    context={
-                        "pbi_type": selected.get("branch_type", "feat"),
-                        "pbi_rel_path": _safe_pbi_rel_path(pbi_path),
-                        "all_changed_files": [_safe_pbi_rel_path(pbi_path)],
-                        "review_gate_decision": gate_result.get("decision", "PASS"),
-                        "independent_review_decision": gate_result.get("decision", "PASS"),
-                        "approved_decisions": ", ".join(sorted(curr_state.get("approved_ids", []))) or "自動ゲートPASSに基づく進行承認",
-                        "context_window_tokens": b1_tel["execution_options"].get("context_window_tokens"),
-                    },
-                    now_jst=cycle_dt,
-                )
+                # 実証跡（PBIメタ・Git差分・レビュー結果）から01_a_plan_to_b1.mdを生成します
+                try:
+                    # PBI実証跡を抽出します
+                    pbi_meta = extract_pbi_handoff_metadata(pbi_path, repo_root)
+                    # Git実証跡を抽出します
+                    git_ev = collect_handoff_git_evidence(repo_root, base_ref=git_before[0] if git_before else None)
+                    # 承認済み判断文字列を組み立てます
+                    approved_str = ", ".join(sorted(curr_state.get("approved_ids", []))) or "N/A（自動ゲートPASS・個別HCなし）"
+                    # 01_a_plan_to_b1.md を生成します
+                    hf01_path = generate_stage_handoff_report(
+                        repo_root=repo_root,
+                        pbi_id=pbi_id,
+                        issue_number=issue_num,
+                        from_stage="A-Plan",
+                        context={
+                            "pbi_type": pbi_meta["pbi_type"] or selected.get("branch_type"),
+                            "status": pbi_meta["status"],
+                            "pbi_rel_path": pbi_meta["pbi_rel_path"],
+                            "commit_hash": git_ev["commit_hash"],
+                            "related_req_ids": ", ".join(pbi_meta["related_req_ids"]) or "N/A（B1-Req採番予定）",
+                            "req_line_range": git_ev["line_ranges"]["req_line_range"],
+                            "test_st_line_range": git_ev["line_ranges"]["test_st_line_range"],
+                            "review_gate_decision": gate_result.get("decision"),
+                            "independent_review_decision": gate_result.get("decision"),
+                            "must_count": len(gate_result.get("violations", [])),
+                            "human_check_count": len(gate_result.get("escalations", [])),
+                            "should_count": len(gate_result.get("should_items", [])),
+                            "approved_decisions": approved_str,
+                            "context_window_tokens": b1_tel["execution_options"].get("context_window_tokens"),
+                        },
+                        now_jst=cycle_dt,
+                    )
+                except ValueError as hf_exc:
+                    # 必須証跡欠落時はダミー注入せず即座に隔離します
+                    return _isolate_stage_b_failure(
+                        "STAGE_B_SPLIT_FAILED_SKIPPED",
+                        f"ハンドオフ 01_a_plan_to_b1.md 生成失敗: {hf_exc}",
+                    )
                 # 生成直後のハンドオフ文書を自己検証します
                 hf01_val = validate_handoff_report_file(
                     handoff_path=hf01_path,
@@ -8652,27 +9250,140 @@ def execute_master_daemon_cycle(
                         explicit_thinking=explicit_thinking,
                         telemetry_repo_id=telemetry_repo_id,
                     )
-                    # 最新のGit変更ファイル一覧を取得します
-                    changed_now, _ = _collect_repo_diff_snapshot(repo_root)
-                    # 次工程用ハンドオフ文書を生成します
-                    next_hf_path = generate_stage_handoff_report(
-                        repo_root=repo_root,
-                        pbi_id=pbi_id,
-                        issue_number=issue_num,
-                        from_stage=wf_stage,
-                        context={
-                            "pbi_type": selected.get("branch_type", "feat"),
-                            "pbi_rel_path": _safe_pbi_rel_path(pbi_path),
-                            "all_changed_files": changed_now or [_safe_pbi_rel_path(pbi_path)],
-                            "b2_changed_files_or_na": changed_now if wf_stage == "B2-Arch" and changed_now else None,
-                            "b3_changed_files": changed_now if wf_stage == "B3-Detail" else None,
-                            "impl_changed_files": changed_now if wf_stage == "B4-Impl" else None,
-                            "target_test_files": [f for f in changed_now if "test" in f.lower()] if changed_now else None,
+                    # 実証跡（PBIメタ・Git差分・実測結果）を抽出して次工程用ハンドオフ文書を生成します
+                    try:
+                        # PBI実証跡を抽出します
+                        st_pbi_meta = extract_pbi_handoff_metadata(pbi_path, repo_root)
+                        # Git実証跡を抽出します（コミット済み差分＋未コミット差分）
+                        st_git_ev = collect_handoff_git_evidence(repo_root, base_ref=git_before[0] if git_before else None)
+                        # 変更ファイル一覧を取得します
+                        changed_now = st_git_ev["changed_files"]
+                        # 行範囲辞書を取得します
+                        lr = st_git_ev["line_ranges"]
+                        # B5実測値があれば解析します
+                        b5_metrics = parse_dod_metrics_from_result(
+                            dod_ok=bool(b5_res.get("passed")) if wf_stage == "B5-Test" else False,
+                            dod_msg=str(b5_res.get("error_message") or ""),
+                            command_results=b5_res.get("dod_command_results") if wf_stage == "B5-Test" else None,
+                        ) if wf_stage == "B5-Test" else None
+                        # 変更種別別ファイルリストを抽出します
+                        b2_files = [f for f in changed_now if f.startswith("docs/02_basic_design/")]
+                        # B3変更ファイルを抽出します
+                        b3_files = [f for f in changed_now if f.startswith("docs/03_detail_design/")]
+                        # 実装変更ファイルを抽出します
+                        impl_files = [f for f in changed_now if f.startswith(("src/", "scripts/", "themes/", "pptx_converter/", ".agents/", "docs/templates/", "gui/"))]
+                        # テストファイルを抽出します
+                        test_files = [f for f in changed_now if "test" in f.lower()]
+                        # B4->B5 自己デバッグ閾値を解決します
+                        b5_exec_opts = _resolve_cycle_stage_context(
+                            repo_root=repo_root,
+                            stage_key="B5-Test",
+                            default_provider=telemetry_provider,
+                            default_model=telemetry_model,
+                            default_thinking=telemetry_thinking,
+                            default_env_type=telemetry_env_type,
+                            explicit_provider=agent_provider,
+                            explicit_model=explicit_model,
+                            explicit_thinking=explicit_thinking,
+                            telemetry_repo_id=telemetry_repo_id,
+                        )["execution_options"]
+                        # 関連ID文字列を構築します
+                        req_ids_str = ", ".join(st_pbi_meta["related_req_ids"]) or "N/A（未採番）"
+                        # モジュールID文字列を構築します
+                        mod_ids_str = ", ".join(st_pbi_meta["related_mod_ids"]) or "N/A（未採番）"
+                        # テストID文字列を構築します
+                        test_ids_str = ", ".join(st_pbi_meta["related_test_ids"]) or "N/A（未採番）"
+                        # 工程別コンテキスト辞書を実証跡から組み立てます
+                        hf_ctx: Dict[str, Any] = {
+                            "pbi_type": st_pbi_meta["pbi_type"] or selected.get("branch_type"),
+                            "status": st_pbi_meta["status"],
+                            "pbi_rel_path": st_pbi_meta["pbi_rel_path"],
+                            "pbi_dir": st_pbi_meta["pbi_dir"],
+                            "pbi_file": st_pbi_meta["pbi_file"],
+                            "commit_hash": st_git_ev["commit_hash"],
+                            "base_ref": st_git_ev["base_ref"],
+                            "all_changed_files": changed_now or [st_pbi_meta["pbi_rel_path"]],
+                            "b2_changed_files_or_na": b2_files or ["N/A（方式設計変更なし）"],
+                            "b3_changed_files": b3_files or (["N/A（詳細設計変更なし）"] if wf_stage == "B3-Detail" else None),
+                            "impl_changed_files": impl_files or (["N/A（実装変更なし）"] if wf_stage == "B4-Impl" else None),
+                            "target_impl_files": impl_files or (["N/A（実装変更なし）"] if wf_stage in ("B3-Detail", "B4-Impl") else None),
+                            "target_test_files": test_files or (["N/A（テスト変更なし）"] if wf_stage == "B4-Impl" else None),
+                            "related_req_ids": req_ids_str,
+                            "related_arch_ids": "N/A（方式設計変更なし）" if not b2_files else ", ".join(b2_files),
+                            "related_mod_ids": mod_ids_str,
+                            "related_mod_and_fn_ids": mod_ids_str,
+                            "target_mod_ids": mod_ids_str,
+                            "related_test_ids": test_ids_str,
+                            "added_test_st_ids": ", ".join(st_pbi_meta["added_test_st_ids"]) or "N/A（追加なし）",
+                            "added_test_it_ids": ", ".join(st_pbi_meta["added_test_it_ids"]) or "N/A（追加なし）",
+                            "added_test_ut_ids": ", ".join(st_pbi_meta["added_test_ut_ids"]) or "N/A（追加なし）",
+                            "added_trs_ids": "N/A（B5-Test記録確認）" if wf_stage != "B5-Test" else (", ".join(st_pbi_meta["added_trs_ids"]) or "N/A（記録なし）"),
+                            "req_diff_summary": f"{wf_stage} 工程完了（変更 {len(changed_now)} ファイル）",
+                            "arch_direction_notes": f"変更ファイル: {', '.join(b2_files) if b2_files else '方式設計変更なし'}",
+                            "api_boundary_summary": f"方式設計差分: {', '.join(b2_files) if b2_files else '変更なし（既存境界維持）'}",
+                            "detail_design_summary": f"詳細設計差分: {', '.join(b3_files) if b3_files else '変更なし'}",
+                            # B5-Test 実行関数と同一の正本閾値を記録します
+                            "max_self_debug_retries": (
+                                max(1, min(10, int(b5_exec_opts.get("escalation_retry_threshold"))))
+                                if b5_exec_opts.get("escalation_retry_threshold") is not None
+                                else DEFAULT_B5_ESCALATION_RETRY_THRESHOLD
+                            ),
                             "escalation_occurred": b5_escalation_summary,
                             "context_window_tokens": next_tel["execution_options"].get("context_window_tokens"),
-                        },
-                        now_jst=cycle_dt,
-                    )
+                            **lr,
+                        }
+                        # B4->B5 ビルド実測値があれば設定します
+                        if wf_stage == "B4-Impl":
+                            # ワーカーまたはモックが明示したビルド実測値を参照します
+                            b4_build_metrics = st_res.get("build_metrics") if isinstance(st_res.get("build_metrics"), dict) else None
+                            # 本番経路かつ未提供時は設定ファイルのビルドコマンドを実実行して実測値を取得します
+                            if b4_build_metrics is None and (not allow_builtin_fallback) and (worker_runner is None):
+                                # 設定ファイルのビルド対象コマンドを抽出します
+                                cfg_dod_cmds = [str(c) for c in daemon_cfg.get("daemon", {}).get("dod_commands", []) if "npm run build" in str(c) or "tsc" in str(c)]
+                                # ビルドコマンドが定義されている場合のみ実測します
+                                if cfg_dod_cmds:
+                                    # ビルドコマンドを実行して構造化詳細を取得します
+                                    b4_ok, b4_msg, b4_cmd_res = run_configured_dod_commands(
+                                        repo_root, selected, dod_commands=cfg_dod_cmds, return_details=True
+                                    )
+                                    # 構造化実測値を抽出します
+                                    b4_build_metrics = parse_dod_metrics_from_result(b4_ok, b4_msg, b4_cmd_res)
+                            # 実測値が取得できた場合のみ設定します（未実測時はFail-Fast）
+                            if b4_build_metrics:
+                                # ビルド終了コードを設定します
+                                hf_ctx["build_exit_code"] = b4_build_metrics.get("build_exit_code")
+                                # ビルドエラー件数を設定します
+                                hf_ctx["build_error_count"] = b4_build_metrics.get("build_error_count")
+                        # B5->B6 テスト実測値があれば設定します
+                        if wf_stage == "B5-Test" and b5_metrics is not None:
+                            # テスト実行コマンド文字列を設定します
+                            hf_ctx["test_commands"] = b5_metrics.get("test_commands")
+                            # テスト終了コードを設定します
+                            hf_ctx["test_exit_code"] = b5_metrics.get("test_exit_code")
+                            # 総テストケース数を設定します
+                            hf_ctx["planned_count"] = b5_metrics.get("planned_count")
+                            # 合格件数を設定します
+                            hf_ctx["passed_count"] = b5_metrics.get("passed_count")
+                            # 不合格件数を設定します
+                            hf_ctx["failed_count"] = b5_metrics.get("failed_count")
+                            # RTM断絶件数を設定します
+                            hf_ctx["rtm_gaps_count"] = b5_metrics.get("rtm_gaps_count")
+                        # 次工程用ハンドオフ文書を生成します
+                        next_hf_path = generate_stage_handoff_report(
+                            repo_root=repo_root,
+                            pbi_id=pbi_id,
+                            issue_number=issue_num,
+                            from_stage=wf_stage,
+                            context=hf_ctx,
+                            now_jst=cycle_dt,
+                        )
+                    except ValueError as hf_exc:
+                        # 必須証跡欠落時はダミー注入せず隔離します
+                        return _isolate_stage_b_failure(
+                            "STAGE_B_SPLIT_FAILED_SKIPPED",
+                            f"ハンドオフ ({wf_stage}) 生成失敗: {hf_exc}",
+                            extra={"failed_stage": wf_stage},
+                        )
                     # 生成されたハンドオフ文書を構造・Q-09検証します
                     next_hf_val = validate_handoff_report_file(
                         handoff_path=next_hf_path,
@@ -8730,14 +9441,22 @@ def execute_master_daemon_cycle(
                 git_before=git_before,
                 resumed_completed=stage_b_resumed,
             )
-        # カスタムDoDチェッカーが指定されている場合はそれを実行します
+        # DoDコマンド構造化実測詳細の格納領域を初期化します
+        dod_command_results: Optional[List[Dict[str, Any]]] = None
         if dod_ok and dod_checker is not None:
             # カスタムDoD検証を実行します
-            dod_ok, dod_msg = dod_checker(repo_root, selected)
+            dod_chk_res = dod_checker(repo_root, selected)
+            # 3要素タプル返却時はコマンド実測詳細を受け取ります
+            if isinstance(dod_chk_res, tuple) and len(dod_chk_res) == 3:
+                # 合否・メッセージ・詳細リストを展開します
+                dod_ok, dod_msg, dod_command_results = bool(dod_chk_res[0]), str(dod_chk_res[1]), list(dod_chk_res[2]) if dod_chk_res[2] is not None else None
+            else:
+                # 2要素タプル時は従来通り合否・メッセージを受け取ります
+                dod_ok, dod_msg = dod_chk_res
         # カスタムDoDチェッカー未指定で、本番モードまたは run_configured_dod=True の場合は設定ファイルの dod_commands を実行します
         elif dod_ok and (run_configured_dod or (not allow_builtin_fallback and worker_runner is None)):
-            # 設定ファイルに定義された dod_commands を順次実行します
-            dod_ok, dod_msg = run_configured_dod_commands(repo_root, selected)
+            # 設定ファイルに定義された dod_commands を構造化詳細付きで順次実行します
+            dod_ok, dod_msg, dod_command_results = run_configured_dod_commands(repo_root, selected, return_details=True)
 
         # DoD検証結果ログをコンソールへリアルタイム出力します
         _emit_daemon_log(
@@ -9048,30 +9767,66 @@ def execute_master_daemon_cycle(
                 if resolved_rework_stage in ("DONE", "HUMAN-DECISION")
                 else SPLIT_STAGE_DEFAULT_ROLES.get(resolved_rework_stage, "ROLE-DEV")
             )
-            # 07_b6_review_report.md を生成します
-            hf07_path = generate_stage_handoff_report(
-                repo_root=repo_root,
-                pbi_id=pbi_id,
-                issue_number=issue_num,
-                from_stage="Stage-B-Review",
-                to_stage=resolved_rework_stage,
-                context={
-                    "pbi_type": selected.get("branch_type", "feat"),
-                    "pbi_rel_path": _safe_pbi_rel_path(pbi_path),
-                    "review_decision": sb_decision,
-                    "review_attempt": stage_b_attempt,
-                    "must_count": sb_must_cnt,
-                    "human_check_count": sb_hc_cnt,
-                    "should_count": sb_should_cnt,
-                    "nits_count": sb_nits_cnt,
-                    "next_or_rework_stage": resolved_rework_stage,
-                    "target_role": rework_target_role,
-                    "rework_target_stage": resolved_rework_stage if sb_decision == "REJECT" else "なし",
-                    "must_items_detail": sb_summary,
-                    "human_check_four_points": "; ".join(str(x) for x in stage_b_review_gate_res.get("escalations", [])) or "なし",
-                },
-                now_jst=cycle_dt,
-            )
+            # 07_b6_review_report.md を実証跡から生成・検証します（失敗時は無言スキップせず隔離）
+            try:
+                # PBI実証跡を抽出します
+                sb_pbi_meta = extract_pbi_handoff_metadata(pbi_path, repo_root)
+                # Git実証跡を抽出します
+                sb_git_ev = collect_handoff_git_evidence(repo_root, base_ref=git_before[0] if git_before else None)
+                # DoD実測値を解析します
+                sb_dod_metrics = parse_dod_metrics_from_result(dod_ok=dod_ok, dod_msg=dod_msg, command_results=dod_command_results)
+                # 07_b6_review_report.md を生成します
+                hf07_path = generate_stage_handoff_report(
+                    repo_root=repo_root,
+                    pbi_id=pbi_id,
+                    issue_number=issue_num,
+                    from_stage="Stage-B-Review",
+                    to_stage=resolved_rework_stage,
+                    context={
+                        "pbi_type": sb_pbi_meta["pbi_type"] or selected.get("branch_type"),
+                        "pbi_rel_path": sb_pbi_meta["pbi_rel_path"],
+                        "pbi_dir": sb_pbi_meta["pbi_dir"],
+                        "pbi_file": sb_pbi_meta["pbi_file"],
+                        "b6_rtm_commit_hash": sb_git_ev["commit_hash"],
+                        "build_exit_code": sb_dod_metrics["build_exit_code"],
+                        "test_exit_code": sb_dod_metrics["test_exit_code"],
+                        "planned_count": sb_dod_metrics["planned_count"],
+                        "passed_count": sb_dod_metrics["passed_count"],
+                        "rtm_exit_code": sb_dod_metrics["rtm_exit_code"],
+                        "rtm_gaps_count": sb_dod_metrics["rtm_gaps_count"],
+                        "review_decision": sb_decision,
+                        "review_attempt": stage_b_attempt,
+                        "must_count": sb_must_cnt,
+                        "human_check_count": sb_hc_cnt,
+                        "should_count": sb_should_cnt,
+                        "nits_count": sb_nits_cnt,
+                        "next_or_rework_stage": resolved_rework_stage,
+                        "target_role": rework_target_role,
+                        "rework_target_stage": resolved_rework_stage if sb_decision == "REJECT" else "なし（差し戻し不要）",
+                        "must_items_detail": sb_summary,
+                        "seven_perspective_evidence_summary": sb_summary,
+                        "target_rework_files_and_lines": (
+                            ", ".join(sb_git_ev["changed_files"][:20])
+                            if sb_decision == "REJECT" and sb_git_ev["changed_files"]
+                            else "N/A（差し戻しなし）"
+                        ),
+                        "related_design_and_test_refs": (
+                            f"docs/04_test/02_test_report.md (L{sb_git_ev['line_ranges']['report_line_range']}) / "
+                            f"docs/05_traceability/01_traceability_matrix.md (L{sb_git_ev['line_ranges']['rtm_line_range']})"
+                        ),
+                        "human_check_four_points": "; ".join(str(x) for x in stage_b_review_gate_res.get("escalations", [])) or "なし",
+                    },
+                    now_jst=cycle_dt,
+                )
+            except ValueError as hf07_exc:
+                # ハンドオフ生成失敗時は無言スキップせず即座に隔離します
+                current_handoff_path = None
+                # 失敗隔離を返却します
+                return _isolate_stage_b_failure(
+                    "STAGE_B_SPLIT_FAILED_SKIPPED",
+                    f"ハンドオフ 07_b6_review_report.md 生成失敗: {hf07_exc}",
+                    extra={"failed_stage": "Stage-B-Review"},
+                )
             # 07_b6_review_report.md を検証します
             hf07_val = validate_handoff_report_file(
                 handoff_path=hf07_path,
@@ -9079,16 +9834,30 @@ def execute_master_daemon_cycle(
                 expected_from_stage="Stage-B-Review",
                 expected_to_stage=resolved_rework_stage,
             )
-            # 検証に合格した場合は差し戻し依頼書として登録・採用します
-            if hf07_val.get("decision") == "PASS":
-                # ハンドオフマップへ記録します
-                handoff_reports["Stage-B-Review"] = hf07_path.resolve().relative_to(repo_root.resolve()).as_posix()
-                # REJECT時は差し戻し作業依頼書を次回の起点ハンドオフへ設定し、該当工程から再開します
-                if sb_decision == "REJECT" and resolved_rework_stage in SPLIT_STAGE_B_SEQUENCE:
-                    # 差し戻しハンドオフパスを引き継ぎます
-                    current_handoff_path = hf07_path
-                    # 差し戻し先工程インデックスからリレーを再開します
-                    rework_start_idx = SPLIT_STAGE_B_SEQUENCE.index(resolved_rework_stage)
+            # 検証不合格時は無言スキップ・不完全差し戻しを行わず即座に隔離します
+            if hf07_val.get("decision") != "PASS":
+                # 引き継ぎパスをクリアします
+                current_handoff_path = None
+                # 違反内容をログ記録します
+                _emit_daemon_log(
+                    f"[Cycle #{cycle_number}] [Issue #{issue_num} | 隔離: STAGE_B_SPLIT_FAILED_SKIPPED] 07_b6_review_report.md 検証失敗: {hf07_val.get('violations')}",
+                    verbose=verbose,
+                    now_jst=now_jst,
+                )
+                # 隔離結果を返却します
+                return _isolate_stage_b_failure(
+                    "STAGE_B_SPLIT_FAILED_SKIPPED",
+                    f"ハンドオフ 07_b6_review_report.md 検証失敗: {hf07_val.get('violations')}",
+                    extra={"failed_stage": "Stage-B-Review"},
+                )
+            # ハンドオフマップへ記録します
+            handoff_reports["Stage-B-Review"] = hf07_path.resolve().relative_to(repo_root.resolve()).as_posix()
+            # REJECT時は差し戻し作業依頼書を次回の起点ハンドオフへ設定し、該当工程から再開します
+            if sb_decision == "REJECT" and resolved_rework_stage in SPLIT_STAGE_B_SEQUENCE:
+                # 差し戻しハンドオフパスを引き継ぎます
+                current_handoff_path = hf07_path
+                # 差し戻し先工程インデックスからリレーを再開します
+                rework_start_idx = SPLIT_STAGE_B_SEQUENCE.index(resolved_rework_stage)
 
         # PASS時はループを抜けて Step 8（アカウント検証ゲート）へ進みます
         if sb_decision == "PASS":
