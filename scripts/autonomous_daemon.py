@@ -5367,6 +5367,287 @@ def recover_stale_active_sessions(
     }
 
 
+# @spec FN-AUT-215 INT-AUT-215 safeParseSessionIssueNumber
+# セッション辞書からissue_numberを安全に正整数抽出する内部補助関数です
+def _safe_parse_session_issue_number(raw_val: Any) -> int:
+    # 真偽値はintサブクラスのため無効値0として扱います
+    if isinstance(raw_val, bool):
+        # 0を返却します
+        return 0
+    # 整数変換を試行して正整数のみ採用します
+    try:
+        # 整数へ変換します
+        num = int(raw_val)
+        # 正整数の場合のみそのまま返し、それ以外は0を返します
+        return num if num > 0 else 0
+    except (TypeError, ValueError):
+        # 変換不能時は0を返却します
+        return 0
+
+
+# @spec FN-AUT-212 INT-AUT-212 isSessionQuarantinedOrInactive
+# セッションが隔離済みまたは非RUNNING状態かを単一基準で判定するSSOT補助関数です
+def is_session_quarantined_or_inactive(sess: Any) -> bool:
+    # 辞書型でない入力は保護対象外としてFalseを返却します
+    if not isinstance(sess, dict):
+        # Falseを返却します
+        return False
+    # 隔離フラグを取得します
+    is_quarantined = bool(sess.get("quarantined", False))
+    # 稼働状態文字列を取得し未設定時はRUNNINGとして大文字正規化します
+    runtime_state = str(sess.get("runtime_state") or "RUNNING").strip().upper()
+    # 隔離済みまたはRUNNING以外の状態であればTrueを返却します
+    return is_quarantined or runtime_state == "QUARANTINED" or runtime_state != "RUNNING"
+
+
+# @spec FN-AUT-213 INT-AUT-213 resolveSessionLivenessPid
+# 生存確認専用のPID解決規則を単一正本で提供するSSOT補助関数です（停止対象PID保護とは分離）
+def resolve_session_liveness_pid(sess: Any) -> Optional[int]:
+    # 辞書型でない入力は無効値Noneを返却します
+    if not isinstance(sess, dict):
+        # Noneを返却します
+        return None
+    # セッションのPID種別文字列を取得します
+    pid_kind = str(sess.get("pid_kind") or "").strip()
+    # 同一プロセス内実行ステージでは親デーモンPIDが記録されるpidを参照します
+    if pid_kind == "daemon_in_process":
+        # pidフィールドを参照します
+        raw_pid = sess.get("pid")
+    # それ以外はworker_pidが非Noneで存在すれば優先し、未設定時のみpidを参照します
+    elif "worker_pid" in sess and sess.get("worker_pid") is not None:
+        # worker_pidフィールドを参照します
+        raw_pid = sess.get("worker_pid")
+    else:
+        # pidフィールドへフォールバックします
+        raw_pid = sess.get("pid")
+    # Noneまたは真偽値は無効PIDとしてNoneを返却します
+    if raw_pid is None or isinstance(raw_pid, bool):
+        # Noneを返却します
+        return None
+    # 整数変換を試行して正整数PIDのみ返却します
+    try:
+        # 整数へ変換します
+        cand_pid = int(raw_pid)
+        # 0以下のPIDは無効値Noneを返却します
+        return cand_pid if cand_pid > 0 else None
+    except (TypeError, ValueError):
+        # 変換不能時は無効値Noneを返却します
+        return None
+
+
+# @spec FN-AUT-214 INT-AUT-214 isRunningSessionAlive
+# 非隔離かつRUNNING状態かつ解決済みPIDが生存中かを単一基準で判定するSSOT補助関数です
+def is_running_session_alive(
+    sess: Any,
+    pid_alive_fn: Optional[Callable[[int], bool]] = None,
+) -> bool:
+    # 隔離済みまたは非RUNNING状態のセッションは生存稼働中とは判定しません
+    if not isinstance(sess, dict) or is_session_quarantined_or_inactive(sess):
+        # Falseを返却します
+        return False
+    # 生存確認専用ルールでPIDを解決します
+    parsed_pid = resolve_session_liveness_pid(sess)
+    # 有効な正整数PIDが存在しない場合は非生存としてFalseを返却します
+    if parsed_pid is None:
+        # Falseを返却します
+        return False
+    # 使用するPID生存確認関数を決定します
+    checker = pid_alive_fn or is_pid_alive
+    # OSまたは注入モックでPID生存状態を判定して返却します
+    return bool(checker(parsed_pid))
+
+
+# @spec FN-AUT-215 INT-AUT-215 reconcileClosedInProgressIssues
+# 信頼可能なOpen Issue一覧と突合し外部クローズ済み進行中Issueを自動解放するSSOT関数です
+def reconcile_closed_in_progress_issues(
+    state: Dict[str, Any],
+    open_issue_numbers: Set[int],
+    state_json_path: Optional[Path] = None,
+    open_issues_authoritative: bool = False,
+    now_jst: Optional[datetime] = None,
+    pid_alive_fn: Optional[Callable[[int], bool]] = None,
+    verbose: bool = True,
+    cycle_number: Optional[int] = None,
+    max_audit_events: int = 200,
+    default_repo_id: str = DEFAULT_REPO_ID,
+) -> Dict[str, Any]:
+    # 入力状態辞書を正規化します
+    curr_state = normalize_daemon_state(state)
+    # 信頼可能な完全Open一覧を取得できていない場合は誤解放防止のため無変更で返却します
+    if not open_issues_authoritative:
+        # 変更なしの冪等結果を返却します
+        return {
+            "released_issues": [],
+            "removed_sessions": [],
+            "released_count": 0,
+            "state": curr_state,
+        }
+
+    # 比較用に正整数のOpen Issue番号集合を正規化します
+    open_num_set: Set[int] = {
+        int(x) for x in open_issue_numbers if not isinstance(x, bool) and int(x) > 0
+    }
+    # Step 4/9と同一境界で完了済み・保留済みIssueを突合解放対象外として除外します
+    done_or_held: Set[int] = set(curr_state.get("completed_issues", [])) | set(
+        curr_state.get("escalated_issues", [])
+    )
+    # 使用するPID生存確認関数を決定します
+    checker = pid_alive_fn or is_pid_alive
+    # 対象リポジトリID文字列を正規化します
+    target_repo_id = str(default_repo_id or DEFAULT_REPO_ID).strip()
+
+    # HC-76-02案Bに従い全repo_id横断で生存中の非隔離RUNNINGセッションが担当するIssue番号を収集します
+    alive_running_issues: Set[int] = set()
+    # 既存active_sessionsを全件走査します
+    for raw_sess in curr_state.get("active_sessions", []):
+        # 非隔離RUNNINGかつ生存PIDのセッションであるか判定します
+        if is_running_session_alive(raw_sess, pid_alive_fn=checker):
+            # Issue番号を安全に抽出します
+            alive_issue_no = _safe_parse_session_issue_number(raw_sess.get("issue_number"))
+            # 正のIssue番号であれば保護集合へ追加します
+            if alive_issue_no > 0:
+                # 保護集合へ登録します
+                alive_running_issues.add(alive_issue_no)
+
+    # 現在の進行中Issue集合を取得します
+    in_progress_set: Set[int] = {int(x) for x in curr_state.get("in_progress_issues", [])}
+    # 解放対象となる外部クローズ済みIssue番号を抽出します
+    released_set: Set[int] = {
+        issue_no
+        for issue_no in in_progress_set
+        if issue_no > 0
+        and issue_no not in done_or_held
+        and issue_no not in open_num_set
+        and issue_no not in alive_running_issues
+    }
+
+    # 解放対象Issueが0件の場合は状態更新・監査追記・ログ・ディスク保存を行わず冪等に終了します
+    if not released_set:
+        # 変更なしの結果辞書を返却します
+        return {
+            "released_issues": [],
+            "removed_sessions": [],
+            "released_count": 0,
+            "state": curr_state,
+        }
+
+    # 解放対象Issueを昇順リストへ整列します
+    released_issues = sorted(released_set)
+    # 保持するセッション配列を初期化します
+    kept_sessions: List[Dict[str, Any]] = []
+    # 除去したセッション記録配列を初期化します
+    removed_sessions: List[Dict[str, Any]] = []
+    # 既存active_sessionsを1件ずつ検査して解放対象の非隔離RUNNINGのみ除去します
+    for raw_sess in curr_state.get("active_sessions", []):
+        # 辞書要素を複製して検査します
+        sess = dict(raw_sess)
+        # セッションのIssue番号を安全に抽出します
+        sess_issue = _safe_parse_session_issue_number(sess.get("issue_number"))
+        # セッションのrepo_id文字列を正規化します
+        sess_repo = str(sess.get("repo_id") or "").strip()
+        # 自repo_idまたは未設定に属するか判定します
+        matches_target_repo = (sess_repo == "") or (sess_repo == target_repo_id)
+        # 解放対象かつ自repo_idかつ非隔離RUNNINGの場合のみ除去します（隔離済み・非RUNNINGは監査保護）
+        if (
+            sess_issue in released_set
+            and matches_target_repo
+            and not is_session_quarantined_or_inactive(sess)
+        ):
+            # 除去対象記録へ追加します
+            removed_sessions.append(
+                {
+                    "session_id": str(sess.get("session_id", "")),
+                    "repo_id": sess_repo or target_repo_id,
+                    "issue_number": sess_issue,
+                }
+            )
+            # 保持リストへ追加せず次のセッションへ進みます
+            continue
+        # 保護対象または他Issueセッションは保持リストへ追加します
+        kept_sessions.append(sess)
+
+    # 解放後の進行中Issue集合を算出します
+    remaining_in_progress = sorted(in_progress_set - released_set)
+    # 記録用の現在JST時刻とISO8601秒単位文字列を決定します
+    current_dt = now_jst or datetime.now(JST)
+    # タイムスタンプ文字列を生成します
+    ts_iso = current_dt.isoformat(timespec="seconds")
+
+    # 状態辞書のin_progress_issuesを更新します
+    curr_state["in_progress_issues"] = remaining_in_progress
+    # 状態辞書のactive_sessionsを更新します
+    curr_state["active_sessions"] = kept_sessions
+    # 最終更新JST時刻を更新します
+    curr_state["last_updated_at_jst"] = ts_iso
+
+    # 既存のsandbox_events配列を複製して監査イベントを追記します
+    events: List[Dict[str, Any]] = [
+        dict(ev) for ev in curr_state.get("sandbox_events", []) if isinstance(ev, dict)
+    ]
+    # 保持上限件数を1以上の整数へ正規化します
+    event_limit = max(1, int(max_audit_events))
+    # 解放した各Issueについて監査イベントを記録します
+    for rel_issue in released_issues:
+        # 当該Issueで除去されたセッションID一覧を抽出します
+        rel_sess_ids = [
+            rec["session_id"] for rec in removed_sessions if int(rec["issue_number"]) == rel_issue
+        ]
+        # 監査詳細メッセージを組み立てます
+        detail_msg = (
+            f"GitHub Open Issue 一覧に存在しない外部クローズ済みIssueを自動解放 "
+            f"(issue=#{rel_issue}, removed_sessions={len(rel_sess_ids)})"
+        )
+        # 監査イベント辞書を末尾へ追記します
+        events.append(
+            {
+                "timestamp_jst": ts_iso,
+                "session_id": rel_sess_ids[0] if rel_sess_ids else f"issue-{rel_issue}-reconcile",
+                "repo_id": target_repo_id,
+                "issue_number": rel_issue,
+                "error_code": "NONE",
+                "action": "EXTERNALLY_CLOSED_ISSUE_RELEASED",
+                "process_note": "not_in_open_issues",
+                "detail": mask_sensitive_text(detail_msg),
+            }
+        )
+    # 上限件数を超過した場合は末尾の最新イベントのみ保持します
+    if len(events) > event_limit:
+        # 最新件数分へ切り詰めます
+        events = events[-event_limit:]
+    # 更新済み監査イベント配列を格納します
+    curr_state["sandbox_events"] = events
+
+    # サイクル番号付きの場合はステップ表示形式でログメッセージを組み立てます
+    if cycle_number is not None:
+        # サイクル実行中の外部クローズ突合ログメッセージを作成します
+        log_msg = (
+            f"[Cycle #{cycle_number}] [Step 3.6/9: 外部クローズ突合] "
+            f"Open Issue 一覧に存在しない進行中Issue {len(released_issues)} 件を自動解放しました: "
+            f"{released_issues} (除去セッション={len(removed_sessions)}件)"
+        )
+    else:
+        # 単体・起動時呼出用の突合ログメッセージを作成します
+        log_msg = (
+            f"[DAEMON RECOVERY] Open Issue 一覧に存在しない進行中Issue {len(released_issues)} 件を自動解放しました: "
+            f"{released_issues} (除去セッション={len(removed_sessions)}件)"
+        )
+    # ホストパス・機密情報をマスクした上で標準エラー出力へリアルタイム出力します
+    _emit_daemon_log(mask_sensitive_text(log_msg), verbose=verbose, now_jst=current_dt)
+
+    # 保存先状態ファイルパスが指定されている場合はサニタイズして原子的保存します
+    if state_json_path is not None:
+        # 一時ファイル経由で安全に状態JSONを置換保存します
+        _atomic_write_json(state_json_path, sanitize_payload(curr_state))
+
+    # 突合解放サマリーと更新済み状態辞書を返却します
+    return {
+        "released_issues": released_issues,
+        "removed_sessions": removed_sessions,
+        "released_count": len(released_issues),
+        "state": curr_state,
+    }
+
+
 # @spec FN-AUT-031 INT-AUT-027 decodeSubprocessOutput
 # サブプロセスの標準出力・標準エラー出力バイト列をUTF-8およびシステムロケール（CP932等）に対応して安全に文字列化する補助関数です
 def _decode_subprocess_output(raw_bytes: Optional[bytes]) -> str:
@@ -5587,6 +5868,10 @@ def parse_blocked_by_from_body(body_text: str) -> List[int]:
     return sorted({int(m) for m in matches})
 
 
+# GitHubリポジトリ識別子（owner/repo）形式検証用の正規表現定数です（PBI-077でSSOT集約予定）
+_REPO_ID_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+
+
 # @spec FN-AUT-035 INT-AUT-031 fetchOpenIssuesFromGithub
 # GitHub REST API から対象リポジトリの Open Issue 一覧を自動取得する関数です
 def fetch_open_issues_from_github(
@@ -5594,13 +5879,29 @@ def fetch_open_issues_from_github(
     github_repo: Optional[str] = None,
     timeout_sec: float = 10.0,
     urlopen_fn: Optional[Callable[..., Any]] = None,
+    raise_on_error: bool = True,
+    max_pages: int = 20,
 ) -> List[Dict[str, Any]]:
     # 設定ファイルを読み込みます
     cfg = load_autonomous_config(repo_root)
-    # 対象リポジトリ名（owner/repo）をrepositories[]正本から決定します
-    target_repo = github_repo or str(resolve_active_repository_config(cfg).get("repo_id", DEFAULT_REPO_ID))
-    # GitHub Issues API のエンドポイントURLを構築します
-    api_url = f"https://api.github.com/repos/{target_repo}/issues?state=open&per_page=100"
+    # 対象リポジトリ名（owner/repo）をrepositories[]正本から決定し前後空白を除去します
+    target_repo = str(github_repo or resolve_active_repository_config(cfg).get("repo_id", DEFAULT_REPO_ID)).strip()
+    # リポジトリ識別子書式および親ディレクトリ参照非含有を検証します
+    if not _REPO_ID_PATTERN.match(target_repo) or ".." in target_repo:
+        # 例外送出モード時は入力検証エラーを送出します
+        if raise_on_error:
+            # 不正リポジトリIDエラーを送出します
+            raise ValueError(f"[ERR-VAL-006] 不正なGitHubリポジトリ識別子です: {target_repo}")
+        # 安全フォールバック時は空リストを返却します
+        return []
+    # max_pages がbool以外の正整数であることを検証します
+    if isinstance(max_pages, bool) or not isinstance(max_pages, int) or max_pages <= 0:
+        # 例外送出モード時は入力検証エラーを送出します
+        if raise_on_error:
+            # 不正ページ上限エラーを送出します
+            raise ValueError(f"[ERR-VAL-006] max_pages は1以上の整数で指定してください: {max_pages}")
+        # 安全フォールバック時は空リストを返却します
+        return []
     # リクエストヘッダ辞書を初期化します
     headers: Dict[str, str] = {
         # GitHub v3 JSONフォーマットを指定します
@@ -5615,66 +5916,120 @@ def fetch_open_issues_from_github(
         # Bearerトークンヘッダを設定します
         headers["Authorization"] = f"Bearer {token}"
 
-    # HTTPリクエストオブジェクトを構築します
-    req = urllib.request.Request(api_url, headers=headers, method="GET")
     # 使用するurlopen関数を決定します
     opener = urlopen_fn or urllib.request.urlopen
-    # 通信例外を考慮してAPI呼び出しを実行します
-    try:
-        # レスポンスを開いてJSONボディを読み取ります
-        with opener(req, timeout=timeout_sec) as resp:
-            # バイト列をUTF-8デコードしてJSONパースします
-            raw_items = json.loads(resp.read().decode("utf-8"))
-    except Exception:
-        # オフライン時や通信失敗時はデーモンを停止させず空リストを返します
-        return []
-
-    # パース結果がリストでない場合は空リストを返します
-    if not isinstance(raw_items, list):
-        # 空リストを返却します
-        return []
-
     # 抽出した純粋なIssue配列を保持するリストを初期化します
     issues_list: List[Dict[str, Any]] = []
-    # 取得した各要素を走査します
-    for item in raw_items:
-        # 辞書でない要素はスキップします
-        if not isinstance(item, dict):
-            # 次の要素へ進みます
-            continue
-        # GitHub Issues API に含まれる Pull Request（pull_request キーを持つ要素）は除外します
-        if "pull_request" in item:
-            # PRはスキップします
-            continue
-        # Issue番号が含まれない場合はスキップします
-        if "number" not in item:
-            # 次の要素へ進みます
-            continue
-        # ラベル配列を文字列リストへ変換します
-        raw_labels = item.get("labels", [])
-        # ラベル名を抽出します
-        label_names: List[str] = [
-            # 辞書形式ならname属性、文字列ならそのまま取得します
-            str(lbl.get("name", "")) if isinstance(lbl, dict) else str(lbl)
-            for lbl in raw_labels
-        ]
-        # Issue本文からブロック元Issue番号リストを抽出します
-        blocked_by = parse_blocked_by_from_body(str(item.get("body") or ""))
-        # 正規化したIssue辞書を追加します
-        issues_list.append(
-            {
-                # Issue番号です
-                "number": int(item["number"]),
-                # Issueタイトルです
-                "title": str(item.get("title", "")),
-                # オープン状態です
-                "state": str(item.get("state", "open")),
-                # ラベル名リストです
-                "labels": label_names,
-                # ブロック元Issue番号リストです
-                "blocked_by": blocked_by,
-            }
-        )
+    # ページ上限超過による切り詰め有無フラグを初期化します
+    truncated = False
+    # 1ページ目からmax_pagesまでper_page=100で順次取得します
+    for page_num in range(1, max_pages + 1):
+        # GitHub Issues API のエンドポイントURLを構築します
+        api_url = f"https://api.github.com/repos/{target_repo}/issues?state=open&per_page=100&page={page_num}"
+        # HTTPリクエストオブジェクトを構築します
+        req = urllib.request.Request(api_url, headers=headers, method="GET")
+        # 通信例外およびJSON解析例外をraise_on_errorに応じて処理します
+        try:
+            # レスポンスを開いてJSONボディを読み取ります
+            with opener(req, timeout=timeout_sec) as resp:
+                # バイト列をUTF-8デコードしてJSONパースします
+                raw_items = json.loads(resp.read().decode("utf-8"))
+        except Exception:
+            # 例外送出モード時はサイレント失敗を防ぐため元例外を再送出します
+            if raise_on_error:
+                # 元の例外を再送出します
+                raise
+            # 非例外モード時は空リストを返却します
+            return []
+
+        # パース結果がリストでない場合は形式異常として処理します
+        if not isinstance(raw_items, list):
+            # 例外送出モード時はERR-SYS-999エラーを送出します
+            if raise_on_error:
+                # 応答形式エラーを送出します
+                raise ValueError("[ERR-SYS-999] GitHub Open Issues APIの応答形式が配列ではありません。")
+            # 非例外モード時は空リストを返却します
+            return []
+
+        # 取得した各要素を走査します
+        for item in raw_items:
+            # 辞書でない要素はスキップします
+            if not isinstance(item, dict):
+                # 次の要素へ進みます
+                continue
+            # GitHub Issues API に含まれる Pull Request（pull_request キーを持つ要素）は除外します
+            if "pull_request" in item:
+                # PRはスキップします
+                continue
+            # Issue番号がbool除外の正整数であるか検証します
+            raw_num = item.get("number")
+            # boolまたは欠落要素はスキップします
+            if raw_num is None or isinstance(raw_num, bool):
+                # 次の要素へ進みます
+                continue
+            # 正整数へ変換します
+            try:
+                # 整数変換を行います
+                issue_num = int(raw_num)
+            except (TypeError, ValueError):
+                # 変換不能時はスキップします
+                continue
+            # 0以下の不正Issue番号はスキップします
+            if issue_num <= 0:
+                # 次の要素へ進みます
+                continue
+            # ラベル配列を文字列リストへ変換します
+            raw_labels = item.get("labels", [])
+            # リスト型でない場合は空リストへ正規化します
+            if not isinstance(raw_labels, list):
+                # 空リストとします
+                raw_labels = []
+            # ラベル名を抽出します
+            label_names: List[str] = [
+                # 辞書形式ならname属性、文字列ならそのまま取得します
+                str(lbl.get("name", "")) if isinstance(lbl, dict) else str(lbl)
+                for lbl in raw_labels
+            ]
+            # Issue本文からブロック元Issue番号リストを抽出します
+            blocked_by = parse_blocked_by_from_body(str(item.get("body") or ""))
+            # 正規化したIssue辞書を追加します
+            issues_list.append(
+                {
+                    # Issue番号です
+                    "number": issue_num,
+                    # Issueタイトルです
+                    "title": str(item.get("title", "")),
+                    # オープン状態です
+                    "state": str(item.get("state", "open")),
+                    # ラベル名リストです
+                    "labels": label_names,
+                    # ブロック元Issue番号リストです
+                    "blocked_by": blocked_by,
+                }
+            )
+
+        # 応答件数が100件未満であれば最終ページ到達のためループを終了します
+        if len(raw_items) < 100:
+            # 切り詰めなしを確定します
+            truncated = False
+            # ループを抜けます
+            break
+        # 最終ページでも100件返った場合は切り詰め可能性ありとして記録します
+        if page_num == max_pages:
+            # 切り詰めフラグを立てます
+            truncated = True
+
+    # ページ上限超過による切り詰め時は誤解放防止のためエラーまたは空配列を返します
+    if truncated:
+        # 例外送出モード時はERR-SYS-999エラーを送出します
+        if raise_on_error:
+            # ページネーション上限超過エラーを送出します
+            raise ValueError(
+                f"[ERR-SYS-999] GitHub Open Issues APIの取得が上限 {max_pages} ページに達したため完全な一覧を確定できません。"
+            )
+        # 非例外モード時は空リストを返却します
+        return []
+
     # 取得したOpen Issueリストを返却します
     return issues_list
 
@@ -7649,6 +8004,8 @@ def execute_master_daemon_cycle(
     sync_origin_main: Optional[bool] = None,
     # テスト用Git実行モック注入関数です
     git_runner: Optional[Callable[[Path, List[str]], Any]] = None,
+    # issues引数がGitHub APIから完全取得された信頼可能なOpen一覧かを示すフラグです
+    open_issues_authoritative: bool = False,
 ) -> Dict[str, Any]:
     # 1. 定時レポートの時計監視と自動生成を実行します
     rep_res = check_and_emit_scheduled_reports(repo_root=repo_root, state=state, now_jst=now_jst)
@@ -7849,6 +8206,40 @@ def execute_master_daemon_cycle(
     )
     # 孤立セッション回収後の状態辞書を取得します
     curr_state = cycle_recovery["state"]
+
+    # 2.6 信頼可能な最新Open Issue一覧が得られている回のみ、外部クローズ済み進行中Issueを自動解放します
+    open_issue_numbers: Set[int] = set()
+    # 入力Issue配列からstate=="open"かつ有効な正整数のIssue番号集合を構築します
+    for raw_it in issues:
+        # 辞書型要素のみ検査します
+        if not isinstance(raw_it, dict):
+            # 次の要素へ進みます
+            continue
+        # stateがopen（未指定時はopen扱い）でない要素は除外します
+        if str(raw_it.get("state", "open")).strip().lower() != "open":
+            # 次の要素へ進みます
+            continue
+        # Issue番号を安全に正整数へ変換します
+        parsed_it_no = _safe_parse_session_issue_number(raw_it.get("number"))
+        # 正整数であれば集合へ追加します
+        if parsed_it_no > 0:
+            # Open Issue集合へ登録します
+            open_issue_numbers.add(parsed_it_no)
+    # 外部クローズ済み進行中Issue突合解放を実行します（非権威時は完全冪等スキップ）
+    close_reconcile = reconcile_closed_in_progress_issues(
+        state=curr_state,
+        open_issue_numbers=open_issue_numbers,
+        state_json_path=state_json_path,
+        open_issues_authoritative=open_issues_authoritative,
+        now_jst=cycle_dt,
+        pid_alive_fn=pid_alive_fn,
+        verbose=verbose,
+        cycle_number=cycle_number,
+        max_audit_events=int(daemon_cfg.get("sandbox_monitor", {}).get("max_audit_events", 200)),
+        default_repo_id=telemetry_repo_id,
+    )
+    # 突合解放後の状態辞書を取得します
+    curr_state = close_reconcile["state"]
 
     # 3. 既に完了済みまたはエスカレーション保留中のIssueを候補および進行中リストから除外します
     done_or_held: Set[int] = set(curr_state["completed_issues"]) | set(curr_state["escalated_issues"])
@@ -10508,6 +10899,8 @@ def run_master_orchestrator_daemon(
                 now_jst=cycle_now,
             )
 
+            # 当該サイクルのIssue一覧がGitHub API完全取得由来かを示すフラグを初期化します
+            open_issues_authoritative = False
             # Issueリストが明示指定されている場合はそれを使用し、未指定時はGitHub APIから自動取得します
             if issues is not None:
                 # 明示指定されたIssue配列を使用します
@@ -10534,16 +10927,37 @@ def run_master_orchestrator_daemon(
                     verbose=verbose,
                     now_jst=cycle_now,
                 )
-                # GitHub REST API から現在オープン中のIssue一覧を自動取得します
-                cycle_issues = fetch_open_issues_from_github(repo_root=repo_root, github_repo=github_repo)
-                # 取得したIssue番号一覧文字列を作成します
-                fetched_nums = [f"#{it.get('number')}" for it in cycle_issues if isinstance(it, dict) and "number" in it]
-                # GitHub API取得結果ログをコンソールへリアルタイム出力します
-                _emit_daemon_log(
-                    f"[Cycle #{iteration}] [Step 1/9: Issueキュー取得] Open Issue を {len(cycle_issues)} 件検出しました: {fetched_nums}",
-                    verbose=verbose,
-                    now_jst=cycle_now,
-                )
+                # GitHub REST API から現在オープン中のIssue一覧をFail-Loudかつページネーション付きで完全取得します
+                try:
+                    # 異常時にサイレント空配列とならないようraise_on_error=Trueで取得します
+                    cycle_issues = fetch_open_issues_from_github(
+                        repo_root=repo_root,
+                        github_repo=github_repo,
+                        raise_on_error=True,
+                    )
+                    # 例外なく全ページ取得完了したため権威ありフラグを有効化します（HTTP 200正常[]含む）
+                    open_issues_authoritative = True
+                    # 取得したIssue番号一覧文字列を作成します
+                    fetched_nums = [f"#{it.get('number')}" for it in cycle_issues if isinstance(it, dict) and "number" in it]
+                    # GitHub API取得結果ログをコンソールへリアルタイム出力します
+                    _emit_daemon_log(
+                        f"[Cycle #{iteration}] [Step 1/9: Issueキュー取得] Open Issue を {len(cycle_issues)} 件検出しました: {fetched_nums}",
+                        verbose=verbose,
+                        now_jst=cycle_now,
+                    )
+                except Exception as gh_exc:
+                    # 通信障害・応答異常・切り詰め時は誤解放防止のため空配列・非権威として継続します
+                    cycle_issues = []
+                    # 非権威状態を明示します
+                    open_issues_authoritative = False
+                    # 警告ログをマスク済みでコンソールへリアルタイム出力します
+                    _emit_daemon_log(
+                        mask_sensitive_text(
+                            f"[Cycle #{iteration}] [Step 1/9: Issueキュー取得] [WARNING] GitHub Open Issue 取得に失敗したため外部クローズ突合をスキップします: {gh_exc}"
+                        ),
+                        verbose=verbose,
+                        now_jst=cycle_now,
+                    )
             else:
                 # 取得無効時は空配列とします
                 cycle_issues = []
@@ -10592,6 +11006,8 @@ def run_master_orchestrator_daemon(
                 sync_origin_main=sync_origin_main,
                 # Git実行モック関数をサイクル実行へ伝播します
                 git_runner=git_runner,
+                # Open Issue一覧の権威取得フラグをサイクル実行へ伝播します
+                open_issues_authoritative=open_issues_authoritative,
             )
             # 状態を最新に更新します
             state = cycle_res["state"]

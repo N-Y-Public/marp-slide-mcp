@@ -3421,6 +3421,138 @@ class TestQuarantineParentDaemonProtectionIntegration(unittest.TestCase):
                 self.assertEqual(term_calls, [mock.call(66666, signal.SIGTERM)])
 
 
+# @test TEST-ST-065
+# 外部クローズ済み進行中Issueに対するGUI表示・KPI整合・TTLキャッシュ非汚染・オフライン補完維持の総合テストクラスです
+class TestClosedIssueReconcileGuiSystem(unittest.TestCase):
+    # AC-6・AC-7: 死亡PID残留非表示・混在保護・隔離保持・正常[]時0件・キャッシュ非汚染・Q-09衛生を検証します
+    def test_gui_closed_issue_reconcile_display_cache_and_q09(self) -> None:
+        # 一時ディレクトリでGUIスナップショット挙動を検証します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # ルートパスを取得します
+            root = Path(tmp_dir)
+            # 状態JSONパスを定義します
+            state_path = root / "docs" / "reports" / "daemon_state.json"
+            # 親ディレクトリを作成します
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            # テスト用の混在状態を定義します（41: 死亡残留、42: 生存+死亡混在、43: runtime_state="QUARANTINED"単体、44: 異repo生存、45: 保留中）
+            initial_state = {
+                "in_progress_issues": [41, 42, 43, 44],
+                "completed_issues": [],
+                "escalated_issues": [45],
+                "active_sessions": [
+                    {"session_id": "s-41-dead", "repo_id": "N-Y-Public/marp-slide-mcp", "issue_number": 41, "runtime_state": "RUNNING", "pid": 99991, "env_type": "local-vm"},
+                    {"session_id": "s-42-alive", "repo_id": "N-Y-Public/marp-slide-mcp", "issue_number": 42, "runtime_state": "RUNNING", "worker_pid": 55555, "pid": 55555, "env_type": "local-vm"},
+                    {"session_id": "s-42-dead-last", "repo_id": "N-Y-Public/marp-slide-mcp", "issue_number": 42, "runtime_state": "RUNNING", "worker_pid": 99992, "pid": 99992, "env_type": "local-vm"},
+                    {"session_id": "s-43-quar", "repo_id": "N-Y-Public/marp-slide-mcp", "issue_number": 43, "runtime_state": "QUARANTINED", "pid": 99993, "env_type": "local-vm"},
+                    {"session_id": "s-44-other-alive", "repo_id": "other/repo", "issue_number": 44, "runtime_state": "RUNNING", "worker_pid": 55556, "pid": 55556, "env_type": "local-vm"},
+                ],
+                "sandbox_events": [],
+            }
+            # 比較用に保存前のJSON文字列を保持します
+            state_text_before = json.dumps(initial_state, ensure_ascii=False, indent=2)
+            # 状態JSONファイルを書き出します
+            state_path.write_text(state_text_before, encoding="utf-8")
+
+            # 1. オンライン正常[]（Open Issue 0件）時は41除外・42生存保護・43隔離表示・44異repo生存保護・45保留保護を確認します
+            with mock.patch("autonomous_gui_server.is_pid_alive", side_effect=lambda p: p in {55555, 55556}):
+                # ダッシュボードスナップショットを構築します
+                snap_online = build_dashboard_snapshot(
+                    repo_root=root,
+                    state_json_path=state_path,
+                    fetch_github=True,
+                    github_issues_fetcher=lambda _rid: [],
+                    github_prs_fetcher=lambda _rid: [],
+                    github_closed_issues_fetcher=lambda _rid: [],
+                    github_closed_pulls_fetcher=lambda _rid: [],
+                )
+            # Issue番号別のカード辞書を構築します
+            cards_by_num = {int(c["issue_number"]): c for c in snap_online["issue_cards"]}
+            # 表示カード番号集合を取得します
+            card_nums_online = set(cards_by_num.keys())
+            # 外部クローズ済み非生存Issue 41が除外されることを確認します
+            self.assertNotIn(41, card_nums_online)
+            # 同一Issue混在で生存側を持つIssue 42が実行中表示で保護されることを確認します
+            self.assertIn(42, card_nums_online)
+            self.assertEqual(cards_by_num[42]["display_status"], "実行中")
+            # runtime_state="QUARANTINED"単体（quarantinedフラグなし）のIssue 43が隔離表示されることを確認します
+            self.assertIn(43, card_nums_online)
+            self.assertEqual(cards_by_num[43]["display_status"], "隔離")
+            self.assertEqual(cards_by_num[43]["stage_status"], "escalated")
+            # 異repo_id生存RUNNINGを持つIssue 44がHC-76-02案Bで保護されることを確認します
+            self.assertIn(44, card_nums_online)
+            # 保留中Issue 45が保護されることを確認します
+            self.assertIn(45, card_nums_online)
+            # 正常Open 0件時にopen_issues_countが0となることを確認します
+            self.assertEqual(snap_online["repositories"][0]["open_issues_count"], 0)
+            # 実効進行中件数が42と44の2件であることを確認します
+            self.assertEqual(snap_online["repositories"][0]["in_progress_count"], 2)
+            # 全体稼働ワーカー件数が2件であることを確認します
+            self.assertEqual(snap_online["kpi_summary"]["active_workers_count"], 2)
+            # HC-76-03案A: GUIはdaemon_state.jsonを書き換えないことを確認します
+            self.assertEqual(state_path.read_text(encoding="utf-8"), state_text_before)
+
+            # 2. fetch_github=False時は従来のローカル補完表示を維持することを確認します
+            with mock.patch("autonomous_gui_server.is_pid_alive", return_value=False):
+                # オフライン条件でスナップショットを構築します
+                snap_offline = build_dashboard_snapshot(
+                    repo_root=root,
+                    state_json_path=state_path,
+                    fetch_github=False,
+                    github_issues_fetcher=lambda _rid: [],
+                    github_prs_fetcher=lambda _rid: [],
+                    github_closed_issues_fetcher=lambda _rid: [],
+                    github_closed_pulls_fetcher=lambda _rid: [],
+                )
+            # オフライン時はIssue 41の補完表示が維持されることを確認します
+            card_nums_offline = {int(c["issue_number"]) for c in snap_offline["issue_cards"]}
+            # Issue 41が存在することを検証します
+            self.assertIn(41, card_nums_offline)
+
+            # 3. API取得失敗時にTTLキャッシュへ[]が汚染保存されないことを確認します
+            # TTLキャッシュ変数とロックを読み込みます
+            from autonomous_gui_server import _GITHUB_CACHE, _GITHUB_CACHE_LOCK
+            # テスト前にキャッシュを初期化します
+            with _GITHUB_CACHE_LOCK:
+                # 既存エントリをすべて消去します
+                _GITHUB_CACHE.clear()
+            # API失敗モック下でスナップショット構築を実行します
+            with mock.patch("autonomous_gui_server.fetch_open_issues_from_github", side_effect=RuntimeError("gh down")):
+                # スナップショットを構築します
+                build_dashboard_snapshot(
+                    repo_root=root,
+                    state_json_path=state_path,
+                    fetch_github=True,
+                    github_prs_fetcher=lambda _rid: [],
+                    github_closed_issues_fetcher=lambda _rid: [],
+                    github_closed_pulls_fetcher=lambda _rid: [],
+                )
+            # issuesキャッシュキーが作成されていないことを検証します
+            with _GITHUB_CACHE_LOCK:
+                # issues用キャッシュキーのみ抽出します
+                cached_issue_keys = [k for k in _GITHUB_CACHE.keys() if ":issues" in k or k.startswith("issues:")]
+            # 空配列キャッシュ汚染が0件であることを確認します
+            self.assertEqual(cached_issue_keys, [])
+
+        # 4. Q-09衛生検査：変更4ファイルにホスト絶対パス・ハングル文字・秘密鍵マーカが0件であることを確認します
+        # 共通検証SSOTモジュールから正規表現定数を読み込みます
+        from validation_rules_ssot import HANGUL_PATTERN, HOST_PATH_PATTERN, PRIVATE_KEY_PATTERN
+        # 変更対象4ファイルを走査します
+        for rel_path in (
+            "scripts/autonomous_daemon.py",
+            "scripts/autonomous_gui_server.py",
+            "tests/test_autonomous_dev_system.py",
+            "tests/test_autonomous_ops_gui.py",
+        ):
+            # UTF-8でファイル本文を読み込みます
+            text_val = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
+            # ホスト絶対パス非混入を検証します
+            self.assertIsNone(HOST_PATH_PATTERN.search(text_val), f"Host path in {rel_path}")
+            # ハングル文字非混入を検証します
+            self.assertIsNone(HANGUL_PATTERN.search(text_val), f"Hangul in {rel_path}")
+            # 秘密鍵マーカ非混入を検証します
+            self.assertIsNone(PRIVATE_KEY_PATTERN.search(text_val), f"Private key in {rel_path}")
+
+
 # スクリプト直接実行時のテストランナーエントリポイントです
 if __name__ == "__main__":
     # 全テストケースを実行します

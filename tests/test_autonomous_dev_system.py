@@ -35,6 +35,8 @@ import tempfile
 # Python標準の単体テストフレームワークをインポートします
 import unittest
 # テスト用モック・パッチ機能をインポートします
+from unittest import mock
+# パッチ関数をインポートします
 from unittest.mock import patch
 # ファイルパス操作モジュールをインポートします
 from pathlib import Path
@@ -68,6 +70,14 @@ from autonomous_daemon import (  # noqa: E402
     build_worker_cli_model_args,
     # GitHub REST APIからのOpen Issue自動取得関数です
     fetch_open_issues_from_github,
+    # 外部クローズ済み進行中Issue自動解放関数です
+    reconcile_closed_in_progress_issues,
+    # セッション隔離・非稼働SSOT判定関数です
+    is_session_quarantined_or_inactive,
+    # セッション生存確認PID解決SSOT関数です
+    resolve_session_liveness_pid,
+    # セッション生存稼働SSOT判定関数です
+    is_running_session_alive,
     # PRドラフト生成関数です
     generate_pr_draft_file,
     # 組み込みCLIエージェントプロバイダ定義取得関数です
@@ -4232,6 +4242,414 @@ class TestDaemonPidLockSsotAndParentProtection(unittest.TestCase):
             self.assertIsNone(HOST_PATH_PATTERN.search(file_text), f"Host path found in {rel_path}")
             # ハングル文字非混入を検証します
             self.assertIsNone(HANGUL_PATTERN.search(file_text), f"Hangul found in {rel_path}")
+
+
+# @test TEST-UT-067
+# fetch_open_issues_from_github のFail-Loud・入力検証・ページネーション・切り詰め検出の単体テストクラスです
+class TestFetchOpenIssuesHardeningUnit(unittest.TestCase):
+    # AC-1: 不正入力・HTTP例外・非配列・ページ上限超過・複数ページ結合・正常空配列を検証します
+    def test_fetch_open_issues_fail_loud_pagination_and_validation(self) -> None:
+        # 一時リポジトリを作成します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # ルートパスを取得します
+            tmp_root = Path(tmp_dir)
+            # 応答本文を返す最小モックレスポンスクラスを定義します
+            class _Resp:
+                # 応答ペイロードを保持します
+                def __init__(self, payload: Any) -> None:
+                    # ペイロードを格納します
+                    self._payload = payload
+
+                # コンテキストマネージャ開始処理です
+                def __enter__(self) -> "_Resp":
+                    # 自身を返却します
+                    return self
+
+                # コンテキストマネージャ終了処理です
+                def __exit__(self, _t: Any, _v: Any, _tb: Any) -> None:
+                    # 何もしません
+                    return None
+
+                # UTF-8 JSONバイト列を返却します
+                def read(self) -> bytes:
+                    # JSONバイト列を返します
+                    return json.dumps(self._payload).encode("utf-8")
+
+            # 1. 不正リポジトリIDおよび不正max_pagesはERR-VAL-006を送出します
+            for bad_repo in ("invalid-repo", "../evil/repo", "owner/repo/extra"):
+                # 例外送出を検証します
+                with self.assertRaises(ValueError) as ctx_repo:
+                    # 不正リポジトリIDで呼び出します
+                    fetch_open_issues_from_github(repo_root=tmp_root, github_repo=bad_repo)
+                # エラーコードERR-VAL-006を含むことを確認します
+                self.assertIn("ERR-VAL-006", str(ctx_repo.exception))
+            for bad_pages in (0, -1, True):
+                # 例外送出を検証します
+                with self.assertRaises(ValueError) as ctx_pages:
+                    # 不正max_pagesで呼び出します
+                    fetch_open_issues_from_github(repo_root=tmp_root, github_repo="N-Y-Public/marp-slide-mcp", max_pages=bad_pages)
+                # エラーコードERR-VAL-006を含むことを確認します
+                self.assertIn("ERR-VAL-006", str(ctx_pages.exception))
+
+            # 2. HTTP/通信例外は既定raise_on_error=Trueで再送出され、False時は空配列を返します
+            def _boom(_req: Any, timeout: float = 10.0) -> Any:
+                # 模擬通信例外を送出します
+                raise RuntimeError("network down")
+
+            # 既定値で例外送出を確認します
+            with self.assertRaises(RuntimeError):
+                # 通信失敗モックで呼び出します
+                fetch_open_issues_from_github(repo_root=tmp_root, github_repo="N-Y-Public/marp-slide-mcp", urlopen_fn=_boom)
+            # 非例外モードで空配列返却を確認します
+            self.assertEqual(
+                fetch_open_issues_from_github(
+                    repo_root=tmp_root,
+                    github_repo="N-Y-Public/marp-slide-mcp",
+                    urlopen_fn=_boom,
+                    raise_on_error=False,
+                ),
+                [],
+            )
+
+            # 3. 非配列JSON応答はERR-SYS-999を送出します
+            with self.assertRaises(ValueError) as ctx_dict:
+                # 辞書応答モックで呼び出します
+                fetch_open_issues_from_github(
+                    repo_root=tmp_root,
+                    github_repo="N-Y-Public/marp-slide-mcp",
+                    urlopen_fn=lambda _r, timeout=10.0: _Resp({"message": "rate limit"}),
+                )
+            # エラーコードERR-SYS-999を含むことを確認します
+            self.assertIn("ERR-SYS-999", str(ctx_dict.exception))
+
+            # 4. 2ページ応答（100件+PR+不正number+2ページ目1件）を全結合しPR/不正numberを除外します
+            page1 = [{"number": i, "title": f"Issue {i}", "state": "open", "labels": []} for i in range(1, 98)]
+            # PR要素・bool番号・非正数番号を混ぜて計100件にします
+            page1.append({"number": 900, "title": "PR item", "state": "open", "pull_request": {}})
+            # bool番号要素を追加します
+            page1.append({"number": True, "title": "Bool number", "state": "open"})
+            # 0番号要素を追加します
+            page1.append({"number": 0, "title": "Zero number", "state": "open"})
+            # 2ページ目に1件を配置します
+            page2 = [{"number": 101, "title": "Page 2 issue", "state": "open", "labels": [{"name": "bug"}]}]
+            # 要求URL履歴を記録します
+            seen_urls: List[str] = []
+
+            # ページ番号に応じて応答を返すモック関数です
+            def _paged_opener(req: Any, timeout: float = 10.0) -> _Resp:
+                # URLを記録します
+                seen_urls.append(req.full_url)
+                # 1ページ目と2ページ目を末尾一致で切り替えます
+                return _Resp(page1 if req.full_url.endswith("page=1") else page2)
+
+            # ページネーション取得を実行します
+            merged = fetch_open_issues_from_github(
+                repo_root=tmp_root,
+                github_repo="N-Y-Public/marp-slide-mcp",
+                urlopen_fn=_paged_opener,
+            )
+            # 2回リクエストされ97+1=98件のみ返却されることを確認します
+            self.assertEqual(len(seen_urls), 2)
+            self.assertEqual(len(merged), 98)
+            self.assertEqual(merged[-1]["number"], 101)
+
+            # 5. max_pages到達時も100件返る切り詰め状態はERR-SYS-999を送出します
+            full_page = [{"number": i, "title": f"Issue {i}", "state": "open", "labels": []} for i in range(1, 101)]
+            # max_pages=2で切り詰めエラーを確認します
+            with self.assertRaises(ValueError) as ctx_trunc:
+                # 毎回100件返すモックで呼び出します
+                fetch_open_issues_from_github(
+                    repo_root=tmp_root,
+                    github_repo="N-Y-Public/marp-slide-mcp",
+                    urlopen_fn=lambda _r, timeout=10.0: _Resp(full_page),
+                    max_pages=2,
+                )
+            # エラーコードERR-SYS-999を含むことを確認します
+            self.assertIn("ERR-SYS-999", str(ctx_trunc.exception))
+
+            # 6. HTTP 200正常空リストは例外なく[]を返却します
+            self.assertEqual(
+                fetch_open_issues_from_github(
+                    repo_root=tmp_root,
+                    github_repo="N-Y-Public/marp-slide-mcp",
+                    urlopen_fn=lambda _r, timeout=10.0: _Resp([]),
+                ),
+                [],
+            )
+
+
+# @test TEST-UT-068
+# セッション生存・隔離保護SSOT判定および外部クローズ済み進行中Issue自動解放の単体テストクラスです
+class TestReconcileClosedInProgressIssuesUnit(unittest.TestCase):
+    # AC-2・AC-3: SSOTヘルパーとreconcile_closed_in_progress_issuesの全保護・解放・冪等性を検証します
+    def test_ssot_helpers_and_reconcile_rules(self) -> None:
+        # 1. 隔離・非稼働判定SSOTを検証します
+        self.assertFalse(is_session_quarantined_or_inactive({"runtime_state": "RUNNING", "quarantined": False}))
+        self.assertTrue(is_session_quarantined_or_inactive({"runtime_state": "QUARANTINED"}))
+        self.assertTrue(is_session_quarantined_or_inactive({"runtime_state": "RUNNING", "quarantined": True}))
+        self.assertTrue(is_session_quarantined_or_inactive({"runtime_state": "IDLE"}))
+        self.assertFalse(is_session_quarantined_or_inactive("not-a-dict"))
+
+        # 2. PID解決規則（daemon_in_process時はpid、他はworker_pid優先・未設定時pid、異常値None）を検証します
+        self.assertEqual(resolve_session_liveness_pid({"pid_kind": "daemon_in_process", "worker_pid": 999, "pid": 123}), 123)
+        self.assertEqual(resolve_session_liveness_pid({"pid_kind": "worker_subprocess", "worker_pid": 456, "pid": 123}), 456)
+        self.assertEqual(resolve_session_liveness_pid({"worker_pid": None, "pid": 789}), 789)
+        self.assertIsNone(resolve_session_liveness_pid({"worker_pid": True, "pid": 123}))
+        self.assertIsNone(resolve_session_liveness_pid({"pid": -1}))
+
+        # 3. is_running_session_aliveの判定整合を検証します
+        alive_pids = {5001, 5002, 5003}
+        self.assertTrue(is_running_session_alive({"runtime_state": "RUNNING", "worker_pid": 5001, "pid": 99999}, pid_alive_fn=lambda p: p in alive_pids))
+        self.assertFalse(is_running_session_alive({"runtime_state": "QUARANTINED", "pid": 5001}, pid_alive_fn=lambda p: p in alive_pids))
+        self.assertFalse(is_running_session_alive({"runtime_state": "RUNNING", "worker_pid": 99999, "pid": 5001}, pid_alive_fn=lambda p: p in alive_pids))
+
+        # 4. reconcile_closed_in_progress_issuesの解放・保護・監査上限・冪等性を検証します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 状態ファイルパスを準備します
+            state_path = Path(tmp_dir) / "docs" / "reports" / "daemon_state.json"
+            # 親ディレクトリを作成します
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            # 固定時刻を定義します
+            fixed_now = datetime(2026, 12, 22, 8, 30, 0, tzinfo=JST)
+            # 混在状態辞書を構築します
+            mixed_state: Dict[str, Any] = {
+                "in_progress_issues": [41, 42, 43, 44, 45, 46, 52],
+                "completed_issues": [45],
+                "escalated_issues": [46],
+                "active_sessions": [
+                    # Issue 41: 自repo死亡RUNNING（解放＋除去対象）
+                    {"session_id": "s-41-dead", "repo_id": "N-Y-Public/marp-slide-mcp", "issue_number": 41, "runtime_state": "RUNNING", "pid": 99001},
+                    # Issue 41: 隔離済み（runtime_state="QUARANTINED"、監査保護で保持）
+                    {"session_id": "s-41-quar", "repo_id": "N-Y-Public/marp-slide-mcp", "issue_number": 41, "runtime_state": "QUARANTINED", "pid": 99002},
+                    # Issue 41: 隔離フラグ付きRUNNING（quarantined=True、監査保護で保持）
+                    {"session_id": "s-41-quar-flag", "repo_id": "N-Y-Public/marp-slide-mcp", "issue_number": 41, "runtime_state": "RUNNING", "quarantined": True, "pid": 99004},
+                    # Issue 41: IDLE状態（監査保護で保持）
+                    {"session_id": "s-41-idle", "repo_id": "N-Y-Public/marp-slide-mcp", "issue_number": 41, "runtime_state": "IDLE", "pid": 99003},
+                    # Issue 42: 異repo生存RUNNING（HC-76-02案Bでin_progressごと保護）
+                    {"session_id": "s-42-other-alive", "repo_id": "other/repo", "issue_number": 42, "runtime_state": "RUNNING", "worker_pid": 5002, "pid": 999},
+                    # Issue 43: daemon_in_process生存RUNNING（保護）
+                    {"session_id": "s-43-inproc-alive", "repo_id": "N-Y-Public/marp-slide-mcp", "issue_number": 43, "runtime_state": "RUNNING", "pid_kind": "daemon_in_process", "worker_pid": None, "pid": 5003},
+                    # Issue 44: 孤立in_progress（セッション不在→解放対象）
+                ],
+                "sandbox_events": [{"action": "EXISTING", "issue_number": 1} for _ in range(199)],
+            }
+            # 非権威時は一切変更せずログも書込も発生しないことを確認します
+            noauth_buf = io.StringIO()
+            # 非権威呼出を実行します
+            with contextlib.redirect_stderr(noauth_buf):
+                noauth_res = reconcile_closed_in_progress_issues(
+                    state=mixed_state,
+                    open_issue_numbers={52},
+                    state_json_path=state_path,
+                    open_issues_authoritative=False,
+                    now_jst=fixed_now,
+                    pid_alive_fn=lambda p: p in alive_pids,
+                    verbose=True,
+                    cycle_number=1,
+                )
+            # 変更なし・ログなし・ファイル未作成を確認します
+            self.assertEqual(noauth_res["released_count"], 0)
+            self.assertEqual(noauth_buf.getvalue(), "")
+            self.assertFalse(state_path.exists())
+
+            # 権威あり呼出で41と44のみ解放され、42/43/45/46/52が保護されることを確認します
+            err_buf = io.StringIO()
+            # 権威あり呼出を実行します
+            with contextlib.redirect_stderr(err_buf):
+                rel_res = reconcile_closed_in_progress_issues(
+                    state=mixed_state,
+                    open_issue_numbers={52},
+                    state_json_path=state_path,
+                    open_issues_authoritative=True,
+                    now_jst=fixed_now,
+                    pid_alive_fn=lambda p: p in alive_pids,
+                    verbose=True,
+                    cycle_number=4,
+                    max_audit_events=200,
+                )
+            # 解放Issueと維持Issueを確認します
+            self.assertEqual(rel_res["released_issues"], [41, 44])
+            self.assertEqual(rel_res["state"]["in_progress_issues"], [42, 43, 45, 46, 52])
+            # s-41-deadのみ除去され、隔離済み2種・IDLE・異repo生存・in_process生存が保持されることを確認します
+            kept_ids = [s["session_id"] for s in rel_res["state"]["active_sessions"]]
+            # 保持セッションID一覧が期待どおりであることを確認します
+            self.assertEqual(kept_ids, ["s-41-quar", "s-41-quar-flag", "s-41-idle", "s-42-other-alive", "s-43-inproc-alive"])
+            # 監査イベント上限200件と末尾2件のactionを確認します
+            self.assertEqual(len(rel_res["state"]["sandbox_events"]), 200)
+            self.assertEqual([ev["action"] for ev in rel_res["state"]["sandbox_events"][-2:]], ["EXTERNALLY_CLOSED_ISSUE_RELEASED", "EXTERNALLY_CLOSED_ISSUE_RELEASED"])
+            # ログ出力にステップ表記が含まれホスト絶対パスが露出しないことを確認します
+            self.assertIn("[Cycle #4] [Step 3.6/9: 外部クローズ突合]", err_buf.getvalue())
+            self.assertNotIn(str(tmp_dir), err_buf.getvalue())
+            # 原子的保存を確認します
+            persisted = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(persisted["in_progress_issues"], [42, 43, 45, 46, 52])
+
+            # 再実行（解放0件）で冪等動作（タイムスタンプ・ログ・mtime不変）を確認します
+            mtime_before = state_path.stat().st_mtime_ns
+            rel_res["state"]["last_updated_at_jst"] = "2026-12-22T01:00:00+09:00"
+            idle_buf = io.StringIO()
+            # 0件再実行を行います
+            with contextlib.redirect_stderr(idle_buf):
+                noop_res = reconcile_closed_in_progress_issues(
+                    state=rel_res["state"],
+                    open_issue_numbers={52},
+                    state_json_path=state_path,
+                    open_issues_authoritative=True,
+                    now_jst=datetime(2026, 12, 22, 9, 0, 0, tzinfo=JST),
+                    pid_alive_fn=lambda p: p in alive_pids,
+                    verbose=True,
+                )
+            # 無変更・無ログ・mtime不変を確認します
+            self.assertEqual(noop_res["released_count"], 0)
+            self.assertEqual(noop_res["state"]["last_updated_at_jst"], "2026-12-22T01:00:00+09:00")
+            self.assertEqual(idle_buf.getvalue(), "")
+            self.assertEqual(state_path.stat().st_mtime_ns, mtime_before)
+
+
+# @test TEST-IT-052
+# run_master_orchestrator_daemonにおける外部クローズ突合自動解放・次Issue着手・非解放条件の結合テストクラスです
+class TestClosedIssueReconcileIntegration(unittest.TestCase):
+    # AC-4・AC-5: 正常突合での同一サイクル次Issue進行および全非解放ガード条件を結合検証します
+    def test_daemon_reconciles_closed_issue_and_guards_failures(self) -> None:
+        # 最小リポジトリ雛形を作成する内部補助関数です
+        def _init_repo(root: Path) -> Path:
+            # 既存結合テストの最小リポジトリ構成（テンプレート・backlog・Git初期化）を再利用します
+            TestStaleDaemonSessionRecoveryIntegration()._setup_minimal_repo(root)
+            # 状態JSONパスを返却します
+            return root / "docs" / "reports" / "daemon_state.json"
+
+        # 1. APIが[#52]を正常返却するとIssue 41が同一サイクルで解放されIssue 52が完了することを確認します
+        # シミュレーション用分割メトリクス注入対象としてデーモンモジュールを読み込みます
+        import autonomous_daemon as _daemon_mod
+        # 明示シミュレーションコンテキストを読み込みます
+        from _handoff_test_support import explicit_simulated_split_metrics
+        # 一時ディレクトリを作成します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # ルートパスを取得します
+            root = Path(tmp_dir)
+            # 最小リポジトリ構成を初期化します
+            state_path = _init_repo(root)
+            # 進行中Issue 41のみが残留した状態JSONを保存します
+            state_path.write_text(json.dumps({"in_progress_issues": [41], "active_sessions": []}, ensure_ascii=False), encoding="utf-8")
+            # 標準エラー出力捕捉用ストリームを作成します
+            err_buf = io.StringIO()
+            # 明示シミュレーションおよびGitHub APIモック下でログを捕捉します
+            with explicit_simulated_split_metrics(_daemon_mod), mock.patch("autonomous_daemon.fetch_open_issues_from_github", return_value=[{"number": 52, "title": "fix: next issue", "state": "open", "labels": ["bug"], "blocked_by": []}]), contextlib.redirect_stderr(err_buf):
+                # 1サイクルだけマスターデーモンを実行します
+                res = run_master_orchestrator_daemon(
+                    repo_root=root,
+                    state_json_path=state_path,
+                    max_iterations=1,
+                    poll_interval_seconds=0.0,
+                    now_jst_provider=lambda _i: datetime(2026, 12, 22, 10, 0, tzinfo=JST),
+                    max_concurrent_issues=1,
+                    fetch_github_issues=True,
+                    allow_builtin_fallback=True,
+                    dod_checker=lambda _r, _i: (True, "ok", _sample_dod_ads()),
+                    branch_strategy="current_branch",
+                    verbose=True,
+                )
+            # Issue 52が完了ステータスとなったことを確認します
+            self.assertEqual(res["cycle_logs"][0]["status"], "ISSUE_COMPLETED")
+            # 処理対象Issue番号が52であることを確認します
+            self.assertEqual(res["cycle_logs"][0]["processed_issue"], 52)
+            # 外部クローズ突合ログが出力されたことを確認します
+            self.assertIn("[Step 3.6/9: 外部クローズ突合]", err_buf.getvalue())
+
+        # 2. HTTP 200正常[]（fetch_open_issues_from_github正常返却）時はHC-76-01案Aで解放されIDLEになります
+        # 一時ディレクトリを作成します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # ルートパスを取得します
+            root = Path(tmp_dir)
+            # 最小リポジトリ構成を初期化します
+            state_path = _init_repo(root)
+            # 進行中Issue 41のみが残留した状態JSONを保存します
+            state_path.write_text(json.dumps({"in_progress_issues": [41], "active_sessions": []}, ensure_ascii=False), encoding="utf-8")
+            # HTTP 200正常空リストを返すモック下で実行します
+            with mock.patch("autonomous_daemon.fetch_open_issues_from_github", return_value=[]):
+                # 1サイクルだけマスターデーモンを実行します
+                res_empty_ok = run_master_orchestrator_daemon(
+                    repo_root=root,
+                    state_json_path=state_path,
+                    max_iterations=1,
+                    poll_interval_seconds=0.0,
+                    now_jst_provider=lambda _i: datetime(2026, 12, 22, 10, 5, tzinfo=JST),
+                    max_concurrent_issues=1,
+                    fetch_github_issues=True,
+                    allow_builtin_fallback=True,
+                    verbose=False,
+                )
+            # 解放後にIDLEステータスとなったことを確認します
+            self.assertEqual(res_empty_ok["cycle_logs"][0]["status"], "IDLE")
+            # in_progress_issuesが空になったことを確認します
+            self.assertEqual(res_empty_ok["state"]["in_progress_issues"], [])
+
+        # 3. API例外・ページ切り詰め例外時は誤解放せずIssue 41を保持します
+        for exc_obj in (RuntimeError("api down"), ValueError("[ERR-SYS-999] truncated")):
+            # 一時ディレクトリを作成します
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                # ルートパスを取得します
+                root = Path(tmp_dir)
+                # 最小リポジトリ構成を初期化します
+                state_path = _init_repo(root)
+                # 進行中Issue 41が残留した状態JSONを保存します
+                state_path.write_text(json.dumps({"in_progress_issues": [41], "active_sessions": []}, ensure_ascii=False), encoding="utf-8")
+                # 例外を送出するモック下で実行します
+                with mock.patch("autonomous_daemon.fetch_open_issues_from_github", side_effect=exc_obj):
+                    # 1サイクルだけマスターデーモンを実行します
+                    res_err = run_master_orchestrator_daemon(
+                        repo_root=root,
+                        state_json_path=state_path,
+                        max_iterations=1,
+                        poll_interval_seconds=0.0,
+                        now_jst_provider=lambda _i: datetime(2026, 12, 22, 10, 10, tzinfo=JST),
+                        max_concurrent_issues=1,
+                        fetch_github_issues=True,
+                        allow_builtin_fallback=True,
+                        verbose=False,
+                    )
+                # 並行上限待機ステータスが維持されることを確認します
+                self.assertEqual(res_err["cycle_logs"][0]["status"], "CONCURRENCY_LIMIT_REACHED")
+                # Issue 41が誤解放されずに保持されることを確認します
+                self.assertEqual(res_err["state"]["in_progress_issues"], [41])
+
+        # 4. --no-github-fetch・ローカルissues=[]・github_fetcher=[]・生存PIDあり時は誤解放しません
+        for mode_name in ("no_fetch", "local_empty", "custom_empty", "alive_pid"):
+            # 一時ディレクトリを作成します
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                # ルートパスを取得します
+                root = Path(tmp_dir)
+                # 最小リポジトリ構成を初期化します
+                state_path = _init_repo(root)
+                # alive_pidモード時のみ生存中RUNNINGセッションを配置します
+                sess_list = (
+                    [{"session_id": "alive-41", "repo_id": "N-Y-Public/marp-slide-mcp", "issue_number": 41, "runtime_state": "RUNNING", "pid": os.getpid()}]
+                    if mode_name == "alive_pid"
+                    else []
+                )
+                # 進行中Issue 41が残留した状態JSONを保存します
+                state_path.write_text(json.dumps({"in_progress_issues": [41], "active_sessions": sess_list}, ensure_ascii=False), encoding="utf-8")
+                # GitHub Open Issue APIモック下で各ガード条件を実行します
+                with mock.patch("autonomous_daemon.fetch_open_issues_from_github", return_value=[{"number": 52, "title": "other", "state": "open", "labels": [], "blocked_by": []}]):
+                    # 1サイクルだけマスターデーモンを実行します
+                    res_guard = run_master_orchestrator_daemon(
+                        repo_root=root,
+                        state_json_path=state_path,
+                        issues=[] if mode_name == "local_empty" else None,
+                        github_fetcher=(lambda: []) if mode_name == "custom_empty" else None,
+                        max_iterations=1,
+                        poll_interval_seconds=0.0,
+                        now_jst_provider=lambda _i: datetime(2026, 12, 22, 10, 15, tzinfo=JST),
+                        max_concurrent_issues=1,
+                        fetch_github_issues=(mode_name != "no_fetch"),
+                        allow_builtin_fallback=True,
+                        pid_alive_fn=lambda p: p == os.getpid(),
+                        verbose=False,
+                    )
+                # 並行上限待機ステータスが維持されることを確認します
+                self.assertEqual(res_guard["cycle_logs"][0]["status"], "CONCURRENCY_LIMIT_REACHED", mode_name)
+                # Issue 41が誤解放されずに保持されることを確認します
+                self.assertEqual(res_guard["state"]["in_progress_issues"], [41], mode_name)
 
 
 # テストスクリプト直接実行時のエントリポイントです

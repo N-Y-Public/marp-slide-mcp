@@ -66,6 +66,7 @@ tags:
 | 1.34.0 | 2026-12-21 | PBI-072 | 環境区分SSOT・プロバイダCLI解析・工程期待値解決内部I/F（`INT-AUT-205`〜`208`: `scripts/autonomous_config_ssot.py`）を追加（Approved） |
 | 1.35.0 | 2026-12-22 | PBI-073 | ハンドオフ実証跡抽出内部I/F（`INT-AUT-209`〜`211`: `scripts/autonomous_daemon.py`）を追加（Approved） |
 | 1.36.0 | 2026-12-22 | PBI-074 | 検証ルールSSOT共通モジュール内部I/F（`INT-DOC-021`〜`026`: `scripts/validation_rules_ssot.py`）を追加（Approved） |
+| 1.37.0 | 2026-12-22 | PBI-076 | セッション隔離・生存確認SSOT判定および外部クローズ済み進行中Issue自動解放内部I/F（`INT-AUT-212`〜`215`: `scripts/autonomous_daemon.py`）を追加（Approved） |
 
 # 2 内部インターフェース
 
@@ -7669,3 +7670,104 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | Q-09違反検知時または引数不正時 | `ERR-ENV-005` |
+
+## 2.295 INT-AUT-212 isSessionQuarantinedOrInactive
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | セッション辞書が隔離済み（`quarantined=True` または `runtime_state=="QUARANTINED"`）または非 `RUNNING` 状態か単一基準で判定する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001`, `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+
+### 2.295.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-212-IN01` | session | 検査対象セッション辞書 | 必須 | [[06_data_structure_specification#2 データ構造\|データ構造]] |
+
+### 2.295.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-212-OUT01` | is_protected | 隔離済みまたは `runtime_state != "RUNNING"` 時に `True` | 必須 | [[06_data_structure_specification#2 データ構造\|データ構造]] |
+
+### 2.295.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| なし（非辞書入力時も安全に `False` を返す） | なし |
+
+## 2.296 INT-AUT-213 resolveSessionLivenessPid
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 生存確認専用のPID解決規則（`daemon_in_process` 時は `pid`、他は `worker_pid` 優先・未設定時 `pid`）を単一正本で提供する（プロセス停止保護とは分離） |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001`, `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+
+### 2.296.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-213-IN01` | session | 検査対象セッション辞書 | 必須 | [[06_data_structure_specification#2 データ構造\|データ構造]] |
+
+### 2.296.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-213-OUT01` | parsed_pid | 有効な正整数PIDまたは無効時 `None` | 必須 | [[06_data_structure_specification#2 データ構造\|データ構造]] |
+
+### 2.296.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| なし（`None`/`bool`/変換不可/`<=0` は `None`） | なし |
+
+## 2.297 INT-AUT-214 isRunningSessionAlive
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 非隔離かつ `runtime_state == "RUNNING"` かつ解決済みPIDが生存中であるかを単一基準で判定する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001`, `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+
+### 2.297.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-214-IN01` | session / pid_alive_fn | 検査対象セッション辞書と生存確認関数（既定 `is_pid_alive`） | 必須 | [[06_data_structure_specification#2 データ構造\|データ構造]] |
+
+### 2.297.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-214-OUT01` | is_alive_running | 非隔離 `RUNNING` かつ生存PID時に `True` | 必須 | [[06_data_structure_specification#2 データ構造\|データ構造]] |
+
+### 2.297.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| なし | なし |
+
+## 2.298 INT-AUT-215 reconcileClosedInProgressIssues
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 信頼可能な最新 Open Issue 番号集合と `in_progress_issues` を突合し、外部クローズ済みかつ全 `repo_id` 横断で生存中非隔離 `RUNNING` セッションを持たない Issue を自動解放・監査記録・原子的保存する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
+| 利用元 | `MOD-AUT-001` (`execute_master_daemon_cycle`) |
+
+### 2.298.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-215-IN01` | state / open_issue_numbers / open_issues_authoritative | 状態辞書、Open Issue 番号集合、権威取得フラグ | 必須 | [[06_data_structure_specification#2 データ構造\|データ構造]] |
+| `INT-AUT-215-IN02` | state_json_path / pid_alive_fn / default_repo_id / cycle_number | 保存先、PID生存確認関数、対象リポジトリID、サイクル番号（任意） | 任意 | [[06_data_structure_specification#2 データ構造\|データ構造]] |
+
+### 2.298.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-215-OUT01` | reconcile_result | `released_issues`, `removed_sessions`, `released_count`, `state` を含む辞書 | 必須 | [[06_data_structure_specification#2 データ構造\|データ構造]] |
+
+### 2.298.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| なし（非権威時・解放0件時は無変更の冪等動作） | なし |

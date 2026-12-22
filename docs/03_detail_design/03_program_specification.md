@@ -79,6 +79,7 @@ tags:
 | 1.45.0 | 2026-12-21 | PBI-072 | `PRG-AUT-010` へ `FN-AUT-205`〜`208`（`VALID_ENV_TYPES`・`validate_env_type`・`WORKFLOW_STAGE_TO_WORKER_STAGE` 正本・`build_provider_cli_spec`・`extract_worker_cli_model_and_thinking`・`resolve_expected_stage_agent`）を追加し、`sandbox_monitor.py`・`autonomous_daemon.py`・`autonomous_gui_server.py`・`raw_telemetry_collector.py`・`gui/app.js` の環境区分SSOT統一および `CHK-03` 正本照合仕様を更新（Approved） |
 | 1.46.0 | 2026-12-22 | PBI-073 | `PRG-AUT-003`（`FN-AUT-163`/`FN-AUT-164`）の固定ダミー値・偽 `PASS`・`"該当なし"` 全撤廃・`mkdir` 後置 Fail-Fast・`UNFILLED_MARKER_TOKEN`（`【未記入】`）検証・`Stage-B-Review` 不合格隔離仕様を更新し、`FN-AUT-209`〜`211`（Git 実差分/行範囲抽出・DoD 構造化結果取得・PBI メタ抽出）およびスキル/ルール/テンプレート SSOT 統一仕様を追記（Approved） |
 | 1.47.0 | 2026-12-22 | PBI-074 | `PRG-DOC-002`（`scripts/validation_rules_ssot.py`, `FN-DOC-021`〜`026`）を追加し、`verify_doc_syntax.py`・`verify_rtm.py`（旧 `valid_mods`/`REQ-F-*`/`PBI-002`〜`049` 経過措置撤廃・`verify_custom_files` 後方追跡追加）・`.githooks/pre-commit`（Fail-Closed委譲）・`autonomous_dev_loop.py`・`autonomous_daemon.py`・`generate_reports.py`・`sandbox_monitor.py`・`autonomous_gui_server.py`・`raw_telemetry_collector.py` の統合仕様を追記（Approved） |
+| 1.48.0 | 2026-12-22 | PBI-076 | `PRG-AUT-003` へ `FN-AUT-212`〜`215`（セッション隔離・生存確認SSOT判定および外部クローズ済み進行中Issue自動解放）を追加し、`fetch_open_issues_from_github`（既定 `raise_on_error=True`・`per_page=100` ページネーション）・`execute_master_daemon_cycle`・`run_master_orchestrator_daemon`・`build_dashboard_snapshot` の連携仕様を追記（Approved） |
 
 # 2 プログラム
 
@@ -7784,3 +7785,26 @@ tags:
 - `scripts/generate_reports.py`: `_REPORT_PRIVATE_KEY_RE`・`_REPORT_HANGUL_RE` および L333 `PBI` 抽出を SSOT 参照（`PAT_PBI`）へ統一する。
 - `scripts/sandbox_monitor.py`: `HOST_PATH_MASK_RE`・`TOKEN_MASK_RE` を SSOT 参照へ統一する。
 - `scripts/autonomous_gui_server.py` / `scripts/raw_telemetry_collector.py`: `PBI` 3桁固定抽出箇所を SSOT の `PAT_PBI`（3〜4桁）へ統一する。
+
+## 2.19 外部クローズ済み進行中Issue自動解放および生存・隔離保護判定SSOT差分（PBI-076）
+
+### 2.19.1 FN-AUT-212 isSessionQuarantinedOrInactive
+- 入力: `session`（[[02_internal_interface_specification#2.295 INT-AUT-212 isSessionQuarantinedOrInactive\|INT-AUT-212]]）。
+- 処理論理: 非辞書は `False` を返す。`quarantined` フラグまたは `runtime_state`（未設定時 `"RUNNING"`）の大文字正規化値が `"QUARANTINED"` または `"RUNNING"` 以外の場合に `True` を返す。
+
+### 2.19.2 FN-AUT-213 resolveSessionLivenessPid
+- 入力: `session`（[[02_internal_interface_specification#2.296 INT-AUT-213 resolveSessionLivenessPid\|INT-AUT-213]]）。
+- 処理論理: 生存確認専用のPID解決規則として、`pid_kind == "daemon_in_process"` 時は `pid` を参照し、それ以外は `worker_pid` がキー存在かつ非 `None` なら `worker_pid`、無ければ `pid` を参照する。`None`/`bool`/変換不可/`<=0` は `None` を返す（隔離停止時の親PID保護とは責務分離）。
+
+### 2.19.3 FN-AUT-214 isRunningSessionAlive
+- 入力: `session`, `pid_alive_fn=None`（[[02_internal_interface_specification#2.297 INT-AUT-214 isRunningSessionAlive\|INT-AUT-214]]）。
+- 処理論理: `is_session_quarantined_or_inactive(session)` が `False`（非隔離かつ `RUNNING`）で、かつ `resolve_session_liveness_pid(session)` が正整数PIDを返し、`pid_alive_fn`（既定 `is_pid_alive`）が `True` を返した場合のみ `True` を返す。
+
+### 2.19.4 FN-AUT-215 reconcileClosedInProgressIssues
+- 入力: `state`, `open_issue_numbers`, `state_json_path=None`, `open_issues_authoritative=False`, `now_jst=None`, `pid_alive_fn=None`, `verbose=True`, `cycle_number=None`, `max_audit_events=200`, `default_repo_id=DEFAULT_REPO_ID`（[[02_internal_interface_specification#2.298 INT-AUT-215 reconcileClosedInProgressIssues\|INT-AUT-215]]）。
+- 処理論理: `open_issues_authoritative=False` 時は無変更・無ログ・無書込で即時返却する。`True` 時は `in_progress_issues` のうち `completed_issues | escalated_issues`（`done_or_held`）外かつ `open_issue_numbers` 外の Issue を検査し、`active_sessions` 全件（異 `repo_id` 横断、`HC-76-02` 案B）に `is_running_session_alive()` が `True` となるセッションが存在しない Issue を解放対象とする。解放対象について `in_progress_issues` と対象 `default_repo_id`（または未設定）の非隔離 `RUNNING` セッションを除去（隔離済みおよび非 `RUNNING` は保持）し、`sandbox_events`（上限 `max_audit_events` 件）へ `action: "EXTERNALLY_CLOSED_ISSUE_RELEASED"` を追記・マスク済み `[Step 3.6/9: 外部クローズ突合]` ログ出力・`sanitize_payload` 後の原子的保存を実施する。解放0件時は無変更の冪等動作とする。
+
+### 2.19.5 連携モジュール差分（PBI-076）
+- `scripts/autonomous_daemon.py` (`fetch_open_issues_from_github`): `raise_on_error: bool = True`, `max_pages: int = 20` を追加。`target_repo.strip()` 後の `owner/repo` 正規表現・`".."` 非含有検証、および `max_pages` 正整数（非 `bool`）検証違反は `[ERR-VAL-006]`、非配列応答・`max_pages` 到達切り詰めは `[ERR-SYS-999]`、通信/HTTP/JSON例外はそのまま送出する（`raise_on_error=False` 時のみ空配列返却）。`per_page=100` ページネーションおよび `item["number"]` 非 `bool` 正整数検証を行う。
+- `scripts/autonomous_daemon.py` (`execute_master_daemon_cycle` / `run_master_orchestrator_daemon`): `execute_master_daemon_cycle` へ `open_issues_authoritative: bool = False` を追加し、Step 3.5/9（`recover_stale_active_sessions`）直後かつ Step 4/9 前に `reconcile_closed_in_progress_issues()` を呼び出す。`run_master_orchestrator_daemon` は `issues is None` かつ `github_fetcher is None` かつ `fetch_github_issues=True` で `fetch_open_issues_from_github(..., raise_on_error=True)` が例外なく完了した回（HTTP 200 正常 `[]` 含む、`HC-76-01` 案A）のみ `open_issues_authoritative=True` を渡し、例外時は警告ログ出力の上で `cycle_issues=[]`, `open_issues_authoritative=False` として継続する。
+- `scripts/autonomous_gui_server.py` (`build_dashboard_snapshot`): `sandbox_monitor.is_pid_alive` と `autonomous_daemon` の共通SSOTヘルパー（`is_session_quarantined_or_inactive`, `is_running_session_alive`）を参照する。Open Issue 取得を独立 `try/except` 境界＋`open_issues_online` フラグ化し、API呼出は `raise_on_error=True` とする。`github_issues_fetcher` 注入時は `fetch_github=True` かつ戻り値が `list` の場合のみ `open_issues_online=True` とする。`open_issues_online=True` 時は `repo_state["active_sessions"]` 全件走査により `effective_in_progress_set` と `effective_active_by_issue` から外部クローズ済み非生存 Issue（`escalated_set`/`completed_set`/隔離済み除く）を除外し、`repo_open_count` は `if open_issues_online:` 分岐へ改め、`in_progress_count`/`active_workers_total` を `len(effective_in_progress_set)` で算出する。GUI は `daemon_state.json` への解放書込を行わない（`HC-76-03` 案A）。

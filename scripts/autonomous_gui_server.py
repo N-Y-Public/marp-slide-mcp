@@ -65,6 +65,8 @@ from autonomous_daemon import (  # noqa: E402
     fetch_open_issues_from_github,
     get_provider_model_catalog,
     get_recommended_hybrid_stage_agents_preset,
+    is_running_session_alive,
+    is_session_quarantined_or_inactive,
     load_autonomous_config,
     normalize_daemon_state,
     publish_bottom_stack_branch,
@@ -126,6 +128,8 @@ from sandbox_monitor import (  # noqa: E402
     classify_execution_environment,
     # 4層境界検査関数です
     inspect_worker_environment,
+    # Windows/POSIX両対応の共通PID生存確認関数です
+    is_pid_alive,
     # 機密情報マスク関数です
     mask_sensitive_text,
     # 脱獄ワーカー隔離関数です
@@ -1651,22 +1655,42 @@ def build_dashboard_snapshot(
         # フィルタ対象リポジトリかどうか判定します
         is_selected = selected_repo_id in ("ALL", "", repo_id)
 
-        # GitHub Open Issue および Open PR を取得します
-        if github_issues_fetcher is not None:
-            # テスト等で注入されたカスタムIssue取得関数を使用します
-            gh_issues = list(github_issues_fetcher(repo_id))
-        elif fetch_github and enabled:
-            # TTLキャッシュ付きでGitHub REST APIからOpen Issueを取得します
-            gh_issues = _get_cached_github_items(
-                kind="issues",
-                repo_root=repo_root,
-                repo_id=repo_id,
-                ttl_seconds=ttl_sec,
-                fetcher_fn=lambda rid=repo_id: fetch_open_issues_from_github(repo_root=repo_root, github_repo=rid),
-            )
-        else:
-            # 取得無効時は空リストとします
+        # GitHub Open Issue 一覧を取得します（オンライン取得成功時のみ外部クローズ表示除外を有効化）
+        gh_issues: List[Dict[str, Any]] = []
+        # オンラインOpen Issue取得成功フラグを初期化します
+        open_issues_online = False
+        # Open Issue取得は独立した例外境界で安全実行します
+        try:
+            # テスト等で注入されたカスタムIssue取得関数がある場合
+            if github_issues_fetcher is not None:
+                # 注入関数を呼び出して応答を取得します
+                fetched_open = github_issues_fetcher(repo_id)
+                # リスト型が返却された場合のみ結果を保持しfetch_github=True時のみオンライン扱いとします
+                if isinstance(fetched_open, list):
+                    # 取得結果を複製して保持します
+                    gh_issues = list(fetched_open)
+                    # fetch_github有効時のみ権威オンラインOpen一覧として扱います
+                    open_issues_online = bool(fetch_github)
+            elif fetch_github and enabled:
+                # TTLキャッシュ付きでGitHub REST APIからOpen Issueを取得します（失敗時は例外送出して[]キャッシュ汚染防止）
+                gh_issues = _get_cached_github_items(
+                    kind="issues",
+                    repo_root=repo_root,
+                    repo_id=repo_id,
+                    ttl_seconds=ttl_sec,
+                    fetcher_fn=lambda rid=repo_id: fetch_open_issues_from_github(
+                        repo_root=repo_root,
+                        github_repo=rid,
+                        raise_on_error=True,
+                    ),
+                )
+                # 例外なく取得完了したためオンライン取得成功フラグを立てます
+                open_issues_online = True
+        except Exception:
+            # 通信失敗時はローカル補完表示を維持するため空配列・オフライン扱いとします
             gh_issues = []
+            # オフラインフラグを維持します
+            open_issues_online = False
 
         # Open PR一覧を取得します
         if github_prs_fetcher is not None:
@@ -1874,8 +1898,95 @@ def build_dashboard_snapshot(
                         "labels": [],
                     }
 
+        # active_sessions全件を走査して生存保護（全repo_id横断）および自repo_idの生存/隔離セッションを索引化します
+        alive_running_issues_all_repos: Set[int] = set()
+        # 自repo_idの生存中非隔離RUNNINGセッションマップを初期化します
+        alive_sessions_by_issue: Dict[int, Dict[str, Any]] = {}
+        # 自repo_idの隔離済みセッションマップを初期化します
+        quarantined_sessions_by_issue: Dict[int, Dict[str, Any]] = {}
+        # repo_state内の全active_sessionsを走査します（後勝ち上書きに依存しない）
+        for raw_s in repo_state.get("active_sessions", []):
+            # 辞書型でない要素はスキップします
+            if not isinstance(raw_s, dict):
+                # 次の要素へ進みます
+                continue
+            # Issue番号を安全に抽出します
+            raw_s_no = raw_s.get("issue_number")
+            # boolまたは欠落値はスキップします
+            if raw_s_no is None or isinstance(raw_s_no, bool):
+                # 次の要素へ進みます
+                continue
+            # 整数変換を試行します
+            try:
+                # 整数化します
+                s_no = int(raw_s_no)
+            except (TypeError, ValueError):
+                # 変換不能時はスキップします
+                continue
+            # 0以下のIssue番号はスキップします
+            if s_no <= 0:
+                # 次の要素へ進みます
+                continue
+            # HC-76-02案Bに従い全repo_id横断で生存中非隔離RUNNINGセッションを保護集合へ登録します
+            if is_running_session_alive(raw_s, pid_alive_fn=is_pid_alive):
+                # 保護集合へ登録します
+                alive_running_issues_all_repos.add(s_no)
+                # 自repo_id（または未設定）であれば生存セッション辞書へ記録します
+                s_repo_val = str(raw_s.get("repo_id") or "").strip()
+                # リポジトリ一致判定を行います
+                if s_repo_val == "" or s_repo_val == repo_id:
+                    # 生存中セッションを保持します
+                    alive_sessions_by_issue[s_no] = dict(raw_s)
+            # 隔離済みセッション（quarantinedまたはQUARANTINED）は監査表示保護のため保持します
+            elif is_session_quarantined_or_inactive(raw_s) and (
+                bool(raw_s.get("quarantined", False))
+                or str(raw_s.get("runtime_state") or "").strip().upper() == "QUARANTINED"
+            ):
+                # 自repo_id（または未設定）のみ表示保護辞書へ記録します
+                s_repo_val = str(raw_s.get("repo_id") or "").strip()
+                # リポジトリ一致判定を行います
+                if s_repo_val == "" or s_repo_val == repo_id:
+                    # 隔離済みセッションを保持します
+                    quarantined_sessions_by_issue[s_no] = dict(raw_s)
+
+        # オンライン取得成功時は外部クローズ済み非生存Issueを表示・集計対象から除外します（書込なし・HC-76-03案A）
+        if open_issues_online:
+            # 外部クローズ済み非生存かつ保留外のIssueを除いた表示用進行中集合を構築します
+            effective_in_progress_set: Set[int] = {
+                st_no
+                for st_no in in_progress_set
+                if (st_no in open_issue_nums)
+                or (st_no in escalated_set)
+                or (st_no in alive_running_issues_all_repos)
+            }
+            # 表示・描画用の実効アクティブセッションマップを構築します
+            effective_active_by_issue: Dict[int, Dict[str, Any]] = {}
+            # 既存active_by_issueの各Issueを検証します
+            for a_no, a_sess in active_by_issue.items():
+                # Open一覧存在・保留中・完了済み（オフラインClosed時はcompleted_set）の場合はそのまま保持します
+                if a_no in open_issue_nums or a_no in escalated_set or a_no in closed_issue_nums or ((not closed_issues_online) and a_no in completed_set):
+                    # そのまま登録します
+                    effective_active_by_issue[a_no] = a_sess
+                # 生存中セッションが存在する場合は後勝ち死亡セッションではなく生存側を優先保持します
+                elif a_no in alive_sessions_by_issue:
+                    # 生存セッションを登録します
+                    effective_active_by_issue[a_no] = alive_sessions_by_issue[a_no]
+                # 隔離済みセッションは監査証跡保護のため保持します
+                elif a_no in quarantined_sessions_by_issue:
+                    # 隔離済みセッションを登録します
+                    effective_active_by_issue[a_no] = quarantined_sessions_by_issue[a_no]
+                # 他repo_idで生存中RUNNINGがある場合のみそのまま保護します
+                elif a_no in alive_running_issues_all_repos:
+                    # 保護セッションを登録します
+                    effective_active_by_issue[a_no] = a_sess
+        else:
+            # オフライン時は従来どおりローカル状態をそのまま使用します
+            effective_in_progress_set = set(in_progress_set)
+            # オフライン時は既存active_by_issueをそのまま使用します
+            effective_active_by_issue = dict(active_by_issue)
+
         # 進行中・保留・稼働中セッションの未登録Issueをローカル状態から補完します
-        for st_no in sorted(in_progress_set | escalated_set | set(active_by_issue.keys())):
+        for st_no in sorted(effective_in_progress_set | escalated_set | set(effective_active_by_issue.keys())):
             # GitHub一覧に無い場合のみローカル補完オブジェクトを追加します
             if st_no not in issues_map:
                 # ローカル状態ベースの基本Issue情報を作成します
@@ -1899,10 +2010,10 @@ def build_dashboard_snapshot(
             # 正常状態とします
             repo_health = "OK"
 
-        # フィルタ対象であればリポジトリ単位KPIを加算しカードを生成します（Closed IssueはOpen計上から除外します）
+        # フィルタ対象であればリポジトリ単位KPIを加算しカードを生成します（オンライン正常[]時は0件を正確に返却）
         repo_open_count = (
             len(gh_issues)
-            if gh_issues
+            if open_issues_online
             else len(
                 [
                     no
@@ -1919,7 +2030,7 @@ def build_dashboard_snapshot(
                 "repo_id": repo_id,
                 "enabled": enabled,
                 "max_concurrent_issues": int(repo_entry["max_concurrent_issues"]),
-                "in_progress_count": len(in_progress_set),
+                "in_progress_count": len(effective_in_progress_set),
                 "open_issues_count": repo_open_count,
                 "open_prs_count": len(gh_pulls),
                 "active_agent_provider": repo_entry["active_agent_provider"],
@@ -1937,8 +2048,8 @@ def build_dashboard_snapshot(
 
         # 集計KPIカウンタを加算します
         open_issues_total += repo_open_count
-        # 稼働中ワーカー数を加算します
-        active_workers_total += len(in_progress_set)
+        # 稼働中ワーカー数を実効進行中集合から加算します
+        active_workers_total += len(effective_in_progress_set)
         # 並行上限を加算します（有効リポジトリのみ）
         if enabled:
             # リポジトリの並行上限を加算します
@@ -1991,8 +2102,8 @@ def build_dashboard_snapshot(
             stage_b_review_status = ""
             # カード表示用ステータスラベルを初期化します
             display_status = ""
-            # 稼働中セッションエントリを取得します
-            active_sess = active_by_issue.get(issue_no)
+            # 稼働中セッションエントリを実効マップから取得します
+            active_sess = effective_active_by_issue.get(issue_no)
 
             # 現在工程とステータスを決定します（GitHub確認済みClosed Issueは過去escalated/pr_draftより優先してcompletedとします）
             if is_github_closed:
@@ -2034,11 +2145,16 @@ def build_dashboard_snapshot(
             elif active_sess is not None:
                 # アクティブセッションから工程とステータスを取得します
                 curr_stage = str(active_sess.get("current_stage", "stage_b"))
+                # アクティブセッションの隔離状態を統一基準（quarantinedフラグまたはruntime_state=="QUARANTINED"）で判定します
+                is_active_sess_quarantined = (
+                    bool(active_sess.get("quarantined", False))
+                    or str(active_sess.get("runtime_state") or "").strip().upper() == "QUARANTINED"
+                )
                 # ステータスを取得します
-                stage_status = "escalated" if active_sess.get("quarantined") else str(active_sess.get("stage_status", "running"))
-                # Stage B最終審査中は識別可能な表示ラベルを設定します
-                display_status = "最終審査中" if curr_stage == "stage_b_review" else ("隔離" if active_sess.get("quarantined") else "実行中")
-            elif issue_no in in_progress_set:
+                stage_status = "escalated" if is_active_sess_quarantined else str(active_sess.get("stage_status", "running"))
+                # Stage B最終審査中または隔離状態に応じた表示ラベルを設定します
+                display_status = "最終審査中" if curr_stage == "stage_b_review" else ("隔離" if is_active_sess_quarantined else "実行中")
+            elif issue_no in effective_in_progress_set:
                 # 進行中かつ最新履歴があればその工程、なければstage_aとします
                 curr_stage = str(latest_hist.get("stage", "stage_a"))
                 # ステータスをreviewingまたはrunningに設定します
