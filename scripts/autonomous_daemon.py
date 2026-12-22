@@ -71,7 +71,6 @@ from autonomous_config_ssot import (  # noqa: E402
     load_validated_autonomous_config,
     resolve_active_repository_config,
     resolve_active_state_file_path,
-    validate_autonomous_config_schema,
     validate_env_type,
 )
 # 検証ルールSSOT共通モジュールからQ-09・完了判定ヘルパーをインポートします
@@ -5493,13 +5492,21 @@ def reconcile_closed_in_progress_issues(
     )
     # 使用するPID生存確認関数を決定します
     checker = pid_alive_fn or is_pid_alive
-    # 対象リポジトリID文字列を正規化します
+    # 対象リポジトリID文字列とcasefold比較キーを正規化します
     target_repo_id = str(default_repo_id or DEFAULT_REPO_ID).strip()
+    # 大小文字差による照合漏れを防ぐためcasefold比較キーを生成します
+    target_repo_key = target_repo_id.casefold()
 
-    # HC-76-02案Bに従い全repo_id横断で生存中の非隔離RUNNINGセッションが担当するIssue番号を収集します
+    # 単一ファイル1リポジトリ原則（HC-78-01/03案A）に基づき自repo_id（または未設定）の生存中非隔離RUNNINGセッションのみ保護します
     alive_running_issues: Set[int] = set()
     # 既存active_sessionsを全件走査します
     for raw_sess in curr_state.get("active_sessions", []):
+        # セッションのrepo_id文字列を正規化します
+        sess_repo_key = str(raw_sess.get("repo_id") or "").strip().casefold()
+        # 異repo_idの混入レコードは自リポジトリ保護集合へ含めません
+        if sess_repo_key and sess_repo_key != target_repo_key:
+            # 異repo_idセッションはスキップします
+            continue
         # 非隔離RUNNINGかつ生存PIDのセッションであるか判定します
         if is_running_session_alive(raw_sess, pid_alive_fn=checker):
             # Issue番号を安全に抽出します
@@ -5545,8 +5552,8 @@ def reconcile_closed_in_progress_issues(
         sess_issue = _safe_parse_session_issue_number(sess.get("issue_number"))
         # セッションのrepo_id文字列を正規化します
         sess_repo = str(sess.get("repo_id") or "").strip()
-        # 自repo_idまたは未設定に属するか判定します
-        matches_target_repo = (sess_repo == "") or (sess_repo == target_repo_id)
+        # 自repo_id（casefold一致）または未設定に属するか判定します
+        matches_target_repo = (sess_repo == "") or (sess_repo.casefold() == target_repo_key)
         # 解放対象かつ自repo_idかつ非隔離RUNNINGの場合のみ除去します（隔離済み・非RUNNINGは監査保護）
         if (
             sess_issue in released_set

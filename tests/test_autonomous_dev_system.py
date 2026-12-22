@@ -4425,7 +4425,7 @@ class TestReconcileClosedInProgressIssuesUnit(unittest.TestCase):
                     {"session_id": "s-41-quar-flag", "repo_id": "N-Y-Public/marp-slide-mcp", "issue_number": 41, "runtime_state": "RUNNING", "quarantined": True, "pid": 99004},
                     # Issue 41: IDLE状態（監査保護で保持）
                     {"session_id": "s-41-idle", "repo_id": "N-Y-Public/marp-slide-mcp", "issue_number": 41, "runtime_state": "IDLE", "pid": 99003},
-                    # Issue 42: 異repo生存RUNNING（HC-76-02案Bでin_progressごと保護）
+                    # Issue 42: 異repo生存RUNNING（HC-78-01/03案A: 横断保護撤廃によりin_progress解放、記録自体は監査保護で保持）
                     {"session_id": "s-42-other-alive", "repo_id": "other/repo", "issue_number": 42, "runtime_state": "RUNNING", "worker_pid": 5002, "pid": 999},
                     # Issue 43: daemon_in_process生存RUNNING（保護）
                     {"session_id": "s-43-inproc-alive", "repo_id": "N-Y-Public/marp-slide-mcp", "issue_number": 43, "runtime_state": "RUNNING", "pid_kind": "daemon_in_process", "worker_pid": None, "pid": 5003},
@@ -4452,7 +4452,7 @@ class TestReconcileClosedInProgressIssuesUnit(unittest.TestCase):
             self.assertEqual(noauth_buf.getvalue(), "")
             self.assertFalse(state_path.exists())
 
-            # 権威あり呼出で41と44のみ解放され、42/43/45/46/52が保護されることを確認します
+            # 権威あり呼出で41・42・44が解放され、43/45/46/52が保護されることを確認します（HC-78-03案A: 異repoセッション記録自体は保持）
             err_buf = io.StringIO()
             # 権威あり呼出を実行します
             with contextlib.redirect_stderr(err_buf):
@@ -4468,21 +4468,21 @@ class TestReconcileClosedInProgressIssuesUnit(unittest.TestCase):
                     max_audit_events=200,
                 )
             # 解放Issueと維持Issueを確認します
-            self.assertEqual(rel_res["released_issues"], [41, 44])
-            self.assertEqual(rel_res["state"]["in_progress_issues"], [42, 43, 45, 46, 52])
+            self.assertEqual(rel_res["released_issues"], [41, 42, 44])
+            self.assertEqual(rel_res["state"]["in_progress_issues"], [43, 45, 46, 52])
             # s-41-deadのみ除去され、隔離済み2種・IDLE・異repo生存・in_process生存が保持されることを確認します
             kept_ids = [s["session_id"] for s in rel_res["state"]["active_sessions"]]
             # 保持セッションID一覧が期待どおりであることを確認します
             self.assertEqual(kept_ids, ["s-41-quar", "s-41-quar-flag", "s-41-idle", "s-42-other-alive", "s-43-inproc-alive"])
-            # 監査イベント上限200件と末尾2件のactionを確認します
+            # 監査イベント上限200件と末尾3件のactionを確認します（41, 42, 44解放）
             self.assertEqual(len(rel_res["state"]["sandbox_events"]), 200)
-            self.assertEqual([ev["action"] for ev in rel_res["state"]["sandbox_events"][-2:]], ["EXTERNALLY_CLOSED_ISSUE_RELEASED", "EXTERNALLY_CLOSED_ISSUE_RELEASED"])
+            self.assertEqual([ev["action"] for ev in rel_res["state"]["sandbox_events"][-3:]], ["EXTERNALLY_CLOSED_ISSUE_RELEASED", "EXTERNALLY_CLOSED_ISSUE_RELEASED", "EXTERNALLY_CLOSED_ISSUE_RELEASED"])
             # ログ出力にステップ表記が含まれホスト絶対パスが露出しないことを確認します
             self.assertIn("[Cycle #4] [Step 3.6/9: 外部クローズ突合]", err_buf.getvalue())
             self.assertNotIn(str(tmp_dir), err_buf.getvalue())
             # 原子的保存を確認します
             persisted = json.loads(state_path.read_text(encoding="utf-8"))
-            self.assertEqual(persisted["in_progress_issues"], [42, 43, 45, 46, 52])
+            self.assertEqual(persisted["in_progress_issues"], [43, 45, 46, 52])
 
             # 再実行（解放0件）で冪等動作（タイムスタンプ・ログ・mtime不変）を確認します
             mtime_before = state_path.stat().st_mtime_ns

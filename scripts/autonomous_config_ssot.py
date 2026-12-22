@@ -13,6 +13,8 @@ GUIバインド／許可オリジン解決を一元提供する最下層共通�
 import json
 # 標準ライブラリのパス操作モジュールを読み込みます
 from pathlib import Path
+# 標準ライブラリのPOSIXパス正規化モジュールを読み込みます
+import posixpath
 # 標準ライブラリの正規表現モジュールを読み込みます
 import re
 # 標準ライブラリの型アノテーションを読み込みます
@@ -172,11 +174,120 @@ def validate_poll_interval_seconds(raw_poll: Any) -> Any:
     return int(poll_val) if poll_val.is_integer() else round(poll_val, 1)
 
 
+# @spec FN-AUT-216 INT-AUT-216 validateRepositoriesStateIsolation
+# 全repositories[]のrepo_id重複禁止とstate_file_path非空必須・境界検査・一意性強制を行うSSOT関数です
+def validate_repositories_state_isolation(
+    repos_raw: Any,
+    repo_root: Optional[Path] = None,
+) -> List[Dict[str, Any]]:
+    # 1件以上のリスト型であることを検証します
+    if not isinstance(repos_raw, list) or len(repos_raw) == 0:
+        # 空または非配列をERR-VAL-006で拒否します
+        raise ValueError("[ERR-VAL-006] repositories 配列は1件以上のオブジェクト配列である必要があります。")
+    # repo_id重複検知用の正規化済み識別子マップを初期化します
+    seen_repo_ids: Dict[str, int] = {}
+    # state_file_path重複検知用の相対正規化キーマップを初期化します
+    seen_rel_state_keys: Dict[str, int] = {}
+    # repo_root指定時の実体絶対パス重複検知マップを初期化します
+    seen_abs_state_keys: Dict[str, int] = {}
+    # 検証通過済み辞書エントリ一覧を初期化します
+    validated_entries: List[Dict[str, Any]] = []
+    # 無効エントリを含む全リポジトリ設定を走査して検証します
+    for idx, entry in enumerate(repos_raw):
+        # エントリが辞書型であることを検証します
+        if not isinstance(entry, dict):
+            # 非辞書要素をERR-VAL-006で拒否します
+            raise ValueError(f"[ERR-VAL-006] repositories[{idx}] はJSONオブジェクトで指定してください。")
+        # repo_id文字列を取得して形式検証します
+        repo_id = entry.get("repo_id")
+        # 非文字列またはowner/repo形式違反を拒否します
+        if not isinstance(repo_id, str) or not REPO_ID_RE.match(repo_id.strip()):
+            # 不正repo_idをERR-VAL-006で拒否します
+            raise ValueError(f"[ERR-VAL-006] repositories[{idx}].repo_id は owner/repo 形式で指定してください。")
+        # 大小文字・前後空白差を吸収したrepo_id重複判定キーを生成します
+        norm_repo_key = repo_id.strip().casefold()
+        # 同一repo_idが既に登録済みの場合はFail-Fast拒否します
+        if norm_repo_key in seen_repo_ids:
+            # 重複インデックスとrepo_idを明示してERR-VAL-006を送出します
+            raise ValueError(
+                f"[ERR-VAL-006] repositories[{idx}].repo_id が repositories[{seen_repo_ids[norm_repo_key]}] と重複しています: {repo_id.strip()}"
+            )
+        # 登録済みrepo_idマップへ記録します
+        seen_repo_ids[norm_repo_key] = idx
+
+        # state_file_pathキーの存在自体を必須検証します（黙認既定値フォールバック全廃）
+        if "state_file_path" not in entry:
+            # 欠落をERR-VAL-006で拒否します
+            raise ValueError(f"[ERR-VAL-006] repositories[{idx}].state_file_path は必須です。")
+        # 生のstate_file_path値を取得します
+        raw_state = entry.get("state_file_path")
+        # 文字列型かつ非空・非空白のみであることを検証します
+        if not isinstance(raw_state, str) or not raw_state.strip():
+            # 型不正・None・空文字・空白のみをERR-VAL-006で拒否します
+            raise ValueError(f"[ERR-VAL-006] repositories[{idx}].state_file_path は非空の文字列で指定してください。")
+        # 前後空白を除去した相対パス文字列を取得します
+        cleaned_state = raw_state.strip()
+        # NUL制御文字混入をHTTP 403写像対象文言で遮断します
+        if "\x00" in cleaned_state:
+            # NUL制御文字混入をERR-VAL-006で拒否します
+            raise ValueError(f"[ERR-VAL-006] repositories[{idx}].state_file_path に不正な制御文字(NUL)は指定できません。")
+        # POSIX/Windows双方の絶対パス形式を拒否します
+        if cleaned_state.startswith(("/", "\\")) or WINDOWS_ABS_PATH_RE.match(cleaned_state):
+            # 絶対パス指定をERR-VAL-006で拒否します
+            raise ValueError(f"[ERR-VAL-006] repositories[{idx}].state_file_path に絶対パスは指定できません。")
+        # 区切り文字をPOSIX形式へ統一し相対正規化します
+        norm_rel = posixpath.normpath(cleaned_state.replace("\\", "/"))
+        # repo_root未指定時でも先頭..によるルート外脱出をFail-Fast遮断します
+        if norm_rel == ".." or norm_rel.startswith("../"):
+            # ルート外脱出をERR-VAL-006で拒否します
+            raise ValueError(f"[ERR-VAL-006] repositories[{idx}].state_file_path がリポジトリルート外を参照しています。")
+        # 大小文字非依存OSでの衝突防止のためcasefold比較キーを生成します
+        norm_rel_key = norm_rel.casefold()
+        # 相対正規化キーの重複を検査します
+        if norm_rel_key in seen_rel_state_keys:
+            # 共有衝突をERR-VAL-006で拒否します
+            raise ValueError(
+                f"[ERR-VAL-006] repositories[{idx}].state_file_path が repositories[{seen_rel_state_keys[norm_rel_key]}] と重複しています（状態ファイル共有不可）。"
+            )
+        # 相対正規化キーを登録します
+        seen_rel_state_keys[norm_rel_key] = idx
+
+        # repo_root指定時は実体パス解決（シンボリックリンク別名・境界検証）でも衝突を検査します
+        if repo_root is not None:
+            # 黙認既定値補完を禁止した境界検証付きパス解決を実行します
+            resolved_abs = resolve_safe_repo_rel_path(
+                repo_root=repo_root,
+                configured_path=cleaned_state,
+                default_rel_path=DEFAULT_STATE_FILE_REL,
+                allow_default=False,
+            )
+            # 解決済み実体パスのcasefold比較キーを生成します
+            norm_abs_key = str(resolved_abs).casefold()
+            # 実体パス衝突（シンボリックリンク別名等）を検査します
+            if norm_abs_key in seen_abs_state_keys:
+                # 実体共有衝突をERR-VAL-006で拒否します
+                raise ValueError(
+                    f"[ERR-VAL-006] repositories[{idx}].state_file_path が実体パスで repositories[{seen_abs_state_keys[norm_abs_key]}] と重複しています（状態ファイル共有不可）。"
+                )
+            # 実体パスキーを登録します
+            seen_abs_state_keys[norm_abs_key] = idx
+
+        # env_policy が明示指定されている場合は正規3値SSOTで厳格検証します（省略時は呼出元で既定local-vm）
+        if "env_policy" in entry:
+            # null・空文字・空白・大文字・語彙外をすべてERR-VAL-006で拒否します
+            validate_env_type(entry["env_policy"], field_name=f"repositories[{idx}].env_policy")
+        # 検証通過済みエントリを追加します
+        validated_entries.append(entry)
+    # 全件検証通過済みリストを返却します
+    return validated_entries
+
+
 # @spec FN-AUT-199 INT-AUT-199 validateAutonomousConfigSchema
-# 責務分離型SSOTスキーマ（廃止重複キー拒否・必須項目・境界値）を検証する関数です
+# 責務分離型SSOTスキーマ（廃止重複キー拒否・必須項目・境界値・分離一意性）を検証する関数です
 def validate_autonomous_config_schema(
     cfg: Any,
     require_repositories: bool = True,
+    repo_root: Optional[Path] = None,
 ) -> Dict[str, Any]:
     # トップレベルが辞書型であることを検証します
     if not isinstance(cfg, dict):
@@ -204,30 +315,12 @@ def validate_autonomous_config_schema(
             # 5〜3600の非bool数値であることを検証します
             validate_poll_interval_seconds(daemon_cfg["poll_interval_seconds"])
 
-    # repositories配列の存在と各エントリの基本構造を検証します
+    # repositories配列の存在と各エントリの分離一意性・基本構造を検証します
     repos_raw = cfg.get("repositories")
-    # 必須指定時またはキー存在時に配列検証を実行します
+    # 必須指定時またはキー存在時に全エントリ厳格検証を実行します
     if require_repositories or ("repositories" in cfg):
-        # 1件以上のリスト型であることを検証します
-        if not isinstance(repos_raw, list) or len(repos_raw) == 0:
-            # 空または非配列をERR-VAL-006で拒否します
-            raise ValueError("[ERR-VAL-006] repositories 配列は1件以上のオブジェクト配列である必要があります。")
-        # 各リポジトリエントリを走査して検証します
-        for idx, entry in enumerate(repos_raw):
-            # 辞書型であることを検証します
-            if not isinstance(entry, dict):
-                # 非辞書要素をERR-VAL-006で拒否します
-                raise ValueError(f"[ERR-VAL-006] repositories[{idx}] はJSONオブジェクトで指定してください。")
-            # repo_id文字列を取得して形式検証します
-            repo_id = entry.get("repo_id")
-            # 非文字列またはowner/repo形式違反を拒否します
-            if not isinstance(repo_id, str) or not REPO_ID_RE.match(repo_id.strip()):
-                # 不正repo_idをERR-VAL-006で拒否します
-                raise ValueError(f"[ERR-VAL-006] repositories[{idx}].repo_id は owner/repo 形式で指定してください。")
-            # env_policy が明示指定されている場合は正規3値SSOTで厳格検証します（省略時は呼出元で既定local-vm）
-            if "env_policy" in entry:
-                # null・空文字・空白・大文字・語彙外をすべてERR-VAL-006で拒否します
-                validate_env_type(entry["env_policy"], field_name=f"repositories[{idx}].env_policy")
+        # repo_id重複禁止・state_file_path必須/境界検査/一意性強制を一元実行します
+        validate_repositories_state_isolation(repos_raw=repos_raw, repo_root=repo_root)
 
     # gui_serverセクションが存在する場合はhost/port/allowed_originsを検証します
     gui_cfg = cfg.get("gui_server")
@@ -275,15 +368,15 @@ def load_validated_autonomous_config(
         except Exception as exc:
             # 破損JSON・読込失敗をERR-VAL-006で拒否します
             raise ValueError(f"[ERR-VAL-006] scripts/autonomous_config.json のJSON解析に失敗しました: {type(exc).__name__}") from exc
-        # スキーマ検証を通過させて返却します
-        return validate_autonomous_config_schema(parsed, require_repositories=True)
+        # repo_root付きでスキーマ検証（シンボリックリンク実体衝突含む）を通過させて返却します
+        return validate_autonomous_config_schema(parsed, require_repositories=True, repo_root=repo_root)
 
     # ファイル不在時は既定辞書ファクトリがあれば呼び出します
     if default_factory is not None:
         # 既定辞書を生成します
         default_cfg = default_factory()
-        # 既定辞書自身もスキーマ検証してSSOT適合を保証します
-        return validate_autonomous_config_schema(default_cfg, require_repositories=True)
+        # 既定辞書自身もrepo_root付きでスキーマ検証してSSOT適合を保証します
+        return validate_autonomous_config_schema(default_cfg, require_repositories=True, repo_root=repo_root)
 
     # ファクトリ未指定時は最小限のSSOT既定辞書を構築します
     minimal_cfg: Dict[str, Any] = {
@@ -346,14 +439,14 @@ def resolve_active_repository_config(
     if not dict_entries:
         # 辞書要素不在をERR-VAL-006で拒否します
         raise ValueError("[ERR-VAL-006] repositories 配列に有効なリポジトリ設定がありません。")
-    # 明示的なrepo_idが指定された場合は完全一致エントリを最優先します
+    # 明示的なrepo_idが指定された場合は大小文字非依存の完全一致エントリを最優先します
     if isinstance(repo_id, str) and repo_id.strip():
-        # 前後空白を除いた探索IDを取得します
-        target_id = repo_id.strip()
+        # 前後空白を除いてcasefold正規化した探索IDを取得します
+        target_id_key = repo_id.strip().casefold()
         # repo_id一致エントリを探索します
         for entry in dict_entries:
-            # 識別子が一致した場合はそのエントリを返却します
-            if str(entry.get("repo_id", "")).strip() == target_id:
+            # 識別子がcasefold一致した場合はそのエントリを返却します
+            if str(entry.get("repo_id", "")).strip().casefold() == target_id_key:
                 # 一致エントリを返却します
                 return entry
     # 一致がないか未指定の場合は先頭の有効（enabled=True）リポジトリを採用します
@@ -372,23 +465,39 @@ def resolve_safe_repo_rel_path(
     repo_root: Path,
     configured_path: Any,
     default_rel_path: str,
+    allow_default: bool = True,
 ) -> Path:
     # リポジトリルートを絶対正規化します
     root_resolved = Path(repo_root).resolve()
-    # 未指定または空文字の場合は既定相対パスを採用します
+    # 未指定またはNoneの場合の扱いをallow_defaultフラグで制御します
     if configured_path is None:
+        # 黙認既定値補完が禁止されている場合はFail-Fast拒否します
+        if not allow_default:
+            # 必須パス欠落をERR-VAL-006で拒否します
+            raise ValueError("[ERR-VAL-006] 設定パスは非空の文字列で指定してください。")
         # 既定パス文字列を設定します
         raw_path = default_rel_path
     elif isinstance(configured_path, str):
-        # 空白を除去し空なら既定値を使います
-        raw_path = configured_path.strip() or default_rel_path
+        # 前後空白を除去した文字列を取得します
+        cleaned_str = configured_path.strip()
+        # 空文字または空白のみの場合の扱いをallow_defaultフラグで制御します
+        if not cleaned_str:
+            # 黙認既定値補完が禁止されている場合はFail-Fast拒否します
+            if not allow_default:
+                # 必須パス空文字をERR-VAL-006で拒否します
+                raise ValueError("[ERR-VAL-006] 設定パスは非空の文字列で指定してください。")
+            # 既定パス文字列を採用します
+            raw_path = default_rel_path
+        else:
+            # 明示指定された非空パスを採用します
+            raw_path = cleaned_str
     else:
         # 文字列以外をERR-VAL-006で拒否します
         raise ValueError("[ERR-VAL-006] 設定パスは文字列で指定してください。")
-    # NUL文字混入を遮断します
+    # NUL制御文字混入をHTTP 403写像対象文言で遮断します
     if "\x00" in raw_path:
-        # NUL文字混入をERR-VAL-006で拒否します
-        raise ValueError("[ERR-VAL-006] 設定パスに不正な制御文字が含まれています。")
+        # NUL制御文字混入をERR-VAL-006で拒否します
+        raise ValueError("[ERR-VAL-006] 設定パスに不正な制御文字(NUL)は指定できません。")
     # POSIX/Windows双方の絶対パス形式を拒否します
     if raw_path.startswith(("/", "\\")) or WINDOWS_ABS_PATH_RE.match(raw_path):
         # 絶対パス指定をERR-VAL-006で拒否します
@@ -417,16 +526,21 @@ def resolve_active_state_file_path(
         return Path(state_json_path)
     # 対象リポジトリ設定を単一規則で解決します
     repo_entry = resolve_active_repository_config(cfg, repo_id=repo_id)
-    # リポジトリのstate_file_pathを境界検証付きで安全解決します
+    # state_file_pathキー欠落を黙認補完せずFail-Fast拒否します
+    if "state_file_path" not in repo_entry:
+        # 必須キー欠落をERR-VAL-006で拒否します
+        raise ValueError("[ERR-VAL-006] 対象リポジトリの state_file_path は必須です。")
+    # リポジトリのstate_file_pathを黙認補完なし・境界検証付きで安全解決します
     return resolve_safe_repo_rel_path(
         repo_root=repo_root,
         configured_path=repo_entry.get("state_file_path"),
         default_rel_path=DEFAULT_STATE_FILE_REL,
+        allow_default=False,
     )
 
 
 # @spec FN-AUT-202 INT-AUT-202 resolveUniqueStateFilePaths
-# 全有効（または全）repositories[]の状態JSONパスを重複排除して返す関数です
+# 全repositories[]の分離一意性を厳格検証した上で有効（または全）状態JSONパスを返す関数です
 def resolve_unique_state_file_paths(
     repo_root: Path,
     cfg: Dict[str, Any],
@@ -437,46 +551,29 @@ def resolve_unique_state_file_paths(
     if state_json_path is not None:
         # 明示パス1件のみ返却します
         return [Path(state_json_path)]
-    # 検証済みrepositories配列を取得します
+    # 検証対象repositories配列を取得します
     repos_raw = cfg.get("repositories") if isinstance(cfg, dict) else None
-    # 非空配列であることを検証します
-    if not isinstance(repos_raw, list) or not repos_raw:
-        # 空または未定義をERR-VAL-006で拒否します
-        raise ValueError("[ERR-VAL-006] repositories 配列が未定義または空です。")
-    # 解決済みユニークパス集合と順序保持リストを初期化します
-    seen_keys: set[str] = set()
+    # enabled_onlyフィルタ前に全エントリ（無効含む）の必須性・型・境界・一意性をFail-Fast検証します
+    validated_entries = validate_repositories_state_isolation(repos_raw=repos_raw, repo_root=repo_root)
     # 順序保持結果リストを初期化します
-    unique_paths: List[Path] = []
-    # 全リポジトリエントリを走査します
-    for entry in repos_raw:
-        # 辞書型以外はスキップします
-        if not isinstance(entry, dict):
-            # 次の要素へ進みます
-            continue
-        # enabled_only指定時は無効リポジトリを除外します
+    resolved_paths: List[Path] = []
+    # 検証済み全リポジトリエントリを走査します
+    for entry in validated_entries:
+        # enabled_only指定時は無効リポジトリを結果から除外します
         if enabled_only and not bool(entry.get("enabled", True)):
             # 無効エントリをスキップします
             continue
-        # state_file_pathを境界検証付きで解決します
+        # state_file_pathを黙認補完なし・境界検証付きで解決します
         resolved = resolve_safe_repo_rel_path(
             repo_root=repo_root,
             configured_path=entry.get("state_file_path"),
             default_rel_path=DEFAULT_STATE_FILE_REL,
+            allow_default=False,
         )
-        # 重複判定キーを正規化文字列で生成します
-        norm_key = str(resolved)
-        # 未登録の場合のみ結果リストへ追加します
-        if norm_key not in seen_keys:
-            # 登録済みキー集合へ追加します
-            seen_keys.add(norm_key)
-            # 結果リストへ追加します
-            unique_paths.append(resolved)
-    # 有効リポジトリが0件だった場合は先頭エントリをフォールバック解決します
-    if not unique_paths:
-        # 先頭有効または先頭要素の状態パスを返却します
-        return [resolve_active_state_file_path(repo_root=repo_root, cfg=cfg)]
-    # 重複排除済みパスリストを返却します
-    return unique_paths
+        # 固有検証済みパスを順序保持で結果リストへ追加します
+        resolved_paths.append(resolved)
+    # 有効リポジトリ0件時も暗黙フォールバックせずそのまま返却します
+    return resolved_paths
 
 
 # @spec FN-AUT-203 INT-AUT-203 resolveGuiServerBindConfig

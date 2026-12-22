@@ -614,6 +614,7 @@ class TestGuiHttpServerAndDaemonIntegration(unittest.TestCase):
                                     "max_concurrent_issues": 2,
                                     "active_agent_provider": "antigravity",
                                     "env_policy": "local-vm",
+                                    "state_file_path": "docs/reports/daemon_state.json",
                                 }
                             ],
                         }
@@ -1992,6 +1993,7 @@ class TestGuiHttpModelAndThinkingSelectionIntegration(unittest.TestCase):
                         "model_name": "opus",
                         "thinking_level": "xhigh",
                         "env_policy": "local-vm",
+                        "state_file_path": "docs/reports/daemon_state.json",
                     }
                 ]
             }
@@ -3121,10 +3123,10 @@ class TestGuiConfigDefaultModelResolutionUnit(unittest.TestCase):
                     {
                         "daemon": {"poll_interval_seconds": 30},
                         "repositories": [
-                            {"repo_id": "N-Y-Public/omitted", "active_agent_provider": "antigravity"},
-                            {"repo_id": "N-Y-Public/null-model", "active_agent_provider": "antigravity", "model_name": None},
-                            {"repo_id": "N-Y-Public/empty-model", "active_agent_provider": "antigravity", "model_name": ""},
-                            {"repo_id": "N-Y-Public/unknown-prov", "active_agent_provider": "unknown-provider"},
+                            {"repo_id": "N-Y-Public/omitted", "active_agent_provider": "antigravity", "state_file_path": "docs/reports/omitted_state.json"},
+                            {"repo_id": "N-Y-Public/null-model", "active_agent_provider": "antigravity", "model_name": None, "state_file_path": "docs/reports/null_model_state.json"},
+                            {"repo_id": "N-Y-Public/empty-model", "active_agent_provider": "antigravity", "model_name": "", "state_file_path": "docs/reports/empty_model_state.json"},
+                            {"repo_id": "N-Y-Public/unknown-prov", "active_agent_provider": "unknown-provider", "state_file_path": "docs/reports/unknown_prov_state.json"},
                         ],
                     },
                     ensure_ascii=False,
@@ -3200,7 +3202,7 @@ class TestGuiConfigLegacyModelCleanupSystem(unittest.TestCase):
                 json.dumps(
                     {
                         "daemon": {"poll_interval_seconds": 30},
-                        "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "active_agent_provider": "antigravity"}],
+                        "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "active_agent_provider": "antigravity", "state_file_path": "docs/reports/daemon_state.json"}],
                     },
                     ensure_ascii=False,
                 ),
@@ -3453,7 +3455,7 @@ class TestClosedIssueReconcileGuiSystem(unittest.TestCase):
             # 状態JSONファイルを書き出します
             state_path.write_text(state_text_before, encoding="utf-8")
 
-            # 1. オンライン正常[]（Open Issue 0件）時は41除外・42生存保護・43隔離表示・44異repo生存保護・45保留保護を確認します
+            # 1. オンライン正常[]（Open Issue 0件）時は41除外・42生存保護・43隔離表示・44異repo横断保護撤廃・45保留保護を確認します（HC-78-01/03案A）
             with mock.patch("autonomous_gui_server.is_pid_alive", side_effect=lambda p: p in {55555, 55556}):
                 # ダッシュボードスナップショットを構築します
                 snap_online = build_dashboard_snapshot(
@@ -3478,16 +3480,16 @@ class TestClosedIssueReconcileGuiSystem(unittest.TestCase):
             self.assertIn(43, card_nums_online)
             self.assertEqual(cards_by_num[43]["display_status"], "隔離")
             self.assertEqual(cards_by_num[43]["stage_status"], "escalated")
-            # 異repo_id生存RUNNINGを持つIssue 44がHC-76-02案Bで保護されることを確認します
-            self.assertIn(44, card_nums_online)
+            # 異repo_id生存RUNNINGのみのIssue 44はHC-78-01/03案Aにより自repo保護対象外となることを確認します
+            self.assertNotIn(44, card_nums_online)
             # 保留中Issue 45が保護されることを確認します
             self.assertIn(45, card_nums_online)
             # 正常Open 0件時にopen_issues_countが0となることを確認します
             self.assertEqual(snap_online["repositories"][0]["open_issues_count"], 0)
-            # 実効進行中件数が42と44の2件であることを確認します
-            self.assertEqual(snap_online["repositories"][0]["in_progress_count"], 2)
-            # 全体稼働ワーカー件数が2件であることを確認します
-            self.assertEqual(snap_online["kpi_summary"]["active_workers_count"], 2)
+            # 実効進行中件数が42の1件であることを確認します
+            self.assertEqual(snap_online["repositories"][0]["in_progress_count"], 1)
+            # 全体稼働ワーカー件数が1件であることを確認します
+            self.assertEqual(snap_online["kpi_summary"]["active_workers_count"], 1)
             # HC-76-03案A: GUIはdaemon_state.jsonを書き換えないことを確認します
             self.assertEqual(state_path.read_text(encoding="utf-8"), state_text_before)
 

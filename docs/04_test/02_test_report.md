@@ -2,7 +2,7 @@
 id: DOC-TST-002
 title: テスト成績書
 doc_type: test
-version: 1.47.0
+version: 1.49.0
 status: Approved
 date: 2026-12-22
 author: N-Y-Public
@@ -77,14 +77,15 @@ tags:
 | 1.46.0 | 2026-12-22 | PBI-073 | ハンドオフ文書生成の固定ダミー値・偽 `PASS`・`"該当なし"` 全撤廃・`mkdir` 後置 Fail-Fast・`UNFILLED_MARKER_TOKEN`（`【未記入】`）検証・実証跡抽出・`Stage-B-Review` 不合格隔離・CLI/正本定義 SSOT 統一の単体/結合/総合テスト結果（`TRS-UT-061-R01`〜`063-R01`, `TRS-IT-049-R01`, `TRS-ST-061-R01`, `TRS-ST-062-R01`）追加 |
 | 1.47.0 | 2026-12-22 | PBI-074 | ID正規表現・Q-09衛生・禁止語動的読込・PBI/AC検証・Stage B完了レジューム判定のSSOT統合（`PRG-DOC-002`, 過去完了PBI41件整備, `.githooks/pre-commit` Fail-Closed委譲, 4桁 `PBI` 統一）の単体/結合/総合テスト結果（`TRS-UT-064-R01`〜`066-R01`, `TRS-IT-050-R01`, `TRS-IT-051-R01`, `TRS-ST-063-R01`, `TRS-ST-064-R01`）追加 |
 | 1.48.0 | 2026-12-22 | PBI-076 | GitHub Open Issue 突合による外部クローズ済み進行中 Issue 自動解放・Fail-Loud ページネーション・生存/隔離保護SSOT判定・GUI表示/KPI/キャッシュ保護整合の単体/結合/総合テスト結果（`TRS-UT-067-R01`, `TRS-UT-068-R01`, `TRS-IT-052-R01`, `TRS-ST-065-R01`）追加 |
+| 1.49.0 | 2026-12-22 | PBI-078 | マルチリポジトリ状態ファイル分離SSOT強制（`FN-AUT-216`）・`PUT /api/v1/config/repositories` 生入力検証統一・`HC-76-02` 横断保護撤廃・`.casefold()` 統一の単体/結合/総合テスト結果（`TRS-UT-069-R01`, `TRS-UT-070-R01`, `TRS-IT-053-R01`, `TRS-ST-066-R01`）追加 |
 
 # 2 数値サマリー
 
 ## 2.1 サマリー表
 | 指標 | 計画値 | 実測値 | 判定 |
 | :--- | :--- | :--- | :--- |
-| 総テストケース数 | 185 | 185 | 合格（PASS） |
-| 合格件数 | 185 | 185 | 合格（PASS） |
+| 総テストケース数 | 189 | 189 | 合格（PASS） |
+| 合格件数 | 189 | 189 | 合格（PASS） |
 | 不合格件数 | 0 | 0 | 合格（PASS） |
 | トレーサビリティ断絶件数 | 0 | 0 | 合格（PASS） |
 
@@ -282,6 +283,10 @@ tags:
 | `TRS-UT-068-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-068]] | 2026-12-22 | PASS | `tests/test_autonomous_dev_system.py` の `TestReconcileClosedInProgressIssuesUnit` 合格（`FN-AUT-212`〜`215` 隔離/生存PID解決・異 `repo_id` 生存 `RUNNING` 保護・`daemon_in_process` 保護・`QUARANTINED`/`quarantined=True`+`RUNNING`/`IDLE`/`completed`/`escalated` 保護・監査上限200件・Q-09マスク・非権威/0件冪等動作） | なし |
 | `TRS-IT-052-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-052]] | 2026-12-22 | PASS | `tests/test_autonomous_dev_system.py` の `TestClosedIssueReconcileIntegration` 合格（`[#52]` 正常取得での Issue `41` 自動解放→`[Step 3.6/9: 外部クローズ突合]`→Issue `52` 完了、HTTP 200 正常 `[]` 解放→`IDLE`、API例外/切り詰め/`--no-github-fetch`/ローカル・カスタム空配列/生存PID時の非解放） | なし |
 | `TRS-ST-065-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-065]] | 2026-12-22 | PASS | Docker内 `npm run build` Exit 0、`tests/test_autonomous_dev_system.py`＋`tests/test_autonomous_ops_gui.py` 全73件合格（`Ran 73 tests in 9.765s, OK`）、GUIオンライン非生存除外・混在生存(`display_status="実行中"`)・`runtime_state="QUARANTINED"` 単体(`display_status="隔離"`)・異 `repo_id` 生存保護・保留保護・正常 `[]` `open_issues_count==0`・`daemon_state.json` 非書込・API失敗時キャッシュ非汚染・オフライン補完維持・`verify_rtm.py` Exit 0・Q-09違反0件 | なし |
+| `TRS-UT-069-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-069]] | 2026-12-22 | PASS | `tests/test_autonomous_config_ssot.py` の `test_state_isolation_validation_and_strict_resolution` 合格（`repo_id` 重複・非辞書・`state_file_path` 欠落/`None`/非文字列/空/空白/絶対パス/先頭 `..` 脱出/`制御文字(NUL)`・表記ゆれ/大小文字差/シンボリックリンク別名衝突の `[ERR-VAL-006]` Fail-Fast 拒否・`allow_default=False`・全無効時 `[]` 返却） | なし |
+| `TRS-UT-070-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-070]] | 2026-12-22 | PASS | `tests/test_autonomous_config_ssot.py` の `test_cross_repo_protection_removed_and_casefold_self_match` 合格（`HC-78-01`/`03` 案A: 異 `repo_id` 生存 `RUNNING` のみの Issue `42` 解放・非表示除外および記録監査保持、自 `repo_id` `.casefold()` 一致生存 `43` 保護、隔離 `44` の `in_progress` 解放＋GUI監査表示保持） | なし |
+| `TRS-IT-053-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-053]] | 2026-12-22 | PASS | `tests/test_autonomous_config_ssot.py` の `test_gui_put_config_raw_isolation_and_deprecated_keys_ssot` 合格（`PUT /api/v1/config/repositories` での入力検証違反 HTTP `400`・パス境界/`制御文字(NUL)` 違反 HTTP `403`・既存設定非破壊・固有2リポジトリ HTTP `200`・`DEPRECATED_DAEMON_KEYS` 差替追従） | なし |
+| `TRS-ST-066-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-066]] | 2026-12-22 | PASS | Docker内 `npm run build` Exit 0、影響8テストモジュール全113件合格（`Ran 113 tests in 14.326s, OK`）、`/healthz` 200維持＋API/SSE 403/400構造化返却、全件 `state_file_path` 必須化および既存フィクスチャ追従完了 | なし |
 
 # 4 不具合記録
 

@@ -35,10 +35,13 @@ from autonomous_config_ssot import (  # noqa: E402
     DEPRECATED_DAEMON_KEYS,
     load_validated_autonomous_config,
     resolve_active_repository_config,
+    resolve_active_state_file_path,
     resolve_gui_allowed_origins,
     resolve_gui_server_bind_config,
+    resolve_safe_repo_rel_path,
     resolve_unique_state_file_paths,
     validate_autonomous_config_schema,
+    validate_repositories_state_isolation,
 )
 # デーモン本体とプロバイダ正本取得関数をインポートします
 import autonomous_daemon  # noqa: E402
@@ -169,24 +172,30 @@ class TestAutonomousConfigSsotUnit(unittest.TestCase):
                 load_validated_autonomous_config(root)
             self.assertIn("ERR-VAL-006", str(ctx.exception))
 
-            # 対象リポジトリ解決規則（明示一致→先頭enabled→先頭要素）と状態パス重複排除を検証します
+            # 対象リポジトリ解決規則（明示一致[casefold含む]→先頭enabled→先頭要素）と状態分離SSOT強制を検証します
             multi_cfg = _make_base_ssot_cfg()
-            # 先頭を無効、2・3件目を同一状態パス、4件目を別パスで構成します
+            # 先頭を無効、2件目以降を固有状態パスで構成します
             multi_cfg["repositories"] = [
                 {"repo_id": "N-Y-Public/disabled-1", "enabled": False, "state_file_path": "docs/reports/disabled.json"},
-                {"repo_id": "N-Y-Public/enabled-a", "enabled": True, "state_file_path": "docs/reports/shared.json"},
-                {"repo_id": "N-Y-Public/enabled-b", "enabled": True, "state_file_path": "docs/reports/shared.json"},
-                {"repo_id": "N-Y-Public/enabled-c", "enabled": True, "state_file_path": "docs/reports/second.json"},
+                {"repo_id": "N-Y-Public/enabled-a", "enabled": True, "state_file_path": "docs/reports/enabled_a.json"},
+                {"repo_id": "N-Y-Public/enabled-b", "enabled": True, "state_file_path": "docs/reports/enabled_b.json"},
             ]
             # 未指定時は先頭enabledが選ばれることを確認します
             self.assertEqual(resolve_active_repository_config(multi_cfg)["repo_id"], "N-Y-Public/enabled-a")
-            # 明示指定時は無効でも一致エントリが選ばれることを確認します
-            self.assertEqual(resolve_active_repository_config(multi_cfg, repo_id="N-Y-Public/disabled-1")["repo_id"], "N-Y-Public/disabled-1")
-            # 重複排除済み有効状態パスが2件になることを確認します
+            # 明示指定時は無効かつ大小文字差でも一致エントリが選ばれることを確認します
+            self.assertEqual(resolve_active_repository_config(multi_cfg, repo_id="n-y-public/DISABLED-1")["repo_id"], "N-Y-Public/disabled-1")
+            # 固有設定時の有効状態パスが順序保持で2件返ることを確認します
             uniq_paths = resolve_unique_state_file_paths(root, multi_cfg, enabled_only=True)
-            self.assertEqual(len(uniq_paths), 2)
-            # パス順序が保持されていることを確認します
-            self.assertEqual([p.name for p in uniq_paths], ["shared.json", "second.json"])
+            self.assertEqual([p.name for p in uniq_paths], ["enabled_a.json", "enabled_b.json"])
+            # 共有設定は黙認重複排除されずERR-VAL-006でFail-Fast拒否されることを確認します
+            shared_cfg = _make_base_ssot_cfg()
+            shared_cfg["repositories"] = [
+                {"repo_id": "N-Y-Public/enabled-a", "enabled": True, "state_file_path": "docs/reports/shared.json"},
+                {"repo_id": "N-Y-Public/enabled-b", "enabled": True, "state_file_path": "./docs/reports/shared.json"},
+            ]
+            with self.assertRaises(ValueError) as shared_ctx:
+                resolve_unique_state_file_paths(root, shared_cfg, enabled_only=True)
+            self.assertIn("ERR-VAL-006", str(shared_ctx.exception))
 
     # TEST-UT-057: gui_serverバインド境界・allowed_origins導出/尊重・8プロバイダ導出・CLI引数解析を検証します
     def test_gui_bind_origins_providers_and_cli_args(self) -> None:
@@ -509,6 +518,335 @@ class TestAutonomousConfigSsotSystem(unittest.TestCase):
             body = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
             self.assertIsNone(abs_re.search(body), msg=f"Host path in {rel_path}")
             self.assertIsNone(hangul_re.search(body), msg=f"Hangul in {rel_path}")
+
+
+# PBI-078 (Issue #88): マルチリポジトリ状態ファイル分離SSOT強制と横断保護撤廃のテスト群です
+class TestPerRepoStateIsolationSsot(unittest.TestCase):
+    # @test TEST-UT-069
+    # FN-AUT-216・FN-AUT-199〜202 の分離一意性・必須性・境界検証・黙認廃止を検証します
+    def test_state_isolation_validation_and_strict_resolution(self) -> None:
+        # 一時ディレクトリで実体パスとシンボリックリンク別名を検証します
+        with tempfile.TemporaryDirectory() as tmp:
+            # 一時リポジトリルートを正規化します
+            root = Path(tmp).resolve()
+            # 状態ディレクトリを作成します
+            reports_dir = root / "docs" / "reports"
+            # ディレクトリを実作成します
+            reports_dir.mkdir(parents=True, exist_ok=True)
+            # 正本状態ファイルを作成します
+            real_state = reports_dir / "state_a.json"
+            # ダミーJSONを書き込みます
+            real_state.write_text("{}", encoding="utf-8")
+            # シンボリックリンク別名作成を試行します（権限非対応環境はスキップ）
+            link_state = reports_dir / "state_a_link.json"
+            # リンク作成成功フラグを初期化します
+            symlink_created = False
+            try:
+                # 同一実体ファイルへのシンボリックリンクを作成します
+                link_state.symlink_to(real_state)
+                # 作成成功フラグを立てます
+                symlink_created = True
+            except OSError:
+                # 非対応環境ではリンク検証をスキップします
+                symlink_created = False
+
+            # 1. repo_id重複（前後空白・大小文字差・disabled含む）がERR-VAL-006で拒否されることを確認します
+            dup_repo_cases = [
+                [
+                    {"repo_id": "N-Y-Public/repo-a", "enabled": True, "state_file_path": "docs/reports/a.json"},
+                    {"repo_id": " n-y-public/REPO-A ", "enabled": False, "state_file_path": "docs/reports/b.json"},
+                ],
+                [
+                    {"repo_id": "N-Y-Public/repo-a", "enabled": True, "state_file_path": "docs/reports/a.json"},
+                    "not-a-dict",
+                ],
+            ]
+            # 全重複・非辞書ケースを検査します
+            for bad_repos in dup_repo_cases:
+                # 例外送出を確認します
+                with self.assertRaises(ValueError) as ctx:
+                    # repo_root=None で検証を実行します
+                    validate_repositories_state_isolation(bad_repos, repo_root=None)
+                # ERR-VAL-006 を確認します
+                self.assertIn("ERR-VAL-006", str(ctx.exception))
+
+            # 2. state_file_path 欠落/None/非文字列/空/空白/NUL/絶対パス/先頭..脱出が拒否されることを確認します
+            bad_state_entries = [
+                {"repo_id": "N-Y-Public/repo-a", "enabled": True},
+                {"repo_id": "N-Y-Public/repo-a", "enabled": True, "state_file_path": None},
+                {"repo_id": "N-Y-Public/repo-a", "enabled": True, "state_file_path": 123},
+                {"repo_id": "N-Y-Public/repo-a", "enabled": True, "state_file_path": ""},
+                {"repo_id": "N-Y-Public/repo-a", "enabled": True, "state_file_path": "   "},
+                {"repo_id": "N-Y-Public/repo-a", "enabled": True, "state_file_path": "/etc/passwd"},
+                {"repo_id": "N-Y-Public/repo-a", "enabled": True, "state_file_path": "C:\\outside\\a.json"},
+                {"repo_id": "N-Y-Public/repo-a", "enabled": True, "state_file_path": "../outside.json"},
+            ]
+            # 各不正エントリを検証します
+            for bad_entry in bad_state_entries:
+                # 例外送出を確認します
+                with self.assertRaises(ValueError) as ctx:
+                    # repo_root=None で検証を実行します
+                    validate_repositories_state_isolation([bad_entry], repo_root=None)
+                # ERR-VAL-006 を確認します
+                self.assertIn("ERR-VAL-006", str(ctx.exception))
+
+            # NUL制御文字はHTTP 403写像対象文言「制御文字(NUL)」を含むことを確認します
+            with self.assertRaises(ValueError) as nul_ctx:
+                # 境界検証を直接呼び出します
+                resolve_safe_repo_rel_path(root, "docs/reports/bad\x00.json", "docs/reports/daemon_state.json", allow_default=False)
+            # NUL文言一致を確認します
+            self.assertIn("制御文字(NUL)", str(nul_ctx.exception))
+            # allow_default=False でNone/空白が拒否されることを確認します
+            for empty_val in (None, "", "  "):
+                # 例外送出を確認します
+                with self.assertRaises(ValueError) as emp_ctx:
+                    # 黙認補完禁止で呼び出します
+                    resolve_safe_repo_rel_path(root, empty_val, "docs/reports/daemon_state.json", allow_default=False)
+                # ERR-VAL-006 を確認します
+                self.assertIn("ERR-VAL-006", str(emp_ctx.exception))
+
+            # 3. 共有衝突（./, \\, ..正規化, 大小文字差, disabled含む）が拒否されることを確認します
+            collision_pairs = [
+                ("docs/reports/a.json", "./docs/reports/a.json"),
+                ("docs/reports/a.json", "docs\\reports\\a.json"),
+                ("docs/reports/a.json", "docs/reports/../reports/a.json"),
+                ("docs/reports/a.json", "docs/reports/A.json"),
+            ]
+            # 各衝突パターンを検証します
+            for path1, path2 in collision_pairs:
+                # 無効リポジトリとの衝突も拒否されることを確認します
+                pair_repos = [
+                    {"repo_id": "N-Y-Public/repo-a", "enabled": True, "state_file_path": path1},
+                    {"repo_id": "N-Y-Public/repo-b", "enabled": False, "state_file_path": path2},
+                ]
+                # スキーマ検証での拒否を確認します
+                with self.assertRaises(ValueError) as col_ctx:
+                    # repo_root=None で検証を実行します
+                    validate_repositories_state_isolation(pair_repos, repo_root=None)
+                # ERR-VAL-006 を確認します
+                self.assertIn("ERR-VAL-006", str(col_ctx.exception))
+                # enabled_only=True でもフィルタ前に拒否されることを確認します
+                with self.assertRaises(ValueError) as uniq_ctx:
+                    # 状態パス解決を呼び出します
+                    resolve_unique_state_file_paths(root, {"repositories": pair_repos}, enabled_only=True)
+                # ERR-VAL-006 を確認します
+                self.assertIn("ERR-VAL-006", str(uniq_ctx.exception))
+
+            # シンボリックリンク別名による実体衝突を検証します
+            if symlink_created:
+                # 別名リンクを別リポジトリに指定します
+                link_repos = [
+                    {"repo_id": "N-Y-Public/repo-a", "enabled": True, "state_file_path": "docs/reports/state_a.json"},
+                    {"repo_id": "N-Y-Public/repo-b", "enabled": True, "state_file_path": "docs/reports/state_a_link.json"},
+                ]
+                # repo_root指定で実体衝突が拒否されることを確認します
+                with self.assertRaises(ValueError) as sym_ctx:
+                    # 実体パス衝突検査を実行します
+                    validate_repositories_state_isolation(link_repos, repo_root=root)
+                # ERR-VAL-006 を確認します
+                self.assertIn("ERR-VAL-006", str(sym_ctx.exception))
+
+            # 4. 全件disabled時は暗黙フォールバックせず空リストを返すことを確認します
+            disabled_cfg = {
+                "repositories": [
+                    {"repo_id": "N-Y-Public/repo-a", "enabled": False, "state_file_path": "docs/reports/state_a.json"},
+                ]
+            }
+            # 有効0件で空配列を確認します
+            self.assertEqual(resolve_unique_state_file_paths(root, disabled_cfg, enabled_only=True), [])
+            # state_file_path 欠落時は resolve_active_state_file_path も拒否することを確認します
+            with self.assertRaises(ValueError) as act_ctx:
+                # 欠落エントリで解決を試行します
+                resolve_active_state_file_path(root, {"repositories": [{"repo_id": "N-Y-Public/repo-a", "enabled": True}]})
+            # ERR-VAL-006 を確認します
+            self.assertIn("ERR-VAL-006", str(act_ctx.exception))
+
+    # @test TEST-UT-070
+    # reconcile_closed_in_progress_issues と build_dashboard_snapshot の横断保護撤廃・casefold一致を検証します
+    def test_cross_repo_protection_removed_and_casefold_self_match(self) -> None:
+        # 一時ディレクトリで単体状態ファイルを検証します
+        with tempfile.TemporaryDirectory() as tmp:
+            # ルートパスを生成します
+            root = Path(tmp).resolve()
+            # scriptsディレクトリを作成します
+            (root / "scripts").mkdir(parents=True, exist_ok=True)
+            # 状態ファイルパスを定義します
+            state_path = root / "docs" / "reports" / "daemon_state.json"
+            # 親ディレクトリを作成します
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            # 正本設定を書き込みます
+            cfg_obj = _make_base_ssot_cfg()
+            # テスト対象リポジトリIDを一致させます
+            cfg_obj["repositories"][0]["repo_id"] = "N-Y-Public/marp-slide-mcp"
+            # 設定JSONを保存します
+            (root / "scripts" / "autonomous_config.json").write_text(
+                json.dumps(cfg_obj, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            # Issue 42(異repo生存), 43(自repo大小文字差生存), 44(隔離) を混在させます
+            state_data = {
+                "in_progress_issues": [42, 43, 44],
+                "completed_issues": [],
+                "escalated_issues": [],
+                "active_sessions": [
+                    {"session_id": "s-42-other", "repo_id": "other/repo", "issue_number": 42, "runtime_state": "RUNNING", "worker_pid": 7001, "pid": 7001, "env_type": "local-vm"},
+                    {"session_id": "s-43-self-case", "repo_id": "n-y-public/MARP-SLIDE-MCP", "issue_number": 43, "runtime_state": "RUNNING", "worker_pid": 7002, "pid": 7002, "env_type": "local-vm"},
+                    {"session_id": "s-44-quar", "repo_id": "N-Y-Public/marp-slide-mcp", "issue_number": 44, "runtime_state": "QUARANTINED", "worker_pid": 99999, "pid": 99999, "env_type": "local-vm"},
+                ],
+                "sandbox_events": [],
+            }
+            # 状態JSONを書き出します
+            state_path.write_text(json.dumps(state_data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+            # デーモン側: 42は異repo横断保護撤廃で解放、44は非生存のためin_progress解放（両セッション記録は監査保持）、43(casefold一致生存)は保護されることを確認します
+            rec_res = autonomous_daemon.reconcile_closed_in_progress_issues(
+                state=state_data,
+                open_issue_numbers=set(),
+                open_issues_authoritative=True,
+                pid_alive_fn=lambda p: p in {7001, 7002},
+                verbose=False,
+                default_repo_id="N-Y-Public/marp-slide-mcp",
+            )
+            # Issue 42と44がin_progressから解放されることを確認します
+            self.assertEqual(rec_res["released_issues"], [42, 44])
+            # casefold一致生存の43のみ保持されることを確認します
+            self.assertEqual(rec_res["state"]["in_progress_issues"], [43])
+            # 異repoセッションおよび隔離済みセッション記録自体は監査保護で残ることを確認します
+            kept_ids = {s["session_id"] for s in rec_res["state"]["active_sessions"]}
+            self.assertIn("s-42-other", kept_ids)
+            self.assertIn("s-43-self-case", kept_ids)
+            self.assertIn("s-44-quar", kept_ids)
+
+            # GUI側: 42は保護されず非表示、43(casefold一致)と44(隔離)は表示されることを確認します
+            with patch("autonomous_gui_server.is_pid_alive", side_effect=lambda p: p in {7001, 7002}):
+                # スナップショットを構築します
+                snap = autonomous_gui_server.build_dashboard_snapshot(
+                    repo_root=root,
+                    state_json_path=state_path,
+                    fetch_github=True,
+                    github_issues_fetcher=lambda _rid: [],
+                    github_prs_fetcher=lambda _rid: [],
+                    github_closed_issues_fetcher=lambda _rid: [],
+                    github_closed_pulls_fetcher=lambda _rid: [],
+                )
+            # 表示カード番号集合を取得します
+            card_nums = {int(c["issue_number"]) for c in snap["issue_cards"]}
+            # 異repo生存のみの42は除外されることを確認します
+            self.assertNotIn(42, card_nums)
+            # casefold一致自repo生存の43と隔離44は保持されることを確認します
+            self.assertIn(43, card_nums)
+            self.assertIn(44, card_nums)
+
+    # @test TEST-IT-053
+    # @test TEST-ST-066
+    # PUT /api/v1/config/repositories の生入力検証（400/403/200）と DEPRECATED_DAEMON_KEYS 追従を検証します
+    def test_gui_put_config_raw_isolation_and_deprecated_keys_ssot(self) -> None:
+        # 一時ディレクトリでGUI設定更新APIを結合検証します
+        with tempfile.TemporaryDirectory() as tmp:
+            # ルートパスを正規化します
+            root = Path(tmp).resolve()
+            # scriptsディレクトリを作成します
+            (root / "scripts").mkdir(parents=True, exist_ok=True)
+            # 初期設定ファイルを保存します
+            cfg_path = root / "scripts" / "autonomous_config.json"
+            # 初期設定辞書を生成します
+            init_cfg = _make_base_ssot_cfg()
+            # UTF-8で書き出します
+            cfg_path.write_text(json.dumps(init_cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+            # 比較用の保存前テキストを保持します
+            before_text = cfg_path.read_text(encoding="utf-8")
+            # 状態ファイルパスを定義します
+            state_path = root / "docs" / "reports" / "daemon_state.json"
+            # 同一オリジンヘッダを準備します
+            hdrs = {"Host": "127.0.0.1:8787", "Origin": "http://127.0.0.1:8787"}
+
+            # 1. HTTP 400（重複・欠落・None・非文字列・空・空白・共有衝突）を確認します
+            cases_400 = [
+                [{"repo_id": "N-Y-Public/a", "enabled": True, "state_file_path": "docs/reports/a.json"}, {"repo_id": "n-y-public/A", "enabled": True, "state_file_path": "docs/reports/b.json"}],
+                [{"repo_id": "N-Y-Public/a", "enabled": True, "state_file_path": "docs/reports/a.json"}, {"repo_id": "N-Y-Public/b", "enabled": False, "state_file_path": "./docs/reports/a.json"}],
+                [{"repo_id": "N-Y-Public/a", "enabled": True}],
+                [{"repo_id": "N-Y-Public/a", "enabled": True, "state_file_path": None}],
+                [{"repo_id": "N-Y-Public/a", "enabled": True, "state_file_path": 999}],
+                [{"repo_id": "N-Y-Public/a", "enabled": True, "state_file_path": "   "}],
+            ]
+            # 全400ケースを送信します
+            for repos_payload in cases_400:
+                # PUTリクエストを実行します
+                st, _ct, body, _rh = autonomous_gui_server.handle_gui_http_request(
+                    method="PUT",
+                    raw_path="/api/v1/config/repositories",
+                    headers=hdrs,
+                    body_bytes=json.dumps({"repositories": repos_payload}).encode("utf-8"),
+                    repo_root=root,
+                    state_json_path=state_path,
+                    fetch_github=False,
+                )
+                # HTTP 400 および ERR-VAL-006 を確認します
+                self.assertEqual(st, 400, msg=body.decode("utf-8"))
+                self.assertEqual(json.loads(body.decode("utf-8"))["error_code"], "ERR-VAL-006")
+                # 設定ファイルが上書きされていないことを確認します
+                self.assertEqual(cfg_path.read_text(encoding="utf-8"), before_text)
+
+            # 2. HTTP 403（NUL制御文字・絶対パス・ルート外脱出）を確認します
+            cases_403 = [
+                "docs/reports/bad\x00.json",
+                "/tmp/outside.json",
+                "../outside.json",
+            ]
+            # 全403ケースを送信します
+            for bad_path in cases_403:
+                # PUTリクエストを実行します
+                st, _ct, body, _rh = autonomous_gui_server.handle_gui_http_request(
+                    method="PUT",
+                    raw_path="/api/v1/config/repositories",
+                    headers=hdrs,
+                    body_bytes=json.dumps({"repositories": [{"repo_id": "N-Y-Public/a", "enabled": True, "state_file_path": bad_path}]}).encode("utf-8"),
+                    repo_root=root,
+                    state_json_path=state_path,
+                    fetch_github=False,
+                )
+                # HTTP 403 および ERR-VAL-006 を確認します
+                self.assertEqual(st, 403, msg=body.decode("utf-8"))
+                self.assertEqual(json.loads(body.decode("utf-8"))["error_code"], "ERR-VAL-006")
+                # 設定ファイルが上書きされていないことを確認します
+                self.assertEqual(cfg_path.read_text(encoding="utf-8"), before_text)
+
+            # 3. 固有マルチリポジトリ設定で HTTP 200 および DEPRECATED_DAEMON_KEYS 差し替え追従を確認します
+            dirty_cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+            # テスト用の仮廃止キーを daemon セクションへ注入します
+            dirty_cfg["daemon"]["legacy_probe_key"] = "must_be_stripped"
+            # 保存します
+            cfg_path.write_text(json.dumps(dirty_cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+            # DEPRECATED_DAEMON_KEYS を差し替えて PUT 除去追従を確認します
+            with patch.object(autonomous_gui_server, "DEPRECATED_DAEMON_KEYS", (*DEPRECATED_DAEMON_KEYS, "legacy_probe_key")):
+                # 正常固有2リポジトリ設定を送信します
+                st_ok, _ct, body_ok, _rh = autonomous_gui_server.handle_gui_http_request(
+                    method="PUT",
+                    raw_path="/api/v1/config/repositories",
+                    headers=hdrs,
+                    body_bytes=json.dumps(
+                        {
+                            "repositories": [
+                                {"repo_id": "N-Y-Public/repo-a", "enabled": True, "max_concurrent_issues": 1, "state_file_path": "docs/reports/state_a.json"},
+                                {"repo_id": "N-Y-Public/repo-b", "enabled": True, "max_concurrent_issues": 1, "state_file_path": "docs/reports/state_b.json"},
+                            ]
+                        }
+                    ).encode("utf-8"),
+                    repo_root=root,
+                    state_json_path=state_path,
+                    fetch_github=False,
+                )
+            # HTTP 200 を確認します
+            self.assertEqual(st_ok, 200, msg=body_ok.decode("utf-8"))
+            # 保存結果JSONを読み込みます
+            saved_after = json.loads(cfg_path.read_text(encoding="utf-8"))
+            # 差し替えた廃止キーが除去されていることを確認します
+            self.assertNotIn("legacy_probe_key", saved_after["daemon"])
+            # 両リポジトリ固有パスが保持されていることを確認します
+            self.assertEqual(
+                [r["state_file_path"] for r in saved_after["repositories"]],
+                ["docs/reports/state_a.json", "docs/reports/state_b.json"],
+            )
 
 
 if __name__ == "__main__":

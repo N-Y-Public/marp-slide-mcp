@@ -82,13 +82,14 @@ from autonomous_config_ssot import (  # noqa: E402
     DEFAULT_DONE_LANE_MAX_ITEMS,
     DEFAULT_POLL_INTERVAL_SECONDS,
     DEFAULT_REPO_ID,
-    DEFAULT_STATE_FILE_REL,
+    DEPRECATED_DAEMON_KEYS,
     VALID_ENV_TYPES,
     resolve_active_repository_config,
     resolve_active_state_file_path,
     resolve_gui_allowed_origins,
     resolve_gui_server_bind_config,
     resolve_unique_state_file_paths,
+    validate_autonomous_config_schema,
     validate_env_type,
 )
 # メンテナー指示フィードバック解析関数およびSSOT未決・HC共通ヘルパーをインポートします
@@ -290,7 +291,7 @@ def load_gui_config(repo_root: Path) -> Dict[str, Any]:
                     if "env_policy" in entry
                     else "local-vm"
                 ),
-                "state_file_path": str(entry.get("state_file_path", DEFAULT_STATE_FILE_REL)),
+                "state_file_path": str(entry["state_file_path"]).strip(),
                 "stage_agents": dict(raw_stage_map) if isinstance(raw_stage_map, dict) else {},
             }
         )
@@ -1603,11 +1604,11 @@ def build_dashboard_snapshot(
             # 明示指定された状態ファイルパスを優先使用します
             repo_state_path = state_json_path
         else:
-            # 設定相対パスをリポジトリ境界検証付きで安全解決します
-            repo_state_path = resolve_configured_repo_path(
+            # リポジトリのstate_file_pathをSSOT検証付き（黙認補完なし）で安全解決します
+            repo_state_path = resolve_active_state_file_path(
                 repo_root=repo_root,
-                configured_path=repo_entry.get("state_file_path"),
-                default_rel_path="docs/reports/daemon_state.json",
+                cfg={"repositories": [repo_entry]},
+                repo_id=repo_id,
             )
         # 状態JSONを読み込んで正規化します
         repo_state = _load_state_file(repo_state_path)
@@ -1898,8 +1899,8 @@ def build_dashboard_snapshot(
                         "labels": [],
                     }
 
-        # active_sessions全件を走査して生存保護（全repo_id横断）および自repo_idの生存/隔離セッションを索引化します
-        alive_running_issues_all_repos: Set[int] = set()
+        # 単一ファイル1リポジトリ原則（HC-78-01/03案A）に基づき自repo_id（casefold一致または未設定）の生存/隔離セッションのみ索引化します
+        repo_id_key = repo_id.strip().casefold()
         # 自repo_idの生存中非隔離RUNNINGセッションマップを初期化します
         alive_sessions_by_issue: Dict[int, Dict[str, Any]] = {}
         # 自repo_idの隔離済みセッションマップを初期化します
@@ -1908,6 +1909,12 @@ def build_dashboard_snapshot(
         for raw_s in repo_state.get("active_sessions", []):
             # 辞書型でない要素はスキップします
             if not isinstance(raw_s, dict):
+                # 次の要素へ進みます
+                continue
+            # セッションのrepo_id比較キーを正規化します
+            s_repo_key = str(raw_s.get("repo_id") or "").strip().casefold()
+            # 異repo_idの混入レコードは自リポジトリ保護集合へ含めません
+            if s_repo_key and s_repo_key != repo_id_key:
                 # 次の要素へ進みます
                 continue
             # Issue番号を安全に抽出します
@@ -1927,27 +1934,17 @@ def build_dashboard_snapshot(
             if s_no <= 0:
                 # 次の要素へ進みます
                 continue
-            # HC-76-02案Bに従い全repo_id横断で生存中非隔離RUNNINGセッションを保護集合へ登録します
+            # 自repo_id（または未設定）の生存中非隔離RUNNINGセッションを保持します
             if is_running_session_alive(raw_s, pid_alive_fn=is_pid_alive):
-                # 保護集合へ登録します
-                alive_running_issues_all_repos.add(s_no)
-                # 自repo_id（または未設定）であれば生存セッション辞書へ記録します
-                s_repo_val = str(raw_s.get("repo_id") or "").strip()
-                # リポジトリ一致判定を行います
-                if s_repo_val == "" or s_repo_val == repo_id:
-                    # 生存中セッションを保持します
-                    alive_sessions_by_issue[s_no] = dict(raw_s)
+                # 生存中セッションを保持します
+                alive_sessions_by_issue[s_no] = dict(raw_s)
             # 隔離済みセッション（quarantinedまたはQUARANTINED）は監査表示保護のため保持します
             elif is_session_quarantined_or_inactive(raw_s) and (
                 bool(raw_s.get("quarantined", False))
                 or str(raw_s.get("runtime_state") or "").strip().upper() == "QUARANTINED"
             ):
-                # 自repo_id（または未設定）のみ表示保護辞書へ記録します
-                s_repo_val = str(raw_s.get("repo_id") or "").strip()
-                # リポジトリ一致判定を行います
-                if s_repo_val == "" or s_repo_val == repo_id:
-                    # 隔離済みセッションを保持します
-                    quarantined_sessions_by_issue[s_no] = dict(raw_s)
+                # 隔離済みセッションを保持します
+                quarantined_sessions_by_issue[s_no] = dict(raw_s)
 
         # オンライン取得成功時は外部クローズ済み非生存Issueを表示・集計対象から除外します（書込なし・HC-76-03案A）
         if open_issues_online:
@@ -1957,7 +1954,7 @@ def build_dashboard_snapshot(
                 for st_no in in_progress_set
                 if (st_no in open_issue_nums)
                 or (st_no in escalated_set)
-                or (st_no in alive_running_issues_all_repos)
+                or (st_no in alive_sessions_by_issue)
             }
             # 表示・描画用の実効アクティブセッションマップを構築します
             effective_active_by_issue: Dict[int, Dict[str, Any]] = {}
@@ -1975,10 +1972,6 @@ def build_dashboard_snapshot(
                 elif a_no in quarantined_sessions_by_issue:
                     # 隔離済みセッションを登録します
                     effective_active_by_issue[a_no] = quarantined_sessions_by_issue[a_no]
-                # 他repo_idで生存中RUNNINGがある場合のみそのまま保護します
-                elif a_no in alive_running_issues_all_repos:
-                    # 保護セッションを登録します
-                    effective_active_by_issue[a_no] = a_sess
         else:
             # オフライン時は従来どおりローカル状態をそのまま使用します
             effective_in_progress_set = set(in_progress_set)
@@ -3670,28 +3663,26 @@ def _update_repositories_config(
 
     # プロバイダ別モデル・思考レベルカタログを読み込みます
     provider_catalog = get_provider_model_catalog(repo_root)
+    # 正規化前の生repositories配列に対してSSOT分離一意性・必須性・境界検証を一元実行します
+    validate_autonomous_config_schema(
+        {"repositories": body_obj["repositories"]},
+        require_repositories=True,
+        repo_root=repo_root,
+    )
     # 正規化済みリポジトリ設定配列を初期化します
     normalized_repos: List[Dict[str, Any]] = []
     # 入力リポジトリ各要素を検証します
     for idx, item in enumerate(body_obj["repositories"]):
-        # 辞書型かつ必須の repo_id を持つか検査します
-        if not isinstance(item, dict):
-            # 不正エントリを拒否します
-            raise ValueError("[ERR-VAL-006] リポジトリ設定エントリの形式が不正です。")
         # repo_id 文字列を取得します
-        repo_id = str(item.get("repo_id", "")).strip()
-        # owner/repo 書式に一致するか検証します
-        if not REPO_ID_RE.match(repo_id):
-            # 書式違反エラーを送出します
-            raise ValueError(f"[ERR-VAL-006] リポジトリIDは owner/repo 形式で指定してください: {repo_id}")
+        repo_id = item["repo_id"].strip()
         # ローカルパスと状態ファイルパスにトラバーサルや絶対パス・NUL文字が含まれないかクロスプラットフォームで検証します
         local_rel = str(item.get("local_rel_path", ".")).strip() or "."
-        # 状態ファイル相対パスを取得します
-        state_rel = str(item.get("state_file_path", "docs/reports/daemon_state.json")).strip() or "docs/reports/daemon_state.json"
+        # 検証済みの非空状態ファイル相対パスを取得します（黙認補完・str強制変換なし）
+        state_rel = item["state_file_path"].strip()
         # local_rel_path をリポジトリ境界検証付きで検査します
         resolve_configured_repo_path(repo_root=repo_root, configured_path=local_rel, default_rel_path=".")
         # state_file_path をリポジトリ境界検証付きで検査します
-        resolve_configured_repo_path(repo_root=repo_root, configured_path=state_rel, default_rel_path="docs/reports/daemon_state.json")
+        resolve_configured_repo_path(repo_root=repo_root, configured_path=state_rel, default_rel_path=state_rel)
         # 並行上限の厳密整数型・範囲（1〜MAX_TOTAL_CONCURRENT_ISSUES）を共通検証関数で検査します
         raw_conc = item.get("max_concurrent_issues", 1) if "max_concurrent_issues" in item else 1
         # 単体要素としての整数・範囲検査を実行します
@@ -3765,8 +3756,8 @@ def _update_repositories_config(
     full_cfg["daemon"]["branch_strategy"] = resolved_strategy
     # ポーリング間隔秒数を保存します
     full_cfg["daemon"]["poll_interval_seconds"] = resolved_poll_seconds
-    # 念のため廃止済み重複キーが残っていないことを保証して除去します
-    for legacy_k in ("github_repo", "max_concurrent_issues", "active_agent_provider", "active_model_name", "active_thinking_level", "state_file_path", "stage_agents"):
+    # 念のためSSOTの廃止済み重複キーが残っていないことを保証して除去します
+    for legacy_k in DEPRECATED_DAEMON_KEYS:
         # 存在すれば削除します
         full_cfg["daemon"].pop(legacy_k, None)
     # 任意で sandbox_monitor 設定の更新があれば反映します
@@ -3991,12 +3982,30 @@ def handle_gui_http_request(
     identity_fetcher: Optional[Callable[[], Tuple[str, Optional[int]]]] = None,
     github_token: Optional[str] = None,
 ) -> Tuple[int, str, bytes, Dict[str, str]]:
-    # 統合設定を読み込みます
-    cfg = load_gui_config(repo_root)
-    # GUI設定を取得します
-    gui_cfg = cfg["gui_server"]
+    # 2. リクエストパスおよびクエリパラメータを先にデコード解析します（URLエンコード経路での検査回避防止）
+    parsed_url = urllib.parse.urlparse(raw_path)
+    # クエリを除いた正規化パス文字列を取得します
+    req_path = urllib.parse.unquote(parsed_url.path or "/")
+    # HTTPメソッド文字列を大文字へ正規化します
+    upper_method = str(method or "GET").upper()
     # ヘッダキーを小文字へ正規化した辞書を作成します
     hdrs = {str(k).lower(): str(v) for k, v in (headers or {}).items()}
+    # クエリパラメータ辞書を取得します
+    query = urllib.parse.parse_qs(parsed_url.query)
+
+    # 統合設定を安全に読み込みます（/healthz維持とAPI構造化ERR-VAL-006返却のため例外を捕捉）
+    cfg_load_error: Optional[ValueError] = None
+    # 設定辞書を初期化します
+    cfg: Dict[str, Any] = {}
+    # 設定ファイルの読込およびSSOT分離検証を試行します
+    try:
+        # 統合設定を読み込みます
+        cfg = load_gui_config(repo_root)
+    except ValueError as cfg_exc:
+        # 設定違反時は後段のAPIハンドラでHTTP 400/403構造化エラーへ写像するため保持します
+        cfg_load_error = cfg_exc
+    # GUI設定辞書を取得します（設定異常時は安全な既定マップで継続）
+    gui_cfg = cfg.get("gui_server", {}) if isinstance(cfg.get("gui_server"), dict) else {}
 
     # 1. 認証トークン検証（AUTONOMOUS_GUI_TOKEN 環境変数が設定されている場合のみ強制）
     token_env_name = str(gui_cfg.get("token_env_var", "AUTONOMOUS_GUI_TOKEN"))
@@ -4016,15 +4025,7 @@ def handle_gui_http_request(
                 {"error_code": "ERR-VAL-006", "message": "GUI認証トークンが無効または未指定です。"},
             )
 
-    # 2. リクエストパスおよびクエリパラメータを先にデコード解析します（URLエンコード経路での検査回避防止）
-    parsed_url = urllib.parse.urlparse(raw_path)
-    # クエリを除いた正規化パス文字列を取得します
-    req_path = urllib.parse.unquote(parsed_url.path or "/")
-    # クエリパラメータ辞書を取得します
-    query = urllib.parse.parse_qs(parsed_url.query)
-
     # 3. 変更系リクエスト（POST / PUT / DELETE）およびスタックAPIに対する Origin / CSRF 検証
-    upper_method = str(method or "GET").upper()
     # 変更系メソッドまたはデコード済みローカルスタックAPIパスの場合にOriginまたはReferer検証を実行します
     if upper_method in ("POST", "PUT", "DELETE") or req_path.startswith("/api/v1/stack/"):
         # 設定済みの許可Originリストを取得します
@@ -4082,6 +4083,11 @@ def handle_gui_http_request(
                     }
                 ),
             )
+
+        # /healthz 以外のAPI処理前に設定読込時の検証エラーを再送出してHTTP 400/403へ写像します
+        if cfg_load_error is not None:
+            # 保持していたSSOT設定検証例外を送出します
+            raise cfg_load_error
 
         # /healthz 以外のAPI処理前に状態JSONファイルパスをrepositories[]正本から安全解決します
         resolved_state_path = resolve_active_state_file_path(
@@ -4778,8 +4784,8 @@ def create_gui_http_server(
 ) -> ThreadingHTTPServer:
     # 解決済みリポジトリルートを保持します
     resolved_root = repo_root.resolve()
-    # 未指定時はautonomous_config.jsonのgui_server.{host,port}正本からバインド設定を解決します
-    bind_cfg = load_gui_config(resolved_root)
+    # hostまたはportが未指定の場合のみautonomous_config.jsonのgui_server.{host,port}正本からバインド設定を解決します
+    bind_cfg = load_gui_config(resolved_root) if (host is None or port is None) else {}
     # 厳格検証済みホスト・ポートを確定します（関数引数で明示指定されたport=0のみOS自動割当を許可）
     host, port = resolve_gui_server_bind_config(bind_cfg, host=host, port=port, allow_ephemeral_port=True)
     # 起動時点の実行環境区分を判定します
@@ -4904,8 +4910,37 @@ def create_gui_http_server(
             q_map = urllib.parse.parse_qs(parsed.query)
             # SSEエンドポイント（GET /api/v1/events）の場合
             if method == "GET" and parsed.path == "/api/v1/events":
-                # トークン認証が有効な場合は事前にヘッダ検証します
-                cfg = load_gui_config(resolved_root)
+                # 設定読込時のSSOT分離・パス境界違反をHTTP 400/403構造化エラーとして安全返却します
+                try:
+                    # トークン認証が有効な場合は事前に設定を読み込みます
+                    cfg = load_gui_config(resolved_root)
+                except ValueError as cfg_exc:
+                    # エラーメッセージ文字列をマスクして取得します
+                    msg = mask_sensitive_text(str(cfg_exc))
+                    # パス境界逸脱・絶対パス・NUL制御文字は403、その他は400とします
+                    err_status = (
+                        403
+                        if ("許可ディレクトリ外" in msg or "絶対パス" in msg or "リポジトリルート外" in msg or "制御文字(NUL)" in msg)
+                        else 400
+                    )
+                    # 構造化エラーJSONレスポンスを構築します
+                    st, ct, body, extra = _json_response(err_status, {"error_code": "ERR-VAL-006", "message": msg})
+                    # ステータスを送信します
+                    self.send_response(st)
+                    # ヘッダを設定します
+                    self.send_header("Content-Type", ct)
+                    # コンテンツ長を設定します
+                    self.send_header("Content-Length", str(len(body)))
+                    # セキュリティヘッダを設定します
+                    for hk, hv in extra.items():
+                        # 追加ヘッダを出力します
+                        self.send_header(hk, hv)
+                    # ヘッダ終了を通知します
+                    self.end_headers()
+                    # エラー本文を書き込みます
+                    self.wfile.write(body)
+                    # 接続を終了します
+                    return
                 # 環境変数から期待トークンを取得します
                 token_env = str(cfg["gui_server"].get("token_env_var", "AUTONOMOUS_GUI_TOKEN"))
                 # トークン値を確認します

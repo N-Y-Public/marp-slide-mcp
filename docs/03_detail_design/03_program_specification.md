@@ -80,6 +80,7 @@ tags:
 | 1.46.0 | 2026-12-22 | PBI-073 | `PRG-AUT-003`（`FN-AUT-163`/`FN-AUT-164`）の固定ダミー値・偽 `PASS`・`"該当なし"` 全撤廃・`mkdir` 後置 Fail-Fast・`UNFILLED_MARKER_TOKEN`（`【未記入】`）検証・`Stage-B-Review` 不合格隔離仕様を更新し、`FN-AUT-209`〜`211`（Git 実差分/行範囲抽出・DoD 構造化結果取得・PBI メタ抽出）およびスキル/ルール/テンプレート SSOT 統一仕様を追記（Approved） |
 | 1.47.0 | 2026-12-22 | PBI-074 | `PRG-DOC-002`（`scripts/validation_rules_ssot.py`, `FN-DOC-021`〜`026`）を追加し、`verify_doc_syntax.py`・`verify_rtm.py`（旧 `valid_mods`/`REQ-F-*`/`PBI-002`〜`049` 経過措置撤廃・`verify_custom_files` 後方追跡追加）・`.githooks/pre-commit`（Fail-Closed委譲）・`autonomous_dev_loop.py`・`autonomous_daemon.py`・`generate_reports.py`・`sandbox_monitor.py`・`autonomous_gui_server.py`・`raw_telemetry_collector.py` の統合仕様を追記（Approved） |
 | 1.48.0 | 2026-12-22 | PBI-076 | `PRG-AUT-003` へ `FN-AUT-212`〜`215`（セッション隔離・生存確認SSOT判定および外部クローズ済み進行中Issue自動解放）を追加し、`fetch_open_issues_from_github`（既定 `raise_on_error=True`・`per_page=100` ページネーション）・`execute_master_daemon_cycle`・`run_master_orchestrator_daemon`・`build_dashboard_snapshot` の連携仕様を追記（Approved） |
+| 1.49.0 | 2026-12-22 | PBI-078 | `PRG-AUT-010` へ `FN-AUT-216`（`validate_repositories_state_isolation`）を追加し、`FN-AUT-199`〜`202`・`FN-AUT-215`・`autonomous_gui_server.py`（`_update_repositories_config`・`build_dashboard_snapshot`）・`raw_telemetry_collector.py` の分離SSOT強制および暫定横断保護撤廃仕様を追記（Approved） |
 
 # 2 プログラム
 
@@ -7808,3 +7809,25 @@ tags:
 - `scripts/autonomous_daemon.py` (`fetch_open_issues_from_github`): `raise_on_error: bool = True`, `max_pages: int = 20` を追加。`target_repo.strip()` 後の `owner/repo` 正規表現・`".."` 非含有検証、および `max_pages` 正整数（非 `bool`）検証違反は `[ERR-VAL-006]`、非配列応答・`max_pages` 到達切り詰めは `[ERR-SYS-999]`、通信/HTTP/JSON例外はそのまま送出する（`raise_on_error=False` 時のみ空配列返却）。`per_page=100` ページネーションおよび `item["number"]` 非 `bool` 正整数検証を行う。
 - `scripts/autonomous_daemon.py` (`execute_master_daemon_cycle` / `run_master_orchestrator_daemon`): `execute_master_daemon_cycle` へ `open_issues_authoritative: bool = False` を追加し、Step 3.5/9（`recover_stale_active_sessions`）直後かつ Step 4/9 前に `reconcile_closed_in_progress_issues()` を呼び出す。`run_master_orchestrator_daemon` は `issues is None` かつ `github_fetcher is None` かつ `fetch_github_issues=True` で `fetch_open_issues_from_github(..., raise_on_error=True)` が例外なく完了した回（HTTP 200 正常 `[]` 含む、`HC-76-01` 案A）のみ `open_issues_authoritative=True` を渡し、例外時は警告ログ出力の上で `cycle_issues=[]`, `open_issues_authoritative=False` として継続する。
 - `scripts/autonomous_gui_server.py` (`build_dashboard_snapshot`): `sandbox_monitor.is_pid_alive` と `autonomous_daemon` の共通SSOTヘルパー（`is_session_quarantined_or_inactive`, `is_running_session_alive`）を参照する。Open Issue 取得を独立 `try/except` 境界＋`open_issues_online` フラグ化し、API呼出は `raise_on_error=True` とする。`github_issues_fetcher` 注入時は `fetch_github=True` かつ戻り値が `list` の場合のみ `open_issues_online=True` とする。`open_issues_online=True` 時は `repo_state["active_sessions"]` 全件走査により `effective_in_progress_set` と `effective_active_by_issue` から外部クローズ済み非生存 Issue（`escalated_set`/`completed_set`/隔離済み除く）を除外し、`repo_open_count` は `if open_issues_online:` 分岐へ改め、`in_progress_count`/`active_workers_total` を `len(effective_in_progress_set)` で算出する。GUI は `daemon_state.json` への解放書込を行わない（`HC-76-03` 案A）。
+
+## 2.20 マルチリポジトリ状態ファイル分離SSOT強制および横断保護撤廃差分（PBI-078）
+
+### 2.20.1 FN-AUT-216 validateRepositoriesStateIsolation
+- 入力: `repos_raw`, `repo_root=None`（[[02_internal_interface_specification#2.299 INT-AUT-216 validateRepositoriesStateIsolation\|INT-AUT-216]]）。
+- 処理論理: `repos_raw` が非空リストかつ全要素が辞書であることを検証する（`enabled: false` 含む）。各要素について (1) `repo_id` が非空文字列・`REPO_ID_RE` 適合かつ `.strip().casefold()` が重複しないこと、(2) `state_file_path` キーが存在し文字列型・非空・非空白のみであり、`allow_default=False` の境界検証（`制御文字(NUL)`・POSIX/Windows 絶対パス・`..` ルート外脱出拒否）を通過すること、(3) `repo_root is None` 時は `posixpath.normpath(raw.replace("\\", "/")).casefold()` で、`..` / `../` 先頭脱出拒否の上で重複比較し、`repo_root` 指定時は `resolve_safe_repo_rel_path(..., allow_default=False)` 解決結果の `.casefold()` も併用してシンボリックリンク別名を含む共有衝突を `[ERR-VAL-006]` で拒否する。
+
+### 2.20.2 既存関数差分（PBI-078）
+- `scripts/autonomous_config_ssot.py`:
+  - `resolve_safe_repo_rel_path`: `allow_default: bool = True` を追加し、`allow_default=False` 時は `None`/空文字/空白のみを `[ERR-VAL-006]` 拒否する。NUL 制御文字エラー文言に `"制御文字(NUL)"` を含める（HTTP 403 写像統一）。
+  - `validate_autonomous_config_schema`: 任意引数 `repo_root: Optional[Path] = None` を追加し、`require_repositories` または `"repositories" in cfg` 時に `validate_repositories_state_isolation(repos_raw, repo_root=repo_root)` を呼び出す。
+  - `load_validated_autonomous_config`: ファイル読込経路および `default_factory()` 検証経路の双方から `repo_root=repo_root` を引き渡す。
+  - `resolve_active_repository_config`: `repo_id` 比較を `.strip().casefold()` へ統一する。
+  - `resolve_active_state_file_path`: `resolve_safe_repo_rel_path(..., allow_default=False)` を呼び出し、欠落・空・空白の黙認既定値補完を廃止する。
+  - `resolve_unique_state_file_paths`: `enabled_only` フィルタ前に `validate_repositories_state_isolation(repos_raw, repo_root=repo_root)` を実行し、黙認重複排除・非辞書無視・有効0件時先頭要素フォールバックを廃止する（全件 `enabled: false` 時は `[]` を返却）。
+- `scripts/autonomous_daemon.py`:
+  - 未使用 import `validate_autonomous_config_schema` を削除する。
+  - `reconcile_closed_in_progress_issues`: `HC-76-02` 横断保護を撤廃し、自 `target_repo_id`（`.casefold()` 一致または未設定）の生存 `RUNNING` セッションのみを保護集合へ登録する。異 `repo_id` セッションは保護集合に含めず監査証跡保護のため記録自体は保持する（`HC-78-03` 案A）。
+- `scripts/autonomous_gui_server.py`:
+  - `_update_repositories_config`: `body_obj["repositories"]` に対する黙認補完・`str()` 強制変換を廃止し、正規化前の生入力に対して `validate_autonomous_config_schema({"repositories": body_obj["repositories"]}, require_repositories=True, repo_root=repo_root)` を実行する。L3769 の廃止キーハードコードタプルを `DEPRECATED_DAEMON_KEYS` へ置換する。
+  - `build_dashboard_snapshot`: `alive_running_issues_all_repos` による異 `repo_id` 横断保護分岐を撤廃し、`repo_id` 比較を `.casefold()` 統一の上で自 `repo_id`（または未設定）の `alive_sessions_by_issue`・`quarantined_sessions_by_issue` のみで保護判定する。
+  - 周辺呼出元（`load_gui_config` L293 等）で `state_file_path` の黙認補完が残らないよう整理し、`raw_telemetry_collector.py` L1190 からも `repo_root` を渡す。

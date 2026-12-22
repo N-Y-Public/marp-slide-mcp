@@ -67,6 +67,7 @@ tags:
 | 1.35.0 | 2026-12-22 | PBI-073 | ハンドオフ実証跡抽出内部I/F（`INT-AUT-209`〜`211`: `scripts/autonomous_daemon.py`）を追加（Approved） |
 | 1.36.0 | 2026-12-22 | PBI-074 | 検証ルールSSOT共通モジュール内部I/F（`INT-DOC-021`〜`026`: `scripts/validation_rules_ssot.py`）を追加（Approved） |
 | 1.37.0 | 2026-12-22 | PBI-076 | セッション隔離・生存確認SSOT判定および外部クローズ済み進行中Issue自動解放内部I/F（`INT-AUT-212`〜`215`: `scripts/autonomous_daemon.py`）を追加（Approved） |
+| 1.38.0 | 2026-12-22 | PBI-078 | リポジトリ状態分離一意性検証内部I/F（`INT-AUT-216`: `scripts/autonomous_config_ssot.py`）を追加し、`INT-AUT-199`/`200`/`201`/`202`/`215` の契約を更新（Approved） |
 
 # 2 内部インターフェース
 
@@ -7202,14 +7203,14 @@ tags:
 | 上位ID | `MOD-AUT-001` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | `autonomous_config.json` の責務分離型SSOTスキーマ（廃止重複6キー＋`stage_agents` 拒否、`repositories[]` 非空、`poll_interval_seconds`, `gui_server.host`, `gui_server.port`）を検証する |
+| 目的 | `autonomous_config.json` の責務分離型SSOTスキーマ（廃止重複6キー＋`stage_agents` 拒否、`repositories[]` 非空、`repo_id` 重複禁止、全エントリ必須・一意な `state_file_path`、`poll_interval_seconds`, `gui_server.host`, `gui_server.port`）を検証する |
 | 提供元 | `MOD-AUT-001` (`scripts/autonomous_config_ssot.py`) |
 | 利用元 | `MOD-AUT-001`, `MOD-AUT-002` |
 
 ### 2.276.1 入力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `INT-AUT-199-IN01` | cfg辞書 | 設定JSONパース結果辞書 | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile\|DAT-FIL-005]] |
+| `INT-AUT-199-IN01` | cfg辞書 / require_repositories / repo_root | 設定JSONパース結果辞書、必須フラグ、任意リポジトリルート（指定時は実体パス解決・シンボリックリンク衝突検知を併用） | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile\|DAT-FIL-005]] |
 
 ### 2.276.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
@@ -7219,7 +7220,7 @@ tags:
 ### 2.276.3 例外
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
-| 廃止重複キー混入・空/非配列 `repositories[]`・不正 `host`/`port`/`poll_interval_seconds` | `ERR-VAL-006` |
+| 廃止重複キー混入・空/非配列 `repositories[]`・`repo_id` 重複・`state_file_path` 欠落/型不正/空/空白/`制御文字(NUL)`/絶対パス/ルート外脱出/共有衝突・不正 `host`/`port`/`poll_interval_seconds` | `ERR-VAL-006` |
 
 ## 2.277 INT-AUT-200 loadValidatedAutonomousConfig
 | 項目 | 内容 |
@@ -7227,7 +7228,7 @@ tags:
 | 上位ID | `MOD-AUT-001` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | 設定JSONを読込（不在時は既定生成関数を使用）し、`INT-AUT-199` 検証を通過した正本辞書を返す |
+| 目的 | 設定JSONを読込（不在時は既定生成関数を使用）し、`repo_root` を渡した `INT-AUT-199` 検証（シンボリックリンク実体衝突検知含む）を通過した正本辞書を返す |
 | 提供元 | `MOD-AUT-001` (`scripts/autonomous_config_ssot.py`) |
 | 利用元 | `MOD-AUT-001`, `MOD-AUT-002` |
 
@@ -7252,7 +7253,7 @@ tags:
 | 上位ID | `MOD-AUT-001` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | `repo_id` 明示一致 → 先頭 `enabled == true` → 先頭要素の単一規則で対象リポジトリ設定辞書を解決する |
+| 目的 | `repo_id` 明示一致（`.strip().casefold()` 大小文字非依存） → 先頭 `enabled == true` → 先頭要素の単一規則で対象リポジトリ設定辞書を解決する |
 | 提供元 | `MOD-AUT-001` (`scripts/autonomous_config_ssot.py`) |
 | 利用元 | `MOD-AUT-001`, `MOD-AUT-002` |
 
@@ -7277,7 +7278,7 @@ tags:
 | 上位ID | `MOD-AUT-001` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | 全有効（または全）`repositories[]` の `state_file_path` を境界検証＆重複排除して返す |
+| 目的 | 全有効（または全）`repositories[]` の `state_file_path` を、フィルタ前の全件一意性・必須性検証（黙認重複排除・黙認補完なし）を経て返す |
 | 提供元 | `MOD-AUT-001` (`scripts/autonomous_config_ssot.py`) |
 | 利用元 | `MOD-AUT-002` (`autonomous_gui_server.py`) |
 
@@ -7289,12 +7290,12 @@ tags:
 ### 2.279.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
-| `INT-AUT-202-OUT01` | パス配列 | 重複排除済みの状態JSON絶対パス配列 | 必須 | [[05_file_format_specification#2.7 DAT-FIL-007 DaemonTelemetryStateFile\|DAT-FIL-007]] |
+| `INT-AUT-202-OUT01` | パス配列 | 全エントリ固有検証済みの状態JSON絶対パス配列（有効0件時は空配列） | 必須 | [[05_file_format_specification#2.7 DAT-FIL-007 DaemonTelemetryStateFile\|DAT-FIL-007]] |
 
 ### 2.279.3 例外
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
-| パストラバーサル・絶対パス・NUL文字 | `ERR-VAL-006` |
+| パストラバーサル・絶対パス・`制御文字(NUL)`・非辞書要素・`repo_id` 重複・`state_file_path` 欠落/空/空白/共有衝突 | `ERR-VAL-006` |
 
 ## 2.280 INT-AUT-203 resolveGuiServerBindConfig
 | 項目 | 内容 |
@@ -7752,7 +7753,7 @@ tags:
 | 上位ID | `MOD-AUT-001` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | 信頼可能な最新 Open Issue 番号集合と `in_progress_issues` を突合し、外部クローズ済みかつ全 `repo_id` 横断で生存中非隔離 `RUNNING` セッションを持たない Issue を自動解放・監査記録・原子的保存する |
+| 目的 | 信頼可能な最新 Open Issue 番号集合と `in_progress_issues` を突合し、外部クローズ済みかつ自 `repo_id`（`.casefold()` 一致または未設定）の生存中非隔離 `RUNNING` セッションを持たない Issue を自動解放・監査記録・原子的保存する（異 `repo_id` セッション混入時は保護集合に含めず監査保持） |
 | 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py`) |
 | 利用元 | `MOD-AUT-001` (`execute_master_daemon_cycle`) |
 
@@ -7771,3 +7772,28 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | なし（非権威時・解放0件時は無変更の冪等動作） | なし |
+
+## 2.299 INT-AUT-216 validateRepositoriesStateIsolation
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 全 `repositories[]` エントリ（`enabled: false` 含む）に対して、`repo_id` 重複禁止・`state_file_path` 非空必須・パス境界検査（`制御文字(NUL)`/絶対パス/`..`脱出）・一意性強制（表記ゆれ・大小文字差・シンボリックリンク別名含む）を一元実行する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_config_ssot.py`) |
+| 利用元 | `MOD-AUT-001` (`validate_autonomous_config_schema`, `resolve_unique_state_file_paths`), `MOD-AUT-002` (`_update_repositories_config`) |
+
+### 2.299.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-216-IN01` | repos_raw / repo_root | 検証対象 `repositories` 生配列および任意リポジトリルート（`Optional[Path]`） | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile\|DAT-FIL-005-F06]] |
+
+### 2.299.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-216-OUT01` | 検証済み辞書 | `repo_id` 検証および固有 `state_file_path` 検査を通過した `List[Dict[str, Any]]` | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile\|DAT-FIL-005-F06]] |
+
+### 2.299.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 非空リスト違反・非辞書要素・不正/重複 `repo_id`・`state_file_path` 欠落/`None`/非文字列/空/空白/`制御文字(NUL)`/絶対パス/ルート外脱出/共有衝突 | `ERR-VAL-006` |

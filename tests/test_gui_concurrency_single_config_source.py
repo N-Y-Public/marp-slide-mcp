@@ -288,6 +288,7 @@ class TestConcurrencyPolicyAndValidationUnit(unittest.TestCase):
                             "active_agent_provider": "antigravity",
                             "model_name": "gemini-4-neon",
                             "thinking_level": "default",
+                            "state_file_path": "docs/reports/daemon_state.json",
                         }
                     ],
                 },
@@ -352,6 +353,7 @@ class TestCliFallbackAndGuiJsDomUnit(unittest.TestCase):
                             "active_agent_provider": "claude-code",
                             "model_name": "sonnet",
                             "thinking_level": "medium",
+                            "state_file_path": "docs/reports/daemon_state.json",
                         }
                     ],
                 },
@@ -854,8 +856,8 @@ class TestGuiConfigApiAndSingleFileSyncIntegration(unittest.TestCase):
                     {
                         "daemon": {"branch_strategy": "local_stacked", "poll_interval_seconds": 30},
                         "repositories": [
-                            {"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 1},
-                            {"repo_id": "N-Y-Public/other-repo", "enabled": True, "max_concurrent_issues": 1},
+                            {"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 1, "state_file_path": "docs/reports/daemon_state.json"},
+                            {"repo_id": "N-Y-Public/other-repo", "enabled": True, "max_concurrent_issues": 1, "state_file_path": "docs/reports/other_repo_state.json"},
                         ],
                     }
                 ).encode("utf-8"),
@@ -883,12 +885,14 @@ class TestGuiConfigApiAndSingleFileSyncIntegration(unittest.TestCase):
                                 "active_agent_provider": "claude-code",
                                 "model_name": "sonnet",
                                 "thinking_level": "medium",
+                                "state_file_path": "docs/reports/daemon_state.json",
                             },
                             {
                                 "repo_id": "N-Y-Public/other-repo",
                                 "enabled": True,
                                 "max_concurrent_issues": 4,
                                 "active_agent_provider": "antigravity",
+                                "state_file_path": "docs/reports/other_repo_state.json",
                             },
                         ],
                     }
@@ -918,50 +922,50 @@ class TestGuiConfigApiAndSingleFileSyncIntegration(unittest.TestCase):
                 {
                     "daemon": {"branch_strategy": "current_branch"},
                     "repositories": [
-                        {"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 6},
-                        {"repo_id": "N-Y-Public/other-repo", "enabled": True, "max_concurrent_issues": 5},
+                        {"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 6, "state_file_path": "docs/reports/daemon_state.json"},
+                        {"repo_id": "N-Y-Public/other-repo", "enabled": True, "max_concurrent_issues": 5, "state_file_path": "docs/reports/other_repo_state.json"},
                     ],
                 },
                 {
                     "daemon": {"branch_strategy": ""},
-                    "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 1}],
+                    "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 1, "state_file_path": "docs/reports/daemon_state.json"}],
                 },
                 {
                     "daemon": {"branch_strategy": "bad_mode"},
-                    "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 1}],
+                    "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 1, "state_file_path": "docs/reports/daemon_state.json"}],
                 },
                 {
                     "daemon": {"branch_strategy": "current_branch"},
-                    "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 0}],
+                    "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 0, "state_file_path": "docs/reports/daemon_state.json"}],
                 },
                 {
                     "daemon": {"branch_strategy": "current_branch"},
-                    "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 11}],
+                    "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 11, "state_file_path": "docs/reports/daemon_state.json"}],
                 },
                 {
                     "daemon": {"branch_strategy": "current_branch"},
-                    "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": True}],
+                    "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": True, "state_file_path": "docs/reports/daemon_state.json"}],
                 },
                 {
                     "daemon": {"branch_strategy": "current_branch"},
-                    "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 1.5}],
+                    "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 1.5, "state_file_path": "docs/reports/daemon_state.json"}],
                 },
                 {
                     "daemon": {"branch_strategy": "current_branch"},
-                    "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": "abc"}],
+                    "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": "abc", "state_file_path": "docs/reports/daemon_state.json"}],
                 },
                 {
                     "daemon": {"branch_strategy": "current_branch", "poll_interval_seconds": 3},
-                    "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 1}],
+                    "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 1, "state_file_path": "docs/reports/daemon_state.json"}],
                 },
                 {
                     "branch_strategy": "invalid_top_level",
-                    "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 1}],
+                    "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 1, "state_file_path": "docs/reports/daemon_state.json"}],
                 },
                 {
                     "branch_strategy": "local_stacked",
                     "daemon": {"branch_strategy": "current_branch"},
-                    "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 1}],
+                    "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 1, "state_file_path": "docs/reports/daemon_state.json"}],
                 },
             ]
             # すべての異常ペイロードを順次リクエストします
@@ -1007,8 +1011,8 @@ class TestGuiConfigApiAndSingleFileSyncIntegration(unittest.TestCase):
                         "branch_strategy": "current_branch",
                         "poll_interval_seconds": 60,
                         "repositories": [
-                            {"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 3},
-                            {"repo_id": "N-Y-Public/other-repo", "enabled": True, "max_concurrent_issues": 4},
+                            {"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 3, "state_file_path": "docs/reports/daemon_state.json"},
+                            {"repo_id": "N-Y-Public/other-repo", "enabled": True, "max_concurrent_issues": 4, "state_file_path": "docs/reports/other_repo_state.json"},
                         ],
                     }
                 ).encode("utf-8"),
@@ -1031,7 +1035,7 @@ class TestGuiConfigApiAndSingleFileSyncIntegration(unittest.TestCase):
                     body_bytes=json.dumps(
                         {
                             "daemon": {"branch_strategy": "current_branch", "poll_interval_seconds": 60},
-                            "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 3}],
+                            "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 3, "state_file_path": "docs/reports/daemon_state.json"}],
                         }
                     ).encode("utf-8"),
                     repo_root=root,
@@ -1056,7 +1060,7 @@ class TestGuiConfigApiAndSingleFileSyncIntegration(unittest.TestCase):
                     body_bytes=json.dumps(
                         {
                             "daemon": {"branch_strategy": "current_branch", "poll_interval_seconds": 50},
-                            "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 3}],
+                            "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 3, "state_file_path": "docs/reports/daemon_state.json"}],
                         }
                     ).encode("utf-8"),
                     repo_root=root,
@@ -1187,6 +1191,7 @@ class TestIssue69EndToEndSystemAndQ09Hygiene(unittest.TestCase):
                                 "active_agent_provider": "antigravity",
                                 "model_name": "gemini-4-neon",
                                 "thinking_level": "default",
+                                "state_file_path": "docs/reports/daemon_state.json",
                             }
                         ],
                     }

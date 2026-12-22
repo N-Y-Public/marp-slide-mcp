@@ -228,6 +228,7 @@ class TestDaemonStartSsotAndIntegratedPreflightUnit(unittest.TestCase):
                             "active_agent_provider": "antigravity",
                             "model_name": "gemini-4-neon",
                             "thinking_level": "default",
+                            "state_file_path": "docs/reports/daemon_state.json",
                             "stage_agents": {
                                 "A-Plan": {"agent_provider": "pi", "model_name": "qwen2.5-coder", "thinking_level": "medium"},
                                 "A-Review": {"agent_provider": "llama-server", "model_name": "ternary-bonsai-2.5-27b", "thinking_level": "default"},
@@ -401,6 +402,7 @@ class TestSplitWorkerTemplateDispatchAndScr012UiUnit(unittest.TestCase):
                             "active_agent_provider": "antigravity",
                             "model_name": "gemini-4-neon",
                             "thinking_level": "default",
+                            "state_file_path": "docs/reports/daemon_state.json",
                             "stage_agents": {},
                         },
                         {
@@ -410,6 +412,7 @@ class TestSplitWorkerTemplateDispatchAndScr012UiUnit(unittest.TestCase):
                             "active_agent_provider": "antigravity",
                             "model_name": "gemini-4-neon",
                             "thinking_level": "default",
+                            "state_file_path": "docs/reports/target_repo_state.json",
                             "stage_agents": {
                                 "A-Plan": {"agent_provider": "pi", "model_name": "qwen2.5-coder", "thinking_level": "medium"},
                                 "A-Review": {"agent_provider": "llama-server", "model_name": "ternary-bonsai-2.5-27b", "thinking_level": "default", "execution_options": {"endpoint_url": "http://127.0.0.1:19999/v1"}},
@@ -776,6 +779,7 @@ class TestGuiDaemonStartPreserveStageAgentsIntegration(unittest.TestCase):
                         "active_agent_provider": "antigravity",
                         "model_name": "gemini-4-neon",
                         "thinking_level": "default",
+                        "state_file_path": "docs/reports/daemon_state.json",
                         "stage_agents": {
                             "A-Plan": {"agent_provider": "pi", "model_name": "qwen2.5-coder", "thinking_level": "medium"},
                             "A-Review": {"agent_provider": "llama-server", "model_name": "ternary-bonsai-2.5-27b", "thinking_level": "default"},

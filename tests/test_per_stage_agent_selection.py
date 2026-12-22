@@ -530,6 +530,7 @@ class TestGuiPerStageConfigApiAndFrontend(unittest.TestCase):
                         "model_name": "gemini-4-neon",
                         "thinking_level": "medium",
                         "env_policy": "local-vm",
+                        "state_file_path": "docs/reports/daemon_state.json",
                     }
                 ]
             }
@@ -572,6 +573,7 @@ class TestGuiPerStageConfigApiAndFrontend(unittest.TestCase):
                         "model_name": "gemini-4-neon",
                         "thinking_level": "medium",
                         "env_policy": "local-vm",
+                        "state_file_path": "docs/reports/daemon_state.json",
                         "stage_agents": preset_payload,
                     }
                 ],
@@ -624,6 +626,7 @@ class TestGuiPerStageConfigApiAndFrontend(unittest.TestCase):
                         "model_name": "gemini-4-neon",
                         "thinking_level": "medium",
                         "env_policy": "local-vm",
+                        "state_file_path": "docs/reports/daemon_state.json",
                         "stage_agents": {
                             "BAD-STAGE": {"agent_provider": "hermes"},
                         },

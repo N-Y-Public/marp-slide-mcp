@@ -500,6 +500,7 @@ class TestSplitRelayAndB5SelfDebugEscalationIntegration(unittest.TestCase):
                             "active_agent_provider": "antigravity",
                             "model_name": "gemini-4-neon",
                             "thinking_level": "high",
+                            "state_file_path": "docs/reports/daemon_state.json",
                             "stage_agents": {
                                 "B4-Impl": {"agent_provider": "llama-server", "model_name": "qwen2.5-coder"},
                                 "B5-Test": {

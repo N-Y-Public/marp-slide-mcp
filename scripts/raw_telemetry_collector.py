@@ -1186,8 +1186,8 @@ def collect_ai_and_git_raw_telemetry(
             raw_cfg = json.loads(cfg_path.read_text(encoding="utf-8", errors="replace"))
             # 辞書型であればSSOT検証して関連セクションをサニタイズ抽出します
             if isinstance(raw_cfg, dict):
-                # スキーマ検証を実行し廃止重複キー混入等を検知します
-                validate_autonomous_config_schema(raw_cfg, require_repositories=True)
+                # スキーマ検証をrepo_root付きで実行し廃止重複キー混入・状態ファイル分離違反等を検知します
+                validate_autonomous_config_schema(raw_cfg, require_repositories=True, repo_root=repo_root)
                 # daemon.agent_providers からプロンプト本文を排した軽量CLI仕様辞書を投影します
                 raw_providers_map = (raw_cfg.get("daemon") or {}).get("agent_providers") or {}
                 # 各プロバイダの軽量CLI仕様を構築します
