@@ -81,6 +81,7 @@ tags:
 | 1.47.0 | 2026-12-22 | PBI-074 | `PRG-DOC-002`（`scripts/validation_rules_ssot.py`, `FN-DOC-021`〜`026`）を追加し、`verify_doc_syntax.py`・`verify_rtm.py`（旧 `valid_mods`/`REQ-F-*`/`PBI-002`〜`049` 経過措置撤廃・`verify_custom_files` 後方追跡追加）・`.githooks/pre-commit`（Fail-Closed委譲）・`autonomous_dev_loop.py`・`autonomous_daemon.py`・`generate_reports.py`・`sandbox_monitor.py`・`autonomous_gui_server.py`・`raw_telemetry_collector.py` の統合仕様を追記（Approved） |
 | 1.48.0 | 2026-12-22 | PBI-076 | `PRG-AUT-003` へ `FN-AUT-212`〜`215`（セッション隔離・生存確認SSOT判定および外部クローズ済み進行中Issue自動解放）を追加し、`fetch_open_issues_from_github`（既定 `raise_on_error=True`・`per_page=100` ページネーション）・`execute_master_daemon_cycle`・`run_master_orchestrator_daemon`・`build_dashboard_snapshot` の連携仕様を追記（Approved） |
 | 1.49.0 | 2026-12-22 | PBI-078 | `PRG-AUT-010` へ `FN-AUT-216`（`validate_repositories_state_isolation`）を追加し、`FN-AUT-199`〜`202`・`FN-AUT-215`・`autonomous_gui_server.py`（`_update_repositories_config`・`build_dashboard_snapshot`）・`raw_telemetry_collector.py` の分離SSOT強制および暫定横断保護撤廃仕様を追記（Approved） |
+| 1.50.0 | 2026-12-23 | PBI-079 | `PRG-AUT-004` へ `FN-AUT-217`（`_resolve_err_val_006_http_status`）を追加し、`autonomous_config_ssot.py`（ルート自身パス拒否）・`generate_reports.py`・`raw_telemetry_collector.py`（二次設定読込SSOT統一）・`autonomous_daemon.py`（`repositories_state` 撤廃）の差分仕様を追記（Approved） |
 
 # 2 プログラム
 
@@ -7831,3 +7832,21 @@ tags:
   - `_update_repositories_config`: `body_obj["repositories"]` に対する黙認補完・`str()` 強制変換を廃止し、正規化前の生入力に対して `validate_autonomous_config_schema({"repositories": body_obj["repositories"]}, require_repositories=True, repo_root=repo_root)` を実行する。L3769 の廃止キーハードコードタプルを `DEPRECATED_DAEMON_KEYS` へ置換する。
   - `build_dashboard_snapshot`: `alive_running_issues_all_repos` による異 `repo_id` 横断保護分岐を撤廃し、`repo_id` 比較を `.casefold()` 統一の上で自 `repo_id`（または未設定）の `alive_sessions_by_issue`・`quarantined_sessions_by_issue` のみで保護判定する。
   - 周辺呼出元（`load_gui_config` L293 等）で `state_file_path` の黙認補完が残らないよう整理し、`raw_telemetry_collector.py` L1190 からも `repo_root` を渡す。
+
+## 2.21 二次設定読込SSOT統一・ルート自身パス拒否・403判定共通化・廃止キー撤廃差分（PBI-079）
+
+### 2.21.1 FN-AUT-217 resolveErrVal006HttpStatus
+- 入力: `msg`（[[02_internal_interface_specification#2.300 INT-AUT-217 resolveErrVal006HttpStatus\|INT-AUT-217]]）。
+- 処理論理: 単一正本タプル `_ERR_VAL_006_FORBIDDEN_KEYWORDS = ("許可ディレクトリ外", "絶対パス", "リポジトリルート外", "制御文字(NUL)")` のいずれかを `msg` が含む場合に `403`、それ以外は `400` を返す。`handle_gui_http_request`（REST）と `_dispatch`（SSE）の双方から本関数を呼び出す。
+
+### 2.21.2 既存関数差分（PBI-079）
+- `scripts/autonomous_config_ssot.py`:
+  - `validate_repositories_state_isolation`: `norm_rel == "."`（`"."`, `"./"`, `"./."`, `".\\"`, `"docs/.."`, `"docs\\.."`）を HTTP `403` キーワードを含まない `ValueError("[ERR-VAL-006] repositories[{idx}].state_file_path にリポジトリルート自身は指定できません。")` で拒否する。
+  - `resolve_active_state_file_path`: 解決結果 `resolved == Path(repo_root).resolve()` の場合も同様に HTTP `403` キーワードを含まない `ValueError("[ERR-VAL-006] 対象リポジトリの state_file_path にリポジトリルート自身は指定できません。")` で拒否する（`local_rel_path: "."` を許容する `resolve_safe_repo_rel_path` 本体は変更しない）。
+- `scripts/generate_reports.py`:
+  - `generate_daily_and_weekly_reports`: `json.loads` 直読込を `load_validated_autonomous_config(repo_root=resolved_root, default_factory=...)` 経由へ置換し、設定不在時のみ `daily_report`・`weekly_report`・`repositories[0].state_file_path`（`DEFAULT_STATE_FILE_REL`）を含む既定辞書を生成・検証する。
+  - `_load_report_state`: `repo_entry.get("state_file_path", ...)` および `resolve_configured_repo_path` 直接呼出を `resolve_active_state_file_path(repo_root=resolved_root, cfg=config)` へ置換し、欠落・空・空白・ルート自身・境界違反を `[ERR-VAL-006]` で拒否する。
+- `scripts/raw_telemetry_collector.py`:
+  - `collect_ai_and_git_raw_telemetry`: `state_json_path is None` かつ `config_obj` に有効な `repositories` 配列が存在する場合は `resolve_active_state_file_path(repo_root=repo_root, cfg=config_obj)` で厳格解決する。設定不在時または `parse_error` 記録時のみ `DEFAULT_STATE_FILE_REL` の読み取り専用フォールバックを維持する。
+- `scripts/autonomous_daemon.py`:
+  - `normalize_daemon_state`: `base["repositories_state"]` 初期化を廃止し、`base.pop("repositories_state", None)` で既存状態JSON読込時の旧廃止キーを自動除去する（`HC-79-01` 案B）。

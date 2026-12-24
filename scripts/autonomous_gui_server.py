@@ -159,6 +159,29 @@ REPO_ID_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 # 指示ディレクティブタグ（[APPROVE] / [REJECT] / [PRIORITY] / [RESTACK] / [DROP] / [RESOLVE]）を検出する正規表現です
 DIRECTIVE_TAG_RE = re.compile(r"\[(?:(?:APPROVE|REJECT|PRIORITY|DROP|RESOLVE):\s*[^\]]+|RESTACK(?::\s*[^\]]*)?)\]")
 
+# ERR-VAL-006のうちHTTP 403へ写像するパス境界・NUL制御文字判定キーワード正本タプルです
+_ERR_VAL_006_FORBIDDEN_KEYWORDS: Tuple[str, ...] = (
+    # 許可ディレクトリ外への参照違反です
+    "許可ディレクトリ外",
+    # POSIX/Windows絶対パス指定違反です
+    "絶対パス",
+    # リポジトリルート外への脱出違反です
+    "リポジトリルート外",
+    # NUL制御文字混入違反です
+    "制御文字(NUL)",
+)
+
+
+# @spec FN-AUT-217 INT-AUT-217 resolveErrVal006HttpStatus
+# ERR-VAL-006メッセージからHTTP 403または400を単一基準で判定する補助関数です
+def _resolve_err_val_006_http_status(msg: str) -> int:
+    # パス境界逸脱・絶対パス・NUL制御文字のいずれかを含む場合はHTTP 403を返却します
+    if any(keyword in msg for keyword in _ERR_VAL_006_FORBIDDEN_KEYWORDS):
+        # 権限・境界違反として403を返却します
+        return 403
+    # その他の入力検証違反はHTTP 400を返却します
+    return 400
+
 # GitHub APIレスポンスのプロセス内TTLキャッシュとスレッドロックを定義します
 _GITHUB_CACHE_LOCK = threading.Lock()
 # リポジトリおよびデータ種別ごとのキャッシュ辞書です
@@ -4698,12 +4721,8 @@ def handle_gui_http_request(
         if "[ERR-VAL-007]" in msg:
             # 状態競合エラーは409として返却します
             return _json_response(409, {"error_code": "ERR-VAL-007", "message": msg})
-        # ERR-VAL-006 のパス逸脱・絶対パス・NUL制御文字は403、その他は400とします
-        code = (
-            403
-            if ("許可ディレクトリ外" in msg or "絶対パス" in msg or "リポジトリルート外" in msg or "制御文字(NUL)" in msg)
-            else 400
-        )
+        # ERR-VAL-006 のパス逸脱・絶対パス・NUL制御文字は403、その他は400へ単一ヘルパーで写像します
+        code = _resolve_err_val_006_http_status(msg)
         # 構造化エラーJSONを返却します
         return _json_response(code, {"error_code": "ERR-VAL-006", "message": msg})
     except FileNotFoundError as exc:
@@ -4917,12 +4936,8 @@ def create_gui_http_server(
                 except ValueError as cfg_exc:
                     # エラーメッセージ文字列をマスクして取得します
                     msg = mask_sensitive_text(str(cfg_exc))
-                    # パス境界逸脱・絶対パス・NUL制御文字は403、その他は400とします
-                    err_status = (
-                        403
-                        if ("許可ディレクトリ外" in msg or "絶対パス" in msg or "リポジトリルート外" in msg or "制御文字(NUL)" in msg)
-                        else 400
-                    )
+                    # パス境界逸脱・絶対パス・NUL制御文字は403、その他は400へ単一ヘルパーで写像します
+                    err_status = _resolve_err_val_006_http_status(msg)
                     # 構造化エラーJSONレスポンスを構築します
                     st, ct, body, extra = _json_response(err_status, {"error_code": "ERR-VAL-006", "message": msg})
                     # ステータスを送信します

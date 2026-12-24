@@ -63,6 +63,7 @@ from autonomous_config_ssot import (  # noqa: E402
     build_provider_cli_spec,
     extract_worker_cli_model_and_thinking,
     resolve_active_repository_config,
+    resolve_active_state_file_path,
     resolve_expected_stage_agent,
     validate_autonomous_config_schema,
 )
@@ -1219,23 +1220,22 @@ def collect_ai_and_git_raw_telemetry(
             config_obj = {"parse_error": mask_raw_telemetry_text(str(exc))}
 
     # 2. 対象リポジトリのstate_file_pathをSSOT解決し生データ・鮮度メタ情報を取得します
-    rel_state_cfg = DEFAULT_STATE_FILE_REL
-    # 有効なrepositories設定がある場合のみSSOT規則で解決します
-    if isinstance(config_obj.get("repositories"), list) and config_obj["repositories"]:
-        # 対象リポジトリ設定を取得します
-        active_repo_cfg = resolve_active_repository_config(config_obj)
-        # 対象リポジトリの状態ファイル相対パスを取得します
-        rel_state_cfg = str(active_repo_cfg.get("state_file_path") or DEFAULT_STATE_FILE_REL)
-    # 状態ファイルパスを解決します
-    resolved_state_path = (
-        state_json_path
-        if state_json_path is not None
-        else resolve_configured_repo_path(
+    if state_json_path is not None:
+        # 明示指定された状態ファイルパスをそのまま使用します
+        resolved_state_path = state_json_path
+    elif isinstance(config_obj.get("repositories"), list) and config_obj["repositories"]:
+        # 検証済みrepositories設定がある場合は黙認補完なしで厳格解決します
+        resolved_state_path = resolve_active_state_file_path(
             repo_root=repo_root,
-            configured_path=rel_state_cfg,
-            default_rel_path="docs/reports/daemon_state.json",
+            cfg=config_obj,
         )
-    )
+    else:
+        # 設定不在またはparse_error記録時は安全な読み取り専用フォールバックを使用します
+        resolved_state_path = resolve_configured_repo_path(
+            repo_root=repo_root,
+            configured_path=DEFAULT_STATE_FILE_REL,
+            default_rel_path=DEFAULT_STATE_FILE_REL,
+        )
     # 状態JSON生データと鮮度情報を初期化します
     state_raw: Dict[str, Any] = {}
     # 鮮度メタ辞書を初期化します

@@ -849,5 +849,241 @@ class TestPerRepoStateIsolationSsot(unittest.TestCase):
             )
 
 
+# PBI-079 (Issue #89): 二次設定読込SSOT統一・ルート自身パス拒否・403判定共通化・repositories_state撤廃のテスト群です
+class TestPbi079StateIsolationCleanup(unittest.TestCase):
+    # @test TEST-UT-071
+    # ルート自身パス拒否・local_rel_path='.'許容・repositories_state撤廃を単体検証します
+    def test_root_self_state_path_rejected_and_repositories_state_removed(self) -> None:
+        # 一時ディレクトリでパス検証を行います
+        with tempfile.TemporaryDirectory() as tmp:
+            # リポジトリルートを絶対正規化します
+            root = Path(tmp).resolve()
+            # 403写像対象キーワードを定義します
+            forbidden_kws = ("許可ディレクトリ外", "絶対パス", "リポジトリルート外", "制御文字(NUL)")
+            # ルート自身を指す5パターンを検証します
+            for root_self in (".", "./", "./.", ".\\", "docs/..", "docs\\.."):
+                # validate_repositories_state_isolation での拒否を確認します
+                with self.assertRaises(ValueError) as ctx_iso:
+                    # 検証関数を実行します
+                    validate_repositories_state_isolation(
+                        [{"repo_id": "N-Y-Public/repo-a", "enabled": True, "state_file_path": root_self}],
+                        repo_root=root,
+                    )
+                # メッセージ文字列を取得します
+                msg_iso = str(ctx_iso.exception)
+                # ERR-VAL-006 含有を確認します
+                self.assertIn("ERR-VAL-006", msg_iso)
+                # HTTP 403 誤写像を防ぐため4キーワード非含有を確認します
+                for kw in forbidden_kws:
+                    # キーワード非混入を検証します
+                    self.assertNotIn(kw, msg_iso)
+                # resolve_active_state_file_path 直接呼出での拒否を確認します
+                with self.assertRaises(ValueError) as ctx_act:
+                    # 直接解決を実行します
+                    resolve_active_state_file_path(
+                        root,
+                        {"repositories": [{"repo_id": "N-Y-Public/repo-a", "enabled": True, "state_file_path": root_self}]},
+                    )
+                # メッセージ文字列を取得します
+                msg_act = str(ctx_act.exception)
+                # ERR-VAL-006 含有を確認します
+                self.assertIn("ERR-VAL-006", msg_act)
+                # 4キーワード非含有を確認します
+                for kw in forbidden_kws:
+                    # キーワード非混入を検証します
+                    self.assertNotIn(kw, msg_act)
+
+            # local_rel_path='.' かつ固有 state_file_path の正常設定が引き続き許容されることを確認します
+            ok_entries = validate_repositories_state_isolation(
+                [{"repo_id": "N-Y-Public/repo-a", "enabled": True, "local_rel_path": ".", "state_file_path": "docs/reports/state_a.json"}],
+                repo_root=root,
+            )
+            # 1件通過することを確認します
+            self.assertEqual(len(ok_entries), 1)
+            # resolve_safe_repo_rel_path 単体でも '.' が許容されることを確認します
+            self.assertEqual(resolve_safe_repo_rel_path(root, ".", "."), root)
+
+            # normalize_daemon_state が旧キー repositories_state を pop 除去することを確認します
+            norm_st = autonomous_daemon.normalize_daemon_state({"repositories_state": {"N-Y-Public/old": {}}, "completed_issues": [1]})
+            # repositories_state が存在しないことを確認します
+            self.assertNotIn("repositories_state", norm_st)
+            # 他の正常キーが保持されることを確認します
+            self.assertEqual(norm_st["completed_issues"], [1])
+
+            # 05_file_format_specification.md から DAT-FIL-007-F01 が削除されていることを確認します
+            fmt_doc = (REPO_ROOT / "docs" / "03_detail_design" / "05_file_format_specification.md").read_text(encoding="utf-8")
+            # 削除済みフィールド定義行が存在しないことを確認します
+            self.assertNotIn("| `DAT-FIL-007-F01` |", fmt_doc)
+
+    # @test TEST-UT-072
+    # _resolve_err_val_006_http_status の HTTP 403/400 判定を単体検証します
+    def test_resolve_err_val_006_http_status_helper(self) -> None:
+        # 4種の境界違反メッセージが403になることを確認します
+        for msg_403 in (
+            "[ERR-VAL-006] 指定パスが許可ディレクトリ外です。",
+            "[ERR-VAL-006] 設定パスに絶対パスは指定できません。",
+            "[ERR-VAL-006] 設定パスがリポジトリルート外を参照しています。",
+            "[ERR-VAL-006] 設定パスに不正な制御文字(NUL)は指定できません。",
+        ):
+            # HTTP 403 返却を確認します
+            self.assertEqual(autonomous_gui_server._resolve_err_val_006_http_status(msg_403), 403)
+        # 一般入力検証違反メッセージが400になることを確認します
+        for msg_400 in (
+            "[ERR-VAL-006] repositories[0].state_file_path にリポジトリルート自身は指定できません。",
+            "[ERR-VAL-006] repositories[1].repo_id が重複しています。",
+            "[ERR-VAL-006] repositories[0].state_file_path は必須です。",
+        ):
+            # HTTP 400 返却を確認します
+            self.assertEqual(autonomous_gui_server._resolve_err_val_006_http_status(msg_400), 400)
+
+    # @test TEST-IT-054
+    # generate_reports.py と raw_telemetry_collector.py の二次設定読込SSOT統一を結合検証します
+    def test_secondary_config_loaders_ssot_and_fallbacks(self) -> None:
+        # generate_reports をインポートします
+        import generate_reports
+        # raw_telemetry_collector をインポートします
+        import raw_telemetry_collector
+        # 一時ディレクトリで正常/不正/不在の各パターンを検証します
+        with tempfile.TemporaryDirectory() as tmp:
+            # ルートパスを解決します
+            root = Path(tmp).resolve()
+            # テンプレートディレクトリを複製します
+            tpl_dir = root / "docs" / "templates"
+            # ディレクトリを作成します
+            tpl_dir.mkdir(parents=True, exist_ok=True)
+            # 日報・週報テンプレートを配置します
+            for tpl_name in ("tpl_96_daily_report.md", "tpl_97_weekly_report.md"):
+                # リポジトリ正本からコピーします
+                (tpl_dir / tpl_name).write_text((REPO_ROOT / "docs" / "templates" / tpl_name).read_text(encoding="utf-8"), encoding="utf-8")
+
+            # 1. 設定不在時は default_factory 経由で日週報を正常生成できることを確認します
+            emitted_default = generate_reports.generate_daily_and_weekly_reports(
+                repo_root=root,
+                target_date="2026-12-23",
+                time_jst="07:30",
+                report_mode="daily",
+            )
+            # 日報が1件生成されることを確認します
+            self.assertEqual(len(emitted_default["generated_files"]), 1)
+
+            # raw_telemetry_collector も設定不在時は空設定のまま落ちないことを確認します
+            tel_absent = raw_telemetry_collector.collect_ai_and_git_raw_telemetry(repo_root=root)
+            # config_raw が空辞書であることを確認します
+            self.assertEqual(tel_absent["config_raw"], {})
+
+            # 2. 不正設定（state_file_path 欠落）は generate_reports で ERR-VAL-006 拒否されることを確認します
+            cfg_path = root / "scripts" / "autonomous_config.json"
+            # scripts ディレクトリを作成します
+            cfg_path.parent.mkdir(parents=True, exist_ok=True)
+            # 欠落設定を書き込みます
+            cfg_path.write_text(json.dumps({"repositories": [{"repo_id": "N-Y-Public/a", "enabled": True}]}), encoding="utf-8")
+            # generate_daily_and_weekly_reports の拒否を確認します
+            with self.assertRaises(ValueError) as gen_ctx:
+                # 不正設定で実行します
+                generate_reports.generate_daily_and_weekly_reports(
+                    repo_root=root,
+                    target_date="2026-12-23",
+                    time_jst="07:30",
+                    report_mode="daily",
+                )
+            # ERR-VAL-006 を確認します
+            self.assertIn("ERR-VAL-006", str(gen_ctx.exception))
+            # _load_report_state の直接呼出でも欠落が拒否されることを確認します
+            with self.assertRaises(ValueError) as load_ctx:
+                # 欠落辞書を渡します
+                generate_reports._load_report_state(root, {"repositories": [{"repo_id": "N-Y-Public/a", "enabled": True}]}, None)
+            # ERR-VAL-006 を確認します
+            self.assertIn("ERR-VAL-006", str(load_ctx.exception))
+
+            # raw_telemetry_collector は parse_error を保持したまま例外なく返却することを確認します
+            tel_bad = raw_telemetry_collector.collect_ai_and_git_raw_telemetry(repo_root=root)
+            # parse_error 記録を確認します
+            self.assertIn("parse_error", tel_bad["config_raw"])
+
+            # 3. 正常設定時は raw_telemetry_collector が resolve_active_state_file_path を経由することを確認します
+            ok_cfg = _make_base_ssot_cfg()
+            # カスタム固有パスを設定します
+            ok_cfg["repositories"][0]["state_file_path"] = "docs/reports/custom_tel_state.json"
+            # 設定を保存します
+            cfg_path.write_text(json.dumps(ok_cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+            # モックではなく実状態ファイルへデータを書き込んで鮮度取得を確認します
+            custom_st = root / "docs" / "reports" / "custom_tel_state.json"
+            # 親ディレクトリを作成します
+            custom_st.parent.mkdir(parents=True, exist_ok=True)
+            # 状態JSONを書き出します
+            custom_st.write_text(json.dumps({"completed_issues": [89]}), encoding="utf-8")
+            # テレメトリ収集を実行します
+            tel_ok = raw_telemetry_collector.collect_ai_and_git_raw_telemetry(repo_root=root)
+            # カスタム状態ファイルが存在検知されていることを確認します
+            self.assertTrue(tel_ok["state_freshness"]["exists"])
+
+    # @test TEST-ST-067
+    # REST/SSE 双方での HTTP 403/400 一致返却と判定キーワード二重定義排除を総合検証します
+    def test_rest_and_sse_err_val_006_status_parity_and_ssot_source(self) -> None:
+        # ソースコード上で4キーワードタプル定義が1箇所のみであることを静的検証します
+        gui_src = (REPO_ROOT / "scripts" / "autonomous_gui_server.py").read_text(encoding="utf-8")
+        # キーワード4種を連結した旧インライン条件が0件であることを確認します
+        self.assertEqual(gui_src.count('"許可ディレクトリ外" in msg'), 0)
+        # 正本タプル定義が存在することを確認します
+        self.assertEqual(gui_src.count("_ERR_VAL_006_FORBIDDEN_KEYWORDS"), 2)
+
+        # スレッドおよびHTTPクライアントをインポートします
+        import threading
+        # urllib.error をインポートします
+        import urllib.error
+        # urllib.request をインポートします
+        import urllib.request
+        # 一時ディレクトリで REST/SSE 一致応答を検証します
+        with tempfile.TemporaryDirectory() as tmp:
+            # ルートパスを正規化します
+            root = Path(tmp).resolve()
+            # scripts ディレクトリを作成します
+            cfg_path = root / "scripts" / "autonomous_config.json"
+            # 親ディレクトリを作成します
+            cfg_path.parent.mkdir(parents=True, exist_ok=True)
+            # 同一オリジンヘッダを準備します
+            hdrs = {"Host": "127.0.0.1:8787", "Origin": "http://127.0.0.1:8787"}
+            # 期待ステータス対（ルート自身=400, ルート外=403）を検証します
+            for bad_state, expected_code in ((".", 400), ("../outside.json", 403)):
+                # 検証対象設定を構築します
+                cfg = _make_base_ssot_cfg()
+                # 不正状態パスを設定します
+                cfg["repositories"][0]["state_file_path"] = bad_state
+                # 設定ファイルを保存します
+                cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+                # REST応答を取得します
+                rest_st, _ct, rest_body, _rh = autonomous_gui_server.handle_gui_http_request(
+                    method="GET",
+                    raw_path="/api/v1/overview",
+                    headers=hdrs,
+                    body_bytes=b"",
+                    repo_root=root,
+                    fetch_github=False,
+                )
+                # RESTステータス一致を確認します
+                self.assertEqual(rest_st, expected_code, msg=rest_body.decode("utf-8"))
+                # SSE応答を取得するため一時HTTPサーバーを起動します
+                httpd = autonomous_gui_server.create_gui_http_server(repo_root=root, host="127.0.0.1", port=0, fetch_github=False)
+                # 割当ポートを取得します
+                port = httpd.server_address[1]
+                # サーバースレッドを準備します
+                srv_thread = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+                # スレッドを開始します
+                srv_thread.start()
+                # 終了時に必ずサーバー停止します
+                try:
+                    # SSEエンドポイントのHTTPエラーを捕捉します
+                    with self.assertRaises(urllib.error.HTTPError) as sse_ctx:
+                        # 接続を発行します
+                        urllib.request.urlopen(f"http://127.0.0.1:{port}/api/v1/events?once=1", timeout=5)
+                    # SSEステータス一致を確認します
+                    self.assertEqual(sse_ctx.exception.code, expected_code)
+                finally:
+                    # サーバーを停止します
+                    httpd.shutdown()
+                    # ソケットを解放します
+                    httpd.server_close()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -2,7 +2,7 @@
 id: DOC-TST-002
 title: テスト成績書
 doc_type: test
-version: 1.49.0
+version: 1.50.0
 status: Approved
 date: 2026-12-22
 author: N-Y-Public
@@ -78,14 +78,15 @@ tags:
 | 1.47.0 | 2026-12-22 | PBI-074 | ID正規表現・Q-09衛生・禁止語動的読込・PBI/AC検証・Stage B完了レジューム判定のSSOT統合（`PRG-DOC-002`, 過去完了PBI41件整備, `.githooks/pre-commit` Fail-Closed委譲, 4桁 `PBI` 統一）の単体/結合/総合テスト結果（`TRS-UT-064-R01`〜`066-R01`, `TRS-IT-050-R01`, `TRS-IT-051-R01`, `TRS-ST-063-R01`, `TRS-ST-064-R01`）追加 |
 | 1.48.0 | 2026-12-22 | PBI-076 | GitHub Open Issue 突合による外部クローズ済み進行中 Issue 自動解放・Fail-Loud ページネーション・生存/隔離保護SSOT判定・GUI表示/KPI/キャッシュ保護整合の単体/結合/総合テスト結果（`TRS-UT-067-R01`, `TRS-UT-068-R01`, `TRS-IT-052-R01`, `TRS-ST-065-R01`）追加 |
 | 1.49.0 | 2026-12-22 | PBI-078 | マルチリポジトリ状態ファイル分離SSOT強制（`FN-AUT-216`）・`PUT /api/v1/config/repositories` 生入力検証統一・`HC-76-02` 横断保護撤廃・`.casefold()` 統一の単体/結合/総合テスト結果（`TRS-UT-069-R01`, `TRS-UT-070-R01`, `TRS-IT-053-R01`, `TRS-ST-066-R01`）追加 |
+| 1.50.0 | 2026-12-23 | PBI-079 | 二次設定読込SSOT統一・ルート自身パス拒否・REST/SSE HTTP `403` 判定共通化（`FN-AUT-217`）・`repositories_state` 撤廃の単体/結合/総合テスト結果（`TRS-UT-071-R01`, `TRS-UT-072-R01`, `TRS-IT-054-R01`, `TRS-ST-067-R01`）追加 |
 
 # 2 数値サマリー
 
 ## 2.1 サマリー表
 | 指標 | 計画値 | 実測値 | 判定 |
 | :--- | :--- | :--- | :--- |
-| 総テストケース数 | 189 | 189 | 合格（PASS） |
-| 合格件数 | 189 | 189 | 合格（PASS） |
+| 総テストケース数 | 193 | 193 | 合格（PASS） |
+| 合格件数 | 193 | 193 | 合格（PASS） |
 | 不合格件数 | 0 | 0 | 合格（PASS） |
 | トレーサビリティ断絶件数 | 0 | 0 | 合格（PASS） |
 
@@ -287,6 +288,10 @@ tags:
 | `TRS-UT-070-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-070]] | 2026-12-22 | PASS | `tests/test_autonomous_config_ssot.py` の `test_cross_repo_protection_removed_and_casefold_self_match` 合格（`HC-78-01`/`03` 案A: 異 `repo_id` 生存 `RUNNING` のみの Issue `42` 解放・非表示除外および記録監査保持、自 `repo_id` `.casefold()` 一致生存 `43` 保護、隔離 `44` の `in_progress` 解放＋GUI監査表示保持） | なし |
 | `TRS-IT-053-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-053]] | 2026-12-22 | PASS | `tests/test_autonomous_config_ssot.py` の `test_gui_put_config_raw_isolation_and_deprecated_keys_ssot` 合格（`PUT /api/v1/config/repositories` での入力検証違反 HTTP `400`・パス境界/`制御文字(NUL)` 違反 HTTP `403`・既存設定非破壊・固有2リポジトリ HTTP `200`・`DEPRECATED_DAEMON_KEYS` 差替追従） | なし |
 | `TRS-ST-066-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-066]] | 2026-12-22 | PASS | Docker内 `npm run build` Exit 0、影響8テストモジュール全113件合格（`Ran 113 tests in 14.326s, OK`）、`/healthz` 200維持＋API/SSE 403/400構造化返却、全件 `state_file_path` 必須化および既存フィクスチャ追従完了 | なし |
+| `TRS-UT-071-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-071]] | 2026-12-23 | PASS | `tests/test_autonomous_config_ssot.py` の `test_root_self_state_path_rejected_and_repositories_state_removed` 合格（`"."`/`"./"`/`"./."`/`.\\`/`"docs/.."`/`"docs\\.."` の非403文言 `[ERR-VAL-006]` 拒否・`local_rel_path: "."` 許容・`normalize_daemon_state` 旧 `repositories_state` 除去・`DAT-FIL-007-F01` 削除確認） | なし |
+| `TRS-UT-072-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-072]] | 2026-12-23 | PASS | `tests/test_autonomous_config_ssot.py` の `test_resolve_err_val_006_http_status_helper` 合格（境界4キーワード=HTTP `403`、ルート自身・重複・欠落=HTTP `400`） | なし |
+| `TRS-IT-054-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-054]] | 2026-12-23 | PASS | `tests/test_autonomous_config_ssot.py` の `test_secondary_config_loaders_ssot_and_fallbacks` 合格（`generate_reports.py` 不在時 `default_factory` 生成・欠落 `[ERR-VAL-006]`、`raw_telemetry_collector.py` 不在時 `{}`・異常時 `parse_error` 保持・正常時カスタムパス厳格解決） | なし |
+| `TRS-ST-067-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-067]] | 2026-12-23 | PASS | `tests/test_autonomous_config_ssot.py` の `test_rest_and_sse_err_val_006_status_parity_and_ssot_source` 合格（REST/SSE `"."`=400 / `"../outside.json"`=403 一致、4キーワード二重定義 `0` 件）、影響6モジュール回帰合格（修正後再実行 `Ran 20 tests in 1.000s, OK`、先行実行残 `91` 件合格）・`npm run build` Exit 0・Q-09違反 `0` 件 | なし |
 
 # 4 不具合記録
 

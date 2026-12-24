@@ -68,6 +68,7 @@ tags:
 | 1.36.0 | 2026-12-22 | PBI-074 | 検証ルールSSOT共通モジュール内部I/F（`INT-DOC-021`〜`026`: `scripts/validation_rules_ssot.py`）を追加（Approved） |
 | 1.37.0 | 2026-12-22 | PBI-076 | セッション隔離・生存確認SSOT判定および外部クローズ済み進行中Issue自動解放内部I/F（`INT-AUT-212`〜`215`: `scripts/autonomous_daemon.py`）を追加（Approved） |
 | 1.38.0 | 2026-12-22 | PBI-078 | リポジトリ状態分離一意性検証内部I/F（`INT-AUT-216`: `scripts/autonomous_config_ssot.py`）を追加し、`INT-AUT-199`/`200`/`201`/`202`/`215` の契約を更新（Approved） |
+| 1.39.0 | 2026-12-23 | PBI-079 | `ERR-VAL-006` HTTP ステータス判定共通内部I/F（`INT-AUT-217`: `scripts/autonomous_gui_server.py`）を追加し、`INT-AUT-216` へルート自身指定（`"."`/`"./"`/`".\\"`/`"docs/.."`/`"docs\\.."`）拒否を追記（Approved） |
 
 # 2 内部インターフェース
 
@@ -7796,4 +7797,29 @@ tags:
 ### 2.299.3 例外
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
-| 非空リスト違反・非辞書要素・不正/重複 `repo_id`・`state_file_path` 欠落/`None`/非文字列/空/空白/`制御文字(NUL)`/絶対パス/ルート外脱出/共有衝突 | `ERR-VAL-006` |
+| 非空リスト違反・非辞書要素・不正/重複 `repo_id`・`state_file_path` 欠落/`None`/非文字列/空/空白/ルート自身指定（`"."`/`"./"`/`".\\"`/`"docs/.."`/`"docs\\.."`、HTTP `400` 文言）/`制御文字(NUL)`/絶対パス/ルート外脱出/共有衝突 | `ERR-VAL-006` |
+
+## 2.300 INT-AUT-217 resolveErrVal006HttpStatus
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `ERR-VAL-006` エラーメッセージから HTTP ステータスコード（パス境界・`制御文字(NUL)` 違反は `403`、その他入力検証違反は `400`）を単一正本で判定する |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` (`handle_gui_http_request`, `_dispatch` SSEハンドラ) |
+
+### 2.300.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-217-IN01` | msg | マスク済み `ERR-VAL-006` エラーメッセージ文字列 | 必須 | [[06_data_structure_specification#2 データ構造\|データ構造]] |
+
+### 2.300.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-217-OUT01` | http_status | `403` または `400` の整数ステータスコード | 必須 | [[06_data_structure_specification#2 データ構造\|データ構造]] |
+
+### 2.300.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| なし | なし |

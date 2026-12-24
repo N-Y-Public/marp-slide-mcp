@@ -239,8 +239,8 @@ def normalize_daemon_state(raw_state: Optional[Dict[str, Any]] = None) -> Dict[s
     )
     # GUIレポート返答ステータス・コメント記録辞書を正規化します
     base["report_replies"] = dict(base.get("report_replies", {})) if isinstance(base.get("report_replies"), dict) else {}
-    # マルチリポジトリ別進捗状態マップを正規化します
-    base["repositories_state"] = dict(base.get("repositories_state", {})) if isinstance(base.get("repositories_state"), dict) else {}
+    # 廃止済み未使用キー repositories_state は読込・正規化時に自動除去します（HC-79-01案B）
+    base.pop("repositories_state", None)
     # 隔離されたスタックブランチ履歴配列を正規化します
     base["escalated_stack_branches"] = [dict(x) for x in base.get("escalated_stack_branches", []) if isinstance(x, dict)]
     # 公開済みスタック履歴配列を正規化します

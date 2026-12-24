@@ -49,6 +49,7 @@ tags:
 | 1.19.0 | 2026-12-19 | PBI-065 | `DAT-FIL-007-F02`（`active_sessions`）へ `daemon_pid`・`worker_pid`・`pid_kind`（`"worker_subprocess"` / `"daemon_in_process"`）分離記録仕様を追記し、`DAT-FIL-009-F05`（`options`）へ `branch_strategy` 同期と `DAT-FIL-009` の CLI/GUI 共通 SSOT 運用仕様を追記（Approved） |
 | 1.20.0 | 2026-12-20 | PBI-067 | `DAT-FIL-006` へ日報 Frontmatter 正本 `slot`（`DAT-FIL-006-F06`）と `schedule_time_jst`（`DAT-FIL-006-F07`）を追記し、未記入マーカー・読者別ラベル正本仕様を `DAT-FIL-006-F04` へ明記（Approved） |
 | 1.21.0 | 2026-12-21 | PBI-070 | `DAT-FIL-005-F04`（`daemon`）から重複6キーおよび `stage_agents` を完全廃止してグローバル8キー専用化し、`DAT-FIL-005-F05`（`gui_server`）の実物理名（`host`, `port`, `allowed_origins`, `token_env_var`, `sse_heartbeat_seconds`, `github_cache_ttl_seconds`, `done_lane_max_items`）を正確化し、`DAT-FIL-005-F06`（`repositories[]`）を必須1〜50・リポジトリ固有10キーの唯一正本へ統一（Approved） |
+| 1.22.0 | 2026-12-23 | PBI-079 | `DAT-FIL-007` から未使用廃止キー `repositories_state`（`DAT-FIL-007-F01`）を削除（`HC-79-01` 案B、`1ファイル=1リポジトリ` 徹底）（Approved） |
 
 # 2 ファイル形式
 
@@ -249,7 +250,6 @@ generated_by: "report-generator-agent"
 ### 2.7.1 キーまたは列
 | フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `DAT-FIL-007-F01` | マルチリポジトリ状態辞書 | `repositories_state` | `object` | — | リポジトリIDをキーとする完了・保留・進行中Issueおよび並行上限辞書 | `{}` | 任意 |
 | `DAT-FIL-007-F02` | 稼働中ワーカーセッション配列 | `active_sessions` | `object[]` | — | セッションID・工程・ロール・プロバイダ・モデル・`thinking_level`・JST開始時刻・環境区分・`pid`（実サブプロセスPIDまたは同一プロセス時は `daemon_pid`）・`daemon_pid`・`worker_pid`（外部サブプロセス時のみ正整数、同一プロセス内は `null`）・`pid_kind`（`'worker_subprocess' \| 'daemon_in_process'`） | `[]` | 任意 |
 | `DAT-FIL-007-F03` | 拡張ワーカー実行履歴配列 | `worker_history` | `object[]` | 0〜5000 | 工程（`stage_b_review` を含む）、ロール、プロバイダ、モデル名、`thinking_level`、開始・終了時刻、所要秒数、環境区分、終了コード履歴、および `stage_b_review` 要素の審査結果サマリー（`review_decision`, `must_count`, `human_check_count`, `should_count`, `nits_count`, `review_summary`） | `[]` | 必須 |
 | `DAT-FIL-007-F04` | レポート返答履歴辞書 | `report_replies` | `object` | — | レポートIDをキーとする返答ステータス・最終返答時刻・コメント要約配列 | `{}` | 任意 |

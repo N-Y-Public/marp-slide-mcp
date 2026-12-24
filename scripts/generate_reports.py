@@ -36,8 +36,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sandbox_monitor import mask_sensitive_text, resolve_configured_repo_path  # noqa: E402
 # 未解消HUMAN-CHECKおよびライブ未決案件のSSOTヘルパー関数をインポートします
 from autonomous_dev_loop import get_live_pending_decisions, get_pending_human_checks  # noqa: E402
-# 責務分離型SSOT設定解決ヘルパーをインポートします
-from autonomous_config_ssot import resolve_active_repository_config  # noqa: E402
+# 責務分離型SSOT設定解決・検証ヘルパーをインポートします
+from autonomous_config_ssot import (  # noqa: E402
+    DEFAULT_STATE_FILE_REL,
+    load_validated_autonomous_config,
+    resolve_active_state_file_path,
+)
 # 検証ルールSSOT共通モジュールからQ-09・PBI正規表現を読み込みます
 from validation_rules_ssot import (  # noqa: E402
     HANGUL_PATTERN as _REPORT_HANGUL_RE,
@@ -115,17 +119,12 @@ def _load_report_state(
     if isinstance(state_dict, dict):
         # 引数指定の状態辞書コピーを返却します
         return dict(state_dict)
-    # 対象リポジトリ設定をSSOT解決規則で取得して状態ファイル相対パスを取り出します
-    repo_entry = resolve_active_repository_config(config)
-    # 状態ファイルの相対設定値を取得します
-    state_rel = repo_entry.get("state_file_path", "docs/reports/daemon_state.json")
-    # 状態ファイルパスをリポジトリ境界検証付きで解決します
+    # 対象リポジトリの状態ファイルパスを黙認補完なしのSSOT検証付きで解決します
     try:
-        # リポジトリ境界内の状態ファイルパスを算出します
-        state_file_path = resolve_configured_repo_path(
+        # 境界・必須性検証済みの状態ファイルパスを算出します
+        state_file_path = resolve_active_state_file_path(
             repo_root=resolved_root,
-            configured_path=state_rel,
-            default_rel_path="docs/reports/daemon_state.json",
+            cfg=config,
         )
         # 状態ファイルが存在する場合のみUTF-8で読み込みます
         if state_file_path.is_file():
@@ -630,13 +629,10 @@ def generate_daily_and_weekly_reports(
     resolved_root = repo_root.resolve()
     # コンテキスト辞書を初期化します
     ctx = custom_context or {}
-    # 設定ファイルのパスを構築します
-    config_path = resolved_root / "scripts" / "autonomous_config.json"
-    # 設定ファイルが存在すれば読み込み、なければデフォルト設定を使用します
-    config: Dict[str, Any] = (
-        json.loads(config_path.read_text(encoding="utf-8"))
-        if config_path.is_file()
-        else {
+    # 設定ファイル不在時のみ生成するデフォルト設定辞書ファクトリを定義します
+    def _build_default_report_config() -> Dict[str, Any]:
+        # レポート生成に必要な最小SSOT既定辞書を返却します
+        return {
             # デフォルトの日報設定です
             "daily_report": {
                 "schedules_jst": ["07:30", "11:50", "18:00"],
@@ -656,10 +652,15 @@ def generate_daily_and_weekly_reports(
                 {
                     "repo_id": "N-Y-Public/marp-slide-mcp",
                     "enabled": True,
-                    "state_file_path": "docs/reports/daemon_state.json",
+                    "state_file_path": DEFAULT_STATE_FILE_REL,
                 }
             ],
         }
+
+    # 共通SSOTローダー経由で読込・スキーマ検証を実行します（不正設定・破損JSONはERR-VAL-006）
+    config: Dict[str, Any] = load_validated_autonomous_config(
+        repo_root=resolved_root,
+        default_factory=_build_default_report_config,
     )
 
     # 基準日付をdatetimeオブジェクトへ変換します

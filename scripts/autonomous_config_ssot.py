@@ -241,6 +241,10 @@ def validate_repositories_state_isolation(
         if norm_rel == ".." or norm_rel.startswith("../"):
             # ルート外脱出をERR-VAL-006で拒否します
             raise ValueError(f"[ERR-VAL-006] repositories[{idx}].state_file_path がリポジトリルート外を参照しています。")
+        # リポジトリルート自身を指定するパスはHTTP 400写像対象文言（403キーワード非含有）で拒否します
+        if norm_rel == ".":
+            # ルート自身指定をERR-VAL-006で拒否します
+            raise ValueError(f"[ERR-VAL-006] repositories[{idx}].state_file_path にリポジトリルート自身は指定できません。")
         # 大小文字非依存OSでの衝突防止のためcasefold比較キーを生成します
         norm_rel_key = norm_rel.casefold()
         # 相対正規化キーの重複を検査します
@@ -531,12 +535,18 @@ def resolve_active_state_file_path(
         # 必須キー欠落をERR-VAL-006で拒否します
         raise ValueError("[ERR-VAL-006] 対象リポジトリの state_file_path は必須です。")
     # リポジトリのstate_file_pathを黙認補完なし・境界検証付きで安全解決します
-    return resolve_safe_repo_rel_path(
+    resolved_path = resolve_safe_repo_rel_path(
         repo_root=repo_root,
         configured_path=repo_entry.get("state_file_path"),
         default_rel_path=DEFAULT_STATE_FILE_REL,
         allow_default=False,
     )
+    # 解決先がリポジトリルート自身となる指定はHTTP 400写像対象文言（403キーワード非含有）で拒否します
+    if resolved_path == Path(repo_root).resolve():
+        # ルート自身指定をERR-VAL-006で拒否します
+        raise ValueError("[ERR-VAL-006] 対象リポジトリの state_file_path にリポジトリルート自身は指定できません。")
+    # 検証済みの状態ファイルパスを返却します
+    return resolved_path
 
 
 # @spec FN-AUT-202 INT-AUT-202 resolveUniqueStateFilePaths
