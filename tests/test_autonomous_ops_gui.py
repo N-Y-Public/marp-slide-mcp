@@ -3555,6 +3555,574 @@ class TestClosedIssueReconcileGuiSystem(unittest.TestCase):
             self.assertIsNone(PRIVATE_KEY_PATTERN.search(text_val), f"Private key in {rel_path}")
 
 
+# @test TEST-UT-073
+# PBI-081 FN-AUT-218〜221 単体テスト群です
+class TestStaleSessionCleanupAndLockReleaseUnit(unittest.TestCase):
+    # マルチリポジトリ設定と一時状態ファイルを初期化する補助メソッドです
+    def _setup_workspace(self, tmp_dir: str) -> tuple:
+        # 一時ルートディレクトリパスを生成します
+        root = Path(tmp_dir)
+        # 設定ディレクトリを作成します
+        (root / "scripts").mkdir(parents=True, exist_ok=True)
+        # レポートディレクトリを作成します
+        (root / "docs" / "reports").mkdir(parents=True, exist_ok=True)
+        # リポジトリA状態パスです
+        state_a = root / "docs" / "reports" / "daemon_state_a.json"
+        # リポジトリB状態パスです
+        state_b = root / "docs" / "reports" / "daemon_state_b.json"
+        # 2リポジトリ登録済み設定辞書を構築します
+        cfg = {
+            "daemon": {
+                "branch_strategy": "current_branch",
+                "poll_interval_seconds": 30,
+            },
+            "gui_server": {
+                "host": "127.0.0.1",
+                "port": 8787,
+                "allowed_origins": ["http://127.0.0.1:8787", "http://localhost:8787"],
+                "token_env_var": "AUTONOMOUS_GUI_TOKEN",
+            },
+            "sandbox_monitor": {
+                "require_docker_isolation": True,
+                "allow_host_local_mode": True,
+                "auto_quarantine_on_escape": False,
+                "max_audit_events": 3,
+            },
+            "repositories": [
+                {
+                    "repo_id": "N-Y-Public/repo-a",
+                    "enabled": True,
+                    "local_rel_path": ".",
+                    "max_concurrent_issues": 2,
+                    "active_agent_provider": "antigravity",
+                    "env_policy": "local-vm",
+                    "state_file_path": "docs/reports/daemon_state_a.json",
+                },
+                {
+                    "repo_id": "N-Y-Public/repo-b",
+                    "enabled": True,
+                    "local_rel_path": ".",
+                    "max_concurrent_issues": 1,
+                    "active_agent_provider": "antigravity",
+                    "env_policy": "local-vm",
+                    "state_file_path": "docs/reports/daemon_state_b.json",
+                },
+            ],
+        }
+        # 設定JSONファイルを書き出します
+        (root / "scripts" / "autonomous_config.json").write_text(
+            json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        # 構成タプルを返却します
+        return root, cfg, state_a, state_b
+
+    # @test TEST-UT-073
+    # FN-AUT-218 明示repo_idが暗黙フォールバックせず不正・未登録を拒否することを検証します
+    def test_resolve_explicit_target_repo_rejects_unknown_and_invalid(self) -> None:
+        # 対象関数をインポートします
+        from autonomous_gui_server import _resolve_explicit_target_repo
+
+        # 一時作業領域で検証します
+        with tempfile.TemporaryDirectory() as tmp:
+            # テスト環境を構築します
+            root, cfg, state_a, state_b = self._setup_workspace(tmp)
+            # 未指定時は先頭有効リポジトリAが解決されることを確認します
+            ent_def, path_def = _resolve_explicit_target_repo(root, cfg, repo_id=None)
+            self.assertEqual(ent_def["repo_id"], "N-Y-Public/repo-a")
+            self.assertEqual(path_def.resolve(), state_a.resolve())
+            # 大文字小文字差のある明示指定でリポジトリBが解決されることを確認します
+            ent_b, path_b = _resolve_explicit_target_repo(root, cfg, repo_id="n-y-public/REPO-B")
+            self.assertEqual(ent_b["repo_id"], "N-Y-Public/repo-b")
+            self.assertEqual(path_b.resolve(), state_b.resolve())
+            # 未登録repo_idは暗黙フォールバックせずERR-VAL-006で拒否されることを確認します
+            with self.assertRaises(ValueError) as ctx_unknown:
+                _resolve_explicit_target_repo(root, cfg, repo_id="N-Y-Public/unknown")
+            self.assertIn("ERR-VAL-006", str(ctx_unknown.exception))
+            # 不正書式・パストラバーサル・非文字列をERR-VAL-006で拒否することを確認します
+            for bad_id in ("../escape", "bad repo", 123, ["a/b"]):
+                with self.assertRaises(ValueError) as ctx_bad:
+                    _resolve_explicit_target_repo(root, cfg, repo_id=bad_id)
+                self.assertIn("ERR-VAL-006", str(ctx_bad.exception))
+
+    # @test TEST-UT-073
+    # FN-AUT-219 の5段階stale_reason優先順位とorphan_lock_count単一定義を検証します
+    def test_annotate_sessions_and_in_progress_locks_priority_rules(self) -> None:
+        # 対象関数をインポートします
+        from autonomous_gui_server import _annotate_sessions_and_build_in_progress_locks
+
+        # テスト用の検査済みセッション一覧を作成します
+        inspected = [
+            {"session_id": "s-alive", "issue_number": 10, "quarantined": False},
+            {"session_id": "s-dead-run", "issue_number": 20, "quarantined": False},
+            {"session_id": "s-invalid-pid", "issue_number": 20, "quarantined": False},
+            {"session_id": "s-dead-q", "issue_number": 30, "quarantined": True},
+        ]
+        # 5段階すべての優先順位ケースを網羅する状態辞書を構築します
+        state = {
+            "in_progress_issues": [10, 20, 30, 40, 50, 60],
+            "completed_issues": [50],
+            "escalated_issues": [60],
+            "active_sessions": [
+                {"session_id": "s-alive", "repo_id": "N-Y-Public/repo-a", "issue_number": 10, "worker_pid": 1111, "runtime_state": "RUNNING", "quarantined": False},
+                {"session_id": "s-dead-run", "repo_id": "N-Y-Public/repo-a", "issue_number": 20, "worker_pid": 2222, "runtime_state": "RUNNING", "quarantined": False},
+                {"session_id": "s-invalid-pid", "repo_id": "N-Y-Public/repo-a", "issue_number": 20, "worker_pid": "oops", "runtime_state": "RUNNING", "quarantined": False},
+                {"session_id": "s-dead-q", "repo_id": "N-Y-Public/repo-a", "issue_number": 30, "worker_pid": 3333, "runtime_state": "QUARANTINED", "quarantined": True},
+                {"session_id": "s-other-repo", "repo_id": "N-Y-Public/repo-b", "issue_number": 40, "worker_pid": 4444, "runtime_state": "RUNNING", "quarantined": False},
+            ],
+        }
+        # PID 1111 のみ生存とするモック関数で評価します
+        meta = _annotate_sessions_and_build_in_progress_locks(
+            inspected_sessions=inspected,
+            repo_state=state,
+            target_repo_id="N-Y-Public/repo-a",
+            pid_alive_fn=lambda pid: pid == 1111,
+        )
+        # Issue番号別ロック辞書へ変換します
+        locks_by_no = {lk["issue_number"]: lk for lk in meta["in_progress_locks"]}
+        # ① 生存中セッションあり → 非スタール
+        self.assertFalse(locks_by_no[10]["is_stale"])
+        self.assertEqual(locks_by_no[10]["stale_reason"], "")
+        # ② 非隔離RUNNING死亡/無効PID混在 → invalid_pid優先・既定回収可
+        self.assertTrue(locks_by_no[20]["is_stale"])
+        self.assertTrue(locks_by_no[20]["cleanable_by_default"])
+        self.assertEqual(locks_by_no[20]["stale_reason"], "invalid_pid")
+        # ③ 隔離済み死亡PIDのみ → quarantined_only・既定回収不可
+        self.assertTrue(locks_by_no[30]["is_stale"])
+        self.assertFalse(locks_by_no[30]["cleanable_by_default"])
+        self.assertEqual(locks_by_no[30]["stale_reason"], "quarantined_only")
+        # ④ 異repo_idセッションしかないIssue 40は自repoから見てno_active_session
+        self.assertTrue(locks_by_no[40]["is_stale"])
+        self.assertTrue(locks_by_no[40]["cleanable_by_default"])
+        self.assertEqual(locks_by_no[40]["stale_reason"], "no_active_session")
+        # ⑤ completed/escalated配下のIssue 50/60は管理下状態として非スタール
+        self.assertFalse(locks_by_no[50]["is_stale"])
+        self.assertFalse(locks_by_no[60]["is_stale"])
+        # 集計3指標の二重計上がないことを確認します
+        self.assertEqual(meta["stale_session_count"], 2)
+        self.assertEqual(meta["quarantined_stale_count"], 1)
+        self.assertEqual(meta["orphan_lock_count"], 1)
+        self.assertEqual(meta["in_progress_count"], 6)
+
+    # @test TEST-UT-073
+    # FN-AUT-220 の生存PID/異repo/履歴保護・隔離既定保持/明示削除・0件NO_OPを検証します
+    def test_cleanup_stale_sessions_from_gui_safety_and_idempotency(self) -> None:
+        # 対象関数とSSE状態をインポートします
+        from autonomous_gui_server import _SSE_STATE, cleanup_stale_sessions_from_gui
+
+        # 一時作業領域で検証します
+        with tempfile.TemporaryDirectory() as tmp:
+            # テスト環境を構築します
+            root, cfg, state_a, _state_b = self._setup_workspace(tmp)
+            # テスト用の混在状態JSONを保存します
+            initial_state = {
+                "in_progress_issues": [10, 20, 30, 40, 60],
+                "completed_issues": [50],
+                "escalated_issues": [60],
+                "emitted_reports": ["DR-20261225-AM"],
+                "active_sessions": [
+                    {"session_id": "s-alive", "repo_id": "N-Y-Public/repo-a", "issue_number": 10, "worker_pid": 1111, "runtime_state": "RUNNING", "quarantined": False},
+                    {"session_id": "s-dead", "repo_id": "N-Y-Public/repo-a", "issue_number": 20, "worker_pid": 2222, "runtime_state": "RUNNING", "quarantined": False},
+                    {"session_id": "s-invalid", "repo_id": "N-Y-Public/repo-a", "issue_number": 20, "worker_pid": True, "runtime_state": "RUNNING", "quarantined": False},
+                    {"session_id": "s-dead-q", "repo_id": "N-Y-Public/repo-a", "issue_number": 30, "worker_pid": 3333, "runtime_state": "QUARANTINED", "quarantined": True},
+                    {"session_id": "s-other-repo", "repo_id": "N-Y-Public/repo-b", "issue_number": 99, "worker_pid": 9999, "runtime_state": "RUNNING", "quarantined": False},
+                ],
+                "sandbox_events": [],
+            }
+            # 状態JSONを書き出します
+            state_a.write_text(json.dumps(initial_state, ensure_ascii=False, indent=2), encoding="utf-8")
+            # confirmed欠落・false・非boolはERR-VAL-006で拒否されることを確認します
+            for bad_body in ({}, {"confirmed": False}, {"confirmed": "yes"}, []):
+                with self.assertRaises(ValueError) as ctx:
+                    cleanup_stale_sessions_from_gui(root, cfg, bad_body, state_json_path=state_a)
+                self.assertIn("ERR-VAL-006", str(ctx.exception))
+            # 実行前SSEバージョンを記録します
+            sse_before = _SSE_STATE["version"]
+            # 既定(include_quarantined=False)で一括クリーンアップを実行します
+            res1 = cleanup_stale_sessions_from_gui(
+                root,
+                cfg,
+                {"confirmed": True, "repo_id": "N-Y-Public/repo-a"},
+                state_json_path=state_a,
+                pid_alive_fn=lambda pid: pid == 1111,
+            )
+            # 2件の非隔離死亡/無効PIDセッションとIssue 20,40のみ整理されることを確認します
+            self.assertEqual(res1["status"], "CLEANED")
+            self.assertEqual(res1["cleaned_count"], 2)
+            self.assertEqual(res1["released_issues"], [20, 40])
+            self.assertEqual(res1["kept_alive_count"], 1)
+            self.assertEqual(res1["kept_quarantined_count"], 1)
+            self.assertGreater(_SSE_STATE["version"], sse_before)
+            # 保存後状態を読み直して非破壊項目を確認します
+            after1 = json.loads(state_a.read_text(encoding="utf-8"))
+            self.assertEqual(after1["emitted_reports"], initial_state["emitted_reports"])
+            self.assertEqual(after1["completed_issues"], [50])
+            self.assertEqual(after1["escalated_issues"], [60])
+            self.assertEqual(after1["in_progress_issues"], [10, 30, 60])
+            kept_ids = {s["session_id"] for s in after1["active_sessions"]}
+            self.assertEqual(kept_ids, {"s-alive", "s-dead-q", "s-other-repo"})
+            # 監査イベントがmax_audit_events(3)以内に保たれていることを確認します
+            self.assertLessEqual(len(after1["sandbox_events"]), 3)
+            self.assertTrue(all(ev["action"] == "STALE_SESSION_CLEANED_BY_GUI" for ev in after1["sandbox_events"]))
+            # 2回目の既定実行は0件NO_OPでファイル内容・SSEバージョンが不変であることを確認します
+            text_before_noop = state_a.read_text(encoding="utf-8")
+            sse_before_noop = _SSE_STATE["version"]
+            res_noop = cleanup_stale_sessions_from_gui(
+                root,
+                cfg,
+                {"confirmed": True, "repo_id": "N-Y-Public/repo-a"},
+                state_json_path=state_a,
+                pid_alive_fn=lambda pid: pid == 1111,
+            )
+            self.assertEqual(res_noop["status"], "NO_OP")
+            self.assertEqual(res_noop["cleaned_count"], 0)
+            self.assertEqual(res_noop["released_issues"], [])
+            self.assertEqual(state_a.read_text(encoding="utf-8"), text_before_noop)
+            self.assertEqual(_SSE_STATE["version"], sse_before_noop)
+            # include_quarantined=True指定時は隔離済み死亡PIDとIssue 30も削除されることを確認します
+            res2 = cleanup_stale_sessions_from_gui(
+                root,
+                cfg,
+                {"confirmed": True, "repo_id": "N-Y-Public/repo-a", "include_quarantined": True},
+                state_json_path=state_a,
+                pid_alive_fn=lambda pid: pid == 1111,
+            )
+            self.assertEqual(res2["status"], "CLEANED")
+            self.assertEqual(res2["cleaned_count"], 1)
+            self.assertEqual(res2["released_issues"], [30])
+            after2 = json.loads(state_a.read_text(encoding="utf-8"))
+            self.assertEqual({s["session_id"] for s in after2["active_sessions"]}, {"s-alive", "s-other-repo"})
+
+    # @test TEST-UT-073
+    # FN-AUT-221 の入力検証・不在404・生存PID常に拒否（force非対応）・隔離のみNO_OPを検証します
+    def test_release_in_progress_lock_from_gui_fail_closed(self) -> None:
+        # 対象関数をインポートします
+        from autonomous_gui_server import release_in_progress_lock_from_gui
+
+        # 一時作業領域で検証します
+        with tempfile.TemporaryDirectory() as tmp:
+            # テスト環境を構築します
+            root, cfg, state_a, _state_b = self._setup_workspace(tmp)
+            # テスト状態を保存します
+            initial_state = {
+                "in_progress_issues": [10, 20],
+                "emitted_reports": ["DR-1"],
+                "active_sessions": [
+                    {"session_id": "s-alive", "repo_id": "N-Y-Public/repo-a", "issue_number": 10, "worker_pid": 1111, "runtime_state": "RUNNING", "quarantined": False},
+                    {"session_id": "s-dead", "repo_id": "N-Y-Public/repo-a", "issue_number": 20, "worker_pid": 2222, "runtime_state": "RUNNING", "quarantined": False},
+                    {"session_id": "s-q-only", "repo_id": "N-Y-Public/repo-a", "issue_number": 30, "worker_pid": 3333, "runtime_state": "QUARANTINED", "quarantined": True},
+                ],
+                "sandbox_events": [],
+            }
+            state_a.write_text(json.dumps(initial_state, ensure_ascii=False, indent=2), encoding="utf-8")
+            # 不正Issue番号をERR-VAL-006で拒否することを確認します
+            for bad_no in ("0", "-1", "abc", "01", ""):
+                with self.assertRaises(ValueError) as ctx_no:
+                    release_in_progress_lock_from_gui(root, cfg, bad_no, {}, state_json_path=state_a)
+                self.assertIn("ERR-VAL-006", str(ctx_no.exception))
+            # 非文字列および501文字のreasonをERR-VAL-006で拒否することを確認します
+            for bad_reason in (123, "a" * 501):
+                with self.assertRaises(ValueError) as ctx_r:
+                    release_in_progress_lock_from_gui(root, cfg, "20", {"reason": bad_reason}, state_json_path=state_a)
+                self.assertIn("ERR-VAL-006", str(ctx_r.exception))
+            # 不在Issue番号はFileNotFoundError（ERR-NOT-002）となることを確認します
+            with self.assertRaises(FileNotFoundError) as ctx_nf:
+                release_in_progress_lock_from_gui(root, cfg, "999", {}, state_json_path=state_a)
+            self.assertIn("ERR-NOT-002", str(ctx_nf.exception))
+            # 生存PID残存時はforce: trueを付けても常にRuntimeError（ERR-VAL-007）で拒否します
+            with self.assertRaises(RuntimeError) as ctx_live:
+                release_in_progress_lock_from_gui(
+                    root,
+                    cfg,
+                    "10",
+                    {"force": True, "confirmed": True},
+                    state_json_path=state_a,
+                    pid_alive_fn=lambda pid: pid == 1111,
+                )
+            self.assertIn("ERR-VAL-007", str(ctx_live.exception))
+            self.assertIn("1111", str(ctx_live.exception))
+            # 隔離済みセッションのみでin_progress不在時はNO_OPを返却します
+            res_noop = release_in_progress_lock_from_gui(
+                root,
+                cfg,
+                "30",
+                {"include_quarantined": False},
+                state_json_path=state_a,
+                pid_alive_fn=lambda pid: pid == 1111,
+            )
+            self.assertEqual(res_noop["status"], "NO_OP")
+            self.assertEqual(res_noop["kept_quarantined_count"], 1)
+            # マスク対象となる擬似トークン文字列を動的生成します（Q-09静的検知回避）
+            fake_gh_tok = "ghp_" + "secretTokenValue123456"
+            # 死亡PIDのIssue 20は正常解除されemitted_reportsが保持され監査ログがマスクされます
+            res_rel = release_in_progress_lock_from_gui(
+                root,
+                cfg,
+                "20",
+                {"reason": f"cleanup {fake_gh_tok}"},
+                state_json_path=state_a,
+                pid_alive_fn=lambda pid: pid == 1111,
+            )
+            self.assertEqual(res_rel["status"], "RELEASED")
+            self.assertTrue(res_rel["released_lock"])
+            self.assertEqual(res_rel["removed_session_count"], 1)
+            after = json.loads(state_a.read_text(encoding="utf-8"))
+            self.assertEqual(after["in_progress_issues"], [10])
+            self.assertEqual(after["emitted_reports"], initial_state["emitted_reports"])
+            self.assertNotIn(fake_gh_tok, after["sandbox_events"][-1]["detail"])
+            self.assertEqual(after["sandbox_events"][-1]["action"], "IN_PROGRESS_LOCK_RELEASED_BY_GUI")
+
+
+# @test TEST-IT-055
+# PBI-081 EXT-AUT-008 HTTP認証・Origin・境界値・排他競合・SSE通知結合テスト群です
+class TestStaleSessionCleanupAndLockReleaseHttpIntegration(unittest.TestCase):
+    # @test TEST-IT-055
+    # EXT-AUT-008 の認証/Origin/400/404/409/排他競合/200正常系を検証します
+    def test_ext_aut_008_http_contracts_and_concurrency_guard(self) -> None:
+        # 対象ハンドラと排他ロックをインポートします
+        from autonomous_gui_server import _SSE_STATE, _STATE_ACTION_LOCK, handle_gui_http_request
+
+        # 一時作業領域で検証します
+        with tempfile.TemporaryDirectory() as tmp:
+            # ルートディレクトリを設定します
+            root = Path(tmp)
+            # 必要ディレクトリを作成します
+            (root / "scripts").mkdir(parents=True, exist_ok=True)
+            (root / "docs" / "reports").mkdir(parents=True, exist_ok=True)
+            state_path = root / "docs" / "reports" / "daemon_state.json"
+            # GUI設定ファイルを保存します
+            cfg = {
+                "daemon": {"branch_strategy": "current_branch", "poll_interval_seconds": 30},
+                "gui_server": {
+                    "host": "127.0.0.1",
+                    "port": 8787,
+                    "allowed_origins": ["http://127.0.0.1:8787"],
+                    "token_env_var": "AUTONOMOUS_GUI_TOKEN",
+                },
+                "sandbox_monitor": {
+                    "require_docker_isolation": True,
+                    "allow_host_local_mode": True,
+                    "auto_quarantine_on_escape": False,
+                    "max_audit_events": 200,
+                },
+                "repositories": [
+                    {
+                        "repo_id": "N-Y-Public/marp-slide-mcp",
+                        "enabled": True,
+                        "local_rel_path": ".",
+                        "max_concurrent_issues": 2,
+                        "active_agent_provider": "antigravity",
+                        "env_policy": "local-vm",
+                        "state_file_path": "docs/reports/daemon_state.json",
+                    }
+                ],
+            }
+            (root / "scripts" / "autonomous_config.json").write_text(
+                json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+            # テスト状態ファイルを保存します
+            state_path.write_text(
+                json.dumps(
+                    {
+                        "in_progress_issues": [10, 20, 30],
+                        "emitted_reports": ["DR-1"],
+                        "active_sessions": [
+                            {"session_id": "s-alive", "repo_id": "N-Y-Public/marp-slide-mcp", "issue_number": 10, "worker_pid": 1111, "runtime_state": "RUNNING", "quarantined": False},
+                            {"session_id": "s-dead", "repo_id": "N-Y-Public/marp-slide-mcp", "issue_number": 20, "worker_pid": 2222, "runtime_state": "RUNNING", "quarantined": False},
+                        ],
+                        "sandbox_events": [],
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            # 認証トークン有効環境で各異常・正常ケースを検証します（擬似値は動的結合）
+            fake_gui_tok = "unit-gui-" + "auth-val"
+            auth_hdr = {
+                "Authorization": f"Bearer {fake_gui_tok}",
+                "Origin": "http://127.0.0.1:8787",
+                "Host": "127.0.0.1:8787",
+            }
+            with mock.patch.dict(os.environ, {"AUTONOMOUS_GUI_TOKEN": fake_gui_tok}), mock.patch(
+                "autonomous_gui_server.is_pid_alive", side_effect=lambda pid: pid == 1111
+            ):
+                # 1. トークン欠落 → 401 ERR-VAL-006
+                st, _ct, body, _ex = handle_gui_http_request(
+                    "POST", "/api/v1/state/cleanup-stale", {"Origin": "http://127.0.0.1:8787"}, b'{"confirmed":true}', root, state_json_path=state_path
+                )
+                self.assertEqual(st, 401)
+                self.assertEqual(json.loads(body)["error_code"], "ERR-VAL-006")
+                # 2. 不許可Origin → 403 ERR-VAL-006
+                bad_origin = {"Authorization": f"Bearer {fake_gui_tok}", "Origin": "https://evil.example"}
+                st, _ct, body, _ex = handle_gui_http_request(
+                    "POST", "/api/v1/state/cleanup-stale", bad_origin, b'{"confirmed":true}', root, state_json_path=state_path
+                )
+                self.assertEqual(st, 403)
+                self.assertEqual(json.loads(body)["error_code"], "ERR-VAL-006")
+                # 3. confirmed欠落 / 不正JSON / 不正issue_number / 未知repo_id → 400 ERR-VAL-006
+                st, _ct, body, _ex = handle_gui_http_request(
+                    "POST", "/api/v1/state/cleanup-stale", auth_hdr, b"{}", root, state_json_path=state_path
+                )
+                self.assertEqual(st, 400)
+                st, _ct, body, _ex = handle_gui_http_request(
+                    "POST", "/api/v1/state/cleanup-stale", auth_hdr, b"{bad", root, state_json_path=state_path
+                )
+                self.assertEqual(st, 400)
+                st, _ct, body, _ex = handle_gui_http_request(
+                    "POST", "/api/v1/state/in-progress/01/release", auth_hdr, b"{}", root, state_json_path=state_path
+                )
+                self.assertEqual(st, 400)
+                st, _ct, body, _ex = handle_gui_http_request(
+                    "GET", "/api/v1/environments?repo_id=N-Y-Public/nope", auth_hdr, b"", root, state_json_path=state_path
+                )
+                self.assertEqual(st, 400)
+                # 4. 不在Issue番号 → 404 ERR-NOT-002
+                st, _ct, body, _ex = handle_gui_http_request(
+                    "POST", "/api/v1/state/in-progress/999/release", auth_hdr, b"{}", root, state_json_path=state_path
+                )
+                self.assertEqual(st, 404)
+                self.assertEqual(json.loads(body)["error_code"], "ERR-NOT-002")
+                # 5. 生存PID残存Issue → 409 ERR-VAL-007
+                st, _ct, body, _ex = handle_gui_http_request(
+                    "POST", "/api/v1/state/in-progress/10/release", auth_hdr, b'{"force":true}', root, state_json_path=state_path
+                )
+                self.assertEqual(st, 409)
+                self.assertEqual(json.loads(body)["error_code"], "ERR-VAL-007")
+                # 6. 排他ロック保持中 → 409 ERR-VAL-007
+                _STATE_ACTION_LOCK.acquire()
+                try:
+                    st, _ct, body, _ex = handle_gui_http_request(
+                        "POST", "/api/v1/state/cleanup-stale", auth_hdr, b'{"confirmed":true}', root, state_json_path=state_path
+                    )
+                    self.assertEqual(st, 409)
+                    self.assertEqual(json.loads(body)["error_code"], "ERR-VAL-007")
+                finally:
+                    _STATE_ACTION_LOCK.release()
+                # 7. GET /api/v1/environments の拡張フィールドとsummary集計検証
+                st, _ct, body, _ex = handle_gui_http_request(
+                    "GET", "/api/v1/environments", auth_hdr, b"", root, state_json_path=state_path
+                )
+                self.assertEqual(st, 200)
+                env_payload = json.loads(body)
+                self.assertEqual(env_payload["summary"]["stale_session_count"], 1)
+                self.assertEqual(env_payload["summary"]["orphan_lock_count"], 1)
+                self.assertEqual(env_payload["summary"]["in_progress_count"], 3)
+                # 8. 正常cleanup-stale（Issue 20死亡セッション＋Issue 30孤立ロック解放＋SSE更新）
+                sse_before = _SSE_STATE["version"]
+                st, _ct, body, _ex = handle_gui_http_request(
+                    "POST", "/api/v1/state/cleanup-stale", auth_hdr, b'{"confirmed":true}', root, state_json_path=state_path
+                )
+                self.assertEqual(st, 200)
+                c_payload = json.loads(body)
+                self.assertEqual(c_payload["status"], "CLEANED")
+                self.assertEqual(c_payload["cleaned_count"], 1)
+                self.assertEqual(c_payload["released_issues"], [20, 30])
+                self.assertGreater(_SSE_STATE["version"], sse_before)
+
+
+# @test TEST-ST-068
+# PBI-081 E2E・GUI静的整合・Q-09衛生総合テスト群です
+class TestStaleSessionCleanupAndLockReleaseSystem(unittest.TestCase):
+    # @test TEST-ST-068
+    # environments/overview集計整合・E2E整理フロー・GUI静的整合・Q-09衛生を検証します
+    def test_e2e_stale_visibility_cleanup_and_gui_static_integrity(self) -> None:
+        # 対象関数をインポートします
+        from autonomous_gui_server import handle_gui_http_request
+
+        # 一時作業領域でE2Eフローを実行します
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "scripts").mkdir(parents=True, exist_ok=True)
+            (root / "docs" / "reports").mkdir(parents=True, exist_ok=True)
+            state_path = root / "docs" / "reports" / "daemon_state.json"
+            cfg = {
+                "daemon": {"branch_strategy": "current_branch", "poll_interval_seconds": 30},
+                "gui_server": {
+                    "host": "127.0.0.1",
+                    "port": 8787,
+                    "allowed_origins": ["http://127.0.0.1:8787"],
+                    "token_env_var": "AUTONOMOUS_GUI_TOKEN",
+                },
+                "sandbox_monitor": {
+                    "require_docker_isolation": True,
+                    "allow_host_local_mode": True,
+                    "auto_quarantine_on_escape": False,
+                    "max_audit_events": 200,
+                },
+                "repositories": [
+                    {
+                        "repo_id": "N-Y-Public/marp-slide-mcp",
+                        "enabled": True,
+                        "local_rel_path": ".",
+                        "max_concurrent_issues": 2,
+                        "active_agent_provider": "antigravity",
+                        "env_policy": "local-vm",
+                        "state_file_path": "docs/reports/daemon_state.json",
+                    }
+                ],
+            }
+            (root / "scripts" / "autonomous_config.json").write_text(
+                json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+            state_path.write_text(
+                json.dumps(
+                    {
+                        "in_progress_issues": [20, 30],
+                        "active_sessions": [
+                            {"session_id": "s-dead", "repo_id": "N-Y-Public/marp-slide-mcp", "issue_number": 20, "worker_pid": 2222, "runtime_state": "RUNNING", "quarantined": False},
+                        ],
+                        "sandbox_events": [],
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+            # overview APIでstale_session_count・orphan_lock_count・issue_cards[].is_staleを確認します
+            with mock.patch("autonomous_gui_server.is_pid_alive", return_value=False):
+                st, _ct, body, _ex = handle_gui_http_request(
+                    "GET", "/api/v1/overview", {"Host": "127.0.0.1:8787"}, b"", root, state_json_path=state_path, fetch_github=False
+                )
+                self.assertEqual(st, 200)
+                ov = json.loads(body)
+                self.assertEqual(ov["sandbox_summary"]["stale_session_count"], 1)
+                self.assertEqual(ov["sandbox_summary"]["orphan_lock_count"], 1)
+                cards = {int(c["issue_number"]): c for c in ov["issue_cards"]}
+                self.assertTrue(cards[20]["is_stale"])
+                self.assertTrue(cards[30]["is_stale"])
+                self.assertEqual(cards[30]["stale_reason"], "no_active_session")
+
+        # GUI静的整合チェック（新API2経路・in_progress_locks・インライン確認・スタールバッジ・window.confirm不使用）
+        html_text = (REPO_ROOT / "gui" / "index.html").read_text(encoding="utf-8")
+        js_text = (REPO_ROOT / "gui" / "app.js").read_text(encoding="utf-8")
+        css_text = (REPO_ROOT / "gui" / "styles.css").read_text(encoding="utf-8")
+        self.assertIn("btn-cleanup-stale", html_text)
+        self.assertIn("env-confirm-dialog", html_text)
+        self.assertIn("env-locks-tbody", html_text)
+        self.assertIn("/api/v1/state/cleanup-stale", js_text)
+        self.assertIn("/api/v1/state/in-progress/", js_text)
+        self.assertIn("in_progress_locks", js_text)
+        self.assertIn("スタール（プロセス不在）", js_text)
+        self.assertIn("repo_id", js_text)
+        self.assertNotIn("window.confirm(", js_text)
+        self.assertIn(".stale-badge", css_text)
+
+        # Q-09衛生検査（変更ファイルにホスト絶対パス・ハングル・秘密鍵が0件）
+        from validation_rules_ssot import HANGUL_PATTERN, HOST_PATH_PATTERN, PRIVATE_KEY_PATTERN
+
+        for rel_path in (
+            "scripts/autonomous_gui_server.py",
+            "gui/index.html",
+            "gui/app.js",
+            "gui/styles.css",
+            "tests/test_autonomous_ops_gui.py",
+        ):
+            text_val = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
+            self.assertIsNone(HOST_PATH_PATTERN.search(text_val), f"Host path in {rel_path}")
+            self.assertIsNone(HANGUL_PATTERN.search(text_val), f"Hangul in {rel_path}")
+            self.assertIsNone(PRIVATE_KEY_PATTERN.search(text_val), f"Private key in {rel_path}")
+
+
 # スクリプト直接実行時のテストランナーエントリポイントです
 if __name__ == "__main__":
     # 全テストケースを実行します

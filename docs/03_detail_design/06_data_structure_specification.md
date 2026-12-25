@@ -2,9 +2,9 @@
 id: DOC-DD-006
 title: データ構造仕様書
 doc_type: detail_design
-version: 1.24.0
+version: 1.25.0
 status: Approved
-date: 2026-12-21
+date: 2026-12-25
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -53,6 +53,7 @@ tags:
 | 1.22.0 | 2026-12-19 | PBI-064 | `DAT-TYP-012` へ `local_stack`（`DAT-TYP-012-F10`）を追加し、ローカルスタックDiff・レビュー応答構造体（`DAT-TYP-026 LocalStackDiffResponse`）およびスタック操作実行結果構造体（`DAT-TYP-027 LocalStackActionResult`）を追加（Approved） |
 | 1.23.0 | 2026-12-19 | PBI-066 | `DAT-TYP-017-F07`/`F08`（`override_mode: 'ssot_config'`・`stage_agents_enabled`・`stage_agents_preflight`）を更新し、`DAT-TYP-018`（`F01`/`F08`/`F09`）へ起動API上の廃止・受信時 `ERR-VAL-006` 拒否仕様を明記（Approved） |
 | 1.24.0 | 2026-12-21 | PBI-070 | `DAT-TYP-016`（`F01`, `F02`, `F04`, `F05`, `F10`）を責務分離型SSOT契約へ同期し、`daemon` 配下から廃止済み重複6キーを除去、`host`/`sse_heartbeat_seconds` の物理名および `port`/`allowed_origins` 自動導出仕様を整合（Approved） |
+| 1.25.0 | 2026-12-25 | PBI-081 | `DAT-TYP-012-F06`（`stale_session_count`/`quarantined_stale_count`/`orphan_lock_count`）、`DAT-TYP-013-F17`/`F18`（`is_stale`/`stale_reason`）、`DAT-TYP-015-F11`〜`F14`（PID生存・スタール判定）、および `DAT-TYP-028 InProgressLockEntry` を追加（Approved） |
 
 # 2 データ構造
 
@@ -266,7 +267,7 @@ tags:
 | `DAT-TYP-012-F03` | 集計KPIサマリー | `kpi_summary` | `object` | — | 残存Open Issue数、稼働中ワーカー数、Open PR数、確認待ち件数（`daemon_state.json` ライブ未決ユニーク件数 `len(get_live_pending_decisions(state))` のみ。日報テキストスキャン廃止）、境界異常件数 | なし | 必須 |
 | `DAT-TYP-012-F04` | 登録リポジトリ要約配列 | `repositories` | `object[]` | 1〜50 | リポジトリID、有効フラグ、並行上限、現在進行数、環境健全性 | なし | 必須 |
 | `DAT-TYP-012-F05` | Issue工程カード配列 | `issue_cards` | `IssuePipelineCard[]` | 0〜500 | `DAT-TYP-013` 形式のIssueカード配列 | `[]` | 必須 |
-| `DAT-TYP-012-F06` | 環境健全性サマリー | `sandbox_summary` | `object` | — | 正常件数、注意件数、`ESCAPE_DETECTED` 検知件数、および後方互換 `quarantined_count`（隔離済み件数） | なし | 必須 |
+| `DAT-TYP-012-F06` | 環境健全性サマリー | `sandbox_summary` | `object` | — | 正常件数、注意件数、`ESCAPE_DETECTED` 検知件数、後方互換 `quarantined_count`（隔離済み件数）、`stale_session_count`（既定回収対象スタール件数）、`quarantined_stale_count`（隔離済み/非 `RUNNING` 死亡PID件数）、`orphan_lock_count`（`stale_reason == "no_active_session"` 件数） | なし | 必須 |
 | `DAT-TYP-012-F07` | 総合信号レベル | `global_signal_level` | `string` | 9〜15 | `'ALL_CLEAR' \| 'ACTION_REQUIRED' \| 'ESCAPE_ALERT'`（`escape_count > 0`→赤、`live_pending` 非空→アンバー、それ以外→緑） | `'ALL_CLEAR'` | 必須 |
 | `DAT-TYP-012-F08` | 要対応レポートインボックス配列 | `pending_reports_inbox` | `object[]` | 0〜20 | 未返答の日報・週報および要判断エスカレーション要約配列（`report_id`, `slot_label`, `escalation_count`, `reply_status`） | `[]` | 必須 |
 | `DAT-TYP-012-F09` | 保留HUMAN-CHECK一覧 | `pending_human_checks` | `object[]` | 0〜50 | `get_pending_human_checks(state)` により `human_check_items` と `local_stack[].human_checks` を統合・`approved_ids \| resolved_hc_ids` 除外・重複排除した要約配列（`id`, `issue_number`, `pbi_id`, `topic`, `recommendation`, `status`） | `[]` | 任意 |
@@ -299,6 +300,8 @@ tags:
 | `DAT-TYP-013-F14` | Stage B最終レビュー状態 | `stage_b_review_status` | `string` | 0〜40 | `'' \| 'STAGE_B_REVIEW_ESCALATED' \| 'STAGE_B_REVIEW_REJECTED_SKIPPED'` | `''` | 任意 |
 | `DAT-TYP-013-F15` | カード表示用ステータス文字列 | `display_status` | `string` | 0〜30 | `'最終審査中' \| '審査中' \| '実行中' \| '要判断' \| '隔離' \| '保留・隔離' \| 'PR準備済' \| '完了' \| ''` | `''` | 任意 |
 | `DAT-TYP-013-F16` | Stage B最終レビュー要約 | `stage_b_review_summary` | `object \| null` | — | `decision`, `must_count`, `human_check_count`, `should_count`, `nits_count`, `summary`, `outcome_status` を含む要約辞書または `null` | `null` | 任意 |
+| `DAT-TYP-013-F17` | スタール判定フラグ | `is_stale` | `boolean` | — | 対象Issueにプロセス不在/無効PIDセッションまたは孤立進行中ロックが紐づく場合 `true` | `false` | 任意 |
+| `DAT-TYP-013-F18` | スタール判定理由 | `stale_reason` | `string` | 0〜30 | `'' \| 'pid_not_alive' \| 'invalid_pid' \| 'no_active_session' \| 'quarantined_only'` | `''` | 任意 |
 
 ## 2.14 DAT-TYP-014 ReportSummaryAndReply
 | 項目 | 内容 |
@@ -343,6 +346,10 @@ tags:
 | `DAT-TYP-015-F08` | 健全性ステータス | `health_status` | `string` | 2〜16 | `'OK' \| 'WARNING' \| 'ESCAPE_DETECTED'` | `'OK'` | 必須 |
 | `DAT-TYP-015-F09` | 4層境界検査結果 | `boundary_checks` | `object` | — | `worktree_containment`, `docker_isolation`, `command_safety`, `identity_gate` の各検査状態 | なし | 必須 |
 | `DAT-TYP-015-F10` | 証跡ログ・隔離フラグ | `escape_events_and_quarantined` | `object` | — | JSTタイムスタンプ付き証跡ログ配列（ホストパス・PIIマスク済み）、`quarantined` 真偽値（`auto_quarantine_on_escape=false` 時は `false`）、および `active_sessions` 任意 `pid` フィールド | なし | 必須 |
+| `DAT-TYP-015-F11` | 生存判定用PID | `pid` | `number \| null` | 1〜10 | `resolve_session_liveness_pid` による正整数PIDまたは `null` | `null` | 任意 |
+| `DAT-TYP-015-F12` | プロセス生存フラグ | `is_pid_alive` | `boolean` | — | `daemon-control-plane` 擬似行は `true`、実セッションは `is_pid_alive(pid)` の結果（`pid is None` は `false`） | `false` | 任意 |
+| `DAT-TYP-015-F13` | スタール表示フラグ | `is_stale` | `boolean` | — | `daemon-control-plane` 以外で `is_pid_alive == false` の場合 `true` | `false` | 任意 |
+| `DAT-TYP-015-F14` | 既定回収対象フラグ・理由 | `cleanable_by_default` | `boolean` | — | 非隔離 `RUNNING` かつ `is_stale == true` の場合 `true`（併せて `stale_reason`: `'' \| 'pid_not_alive' \| 'invalid_pid'` を付与） | `false` | 任意 |
 
 ## 2.16 DAT-TYP-016 GuiServerConfig
 | 項目 | 内容 |
@@ -581,3 +588,20 @@ tags:
 | `DAT-TYP-027-F03` | 公開コミットSHA | `published_sha` | `string` | 0〜40 | 40桁16進SHA（`publish-bottom` 以外の操作時は `""`） | `""` | 任意 |
 | `DAT-TYP-027-F04` | 完了コメント投稿・クローズ結果 | `comment_posted` | `boolean` | — | `comment_posted` および `issue_closed` の真偽値結果 | `false` | 任意 |
 | `DAT-TYP-027-F05` | 更新後ローカルスタック一覧 | `local_stack` | `object[]` | 0〜200 | 操作・自動Restack反映後のマスク済み `local_stack[]` および `stack_head_branch` | `[]` | 必須 |
+
+## 2.28 DAT-TYP-028 InProgressLockEntry
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | なし |
+| 状態 | Approved |
+| 後継ID | なし |
+| 実装上の宣言位置 | `scripts/autonomous_gui_server.py` |
+
+### 2.28.1 フィールド
+| フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `DAT-TYP-028-F01` | 対象Issue番号 | `issue_number` | `number` | 1〜8 | 1以上の整数 | なし | 必須 |
+| `DAT-TYP-028-F02` | リポジトリ識別子 | `repo_id` | `string` | 1〜100 | `'owner/repo'` 形式 | なし | 必須 |
+| `DAT-TYP-028-F03` | セッション件数内訳 | `session_count` | `number` | 1〜4 | `session_count`, `alive_session_count`, `stale_session_count`, `quarantined_stale_count`, および解決済みPID配列 `pids[]` | `0` | 必須 |
+| `DAT-TYP-028-F04` | スタール・回収可否フラグ | `is_stale` | `boolean` | — | `is_stale` および既定回収可否 `cleanable_by_default` の真偽値（5段階優先順位で算出） | `false` | 必須 |
+| `DAT-TYP-028-F05` | スタール理由・管理状態 | `stale_reason` | `string` | 0〜30 | `'' \| 'no_active_session' \| 'invalid_pid' \| 'pid_not_alive' \| 'quarantined_only'`、および `in_escalated` / `in_completed` 真偽値 | `''` | 必須 |

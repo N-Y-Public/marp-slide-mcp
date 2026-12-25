@@ -2,9 +2,9 @@
 id: DOC-DD-007
 title: 画面仕様書
 doc_type: detail_design
-version: 1.13.0
+version: 1.14.0
 status: Approved
-date: 2026-12-19
+date: 2026-12-25
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -42,6 +42,7 @@ tags:
 | 1.11.0 | 2026-12-19 | PBI-063 | `SCR-011` へ `branch_strategy` 選択・ポーリング間隔・合算並行上限（`1〜10`）表示およびリポジトリ単位制約連動UIを追加し、`SCR-012-C03` の重複設定入力欄を廃止して正本設定サマリー＋`SCR-011` 誘導導線へ一本化（Approved） |
 | 1.12.0 | 2026-12-19 | PBI-064 | `SCR-008`「完了・PR」列最上部へ専用「ローカル承認待ちスタック」階層グループ（`SCR-008-C08`）を追加し、`SCR-009` へ「下から順マージキュー（4タブ: Diff / Stage B 4区分 / HUMAN-CHECK / 完了コメントプレビュー）＆最下層限定Squash反映・確認ダイアログ・順序ロック・Drop/Restack操作」（`SCR-009-C07`）を追加（Approved） |
 | 1.13.0 | 2026-12-19 | PBI-066 | `SCR-012-C02`/`C03` へ `stage_agents` ハイブリッド適用状態（設定工程数・使用プロバイダ概要）のサマリー表示および実使用プロバイダ集合統合プリフライト結果表示を反映（Approved） |
+| 1.14.0 | 2026-12-25 | PBI-081 | `SCR-010` へ孤立セッション一括クリーンアップ操作・スタールバッジ・進行中Issueロック一覧（`SCR-010-C07`）・Liquid Glass インライン確認ダイアログ（`SCR-010-C08`）を追加し、`SCR-008-C04`/`C06` へスタール注意表示を追加（Approved） |
 
 # 2 画面遷移
 
@@ -421,9 +422,9 @@ flowchart TB
 | `SCR-008-C01` | ミニマルヘッダー帯 | ヘッダー帯 | ブランド名、リポジトリ切替プルダウン、実デーモン連動制御ピル（`● デーモン稼働中` / `○ デーモン停止中`）、JST時刻、設定ギア | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012-F01]] | 画面最上部全幅（高さ `56px`） |
 | `SCR-008-C02` | 要対応・日報計器カード | 計器カード | メンテナー対応要否の主役ゲージ（信号ドット、未対応件数、1行要約、「確認して返答 →」ボタン） | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012-F08]] | 上段計器ストリップ左（3列均等） |
 | `SCR-008-C03` | 稼働パイプライン計器カード | 計器カード | 稼働ワーカー数/並行上限、細進捗バー、残存Issue数、Open PR数、および1クリック「デーモン開始・終了」起動ボタン | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012-F03]] | 上段計器ストリップ中央（3列均等） |
-| `SCR-008-C04` | 実行環境・隔離計器カード | 計器カード | 隔離安全ランプ（`● すべて安全` または `● 脱獄検知`）と `Local` / `Docker` / `Cloud` 稼働件数 | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015-F08]] | 上段計器ストリップ右（3列均等） |
+| `SCR-008-C04` | 実行環境・隔離計器カード | 計器カード | 隔離安全ランプ（`● すべて安全` または `● 脱獄検知`）、`Local` / `Docker` / `Cloud` 稼働件数、およびスタール/孤立ロック件数（1件以上時のみ注意表示） | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015-F08]] | 上段計器ストリップ右（3列均等） |
 | `SCR-008-C05` | 4列ミニマルカンバン | カンバンボード | `待機`・`設計・審査`・`実装・検証`・`完了・PR` の4列と各列件数バッジ | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012-F05]] | 下段メイン領域（4列均等・横スクロールなし） |
-| `SCR-008-C06` | ミニマルIssueカード | カード | 1行目:状態ドット+Issue番号+リポジトリ名+経過時間 / 2行目:タイトル / 3行目:進捗バー+モデル（`default` 以外の思考レベル併用表示）・ロール・環境（最大3行） | [[06_data_structure_specification#2.13 DAT-TYP-013 IssuePipelineCard|DAT-TYP-013]] | 各カンバン列内縦並び（角丸 `12px`, 余白 `16px`） |
+| `SCR-008-C06` | ミニマルIssueカード | カード | 1行目:状態ドット+Issue番号+リポジトリ名+経過時間 / 2行目:タイトル / 3行目:進捗バー+モデル（`default` 以外の思考レベル併用表示）・ロール・環境・スタールマイクロバッジ（`is_stale` 時）（最大3行） | [[06_data_structure_specification#2.13 DAT-TYP-013 IssuePipelineCard|DAT-TYP-013]] | 各カンバン列内縦並び（角丸 `12px`, 余白 `16px`） |
 | `SCR-008-C07` | SSE自動同期制御 | 状態インジケータ | 信号ランプ・進捗バー・経過時間のバックグラウンド自動同期制御 | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012-F07]] | 非表示コントローラ（ヘッダーランプ連動） |
 | `SCR-008-C08` | ローカル承認待ちスタック階層グループ | スタック階層カード群 | `Layer 1`→`Layer 2`→`Layer 3` の積上順、依存チェーン（`main ← #xx`）、4値状態バッジ、変更規模、クリック時の `SCR-009` 該当層遷移 | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012-F10]] | `完了・PR` 列（`#lane-cards-done_pr`）最上部 |
 
@@ -521,10 +522,12 @@ flowchart TB
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `SCR-010-C01` | 脱獄警告帯 | インライン通知 | `ESCAPE_DETECTED` 発生時の検知理由・`ERR-ENV-005`・隔離状態に応じた見出し（「対象ワーカーを停止・隔離しました」または「自動隔離OFF：手動隔離または設定確認が必要です」） | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015-F08]] | ドロワー最上部 |
 | `SCR-010-C02` | 環境3区分サマリー | カード3枚 | `local`・`local-vm`・`cloud` 別の稼働数、隔離数、ポリシー準拠状態 | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015-F05]] | 警告帯直下横3列 |
-| `SCR-010-C03` | 環境・健全性フィルタ | フィルタバー | `すべて`・`正常`・`注意`・`隔離済み` 切替とセッション検索入力 | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015-F01]] | リスト上部 |
-| `SCR-010-C04` | 4層境界ステータスリスト | テーブル | セッションID、リポジトリ・Issue、ロール・モデル、環境区分、マスク相対パス、4層信号ドット一覧 | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015-F09]] | 中央領域（行高 `48px`） |
-| `SCR-010-C05` | 隔離操作アクション | ボタン | 「手動隔離」「隔離解除・再審査」実行ボタン | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015-F06]] | 警告帯・リスト操作列 |
+| `SCR-010-C03` | 環境・健全性フィルタ | フィルタバー | `すべて`・`正常`・`注意`・`隔離済み` 切替および「孤立セッションを一括クリーンアップ」ボタン（既定回収件数バッジ付き） | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015-F01]] | リスト上部 |
+| `SCR-010-C04` | 4層境界ステータスリスト | テーブル | セッションID、リポジトリ・Issue、環境区分、マスク相対パス、4層信号ドット、スタールバッジ（「スタール（プロセス不在）」/「隔離残骸（プロセス不在）」） | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015-F09]] | 中央領域（行高 `48px`） |
+| `SCR-010-C05` | 隔離・解除操作アクション | ボタン | 「手動隔離」「再審査・解除」および対象Issue「ロック解除」ボタン（生存PID残存時は無効化） | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015-F06]] | 警告帯・リスト操作列 |
 | `SCR-010-C06` | 折りたたみ監査ログ | ログパネル | 普段は折りたたまれ必要時のみ展開できるJST監査証跡ログ | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015-F10]] | ドロワー下部 |
+| `SCR-010-C07` | 進行中Issueロック一覧 | テーブル | `in_progress_locks[]` の各Issue状態（「稼働中」/「スタール（プロセス不在）」/「セッション不在」/「隔離残骸（プロセス不在）」）、生存/死亡PID件数、および「ロック解除」ボタン | [[06_data_structure_specification#2.28 DAT-TYP-028 InProgressLockEntry|DAT-TYP-028]] | セッション表直下 |
+| `SCR-010-C08` | インライン確認ダイアログ | 確認パネル | `window.confirm` 不使用のLiquid Glass確認UI（対象件数・Issue番号・`include_quarantined` チェックボックス・キャンセル／確認して実行） | [[06_data_structure_specification#2.28 DAT-TYP-028 InProgressLockEntry|DAT-TYP-028]] | フィルタバー直下（操作時のみ展開） |
 
 ### 3.10.3 表示状態
 | 状態 | 表示条件 | 見た目の差分 |

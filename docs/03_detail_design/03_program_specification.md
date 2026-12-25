@@ -2,9 +2,9 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.47.0
+version: 1.51.0
 status: Approved
-date: 2026-12-22
+date: 2026-12-25
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -82,6 +82,7 @@ tags:
 | 1.48.0 | 2026-12-22 | PBI-076 | `PRG-AUT-003` へ `FN-AUT-212`〜`215`（セッション隔離・生存確認SSOT判定および外部クローズ済み進行中Issue自動解放）を追加し、`fetch_open_issues_from_github`（既定 `raise_on_error=True`・`per_page=100` ページネーション）・`execute_master_daemon_cycle`・`run_master_orchestrator_daemon`・`build_dashboard_snapshot` の連携仕様を追記（Approved） |
 | 1.49.0 | 2026-12-22 | PBI-078 | `PRG-AUT-010` へ `FN-AUT-216`（`validate_repositories_state_isolation`）を追加し、`FN-AUT-199`〜`202`・`FN-AUT-215`・`autonomous_gui_server.py`（`_update_repositories_config`・`build_dashboard_snapshot`）・`raw_telemetry_collector.py` の分離SSOT強制および暫定横断保護撤廃仕様を追記（Approved） |
 | 1.50.0 | 2026-12-23 | PBI-079 | `PRG-AUT-004` へ `FN-AUT-217`（`_resolve_err_val_006_http_status`）を追加し、`autonomous_config_ssot.py`（ルート自身パス拒否）・`generate_reports.py`・`raw_telemetry_collector.py`（二次設定読込SSOT統一）・`autonomous_daemon.py`（`repositories_state` 撤廃）の差分仕様を追記（Approved） |
+| 1.51.0 | 2026-12-25 | PBI-081 | `PRG-AUT-004` へ `FN-AUT-218`〜`FN-AUT-221`（明示 `repo_id` 検証・スタール/ロック集計・一括クリーンアップ・個別ロック解除）を追加し、`resolve_session_liveness_pid` import・`_STATE_ACTION_LOCK`・`SCR-008`/`SCR-010` UI差分を追記（Approved） |
 
 # 2 プログラム
 
@@ -7850,3 +7851,25 @@ tags:
   - `collect_ai_and_git_raw_telemetry`: `state_json_path is None` かつ `config_obj` に有効な `repositories` 配列が存在する場合は `resolve_active_state_file_path(repo_root=repo_root, cfg=config_obj)` で厳格解決する。設定不在時または `parse_error` 記録時のみ `DEFAULT_STATE_FILE_REL` の読み取り専用フォールバックを維持する。
 - `scripts/autonomous_daemon.py`:
   - `normalize_daemon_state`: `base["repositories_state"]` 初期化を廃止し、`base.pop("repositories_state", None)` で既存状態JSON読込時の旧廃止キーを自動除去する（`HC-79-01` 案B）。
+
+## 2.22 孤立セッション一括クリーンアップ・進行中Issueロック解除・スタール可視化差分（PBI-081）
+
+### 2.22.1 FN-AUT-218 resolveExplicitTargetRepo
+- 入力: `repo_root`, `cfg`, `repo_id`, `state_json_path`（[[02_internal_interface_specification#2.301 INT-AUT-218 resolveExplicitTargetRepo\|INT-AUT-218]]）。
+- 処理論理: `repo_id` が `None` または空文字の場合は `resolve_active_repository_config(cfg)` で先頭有効リポジトリを解決する。明示文字列指定時は `REPO_ID_RE` 適合・`".."` 非含有を検査し、`cfg["repositories"]` から `.strip().casefold()` 完全一致エントリを検索し、不一致または型不正は `ValueError("[ERR-VAL-006] ...")` を送出する（暗黙フォールバック禁止）。`state_json_path` 未指定時は `resolve_active_state_file_path(repo_root=repo_root, cfg={"repositories": [entry]}, repo_id=entry["repo_id"])` で安全解決して `(entry, path)` を返す。
+
+### 2.22.2 FN-AUT-219 annotateSessionsAndBuildInProgressLocks
+- 入力: `inspected_sessions`, `repo_state`, `target_repo_id`, `pid_alive_fn`（[[02_internal_interface_specification#2.302 INT-AUT-219 annotateSessionsAndBuildInProgressLocks\|INT-AUT-219]]）。
+- 処理論理: `autonomous_daemon.resolve_session_liveness_pid`・`is_session_quarantined_or_inactive` および `sandbox_monitor.is_pid_alive` を再利用し、`repo_state["active_sessions"]` から自 `target_repo_id`（`casefold()` 一致または未設定）のセッションを索引化する。各 `inspected_sessions` へ `pid`, `is_pid_alive`, `is_stale`, `cleanable_by_default`, `stale_reason`（`""` / `"pid_not_alive"` / `"invalid_pid"`）を付与する。`in_progress_issues` の昇順各Issueについて、5段階優先順位（①`in_completed`/`in_escalated`→非stale ②`alive_session_count>0`→非stale ③`session_count==0`→`"no_active_session"` ④非隔離 `RUNNING` 死亡/無効→`"invalid_pid"` 優先で `"pid_not_alive"` ⑤隔離済み/非 `RUNNING` のみ→`"quarantined_only"`, `cleanable_by_default=False`）で `in_progress_locks[]` を構築する。集計は `stale_session_count`（`cleanable_by_default==True` の実セッション件数）、`quarantined_stale_count`（隔離/非 `RUNNING` かつ `is_stale==True` の実セッション件数）、`orphan_lock_count`（`stale_reason == "no_active_session"` の件数、`SHOULD-R1` 単一定義）、`in_progress_count` を返す。
+
+### 2.22.3 FN-AUT-220 cleanupStaleSessionsFromGui
+- 入力: `repo_root`, `cfg`, `body_obj`, `state_json_path`, `now_jst`, `pid_alive_fn`（[[02_internal_interface_specification#2.303 INT-AUT-220 cleanupStaleSessionsFromGui\|INT-AUT-220]]）。
+- 処理論理: `body_obj` が `dict` であること、`confirmed is True` であること（`HC-81-03` 案A）、`include_quarantined` / `include_orphan_locks` が `bool` であることを検証し、`FN-AUT-218` で対象リポジトリ・状態パスを解決する。`_STATE_ACTION_LOCK.acquire(blocking=False)` 失敗時は `RuntimeError("[ERR-VAL-007] ...")` を送出する。自 `repo_id`（または未設定）のセッションのみ判定し、生存中セッションは絶対保持、非隔離 `RUNNING` の死亡/無効PIDは回収、隔離/非 `RUNNING` の死亡/無効PIDは `include_quarantined` 時のみ回収する。異 `repo_id` セッションと `emitted_reports`/`completed_issues`/`escalated_issues`/`human_check_items`/`local_stack` は無変更保持する。`include_orphan_locks=True` 時は、`completed_issues | escalated_issues` 外・生存セッション不在・（`include_quarantined=False` 時は）残存隔離セッション不在の `in_progress_issues` を解放する。回収・解放合計 0 件時は書込・監査・SSEを行わず `status: "NO_OP"` を返す。1件以上時は `sandbox_events` へ `STALE_SESSION_CLEANED_BY_GUI`（`max_audit_events` 上限切り詰め、`mask_sensitive_text` 済み）を追記し、`_atomic_write_json(path, sanitize_payload(state))` で保存して `notify_sse_subscribers()` を呼び出す。
+
+### 2.22.4 FN-AUT-221 releaseInProgressLockFromGui
+- 入力: `repo_root`, `cfg`, `issue_number_raw`, `body_obj`, `state_json_path`, `now_jst`, `pid_alive_fn`（[[02_internal_interface_specification#2.304 INT-AUT-221 releaseInProgressLockFromGui\|INT-AUT-221]]）。
+- 処理論理: `issue_number_raw` が `^[1-9][0-9]*$` 一致であること、`body_obj` が `dict`、`include_quarantined` が `bool`、`reason` が `str` かつ 500 文字以内であることを検証する（違反は `ValueError("[ERR-VAL-006] ...")`）。`_STATE_ACTION_LOCK.acquire(blocking=False)` 失敗時は `RuntimeError("[ERR-VAL-007] ...")` を送出する。自 `repo_id`（または未設定）の当該Issueセッションと `in_progress_issues` の存在を確認し、双方不在時は `FileNotFoundError("[ERR-NOT-002] ...")` を送出する。生存中セッション（`is_running_session_alive`）が1件以上存在する場合は、`force` 等の迂回なく常に `RuntimeError("[ERR-VAL-007] ...")`（生存PIDリスト付き）で拒否する（`HC-81-02` 案B）。非隔離 `RUNNING` セッション（および `include_quarantined=True` 時は隔離/非 `RUNNING` セッション）を除去し `in_progress_issues` から対象番号を除外する。変更 0 件（`in_progress_issues` 不在かつ隔離済み保持のみ）の場合は `status: "NO_OP"`（書込・監査・SSEなし）を返す。変更あり時は `sandbox_events` へ `IN_PROGRESS_LOCK_RELEASED_BY_GUI`（理由文マスク済み・`max_audit_events` 上限切り詰め）を追記し、原子的保存および `notify_sse_subscribers()` を実行する。
+
+### 2.22.5 フロントエンドUI・既存API差分（PBI-081）
+- `scripts/autonomous_gui_server.py`: `resolve_session_liveness_pid` を import へ追加し、`GET /api/v1/environments` の `cfg["repositories"][0]` 固定参照を `FN-AUT-218` へ統一する。`GET /api/v1/overview` の `sandbox_summary` へ `stale_session_count`/`quarantined_stale_count`/`orphan_lock_count` を、`issue_cards[]` へ `is_stale`/`stale_reason` を追加する。
+- `gui/index.html`, `gui/app.js`, `gui/styles.css`: `SCR-010` へ一括クリーンアップボタン（`stale_session_count + orphan_lock_count` バッジ、`stale_session_count + orphan_lock_count + quarantined_stale_count == 0` 時のみ無効）、セッション行・ロック一覧（`SCR-010-C07`）の「スタール（プロセス不在）」/「隔離残骸（プロセス不在）」/「セッション不在」バッジ、生存PID行の解除ボタン無効化、および Liquid Glass インライン確認ダイアログ（`SCR-010-C08`, `window.confirm` 不使用）を追加し、選択中 `repo_id` を全 API 呼出へ連携する。`SCR-008-C04` と `SCR-008-C06` にスタール注意表示を反映する。

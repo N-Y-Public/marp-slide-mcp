@@ -70,6 +70,7 @@ from autonomous_daemon import (  # noqa: E402
     load_autonomous_config,
     normalize_daemon_state,
     publish_bottom_stack_branch,
+    resolve_session_liveness_pid,
     resolve_stacked_branch_human_checks,
     restack_upper_stack_branches,
     validate_branch_strategy_and_concurrency,
@@ -193,6 +194,12 @@ _GITHUB_API_TELEMETRY: Dict[str, Dict[str, Any]] = {}
 _SSE_COND = threading.Condition()
 # ローカルスタック変更系操作の並行実行を防ぐ排他ロックです
 _STACK_ACTION_LOCK = threading.Lock()
+# 孤立セッション整理・進行中ロック解除操作の並行実行を防ぐ排他ロックです
+_STATE_ACTION_LOCK = threading.Lock()
+# 進行中ロック解除APIで許可する厳格正整数Issue番号（先頭ゼロ不可）の正規表現です
+_STRICT_POS_INT_RE = re.compile(r"^[1-9][0-9]*$")
+# 進行中ロック解除理由文の最大文字数です
+MAX_LOCK_RELEASE_REASON_LEN = 500
 # ローカルDiff取得で返却する変更ファイル件数の上限です
 MAX_STACK_DIFF_FILES = 200
 # ローカルDiff取得で返却する統合Diff最大バイト数（200KB）です
@@ -1597,6 +1604,12 @@ def build_dashboard_snapshot(
     issue_cards: List[Dict[str, Any]] = []
     # 全環境ステータス配列を初期化します
     env_statuses: List[Dict[str, Any]] = []
+    # 既定回収対象のスタールセッション総数を初期化します
+    stale_sessions_total = 0
+    # 隔離済み/非RUNNINGの死亡PIDセッション総数を初期化します
+    quarantined_stale_total = 0
+    # セッション不在の孤立進行中ロック総数を初期化します
+    orphan_locks_total = 0
     # 集計KPIカウンタを初期化します
     open_issues_total = 0
     # 稼働中ワーカー総数を初期化します
@@ -1646,6 +1659,14 @@ def build_dashboard_snapshot(
             current_dt=current_dt,
             runtime_daemon=runtime_daemon,
         )
+        # PID生存情報・スタール判定・進行中ロック一覧を単一正本ヘルパーで付与・算出します
+        repo_stale_meta = _annotate_sessions_and_build_in_progress_locks(
+            inspected_sessions=repo_env_statuses,
+            repo_state=repo_state,
+            target_repo_id=repo_id,
+        )
+        # Issue別のスタール表示情報を取得します
+        repo_issue_stale_map = repo_stale_meta["issue_stale_map"]
         # 状態変化が発生した場合は集計フラグを更新します
         if repo_mutated:
             # 全体の状態変化フラグを立てます
@@ -1879,6 +1900,12 @@ def build_dashboard_snapshot(
         if is_selected:
             # 評価済みセッション一覧を追加します
             env_statuses.extend(repo_env_statuses)
+            # 既定回収対象のスタール件数を加算します
+            stale_sessions_total += int(repo_stale_meta["stale_session_count"])
+            # 隔離済み/非RUNNINGの死亡PID件数を加算します
+            quarantined_stale_total += int(repo_stale_meta["quarantined_stale_count"])
+            # セッション不在の孤立進行中ロック件数を加算します
+            orphan_locks_total += int(repo_stale_meta["orphan_lock_count"])
 
         # Open Issue・Closed Issue・状態ファイル由来Issueの統合マップを組み立てます
         issues_map: Dict[int, Dict[str, Any]] = {}
@@ -2256,6 +2283,8 @@ def build_dashboard_snapshot(
                 if latest_sb_rev
                 else None
             )
+            # 対象Issueのスタール判定情報を取得します
+            card_stale_info = repo_issue_stale_map.get(issue_no) or {"is_stale": False, "stale_reason": ""}
             # Issueカード辞書をリポジトリ内一時リストへ追加します
             repo_cards.append(
                 {
@@ -2277,6 +2306,8 @@ def build_dashboard_snapshot(
                     "model_name": model_name,
                     "thinking_level": thinking_level,
                     "env_type": env_type,
+                    "is_stale": bool(card_stale_info.get("is_stale", False)),
+                    "stale_reason": str(card_stale_info.get("stale_reason", "")),
                     "started_at_jst": started_at,
                     "elapsed_seconds": elapsed_sec,
                     "started_at_jst_and_elapsed": {
@@ -2525,6 +2556,9 @@ def build_dashboard_snapshot(
             "warning_count": warning_count,
             "escape_detected_count": escape_count,
             "quarantined_count": quarantined_count,
+            "stale_session_count": stale_sessions_total,
+            "quarantined_stale_count": quarantined_stale_total,
+            "orphan_lock_count": orphan_locks_total,
             "by_env_type": by_env_type,
             "recent_events_count": len(recent_sandbox_events),
         },
@@ -3983,6 +4017,831 @@ def request_gui_server_lifecycle_action(
     )
 
 
+# @spec FN-AUT-218 INT-AUT-218 resolveExplicitTargetRepo
+# 明示repo_idを暗黙フォールバック禁止で検証し対象リポジトリ辞書と状態JSONパスを返す補助関数です
+def _resolve_explicit_target_repo(
+    repo_root: Path,
+    cfg: Dict[str, Any],
+    repo_id: Any = None,
+    state_json_path: Optional[Path] = None,
+) -> Tuple[Dict[str, Any], Path]:
+    # 明示指定がNoneの場合はプライマリ（先頭有効）リポジトリを解決します
+    if repo_id is None:
+        # 先頭有効リポジトリ辞書を取得します
+        entry = resolve_active_repository_config(cfg)
+    # 文字列以外の型は入力検証エラーとして拒否します
+    elif not isinstance(repo_id, str):
+        # 型違反をERR-VAL-006で送出します
+        raise ValueError("[ERR-VAL-006] repo_id は文字列で指定してください。")
+    else:
+        # 前後空白を除去して正規化します
+        clean_id = repo_id.strip()
+        # 空文字の場合はプライマリリポジトリを解決します
+        if not clean_id:
+            # 先頭有効リポジトリ辞書を取得します
+            entry = resolve_active_repository_config(cfg)
+        else:
+            # 書式違反または親ディレクトリ参照を含む識別子を拒否します
+            if not REPO_ID_RE.match(clean_id) or ".." in clean_id:
+                # 不正書式をERR-VAL-006で送出します
+                raise ValueError(f"[ERR-VAL-006] 不正な repo_id 書式です: {clean_id}")
+            # 大小文字非依存の完全一致キーを生成します
+            target_key = clean_id.casefold()
+            # 登録済みrepositories配列から一致エントリを検索します
+            matched: Optional[Dict[str, Any]] = None
+            # 全設定エントリを走査します
+            for cand in cfg.get("repositories", []):
+                # 辞書型かつcasefold完全一致のエントリを特定します
+                if isinstance(cand, dict) and str(cand.get("repo_id", "")).strip().casefold() == target_key:
+                    # 一致エントリを保持します
+                    matched = cand
+                    # 探索を終了します
+                    break
+            # 未登録repo_idは暗黙フォールバックせず厳格拒否します
+            if matched is None:
+                # 未登録識別子をERR-VAL-006で送出します
+                raise ValueError(f"[ERR-VAL-006] 未登録の repo_id が指定されました: {clean_id}")
+            # 検証通過済みエントリを採用します
+            entry = matched
+    # 状態JSONパスが明示注入されている場合はそれを最優先します
+    if state_json_path is not None:
+        # 明示パスを返却します
+        return entry, Path(state_json_path)
+    # 対象リポジトリのstate_file_pathを境界検証付きで安全解決します
+    resolved_path = resolve_active_state_file_path(
+        repo_root=repo_root,
+        cfg={"repositories": [entry]},
+        repo_id=str(entry["repo_id"]),
+    )
+    # 解決済みエントリと状態パスを返却します
+    return entry, resolved_path
+
+
+# @spec FN-AUT-219 INT-AUT-219 annotateSessionsAndBuildInProgressLocks
+# セッション一覧へのPID生存・スタール判定付与とin_progress_locks[]および集計3指標を算出する関数です
+def _annotate_sessions_and_build_in_progress_locks(
+    inspected_sessions: List[Dict[str, Any]],
+    repo_state: Dict[str, Any],
+    target_repo_id: str,
+    pid_alive_fn: Optional[Callable[[int], bool]] = None,
+) -> Dict[str, Any]:
+    # 使用するPID生存確認関数を決定します
+    checker = pid_alive_fn or is_pid_alive
+    # 対象リポジトリIDのcasefold比較キーを生成します
+    target_key = str(target_repo_id or "").strip().casefold()
+    # 自リポジトリ（またはrepo_id未設定）のactive_sessionsをID別・Issue別に索引化します
+    raw_by_session_id: Dict[str, Dict[str, Any]] = {}
+    # Issue番号別の対象セッション詳細リスト辞書を初期化します
+    issue_session_infos: Dict[int, List[Dict[str, Any]]] = {}
+    # 全active_sessionsを走査して自リポジトリ分を収集します
+    for raw_s in repo_state.get("active_sessions", []):
+        # 辞書型要素のみを処理します
+        if not isinstance(raw_s, dict):
+            # 次の要素へ進みます
+            continue
+        # セッションのrepo_id比較キーを正規化します
+        s_repo_key = str(raw_s.get("repo_id") or "").strip().casefold()
+        # 混入した異repo_idセッションは集計・ロック判定対象外とします
+        if s_repo_key and s_repo_key != target_key:
+            # 次の要素へ進みます
+            continue
+        # セッションIDを取得して索引化します
+        sid = str(raw_s.get("session_id", ""))
+        # セッションIDが存在する場合は辞書へ記録します
+        if sid:
+            # ID別マップへ格納します
+            raw_by_session_id[sid] = raw_s
+        # 生存判定用PIDをSSOTヘルパーで解決します
+        liveness_pid = resolve_session_liveness_pid(raw_s)
+        # PIDのOS生存状態を判定します
+        pid_alive = bool(checker(liveness_pid)) if liveness_pid is not None else False
+        # 隔離済みまたは非RUNNING状態をSSOTヘルパーで判定します
+        is_inactive_or_q = is_session_quarantined_or_inactive(raw_s)
+        # スタール理由文字列を決定します
+        s_reason = "" if pid_alive else ("invalid_pid" if liveness_pid is None else "pid_not_alive")
+        # Issue番号を安全に正整数抽出します
+        raw_issue = raw_s.get("issue_number")
+        # Issue番号が有効な正整数の場合のみIssue別索引へ追加します
+        if raw_issue is not None and not isinstance(raw_issue, bool):
+            # 整数変換を試行します
+            try:
+                # 整数化します
+                s_issue_no = int(raw_issue)
+            except (TypeError, ValueError):
+                # 変換不能時は0とします
+                s_issue_no = 0
+            # 正のIssue番号のみ登録します
+            if s_issue_no > 0:
+                # Issue別のセッション解析情報を追加します
+                issue_session_infos.setdefault(s_issue_no, []).append(
+                    {
+                        "pid": liveness_pid,
+                        "is_pid_alive": pid_alive,
+                        "is_stale": not pid_alive,
+                        "is_inactive_or_q": is_inactive_or_q,
+                        "stale_reason": s_reason,
+                    }
+                )
+
+    # 既定回収対象および隔離済み死亡PIDの集計カウンタを初期化します
+    stale_session_count = 0
+    # 隔離済み/非RUNNINGの死亡PIDカウンタを初期化します
+    quarantined_stale_count = 0
+    # Issue別のスタール表示情報マップを初期化します
+    issue_stale_map: Dict[int, Dict[str, Any]] = {}
+    # 検査済みセッション各行へPID生存・スタール情報を付与します
+    for sess_out in inspected_sessions:
+        # セッションIDを取得します
+        sid = str(sess_out.get("session_id", ""))
+        # コントロールプレーン擬似行は常時稼働・非スタール扱いにします
+        if sid == "daemon-control-plane":
+            # 擬似行PIDをNoneへ設定します
+            sess_out["pid"] = None
+            # 擬似行は生存扱いとします
+            sess_out["is_pid_alive"] = True
+            # 擬似行は非スタールとします
+            sess_out["is_stale"] = False
+            # 擬似行は回収対象外とします
+            sess_out["cleanable_by_default"] = False
+            # 理由は空文字とします
+            sess_out["stale_reason"] = ""
+            # 次要素へ進みます
+            continue
+        # 対応する生セッション辞書を取得します
+        raw_match = raw_by_session_id.get(sid) or {}
+        # 生存判定用PIDをSSOTヘルパーで解決します
+        liveness_pid = resolve_session_liveness_pid(raw_match)
+        # PIDの生存状態を判定します
+        pid_alive = bool(checker(liveness_pid)) if liveness_pid is not None else False
+        # 隔離済みまたは非RUNNING状態をSSOTヘルパーで判定します
+        is_inactive_or_q = is_session_quarantined_or_inactive(raw_match) if raw_match else bool(sess_out.get("quarantined", False))
+        # スタール表示フラグを設定します
+        is_stale = not pid_alive
+        # 既定回収対象フラグを設定します
+        cleanable = is_stale and not is_inactive_or_q
+        # スタール理由を決定します
+        stale_reason = "" if pid_alive else ("invalid_pid" if liveness_pid is None else "pid_not_alive")
+        # 出力セッション辞書へ各フィールドを設定します
+        sess_out["pid"] = liveness_pid
+        # 生存フラグを設定します
+        sess_out["is_pid_alive"] = pid_alive
+        # スタール表示フラグを設定します
+        sess_out["is_stale"] = is_stale
+        # 既定回収対象フラグを設定します
+        sess_out["cleanable_by_default"] = cleanable
+        # スタール理由を設定します
+        sess_out["stale_reason"] = stale_reason
+        # 集計カウンタを加算します
+        if cleanable:
+            # 既定回収対象スタール件数を加算します
+            stale_session_count += 1
+        elif is_stale:
+            # 隔離済み/非RUNNINGの死亡PID件数を加算します
+            quarantined_stale_count += 1
+        # スタールセッションが紐づくIssueを表示マップへ記録します
+        raw_issue_out = sess_out.get("issue_number")
+        # 正整数Issue番号のみ記録します
+        if is_stale and isinstance(raw_issue_out, int) and not isinstance(raw_issue_out, bool) and raw_issue_out > 0:
+            # 既存値がない場合のみセッション由来理由を設定します
+            if raw_issue_out not in issue_stale_map:
+                # スタール表示情報を格納します
+                issue_stale_map[raw_issue_out] = {"is_stale": True, "stale_reason": stale_reason}
+
+    # 完了済み・保留済みIssue集合を取得します
+    completed_set = {int(x) for x in repo_state.get("completed_issues", []) if not isinstance(x, bool) and int(x) > 0}
+    # 保留済みIssue集合を取得します
+    escalated_set = {int(x) for x in repo_state.get("escalated_issues", []) if not isinstance(x, bool) and int(x) > 0}
+    # 進行中Issue番号を昇順ユニーク化します
+    in_progress_list = sorted({int(x) for x in repo_state.get("in_progress_issues", []) if not isinstance(x, bool) and int(x) > 0})
+    # in_progress_locks[]配列を初期化します
+    in_progress_locks: List[Dict[str, Any]] = []
+    # セッション不在ロック件数を初期化します
+    orphan_lock_count = 0
+    # 各進行中Issueについて5段階優先順位でスタール状態を判定します
+    for issue_no in in_progress_list:
+        # 当該Issueの対象セッション解析一覧を取得します
+        infos = issue_session_infos.get(issue_no, [])
+        # セッション総数を算出します
+        sess_count = len(infos)
+        # 生存中非隔離RUNNINGセッション数を算出します
+        alive_count = sum(1 for i in infos if i["is_pid_alive"] and not i["is_inactive_or_q"])
+        # 既定回収対象の死亡/無効PIDセッション数を算出します
+        cleanable_stale_cnt = sum(1 for i in infos if i["is_stale"] and not i["is_inactive_or_q"])
+        # 隔離済み/非RUNNINGの死亡/無効PIDセッション数を算出します
+        q_stale_cnt = sum(1 for i in infos if i["is_stale"] and i["is_inactive_or_q"])
+        # 無効PIDを含む非隔離セッション有無を判定します
+        has_invalid_pid = any(i["stale_reason"] == "invalid_pid" and not i["is_inactive_or_q"] for i in infos)
+        # 解決済みPIDのユニーク一覧を昇順で構築します
+        pids_list = sorted({int(i["pid"]) for i in infos if i["pid"] is not None})
+        # 管理下状態フラグを取得します
+        in_completed = issue_no in completed_set
+        # 保留済み状態フラグを取得します
+        in_escalated = issue_no in escalated_set
+        # 5段階優先順位でis_stale・cleanable_by_default・stale_reasonを決定します
+        if in_completed or in_escalated:
+            # 1. 管理下状態は非スタールとします
+            lock_is_stale = False
+            # 既定回収対象外とします
+            lock_cleanable = False
+            # 理由は空文字とします
+            lock_reason = ""
+        elif alive_count > 0:
+            # 2. 生存中非隔離RUNNINGセッションがあれば稼働中（非スタール）とします
+            lock_is_stale = False
+            # 既定回収対象外とします
+            lock_cleanable = False
+            # 理由は空文字とします
+            lock_reason = ""
+        elif sess_count == 0:
+            # 3. セッション不在の孤立ロックとします
+            lock_is_stale = True
+            # 既定回収対象とします
+            lock_cleanable = True
+            # 理由はno_active_sessionとします
+            lock_reason = "no_active_session"
+            # 単一定義orphan_lock_countを加算します
+            orphan_lock_count += 1
+        elif cleanable_stale_cnt > 0:
+            # 4. 非隔離RUNNING死亡/無効PIDセッションのみ（invalid_pid優先）とします
+            lock_is_stale = True
+            # 既定回収対象とします
+            lock_cleanable = True
+            # invalid_pidをpid_not_aliveより優先します
+            lock_reason = "invalid_pid" if has_invalid_pid else "pid_not_alive"
+        else:
+            # 5. 隔離済み/非RUNNINGの死亡/無効PIDセッションのみ残存とします
+            lock_is_stale = True
+            # 既定回収対象外とします
+            lock_cleanable = False
+            # 理由はquarantined_onlyとします
+            lock_reason = "quarantined_only"
+        # ロックエントリ辞書を追加します
+        in_progress_locks.append(
+            {
+                "issue_number": issue_no,
+                "repo_id": target_repo_id,
+                "session_count": sess_count,
+                "alive_session_count": alive_count,
+                "stale_session_count": cleanable_stale_cnt,
+                "quarantined_stale_count": q_stale_cnt,
+                "pids": pids_list,
+                "is_stale": lock_is_stale,
+                "cleanable_by_default": lock_cleanable,
+                "stale_reason": lock_reason,
+                "in_escalated": in_escalated,
+                "in_completed": in_completed,
+            }
+        )
+        # ロックがスタール状態であればIssue別表示マップをロック判定で更新します
+        if lock_is_stale:
+            # ロック由来のスタール情報を記録します
+            issue_stale_map[issue_no] = {"is_stale": True, "stale_reason": lock_reason}
+
+    # 算出したロック配列・集計3指標・Issue別マップを返却します
+    return {
+        "in_progress_locks": in_progress_locks,
+        "stale_session_count": stale_session_count,
+        "quarantined_stale_count": quarantined_stale_count,
+        "orphan_lock_count": orphan_lock_count,
+        "in_progress_count": len(in_progress_locks),
+        "issue_stale_map": issue_stale_map,
+    }
+
+
+# @spec FN-AUT-220 INT-AUT-220 cleanupStaleSessionsFromGui
+# POST /api/v1/state/cleanup-stale の本体処理（一括回収・原子的保存・監査・SSE通知）を実行する関数です
+def cleanup_stale_sessions_from_gui(
+    repo_root: Path,
+    cfg: Dict[str, Any],
+    body_obj: Any,
+    state_json_path: Optional[Path] = None,
+    now_jst: Optional[datetime] = None,
+    pid_alive_fn: Optional[Callable[[int], bool]] = None,
+) -> Dict[str, Any]:
+    # リクエストボディがJSONオブジェクト（辞書型）であることを検証します
+    if not isinstance(body_obj, dict):
+        # 非オブジェクトJSONをERR-VAL-006で拒否します
+        raise ValueError("[ERR-VAL-006] クリーンアップリクエストはJSONオブジェクトで指定してください。")
+    # confirmedパラメータの必須検証（HC-81-03案A）を実行します
+    raw_confirmed = body_obj.get("confirmed")
+    # bool型かつTrueでない場合は厳格拒否します
+    if not isinstance(raw_confirmed, bool) or raw_confirmed is not True:
+        # 確認フラグ欠落/false/型不正をERR-VAL-006で拒否します
+        raise ValueError("[ERR-VAL-006] 孤立セッションの一括クリーンアップには confirmed: true の明示確認が必須です。")
+    # include_quarantinedオプションの型検証と既定値補完を行います（HC-81-01案A）
+    raw_inc_q = body_obj.get("include_quarantined", False)
+    # bool以外の型は拒否します
+    if not isinstance(raw_inc_q, bool):
+        # 型違反をERR-VAL-006で拒否します
+        raise ValueError("[ERR-VAL-006] include_quarantined は boolean で指定してください。")
+    # include_orphan_locksオプションの型検証と既定値補完を行います
+    raw_inc_orphan = body_obj.get("include_orphan_locks", True)
+    # bool以外の型は拒否します
+    if not isinstance(raw_inc_orphan, bool):
+        # 型違反をERR-VAL-006で拒否します
+        raise ValueError("[ERR-VAL-006] include_orphan_locks は boolean で指定してください。")
+    # 明示repo_idを暗黙フォールバック禁止で検証解決します
+    target_entry, target_state_path = _resolve_explicit_target_repo(
+        repo_root=repo_root,
+        cfg=cfg,
+        repo_id=body_obj.get("repo_id"),
+        state_json_path=state_json_path,
+    )
+    # 対象リポジトリID文字列とcasefold比較キーを取得します
+    target_repo_id = str(target_entry["repo_id"])
+    # 大小文字非依存比較キーを生成します
+    target_key = target_repo_id.casefold()
+    # GUIプロセス内排他ロックを非ブロッキング取得します
+    if not _STATE_ACTION_LOCK.acquire(blocking=False):
+        # 競合時はERR-VAL-007で拒否します
+        raise RuntimeError("[ERR-VAL-007] 別の状態クリーンアップまたはロック解除操作が進行中です。")
+    # ロック解放を確実に保証します
+    try:
+        # 使用するPID生存確認関数を決定します
+        checker = pid_alive_fn or is_pid_alive
+        # 基準JST日時を決定します
+        current_dt = now_jst or datetime.now(JST)
+        # ISO8601秒単位のJST時刻文字列を生成します
+        ts_iso = current_dt.isoformat(timespec="seconds")
+        # 現在の状態ファイルを読み込んで正規化します
+        curr_state = _load_state_file(target_state_path)
+        # 保持するセッション一覧を初期化します
+        kept_sessions: List[Dict[str, Any]] = []
+        # 削除したセッション情報一覧を初期化します
+        removed_sessions: List[Dict[str, Any]] = []
+        # 生存担当中Issue集合（自リポジトリ分）を初期化します
+        surviving_alive_issues: Set[int] = set()
+        # 保持された隔離済み/非RUNNINGセッションが紐づくIssue集合を初期化します
+        surviving_inactive_issues: Set[int] = set()
+        # 生存セッション保持件数を初期化します
+        kept_alive_count = 0
+        # 隔離済み/非RUNNING保持件数を初期化します
+        kept_quarantined_count = 0
+        # 既存active_sessionsを1件ずつ走査します
+        for raw_sess in curr_state.get("active_sessions", []):
+            # 辞書型以外はそのまま保持します
+            if not isinstance(raw_sess, dict):
+                # 非辞書要素を保持します
+                kept_sessions.append(raw_sess)
+                # 次の要素へ進みます
+                continue
+            # セッションの複製を作成します
+            sess = dict(raw_sess)
+            # セッションのrepo_id比較キーを正規化します
+            s_repo_key = str(sess.get("repo_id") or "").strip().casefold()
+            # 混入した異repo_idセッションは無変更で保持します
+            if s_repo_key and s_repo_key != target_key:
+                # 異リポジトリセッションを保持します
+                kept_sessions.append(sess)
+                # 次の要素へ進みます
+                continue
+            # Issue番号を安全に正整数抽出します
+            raw_issue = sess.get("issue_number")
+            # Issue番号を初期化します
+            s_issue_no = 0
+            # bool以外の値を整数変換試行します
+            if raw_issue is not None and not isinstance(raw_issue, bool):
+                # 整数変換します
+                try:
+                    # 整数化します
+                    cand_no = int(raw_issue)
+                    # 正整数のみ採用します
+                    s_issue_no = cand_no if cand_no > 0 else 0
+                except (TypeError, ValueError):
+                    # 変換不能時は0とします
+                    s_issue_no = 0
+            # 生存判定用PIDをSSOTヘルパーで解決します
+            liveness_pid = resolve_session_liveness_pid(sess)
+            # PIDのOS生存状態を判定します
+            pid_alive = bool(checker(liveness_pid)) if liveness_pid is not None else False
+            # 隔離済みまたは非RUNNING状態をSSOTヘルパーで判定します
+            is_inactive_or_q = is_session_quarantined_or_inactive(sess)
+            # 生存中非隔離RUNNINGセッションは絶対に保持します
+            if pid_alive and not is_inactive_or_q:
+                # 生存セッションを保持します
+                kept_sessions.append(sess)
+                # 生存保持件数を加算します
+                kept_alive_count += 1
+                # 正整数Issue番号を生存担当集合へ登録します
+                if s_issue_no > 0:
+                    # 生存Issue集合へ追加します
+                    surviving_alive_issues.add(s_issue_no)
+                # 次の要素へ進みます
+                continue
+            # 隔離済み/非RUNNINGセッションでinclude_quarantined=Falseの場合は監査保護のため保持します
+            if is_inactive_or_q and not raw_inc_q:
+                # 隔離/非RUNNINGセッションを保持します
+                kept_sessions.append(sess)
+                # 保持件数を加算します
+                kept_quarantined_count += 1
+                # 正整数Issue番号を保持集合へ登録します
+                if s_issue_no > 0:
+                    # 保持Issue集合へ追加します
+                    surviving_inactive_issues.add(s_issue_no)
+                # 次の要素へ進みます
+                continue
+            # include_quarantined=Trueであっても生存中PIDが紐づくセッションは誤削除防止のため保持します
+            if pid_alive:
+                # 生存PIDを持つセッションを保持します
+                kept_sessions.append(sess)
+                # 保持件数を加算します
+                kept_quarantined_count += 1
+                # 正整数Issue番号を保持集合へ登録します
+                if s_issue_no > 0:
+                    # 保持Issue集合へ追加します
+                    surviving_inactive_issues.add(s_issue_no)
+                # 次の要素へ進みます
+                continue
+            # ここまで到達したセッションは回収対象の終了済み・無効PIDセッションです
+            stale_reason = "invalid_pid" if liveness_pid is None else "pid_not_alive"
+            # 削除記録リストへ詳細を追加します
+            removed_sessions.append(
+                {
+                    "session_id": str(sess.get("session_id", "")),
+                    "issue_number": s_issue_no,
+                    "pid": liveness_pid,
+                    "reason": stale_reason,
+                    "was_quarantined": bool(sess.get("quarantined", False))
+                    or str(sess.get("runtime_state") or "").strip().upper() == "QUARANTINED",
+                }
+            )
+
+        # 進行中Issue集合を取得します
+        in_progress_set = {int(x) for x in curr_state.get("in_progress_issues", []) if not isinstance(x, bool) and int(x) > 0}
+        # 完了済み・保留済みIssue集合を取得します
+        done_or_held = {int(x) for x in curr_state.get("completed_issues", []) if not isinstance(x, bool) and int(x) > 0} | {
+            int(x) for x in curr_state.get("escalated_issues", []) if not isinstance(x, bool) and int(x) > 0
+        }
+        # 今回解放したIssue番号リストを初期化します
+        released_issues: List[int] = []
+        # include_orphan_locks=True時のみ孤立ロックを解放します
+        if raw_inc_orphan:
+            # 解放対象となる進行中Issue番号を抽出します
+            to_release = sorted(
+                issue_no
+                for issue_no in in_progress_set
+                if issue_no not in done_or_held
+                and issue_no not in surviving_alive_issues
+                and issue_no not in surviving_inactive_issues
+            )
+            # 抽出結果を進行中集合から除外します
+            for rel_no in to_release:
+                # 進行中集合から削除します
+                in_progress_set.discard(rel_no)
+            # 昇順の解放リストへ格納します
+            released_issues = to_release
+
+        # 回収セッションと解放ロックがともに0件の場合は書込・監査・SSEを行わず冪等に終了します
+        if not removed_sessions and not released_issues:
+            # NO_OP応答を返却します
+            return sanitize_payload(
+                {
+                    "status": "NO_OP",
+                    "repo_id": target_repo_id,
+                    "removed_sessions": [],
+                    "cleaned_count": 0,
+                    "released_issues": [],
+                    "kept_alive_count": kept_alive_count,
+                    "kept_quarantined_count": kept_quarantined_count,
+                    "updated_at_jst": str(curr_state.get("last_updated_at_jst") or ""),
+                }
+            )
+
+        # 状態辞書のactive_sessionsとin_progress_issuesを更新します
+        curr_state["active_sessions"] = kept_sessions
+        # 更新後in_progress_issuesを昇順で格納します
+        curr_state["in_progress_issues"] = sorted(in_progress_set)
+        # 最終更新JST時刻を更新します
+        curr_state["last_updated_at_jst"] = ts_iso
+
+        # ポリシー設定から監査イベント保持上限件数を取得します
+        max_events = max(1, int((cfg.get("sandbox_monitor") or {}).get("max_audit_events", 200)))
+        # 既存監査イベント配列を複製します
+        events: List[Dict[str, Any]] = [dict(ev) for ev in curr_state.get("sandbox_events", []) if isinstance(ev, dict)]
+        # 回収した各セッション分の監査イベントを追記します
+        for rec in removed_sessions:
+            # 監査詳細文を組み立てます
+            detail_msg = (
+                f"GUIから孤立セッションをクリーンアップしました "
+                f"(pid={rec['pid']}, reason={rec['reason']}, was_quarantined={rec['was_quarantined']})"
+            )
+            # 監査イベント辞書を末尾へ追記します
+            events.append(
+                {
+                    "timestamp_jst": ts_iso,
+                    "session_id": rec["session_id"],
+                    "repo_id": target_repo_id,
+                    "issue_number": int(rec["issue_number"]),
+                    "error_code": "NONE",
+                    "action": "STALE_SESSION_CLEANED_BY_GUI",
+                    "process_note": rec["reason"],
+                    "detail": mask_sensitive_text(detail_msg),
+                }
+            )
+        # 解放された孤立ロックのうちセッション削除記録に含まれないIssueも監査記録します
+        removed_issue_nums = {int(r["issue_number"]) for r in removed_sessions}
+        # セッション不在ロックの解放を監査記録します
+        for rel_no in released_issues:
+            # セッション回収に既に記録済みのIssueは重複記録しません
+            if rel_no in removed_issue_nums:
+                # 次のIssueへ進みます
+                continue
+            # セッション不在ロック解放の監査イベントを追記します
+            events.append(
+                {
+                    "timestamp_jst": ts_iso,
+                    "session_id": f"orphan-lock-{rel_no}",
+                    "repo_id": target_repo_id,
+                    "issue_number": rel_no,
+                    "error_code": "NONE",
+                    "action": "STALE_SESSION_CLEANED_BY_GUI",
+                    "process_note": "orphan_in_progress_lock",
+                    "detail": mask_sensitive_text(f"GUIから孤立進行中ロック Issue #{rel_no} を解放しました"),
+                }
+            )
+        # 保持上限超過時は最新のmax_events件のみ残します
+        if len(events) > max_events:
+            # 末尾側を切り出して保持します
+            events = events[-max_events:]
+        # 更新後監査イベント配列を状態辞書へ格納します
+        curr_state["sandbox_events"] = events
+        # サニタイズ済み状態を原子的に永続化します
+        _atomic_write_json(target_state_path, sanitize_payload(curr_state))
+        # SSE購読者へ状態変化を即時通知します
+        notify_sse_subscribers()
+
+        # 実行結果サマリーをサニタイズして返却します
+        return sanitize_payload(
+            {
+                "status": "CLEANED",
+                "repo_id": target_repo_id,
+                "removed_sessions": removed_sessions,
+                "cleaned_count": len(removed_sessions),
+                "released_issues": released_issues,
+                "kept_alive_count": kept_alive_count,
+                "kept_quarantined_count": kept_quarantined_count,
+                "updated_at_jst": ts_iso,
+            }
+        )
+    finally:
+        # 排他ロックを必ず解放します
+        _STATE_ACTION_LOCK.release()
+
+
+# @spec FN-AUT-221 INT-AUT-221 releaseInProgressLockFromGui
+# POST /api/v1/state/in-progress/{issue_number}/release の本体処理を実行する関数です（HC-81-02案B: force非対応）
+def release_in_progress_lock_from_gui(
+    repo_root: Path,
+    cfg: Dict[str, Any],
+    issue_number_raw: Any,
+    body_obj: Any,
+    state_json_path: Optional[Path] = None,
+    now_jst: Optional[datetime] = None,
+    pid_alive_fn: Optional[Callable[[int], bool]] = None,
+) -> Dict[str, Any]:
+    # Issue番号パスパラメータを厳格正整数正規表現（先頭ゼロ不可）で検証します
+    issue_str = str(issue_number_raw or "")
+    # 正規表現不一致の場合はERR-VAL-006で拒否します
+    if not _STRICT_POS_INT_RE.match(issue_str):
+        # 不正Issue番号を拒否します
+        raise ValueError(f"[ERR-VAL-006] issue_number は先頭ゼロを含まない正の整数で指定してください: {issue_str}")
+    # 検証済みIssue番号を整数化します
+    issue_no = int(issue_str)
+    # リクエストボディがJSONオブジェクト（辞書型）であることを検証します
+    if not isinstance(body_obj, dict):
+        # 非オブジェクトJSONをERR-VAL-006で拒否します
+        raise ValueError("[ERR-VAL-006] ロック解除リクエストはJSONオブジェクトで指定してください。")
+    # include_quarantinedオプションの型検証と既定値補完を行います
+    raw_inc_q = body_obj.get("include_quarantined", False)
+    # bool以外の型は拒否します
+    if not isinstance(raw_inc_q, bool):
+        # 型違反をERR-VAL-006で拒否します
+        raise ValueError("[ERR-VAL-006] include_quarantined は boolean で指定してください。")
+    # 理由文の取得と型・文字数上限（500文字）検証を行います
+    if "reason" in body_obj:
+        # 指定値を取得します
+        raw_reason = body_obj.get("reason")
+        # 文字列以外は拒否します
+        if not isinstance(raw_reason, str):
+            # 型違反をERR-VAL-006で拒否します
+            raise ValueError("[ERR-VAL-006] reason は文字列で指定してください。")
+        # 500文字超過は厳格拒否します
+        if len(raw_reason) > MAX_LOCK_RELEASE_REASON_LEN:
+            # 文字数超過をERR-VAL-006で拒否します
+            raise ValueError(f"[ERR-VAL-006] reason は {MAX_LOCK_RELEASE_REASON_LEN} 文字以内で指定してください。")
+        # 空白のみの場合は既定文へ補完します
+        reason_text = raw_reason.strip() or "GUIからの進行中ロック解除"
+    else:
+        # 未指定時は既定理由文を使用します
+        reason_text = "GUIからの進行中ロック解除"
+    # 明示repo_idを暗黙フォールバック禁止で検証解決します
+    target_entry, target_state_path = _resolve_explicit_target_repo(
+        repo_root=repo_root,
+        cfg=cfg,
+        repo_id=body_obj.get("repo_id"),
+        state_json_path=state_json_path,
+    )
+    # 対象リポジトリID文字列とcasefold比較キーを取得します
+    target_repo_id = str(target_entry["repo_id"])
+    # 大小文字非依存比較キーを生成します
+    target_key = target_repo_id.casefold()
+    # GUIプロセス内排他ロックを非ブロッキング取得します
+    if not _STATE_ACTION_LOCK.acquire(blocking=False):
+        # 競合時はERR-VAL-007で拒否します
+        raise RuntimeError("[ERR-VAL-007] 別の状態クリーンアップまたはロック解除操作が進行中です。")
+    # ロック解放を確実に保証します
+    try:
+        # 使用するPID生存確認関数を決定します
+        checker = pid_alive_fn or is_pid_alive
+        # 基準JST日時を決定します
+        current_dt = now_jst or datetime.now(JST)
+        # ISO8601秒単位のJST時刻文字列を生成します
+        ts_iso = current_dt.isoformat(timespec="seconds")
+        # 現在の状態ファイルを読み込んで正規化します
+        curr_state = _load_state_file(target_state_path)
+        # 現在の進行中Issue集合を取得します
+        in_progress_set = {int(x) for x in curr_state.get("in_progress_issues", []) if not isinstance(x, bool) and int(x) > 0}
+        # 対象Issueが進行中集合に含まれるか確認します
+        in_lock = issue_no in in_progress_set
+        # 対象Issueかつ自repo_id（または未設定）の一致セッションを抽出します
+        matched_sessions: List[Dict[str, Any]] = []
+        # 生存中PIDリストを初期化します
+        live_pids: List[int] = []
+        # 全active_sessionsを検査します
+        for raw_s in curr_state.get("active_sessions", []):
+            # 辞書型要素のみを処理します
+            if not isinstance(raw_s, dict):
+                # 次の要素へ進みます
+                continue
+            # セッションのrepo_id比較キーを正規化します
+            s_repo_key = str(raw_s.get("repo_id") or "").strip().casefold()
+            # 異repo_id混入セッションは対象外とします
+            if s_repo_key and s_repo_key != target_key:
+                # 次の要素へ進みます
+                continue
+            # Issue番号が対象と一致するか確認します
+            raw_issue = raw_s.get("issue_number")
+            # boolまたは非整数は除外します
+            if raw_issue is None or isinstance(raw_issue, bool):
+                # 次の要素へ進みます
+                continue
+            # 整数変換を試行します
+            try:
+                # 整数化します
+                s_issue_no = int(raw_issue)
+            except (TypeError, ValueError):
+                # 変換不能時はスキップします
+                continue
+            # 一致する場合のみ収集します
+            if s_issue_no == issue_no:
+                # 一致セッションを記録します
+                matched_sessions.append(raw_s)
+                # 生存判定用PIDを解決します
+                liveness_pid = resolve_session_liveness_pid(raw_s)
+                # 非隔離RUNNINGでなくても生存PIDが紐づくセッションがあればFail-Closedで拒否対象にします
+                if liveness_pid is not None and bool(checker(liveness_pid)):
+                    # 生存PIDリストへ追加します
+                    live_pids.append(liveness_pid)
+        # ロックにも対象セッションにも存在しない場合は404 ERR-NOT-002を送出します
+        if not in_lock and not matched_sessions:
+            # リソース不在エラーを送出します
+            raise FileNotFoundError(f"[ERR-NOT-002] Issue #{issue_no} の進行中ロックまたはセッションは存在しません。")
+        # 生存中PIDが1件でも存在する場合はforce迂回なしで常に409 ERR-VAL-007拒否します（HC-81-02案B）
+        if live_pids:
+            # 重複除去・昇順整列した生存PID配列を作成します
+            sorted_live = sorted(set(live_pids))
+            # 生存PID拒否エラーを送出します
+            raise RuntimeError(
+                f"[ERR-VAL-007] Issue #{issue_no} には生存中のプロセス PID={sorted_live} が紐づいているためロック解除できません。"
+                "先にプロセスを停止または隔離してください。"
+            )
+
+        # 保持セッション配列・削除セッション記録配列・隔離保持件数を初期化します
+        kept_sessions: List[Dict[str, Any]] = []
+        # 削除記録配列を初期化します
+        removed_sessions: List[Dict[str, Any]] = []
+        # 隔離済み/非RUNNING保持件数を初期化します
+        kept_quarantined_count = 0
+        # 全active_sessionsを走査して対象セッションを除去または保持します
+        for raw_s in curr_state.get("active_sessions", []):
+            # 辞書型以外はそのまま保持します
+            if not isinstance(raw_s, dict):
+                # 非辞書要素を保持します
+                kept_sessions.append(raw_s)
+                # 次の要素へ進みます
+                continue
+            # セッションの複製を作成します
+            sess = dict(raw_s)
+            # 対象一致判定フラグです（オブジェクト同一性で異repo_idの同値辞書を誤削除しません）
+            is_target = any(raw_s is m for m in matched_sessions)
+            # 対象外セッションはそのまま保持します
+            if not is_target:
+                # 対象外セッションを保持します
+                kept_sessions.append(sess)
+                # 次の要素へ進みます
+                continue
+            # 隔離済みまたは非RUNNING状態をSSOTヘルパーで判定します
+            is_inactive_or_q = is_session_quarantined_or_inactive(sess)
+            # 隔離済み/非RUNNINGでinclude_quarantined=Falseの場合は監査保護のため保持します
+            if is_inactive_or_q and not raw_inc_q:
+                # 隔離済み/非RUNNINGセッションを保持します
+                kept_sessions.append(sess)
+                # 保持件数を加算します
+                kept_quarantined_count += 1
+                # 次の要素へ進みます
+                continue
+            # 生存判定用PIDを取得します
+            liveness_pid = resolve_session_liveness_pid(sess)
+            # 削除記録へ追加します
+            removed_sessions.append(
+                {
+                    "session_id": str(sess.get("session_id", "")),
+                    "issue_number": issue_no,
+                    "pid": liveness_pid,
+                    "reason": "invalid_pid" if liveness_pid is None else "pid_not_alive",
+                    "was_quarantined": bool(sess.get("quarantined", False))
+                    or str(sess.get("runtime_state") or "").strip().upper() == "QUARANTINED",
+                }
+            )
+
+        # ロック解除もセッション削除も発生しない場合（隔離済み保持のみ）はNO_OP返却します
+        if not in_lock and not removed_sessions:
+            # NO_OP応答を返却します
+            return sanitize_payload(
+                {
+                    "status": "NO_OP",
+                    "repo_id": target_repo_id,
+                    "issue_number": issue_no,
+                    "released_lock": False,
+                    "removed_sessions": [],
+                    "removed_session_count": 0,
+                    "kept_quarantined_count": kept_quarantined_count,
+                    "updated_at_jst": str(curr_state.get("last_updated_at_jst") or ""),
+                }
+            )
+
+        # 進行中集合から対象Issue番号を削除します
+        in_progress_set.discard(issue_no)
+        # 状態辞書のactive_sessionsとin_progress_issuesを更新します
+        curr_state["active_sessions"] = kept_sessions
+        # 更新後in_progress_issuesを昇順で格納します
+        curr_state["in_progress_issues"] = sorted(in_progress_set)
+        # 最終更新JST時刻を更新します
+        curr_state["last_updated_at_jst"] = ts_iso
+
+        # ポリシー設定から監査イベント保持上限件数を取得します
+        max_events = max(1, int((cfg.get("sandbox_monitor") or {}).get("max_audit_events", 200)))
+        # 既存監査イベント配列を複製します
+        events: List[Dict[str, Any]] = [dict(ev) for ev in curr_state.get("sandbox_events", []) if isinstance(ev, dict)]
+        # マスク済み理由文を構築します
+        clean_reason = mask_sensitive_text(reason_text)
+        # 監査詳細文を組み立てます
+        detail_msg = (
+            f"GUIから進行中ロック Issue #{issue_no} を解除しました "
+            f"(released_lock={in_lock}, removed_sessions={len(removed_sessions)}, reason={clean_reason})"
+        )
+        # 監査イベント辞書を追記します
+        events.append(
+            {
+                "timestamp_jst": ts_iso,
+                "session_id": removed_sessions[0]["session_id"] if removed_sessions else f"lock-{issue_no}",
+                "repo_id": target_repo_id,
+                "issue_number": issue_no,
+                "error_code": "NONE",
+                "action": "IN_PROGRESS_LOCK_RELEASED_BY_GUI",
+                "process_note": "manual_release",
+                "detail": mask_sensitive_text(detail_msg),
+            }
+        )
+        # 保持上限超過時は最新のmax_events件のみ残します
+        if len(events) > max_events:
+            # 末尾側を切り出して保持します
+            events = events[-max_events:]
+        # 更新後監査イベント配列を状態辞書へ格納します
+        curr_state["sandbox_events"] = events
+        # サニタイズ済み状態を原子的に永続化します
+        _atomic_write_json(target_state_path, sanitize_payload(curr_state))
+        # SSE購読者へ状態変化を即時通知します
+        notify_sse_subscribers()
+
+        # 実行結果サマリーをサニタイズして返却します
+        return sanitize_payload(
+            {
+                "status": "RELEASED",
+                "repo_id": target_repo_id,
+                "issue_number": issue_no,
+                "released_lock": in_lock,
+                "removed_sessions": removed_sessions,
+                "removed_session_count": len(removed_sessions),
+                "kept_quarantined_count": kept_quarantined_count,
+                "updated_at_jst": ts_iso,
+            }
+        )
+    finally:
+        # 排他ロックを必ず解放します
+        _STATE_ACTION_LOCK.release()
+
+
 # @spec FN-AUT-010 INT-AUT-055 handleGuiHttpRequest
 # GUIのHTTP/SSEリクエストを受け取り認証・Origin・パス検証後に各処理へルーティングする関数です
 def handle_gui_http_request(
@@ -4338,25 +5197,36 @@ def handle_gui_http_request(
                 )
             # 健全性フィルタを取得します
             health_filter = str((query.get("health") or ["all"])[0])
+            # 任意のrepo_idクエリパラメータを取得します
+            req_repo_raw = (query.get("repo_id") or [None])[0]
+            # 明示repo_idを暗黙フォールバック禁止で検証解決します
+            target_repo_entry, target_state_path = _resolve_explicit_target_repo(
+                repo_root=repo_root,
+                cfg=cfg,
+                repo_id=req_repo_raw,
+                state_json_path=state_json_path,
+            )
+            # 解決済みリポジトリID文字列を取得します
+            target_repo_id = str(target_repo_entry["repo_id"])
             # 基準となる現在JST日時を解決します
             env_now_dt = now_jst or datetime.now(JST)
             # 現在の状態ファイルを読み込みます
-            curr_state = _load_state_file(resolved_state_path)
+            curr_state = _load_state_file(target_state_path)
             # 登録設定を取得します
             sandbox_policy = cfg["sandbox_monitor"]
             # GUI管理下の実デーモン稼働状態を取得します
             runtime_daemon = get_daemon_runtime_status(
                 repo_root=repo_root,
-                state_json_path=resolved_state_path,
+                state_json_path=target_state_path,
                 now_jst=env_now_dt,
             )
             # 共通評価・自動隔離連動関数で全アクティブセッションを検査します
             sessions_out, curr_state, _active_map, env_mutated = _evaluate_sessions_with_auto_quarantine(
                 repo_root=repo_root,
-                repo_id=None,
-                repo_entry=cfg["repositories"][0],
+                repo_id=target_repo_id,
+                repo_entry=target_repo_entry,
                 repo_state=curr_state,
-                repo_state_path=resolved_state_path,
+                repo_state_path=target_state_path,
                 sandbox_policy=sandbox_policy,
                 current_dt=env_now_dt,
                 runtime_daemon=runtime_daemon,
@@ -4378,7 +5248,7 @@ def handle_gui_http_request(
                     inspect_worker_environment(
                         session_id="daemon-control-plane",
                         repo_root=repo_root,
-                        repo_id=cfg["repositories"][0]["repo_id"],
+                        repo_id=target_repo_id,
                         issue_number=0,
                         agent_and_model="Control Plane · Python 3",
                         working_dir=repo_root,
@@ -4388,6 +5258,13 @@ def handle_gui_http_request(
                         runtime_state="IDLE",
                     )
                 )
+
+            # PID生存情報・スタール判定・進行中Issueロック一覧を単一正本ヘルパーで構築します
+            stale_meta = _annotate_sessions_and_build_in_progress_locks(
+                inspected_sessions=sessions_out,
+                repo_state=curr_state,
+                target_repo_id=target_repo_id,
+            )
 
             # フィルタ適用後のセッション一覧を絞り込みます
             filtered = [
@@ -4400,13 +5277,19 @@ def handle_gui_http_request(
             return _json_response(
                 200,
                 {
+                    "repo_id": target_repo_id,
                     "environments": filtered,
+                    "in_progress_locks": stale_meta["in_progress_locks"],
                     "summary": {
                         "total_count": len(sessions_out),
                         "ok_count": sum(1 for s in sessions_out if s.get("health_status") == "OK"),
                         "warning_count": sum(1 for s in sessions_out if s.get("health_status") == "WARNING"),
                         "escape_detected_count": sum(1 for s in sessions_out if s.get("health_status") == "ESCAPE_DETECTED"),
                         "quarantined_count": sum(1 for s in sessions_out if bool(s.get("quarantined", False))),
+                        "stale_session_count": stale_meta["stale_session_count"],
+                        "quarantined_stale_count": stale_meta["quarantined_stale_count"],
+                        "orphan_lock_count": stale_meta["orphan_lock_count"],
+                        "in_progress_count": stale_meta["in_progress_count"],
                         "by_env_type": {
                             "local": sum(1 for s in sessions_out if s.get("env_type") == "local"),
                             "local_vm": sum(1 for s in sessions_out if s.get("env_type") == "local-vm"),
@@ -4418,6 +5301,50 @@ def handle_gui_http_request(
                     "policy": sandbox_policy,
                 },
             )
+
+        # POST /api/v1/state/cleanup-stale (EXT-AUT-008)
+        if upper_method == "POST" and req_path == "/api/v1/state/cleanup-stale":
+            # JSONリクエストボディを厳格パースします
+            try:
+                # UTF-8でデコードし空文字は空オブジェクトとして解析します
+                body_obj = json.loads(body_bytes.decode("utf-8") or "{}")
+            except Exception:
+                # 不正JSONはERR-VAL-006で拒否します
+                return _json_response(400, {"error_code": "ERR-VAL-006", "message": "クリーンアップリクエストJSONの構文が不正です。"})
+            # 孤立セッション一括クリーンアップ処理を実行します
+            cleanup_res = cleanup_stale_sessions_from_gui(
+                repo_root=repo_root,
+                cfg=cfg,
+                body_obj=body_obj,
+                state_json_path=state_json_path,
+                now_jst=now_jst,
+            )
+            # 200 JSONレスポンスを返却します
+            return _json_response(200, cleanup_res)
+
+        # POST /api/v1/state/in-progress/{issue_number}/release (EXT-AUT-008)
+        release_match = re.match(r"^/api/v1/state/in-progress/([^/]+)/release$", req_path)
+        if upper_method == "POST" and release_match:
+            # パスからIssue番号文字列を取得します
+            issue_raw = release_match.group(1)
+            # JSONリクエストボディを厳格パースします
+            try:
+                # UTF-8でデコードし空文字は空オブジェクトとして解析します
+                body_obj = json.loads(body_bytes.decode("utf-8") or "{}")
+            except Exception:
+                # 不正JSONはERR-VAL-006で拒否します
+                return _json_response(400, {"error_code": "ERR-VAL-006", "message": "ロック解除リクエストJSONの構文が不正です。"})
+            # 指定Issue進行中ロック解除処理を実行します
+            rel_res = release_in_progress_lock_from_gui(
+                repo_root=repo_root,
+                cfg=cfg,
+                issue_number_raw=issue_raw,
+                body_obj=body_obj,
+                state_json_path=state_json_path,
+                now_jst=now_jst,
+            )
+            # 200 JSONレスポンスを返却します
+            return _json_response(200, rel_res)
 
         # POST /api/v1/environments/{session_id}/quarantine (EXT-AUT-003)
         quar_match = re.match(r"^/api/v1/environments/([^/]+)/quarantine$", req_path)

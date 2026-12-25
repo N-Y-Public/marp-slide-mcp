@@ -2,9 +2,9 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.36.0
+version: 1.40.0
 status: Approved
-date: 2026-12-22
+date: 2026-12-25
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -69,6 +69,7 @@ tags:
 | 1.37.0 | 2026-12-22 | PBI-076 | セッション隔離・生存確認SSOT判定および外部クローズ済み進行中Issue自動解放内部I/F（`INT-AUT-212`〜`215`: `scripts/autonomous_daemon.py`）を追加（Approved） |
 | 1.38.0 | 2026-12-22 | PBI-078 | リポジトリ状態分離一意性検証内部I/F（`INT-AUT-216`: `scripts/autonomous_config_ssot.py`）を追加し、`INT-AUT-199`/`200`/`201`/`202`/`215` の契約を更新（Approved） |
 | 1.39.0 | 2026-12-23 | PBI-079 | `ERR-VAL-006` HTTP ステータス判定共通内部I/F（`INT-AUT-217`: `scripts/autonomous_gui_server.py`）を追加し、`INT-AUT-216` へルート自身指定（`"."`/`"./"`/`".\\"`/`"docs/.."`/`"docs\\.."`）拒否を追記（Approved） |
+| 1.40.0 | 2026-12-25 | PBI-081 | 孤立セッション一括クリーンアップ・進行中Issueロック解除・スタール判定・明示 `repo_id` 検証の内部I/F（`INT-AUT-218`〜`INT-AUT-221`: `scripts/autonomous_gui_server.py`）を追加（Approved） |
 
 # 2 内部インターフェース
 
@@ -7823,3 +7824,109 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | なし | なし |
+
+## 2.301 INT-AUT-218 resolveExplicitTargetRepo
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 省略時はプライマリ（先頭有効）リポジトリを解決し、明示 `repo_id` 指定時は先頭有効リポジトリへの暗黙フォールバックを禁止して `REPO_ID_RE`・`".."`・`cfg["repositories"]` との `casefold()` 完全一致を厳格検証し、対象リポジトリ辞書と状態JSONパスを返す |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` (`GET /api/v1/environments`, `INT-AUT-220`, `INT-AUT-221`) |
+
+### 2.301.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-218-IN01` | cfg | 検証済みGUI統合設定辞書 | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
+| `INT-AUT-218-IN02` | repo_id | 明示指定リポジトリID（省略または空文字時はプライマリ解決） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.301.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-218-OUT01` | repo_entry_and_state_path | 一致リポジトリ設定辞書と安全解決済み状態JSONパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.301.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 非文字列・不正書式・`".."` 含有・`cfg["repositories"]` 未登録の `repo_id` | `ERR-VAL-006` |
+
+## 2.302 INT-AUT-219 annotateSessionsAndBuildInProgressLocks
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 検査済みセッション一覧と状態JSONからPID生存情報（`pid`, `is_pid_alive`, `is_stale`, `cleanable_by_default`, `stale_reason`）、`in_progress_locks[]`（5段階優先順位）、および集計3指標（`stale_session_count`, `quarantined_stale_count`, `orphan_lock_count`）を単一正本で構築する |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` (`GET /api/v1/environments`, `build_dashboard_snapshot`) |
+
+### 2.302.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-219-IN01` | inspected_sessions | 4層検査済みセッション一覧 | 必須 | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015]] |
+| `INT-AUT-219-IN02` | repo_state | 正規化済みリポジトリ状態辞書 | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
+| `INT-AUT-219-IN03` | target_repo_id | 対象リポジトリID | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.302.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-219-OUT01` | locks_and_stale_summary | `in_progress_locks[]`、`stale_session_count`、`quarantined_stale_count`、`orphan_lock_count`、`in_progress_count`、`issue_stale_map` | 必須 | [[06_data_structure_specification#2.28 DAT-TYP-028 InProgressLockEntry|DAT-TYP-028]] |
+
+### 2.302.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| なし | なし |
+
+## 2.303 INT-AUT-220 cleanupStaleSessionsFromGui
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `POST /api/v1/state/cleanup-stale` の入力検証・排他制御・死亡/無効PIDセッション回収・孤立ロック解放・監査追記・原子的保存・SSE通知を実行する |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` (`handle_gui_http_request`) |
+
+### 2.303.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-220-IN01` | cleanup_payload | `confirmed: true`（必須）、任意 `repo_id`、`include_quarantined`、`include_orphan_locks` | 必須 | [[03_external_interface_specification#2.23 EXT-AUT-008 state_cleanup_and_lock_release_api|EXT-AUT-008]] |
+
+### 2.303.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-220-OUT01` | cleanup_result | `status`（`CLEANED`/`NO_OP`）、`removed_sessions[]`、`cleaned_count`、`released_issues[]`、`kept_alive_count`、`kept_quarantined_count`、`updated_at_jst` | 必須 | [[03_external_interface_specification#2.23 EXT-AUT-008 state_cleanup_and_lock_release_api|EXT-AUT-008]] |
+
+### 2.303.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| `confirmed` 欠落/`false`/非 `bool`・非オブジェクトJSON・不正型オプション・未登録/不正 `repo_id` | `ERR-VAL-006` |
+| 排他ロック（`_STATE_ACTION_LOCK`）競合 | `ERR-VAL-007` |
+
+## 2.304 INT-AUT-221 releaseInProgressLockFromGui
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `POST /api/v1/state/in-progress/{issue_number}/release` の入力検証・生存PID Fail-Closed拒否・排他制御・ロック解除・死亡セッション削除・監査追記・原子的保存・SSE通知を実行する |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py`) |
+| 利用元 | `MOD-AUT-002` (`handle_gui_http_request`) |
+
+### 2.304.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-221-IN01` | issue_number_and_payload | `issue_number`（`^[1-9][0-9]*$`）、任意 `repo_id`、`include_quarantined`、`reason`（最大500文字） | 必須 | [[03_external_interface_specification#2.23 EXT-AUT-008 state_cleanup_and_lock_release_api|EXT-AUT-008]] |
+
+### 2.304.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-221-OUT01` | release_result | `status`（`RELEASED`/`NO_OP`）、`issue_number`、`released_lock`、`removed_sessions[]`、`removed_session_count`、`kept_quarantined_count`、`updated_at_jst` | 必須 | [[03_external_interface_specification#2.23 EXT-AUT-008 state_cleanup_and_lock_release_api|EXT-AUT-008]] |
+
+### 2.304.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 不正 `issue_number`・非文字列/500文字超 `reason`・非 `bool` オプション・未登録/不正 `repo_id` | `ERR-VAL-006` |
+| 対象Issueが `in_progress_issues` にも対象 `active_sessions` にも不在 | `ERR-NOT-002` |
+| 生存中PIDセッション残存（`HC-81-02` 案B）または排他ロック（`_STATE_ACTION_LOCK`）競合 | `ERR-VAL-007` |

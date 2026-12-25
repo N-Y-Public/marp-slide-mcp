@@ -2,9 +2,9 @@
 id: DOC-REQ-001
 title: 要件定義書
 doc_type: requirements
-version: 1.47.0
+version: 1.51.0
 status: Approved
-date: 2026-12-22
+date: 2026-12-25
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -81,6 +81,7 @@ tags:
 | 1.48.0 | 2026-12-22 | PBI-076 | GitHub Open Issue 突合による外部クローズ済み進行中 Issue 自動解放・並行上限デッドロック防止（`REQ-FNC-013-AC39`）および GUI 表示・KPI・キャッシュ保護整合要件（`REQ-FNC-014-AC26`）の追加（Approved） |
 | 1.49.0 | 2026-12-22 | PBI-078 | マルチリポジトリ状態ファイル分離のSSOT強制（`repo_id`重複禁止・全エントリ`state_file_path`必須/一意性強制・黙認補完/黙認重複排除廃止・`HC-76-02`暫定横断防御撤廃）要件（`REQ-FNC-013-AC40`, `REQ-FNC-014-AC27`）の追加（Approved） |
 | 1.50.0 | 2026-12-23 | PBI-079 | 二次設定読込の黙認補完撤廃・ルート自身パス（`"."`/`"./"`/`".\\"`/`"docs/.."`/`"docs\\.."`）拒否・REST/SSE HTTP `403` 判定共通化・未使用廃止キー `repositories_state` 撤廃要件（`REQ-FNC-013-AC41`, `REQ-FNC-014-AC28`）の追加（Approved） |
+| 1.51.0 | 2026-12-25 | PBI-081 | 24H365D運用監視GUIの孤立セッション一括クリーンアップ・進行中Issueロック解除・環境/概要スタール可視化要件（`REQ-FNC-014-AC29`、`HC-81-01`案A/`HC-81-02`案B/`HC-81-03`案A確定）の追加（Approved） |
 
 # 2 業務要件
 
@@ -430,6 +431,7 @@ tags:
 | `REQ-FNC-014-AC26` | 監視GUIサーバー（`scripts/autonomous_gui_server.py`）において、`daemon_state.json` の `in_progress_issues` および `active_sessions` に Open Issue 一覧外の外部クローズ済み Issue が残留し得る状態（死亡PIDと生存PIDの同一Issue混在・隔離済みセッション・`escalated_issues` が混在） | `build_dashboard_snapshot()` をオンライン取得成功（正常 `[]` 含む）、API取得失敗、および `fetch_github=False` の各条件で実行 | (1) API取得時は `fetch_open_issues_from_github(..., raise_on_error=True)` を独立 `try/except` 境界で呼び出して失敗時の `[]` TTLキャッシュ汚染を防止すること、(2) `open_issues_online=True` 時は `active_sessions` 全件走査の共通SSOT生存・隔離判定ヘルパー（全 `repo_id` 横断生存保護、`HC-76-02` 案B）に基づき、`open_issue_nums`/`escalated_set`/`completed_set` 外かつ生存中非隔離 `RUNNING` セッションを持たない外部クローズ済み Issue を `effective_in_progress_set` および `effective_active_by_issue` の非隔離エントリから除外し、ローカル補完 `state: "open"` カード生成・`"実行中"` 描画・`in_progress_count`/`active_workers_total` 過大計上を抑止（隔離済みセッションは監査表示のため保持）すること、(3) `repo_open_count` は `if open_issues_online:` で判定して正常 `[]` 時に `0` とし、`open_issues_online=False` 時は従来のローカル補完表示を維持し、`daemon_state.json` への解放書込は行わないこと（`HC-76-03` 案A） |
 | `REQ-FNC-014-AC27` | 監視GUIサーバー（`scripts/autonomous_gui_server.py`）において、マルチリポジトリ設定更新 API（`PUT /api/v1/config/repositories`）およびダッシュボード表示集計を実行できる状態 | 不正/重複設定に対する `PUT /api/v1/config/repositories` 実行、および異 `repo_id` 生存 `RUNNING` セッションのみが残留する状態での `build_dashboard_snapshot()` 実行 | (1) `_update_repositories_config` は正規化前の生入力 `repositories[]` に対して共通SSOT検証（`repo_root` 指定）を実行し、重複・欠落・型不正・空文字・空白のみを HTTP `400 ERR-VAL-006`、絶対パス・ルート外脱出・`制御文字(NUL)` を HTTP `403 ERR-VAL-006` で保存前に拒否し、`DEPRECATED_DAEMON_KEYS` を SSOT 参照すること、(2) `build_dashboard_snapshot()` は `alive_running_issues_all_repos` による異 `repo_id` 横断保護を撤廃し、自 `repo_id`（`.casefold()` 一致または未設定）の生存 `RUNNING` セッションおよび隔離済みセッションのみを保護対象とすること（`HC-78-01`/`HC-78-03` 案A） |
 | `REQ-FNC-014-AC28` | 監視GUIサーバー（`scripts/autonomous_gui_server.py`）の REST ハンドラおよび SSE ハンドラ（`GET /api/v1/events`）において、`ERR-VAL-006` が発生し得る状態 | パス境界・`制御文字(NUL)` 違反または入力検証違反（ルート自身指定・重複・欠落・型不正・空・空白）を REST/SSE 双方へ送信 | 双方とも共通ヘルパー `_resolve_err_val_006_http_status()` 経由で HTTP `403`／HTTP `400` を一致返却し、判定4キーワードの二重定義が `0` 件であること |
+| `REQ-FNC-014-AC29` | 監視GUIサーバー（`scripts/autonomous_gui_server.py`）およびフロントエンド（`gui/index.html`, `gui/app.js`, `gui/styles.css`）が稼働し、終了済み/無効PIDセッション・孤立 `in_progress_issues`・隔離済みセッション・生存中PIDセッション・`emitted_reports` が混在し得る状態 | `POST /api/v1/state/cleanup-stale`、`POST /api/v1/state/in-progress/{issue_number}/release`、`GET /api/v1/environments`、`GET /api/v1/overview` および `SCR-008`/`SCR-010` 操作を実行 | (1) `cleanup-stale` は `confirmed: true` 必須（`HC-81-03` 案A、欠落/`false`/非 `bool` は HTTP `400 ERR-VAL-006`）かつ明示 `repo_id` を暗黙フォールバックせず検証し、生存中PID・異 `repo_id` セッション・`emitted_reports`/`completed_issues`/`escalated_issues` を保持しつつ死亡/無効PIDの非隔離 `RUNNING` セッションと孤立ロックを回収（`include_quarantined: false` 既定で隔離済み保持、`true` 時のみ死亡/無効PID隔離済みも削除、`HC-81-01` 案A）、0件時は `200 NO_OP` で書込/監査/SSE非発生、更新時は監査 `STALE_SESSION_CLEANED_BY_GUI`・原子的保存・SSE通知を行うこと、(2) `in-progress/{issue_number}/release` は正整数（`^[1-9][0-9]*$`）・`reason`（文字列・500文字以内）を検証し、不在時は `404 ERR-NOT-002`、生存中PID残存時は `force` 等の迂回なく常に `409 ERR-VAL-007` 拒否（`HC-81-02` 案B）、隔離済みのみ残存時は `200 NO_OP`、解除時は監査 `IN_PROGRESS_LOCK_RELEASED_BY_GUI`・原子的保存・SSE通知を行うこと、(3) `GET /api/v1/environments` および `GET /api/v1/overview` が `is_stale`/`cleanable_by_default`/`stale_reason`（5段階優先順位）・`in_progress_locks`・`stale_session_count`/`quarantined_stale_count`/`orphan_lock_count`（`orphan_lock_count` は `stale_reason == "no_active_session"` 単一定義）を返却し、`SCR-010`/`SCR-008` に「スタール（プロセス不在）」バッジとインライン確認ダイアログ付き操作を提供すること |
 
 ## 3.15 REQ-FNC-015 監視GUIデスクトップアプリ風ワンクリック起動およびGUIからのデーモン起動・終了制御機能
 | 項目 | 内容 |

@@ -2670,3 +2670,55 @@ body {
   /* カーソルです */
   cursor: pointer;
 }
+
+/* 無効化された危険操作ボタンの視覚状態です */
+.danger-glass-btn:disabled {
+  /* 透明度を下げます */
+  opacity: 0.45;
+  /* 操作不可カーソルです */
+  cursor: not-allowed;
+}
+
+/* SCR-010 フィルタバーとクリーンアップ操作の横並び配置です */
+.env-toolbar {
+  /* 両端揃えで配置します */
+  justify-content: space-between;
+  /* 折り返しを許可します */
+  flex-wrap: wrap;
+  /* 要素間隔です */
+  gap: 12px;
+}
+
+/* フィルタ選択群の横並びグループです */
+.env-filter-group {
+  /* 横並びです */
+  display: flex;
+  /* 垂直中央揃えです */
+  align-items: center;
+  /* 要素間隔です */
+  gap: 8px;
+}
+
+/* 一括クリーンアップボタンとフィードバックの配置です */
+.env-cleanup-actions {
+  /* 横並びです */
+  display: flex;
+  /* 垂直中央揃えです */
+  align-items: center;
+  /* 折り返しを許可します */
+  flex-wrap: wrap;
+  /* 要素間隔です */
+  gap: 8px;
+}
+
+/* スタール（プロセス不在）警告マイクロバッジです */
+.stale-badge {
+  /* アンバー淡色背景です */
+  background: rgba(254, 243, 199, 0.92);
+  /* 濃いアンバー文字色です */
+  color: #92400e;
+  /* アンバー枠線です */
+  border: 1px solid #fcd34d;
+  /* 太字で視認性を高めます */
+  font-weight: 600;
+}

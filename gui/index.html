@@ -330,22 +330,43 @@
         </div>
       </section>
 
-      <!-- SCR-010-C03: フィルタバー -->
-      <section id="scr-010-c03" class="filter-bar">
-        <select id="env-filter-type" class="glass-select" aria-label="環境区分フィルタ">
-          <option value="all">すべての環境</option>
-          <option value="local">Local</option>
-          <option value="local-vm">Docker / Local-VM</option>
-          <option value="cloud">Cloud</option>
-          <option value="unknown">Unknown (未記録・不正)</option>
-        </select>
-        <select id="env-filter-health" class="glass-select" aria-label="健全性フィルタ">
-          <option value="all">すべての健全性</option>
-          <option value="OK">正常 (OK)</option>
-          <option value="WARNING">注意 (WARNING)</option>
-          <option value="ESCAPE_DETECTED">脱獄検知 (ESCAPE_DETECTED)</option>
-        </select>
+      <!-- SCR-010-C03: フィルタバーおよび孤立セッション一括クリーンアップ操作 -->
+      <section id="scr-010-c03" class="filter-bar env-toolbar">
+        <div class="env-filter-group">
+          <select id="env-filter-type" class="glass-select" aria-label="環境区分フィルタ">
+            <option value="all">すべての環境</option>
+            <option value="local">Local</option>
+            <option value="local-vm">Docker / Local-VM</option>
+            <option value="cloud">Cloud</option>
+            <option value="unknown">Unknown (未記録・不正)</option>
+          </select>
+          <select id="env-filter-health" class="glass-select" aria-label="健全性フィルタ">
+            <option value="all">すべての健全性</option>
+            <option value="OK">正常 (OK)</option>
+            <option value="WARNING">注意 (WARNING)</option>
+            <option value="ESCAPE_DETECTED">脱獄検知 (ESCAPE_DETECTED)</option>
+          </select>
+        </div>
+        <div class="env-cleanup-actions">
+          <span id="env-action-feedback" class="submit-feedback"></span>
+          <button type="button" id="btn-cleanup-stale" class="warn-glass-btn" disabled>
+            孤立セッションを一括クリーンアップ <span id="env-stale-count-badge" class="micro-pill mono-num">0件</span>
+          </button>
+        </div>
       </section>
+
+      <!-- SCR-010-C08: 孤立クリーンアップ・ロック解除インライン確認ダイアログ -->
+      <div id="env-confirm-dialog" class="stack-confirm-dialog" hidden>
+        <p id="env-confirm-message" class="stack-confirm-message"></p>
+        <label class="stack-checkbox-label">
+          <input type="checkbox" id="chk-env-include-quarantined" />
+          隔離済み・停止済み（プロセス不在）の残骸記録も含めて削除する
+        </label>
+        <div class="stack-confirm-actions">
+          <button type="button" id="btn-env-confirm-cancel" class="secondary-glass-btn">キャンセル</button>
+          <button type="button" id="btn-env-confirm-ok" class="solid-cta-btn">確認して実行</button>
+        </div>
+      </div>
 
       <!-- SCR-010-C04 & C05: 4層境界ステータスリスト＆操作ボタン -->
       <section class="table-wrap">
@@ -362,6 +383,28 @@
           </thead>
           <tbody id="env-sessions-tbody"></tbody>
         </table>
+      </section>
+
+      <!-- SCR-010-C07: 進行中Issueロック一覧 -->
+      <section id="scr-010-c07" class="settings-section">
+        <div class="settings-section-head">
+          <h3>進行中Issueロック一覧</h3>
+          <span id="env-lock-count-badge" class="micro-pill mono-num">0件</span>
+        </div>
+        <div class="table-wrap">
+          <table class="env-table">
+            <thead>
+              <tr>
+                <th>Issue</th>
+                <th>状態</th>
+                <th>生存 / 死亡PID / 隔離残骸</th>
+                <th>PID一覧</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="env-locks-tbody"></tbody>
+          </table>
+        </div>
       </section>
 
       <!-- SCR-010-C06: 折りたたみ式マスク済み監査証跡ログ -->

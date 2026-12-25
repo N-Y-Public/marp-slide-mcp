@@ -326,9 +326,22 @@ function renderDashboardOverview(snapshot) {
     // 要約を表示します
     sbxSummaryEl.textContent = "4層境界チェック（Worktree / Docker / コマンド / アカウント）異常なし";
   }
-  // 環境内訳カウントを更新します
+  // 環境内訳カウントおよびスタール・孤立ロック件数を更新します
+  const staleTotal = Number(sbx.stale_session_count || 0) + Number(sbx.orphan_lock_count || 0);
+  // 脱獄検知・注意がない状態でスタールまたは孤立ロックが残存している場合は注意表示へ誘導します
+  if (escCount === 0 && warnCount === 0 && staleTotal > 0) {
+    // 注意稼働LEDを設定します
+    sbxLed.className = "led-dot is-warn";
+    // スタール件数見出しを表示します
+    sbxStatusEl.textContent = `スタール (${staleTotal}件)`;
+    // 詳細誘導メッセージを表示します
+    sbxSummaryEl.textContent = "プロセス不在の孤立セッションまたは進行中ロックが残存しています。詳細から整理できます。";
+  }
+  // 環境内訳テキストを構築します
+  const baseEnvText = `Local: ${Number(byEnv.local || 0)} · Docker: ${Number(byEnv.local_vm || 0)} · Cloud: ${Number(byEnv.cloud || 0)}`;
+  // スタール件数がある場合は末尾へ付記します
   document.getElementById("gauge-env-counts").textContent =
-    `Local: ${Number(byEnv.local || 0)} · Docker: ${Number(byEnv.local_vm || 0)} · Cloud: ${Number(byEnv.cloud || 0)}`;
+    staleTotal > 0 ? `${baseEnvText} · スタール: ${staleTotal}` : baseEnvText;
 
   // 4. SCR-008-C05 4列ミニマルカンバンおよび完了・PR列のスタック階層グループを描画します
   renderKanbanLanes(snapshot.issue_cards || [], snapshot.local_stack || []);
@@ -583,6 +596,8 @@ function buildMinimalCardHtml(card) {
   const modelText = [modelDisplay, card.agent_role, stageBadge].filter(Boolean).join(" · ") || card.current_stage || "open_queue";
   // 進捗率を0〜100に丸めます
   const pct = Math.max(0, Math.min(100, Number(card.progress_percent || 0)));
+  // スタール状態のIssueカードには控えめなスタールマイクロバッジを付記します
+  const staleBadgeHtml = card.is_stale ? '<span class="micro-pill stale-badge">スタール</span>' : "";
   // 3行カードを返却します
   return `
     <article class="issue-card">
@@ -591,6 +606,7 @@ function buildMinimalCardHtml(card) {
           <span class="led-dot ${escapeHtml(ledClass)}" aria-hidden="true"></span>
           <span class="issue-num-text">#${escapeHtml(card.issue_number)}</span>
           <span class="micro-pill">${escapeHtml(repoShort)}</span>
+          ${staleBadgeHtml}
         </div>
         <span class="issue-elapsed">${escapeHtml(elapsedText)}</span>
       </div>
@@ -1477,20 +1493,197 @@ function buildBoundaryLedHtml(layerObj) {
   return `<span class="led-dot ${cls}" title="${escapeHtml(st)}"></span>`;
 }
 
+// @spec FN-AUT-078 INT-AUT-078 getSelectedEnvRepoId
+// 現在選択中のリポジトリフィルタ値（ALL時は空文字）を返す補助関数です
+function _getSelectedEnvRepoId() {
+  // フィルタセレクト値を取得します
+  const selVal = String(document.getElementById("repo-filter")?.value || "ALL").trim();
+  // ALLまたは空文字時は未指定として空文字を返します
+  return !selVal || selVal === "ALL" ? "" : selVal;
+}
+
+// SCR-010-C08 インライン確認ダイアログで待機中の実行コールバックを保持します
+let _pendingEnvConfirmAction = null;
+
+// @spec FN-AUT-078 INT-AUT-078 openEnvConfirmDialog
+// SCR-010-C08 インライン確認ダイアログを開く補助関数です（window.confirm不使用）
+function openEnvConfirmDialog(message, onConfirm, defaultIncludeQuarantined = false) {
+  // ダイアログ要素を取得します
+  const dialogEl = document.getElementById("env-confirm-dialog");
+  // メッセージ要素を取得します
+  const msgEl = document.getElementById("env-confirm-message");
+  // 隔離残骸包含チェックボックスを取得します
+  const chkEl = document.getElementById("chk-env-include-quarantined");
+  // 必須要素が存在しない場合は安全に中断します
+  if (!dialogEl || !msgEl || !chkEl) {
+    // 何もしません
+    return;
+  }
+  // 確認メッセージを設定します
+  msgEl.textContent = message;
+  // チェックボックス初期状態を設定します
+  chkEl.checked = Boolean(defaultIncludeQuarantined);
+  // 実行待ちコールバックを保持します
+  _pendingEnvConfirmAction = onConfirm;
+  // ダイアログを表示します
+  dialogEl.hidden = false;
+}
+
+// @spec FN-AUT-078 INT-AUT-078 closeEnvConfirmDialog
+// SCR-010-C08 インライン確認ダイアログを閉じる補助関数です
+function closeEnvConfirmDialog() {
+  // ダイアログ要素を取得します
+  const dialogEl = document.getElementById("env-confirm-dialog");
+  // 要素が存在すれば非表示にします
+  if (dialogEl) {
+    // 非表示にします
+    dialogEl.hidden = true;
+  }
+  // 実行待ちコールバックを破棄します
+  _pendingEnvConfirmAction = null;
+}
+
+// @spec FN-AUT-078 INT-AUT-078 ensureEnvCleanupHandlersBound
+// SCR-010 のクリーンアップ・確認ダイアログのイベントを1度だけ初期化します
+function _ensureEnvCleanupHandlersBound() {
+  // 一括クリーンアップボタンを取得します
+  const cleanupBtn = document.getElementById("btn-cleanup-stale");
+  // 既にバインド済みでなければ登録します
+  if (cleanupBtn && !cleanupBtn.dataset.bound) {
+    // バインド済みフラグを立てます
+    cleanupBtn.dataset.bound = "1";
+    // クリック時にインライン確認ダイアログを開きます
+    cleanupBtn.addEventListener("click", () => {
+      // 最新サマリーを取得します
+      const sm = (appState.environmentsData && appState.environmentsData.summary) || {};
+      // 既定回収件数を算出します
+      const defCnt = Number(sm.stale_session_count || 0) + Number(sm.orphan_lock_count || 0);
+      // 隔離残骸件数を取得します
+      const qStaleCnt = Number(sm.quarantined_stale_count || 0);
+      // 確認メッセージを構築します
+      const msg =
+        `終了済み・無効PIDの孤立セッション／ロック（既定対象: ${defCnt}件、隔離残骸: ${qStaleCnt}件）を整理します。` +
+        "生存中プロセスおよび発行済みレポート履歴は保持されます。";
+      // インライン確認ダイアログを開きます
+      openEnvConfirmDialog(msg, async (includeQuarantined) => {
+        // フィードバック要素を取得します
+        const fbEl = document.getElementById("env-action-feedback");
+        // 選択中リポジトリIDを取得します
+        const activeRepoId = _getSelectedEnvRepoId();
+        // 送信ボディを構築します（confirmed: true 必須）
+        const reqBody = {
+          confirmed: true,
+          include_quarantined: Boolean(includeQuarantined),
+          include_orphan_locks: true,
+        };
+        // 個別リポジトリ選択時はrepo_idを明示送信します
+        if (activeRepoId) {
+          // repo_idを設定します
+          reqBody.repo_id = activeRepoId;
+        }
+        // クリーンアップAPIを呼び出します
+        const res = await apiFetchJson("/api/v1/state/cleanup-stale", {
+          method: "POST",
+          body: JSON.stringify(reqBody),
+        });
+        // 結果フィードバックを表示します
+        if (fbEl) {
+          // 結果ステータスと件数を表示します
+          fbEl.textContent =
+            res.status === "NO_OP"
+              ? "整理対象の孤立セッション／ロックはありませんでした。"
+              : `クリーンアップ完了: セッション ${Number(res.cleaned_count || 0)}件 / 解放ロック ${(res.released_issues || []).length}件`;
+        }
+        // ドロワーとコックピットを再描画します
+        await Promise.all([loadAndRenderEnvironmentsDrawer(), refreshOverview()]);
+      });
+    });
+  }
+  // 確認キャンセルボタンを取得します
+  const cancelBtn = document.getElementById("btn-env-confirm-cancel");
+  // 未バインドであれば登録します
+  if (cancelBtn && !cancelBtn.dataset.bound) {
+    // バインド済みフラグを立てます
+    cancelBtn.dataset.bound = "1";
+    // クリック時にダイアログを閉じます
+    cancelBtn.addEventListener("click", () => closeEnvConfirmDialog());
+  }
+  // 確認実行ボタンを取得します
+  const okBtn = document.getElementById("btn-env-confirm-ok");
+  // 未バインドであれば登録します
+  if (okBtn && !okBtn.dataset.bound) {
+    // バインド済みフラグを立てます
+    okBtn.dataset.bound = "1";
+    // クリック時に待機中コールバックを実行します
+    okBtn.addEventListener("click", async () => {
+      // コールバックを退避します
+      const actionFn = _pendingEnvConfirmAction;
+      // チェックボックス状態を取得します
+      const incQ = Boolean(document.getElementById("chk-env-include-quarantined")?.checked);
+      // ダイアログを閉じます
+      closeEnvConfirmDialog();
+      // コールバックがあれば実行します
+      if (actionFn) {
+        // フィードバック要素を取得します
+        const fbEl = document.getElementById("env-action-feedback");
+        // 例外を捕捉してユーザーへ通知します
+        try {
+          // 実行します
+          await actionFn(incQ);
+        } catch (err) {
+          // エラーメッセージをフィードバック領域へ表示します
+          if (fbEl) {
+            // メッセージを表示します
+            fbEl.textContent = `操作エラー: ${err.message || err}`;
+          }
+        }
+      }
+    });
+  }
+}
+
 // @spec FN-AUT-078 INT-AUT-078 loadAndRenderEnvironmentsDrawer
 // SCR-010 実行環境・隔離詳細ドロワーを取得・描画する関数です
 async function loadAndRenderEnvironmentsDrawer() {
+  // クリーンアップおよびインライン確認ダイアログのイベントを初期化します
+  _ensureEnvCleanupHandlersBound();
   // フィルタ値を取得します
   const envVal = document.getElementById("env-filter-type")?.value || "all";
   // 健全性フィルタ値を取得します
   const healthVal = document.getElementById("env-filter-health")?.value || "all";
+  // 選択中リポジトリIDを取得します
+  const activeRepoId = _getSelectedEnvRepoId();
+  // クエリ文字列を構築します
+  const repoQuery = activeRepoId ? `&repo_id=${encodeURIComponent(activeRepoId)}` : "";
   // 環境APIを呼び出します
-  const data = await apiFetchJson(`/api/v1/environments?env=${encodeURIComponent(envVal)}&health=${encodeURIComponent(healthVal)}`);
+  const data = await apiFetchJson(`/api/v1/environments?env=${encodeURIComponent(envVal)}&health=${encodeURIComponent(healthVal)}${repoQuery}`);
   // 状態を保持します
   appState.environmentsData = data;
 
   // サマリー数値を更新します
-  const byType = (data.summary && data.summary.by_env_type) || {};
+  const summaryObj = data.summary || {};
+  // 環境区分別集計を取得します
+  const byType = summaryObj.by_env_type || {};
+  // 既定回収対象のスタール件数と孤立ロック件数を算出します
+  const staleSessCnt = Number(summaryObj.stale_session_count || 0);
+  // 隔離残骸件数を取得します
+  const qStaleCnt = Number(summaryObj.quarantined_stale_count || 0);
+  // セッション不在ロック件数を取得します
+  const orphanLockCnt = Number(summaryObj.orphan_lock_count || 0);
+  // 一括クリーンアップボタン要素とバッジ要素を取得します
+  const cleanupBtnEl = document.getElementById("btn-cleanup-stale");
+  // 件数バッジ要素を取得します
+  const staleBadgeEl = document.getElementById("env-stale-count-badge");
+  // 件数バッジへ既定回収件数を表示します
+  if (staleBadgeEl) {
+    // 既定回収対象合計を表示します
+    staleBadgeEl.textContent = `${staleSessCnt + orphanLockCnt}件`;
+  }
+  // 既定回収対象と隔離残骸がともに0件時のみボタンを無効化します
+  if (cleanupBtnEl) {
+    // ボタン活性状態を更新します
+    cleanupBtnEl.disabled = staleSessCnt + orphanLockCnt + qStaleCnt === 0;
+  }
   // Local件数を更新します
   document.getElementById("env-count-local").textContent = String(byType.local || 0);
   // Local-VM件数を更新します
@@ -1560,6 +1753,19 @@ async function loadAndRenderEnvironmentsDrawer() {
       const actionBtn = sess.quarantined
         ? `<button type="button" class="secondary-glass-btn" data-quarantine-action="release" data-session-id="${escapeHtml(sess.session_id)}" data-issue-number="${escapeHtml(sess.issue_number)}">再審査・解除</button>`
         : `<button type="button" class="secondary-glass-btn" data-quarantine-action="quarantine" data-session-id="${escapeHtml(sess.session_id)}" data-issue-number="${escapeHtml(sess.issue_number)}">手動隔離</button>`;
+      // スタール状態バッジを決定します
+      const staleBadge = sess.is_stale
+        ? (sess.cleanable_by_default
+          ? ' <span class="micro-pill stale-badge">スタール（プロセス不在）</span>'
+          : ' <span class="micro-pill stale-badge">隔離残骸（プロセス不在）</span>')
+        : "";
+      // 正整数Issue番号が紐づく場合はロック解除ボタンを併設します（生存PID時は無効化）
+      const sessIssueNo = Number(sess.issue_number || 0);
+      // ロック解除ボタンHTMLを組み立てます
+      const releaseBtn =
+        sessIssueNo > 0 && sess.session_id !== "daemon-control-plane"
+          ? ` <button type="button" class="danger-glass-btn" data-release-issue="${escapeHtml(sessIssueNo)}" ${sess.is_pid_alive ? 'disabled title="生存中プロセスのため先に停止または隔離してください"' : ""}>ロック解除</button>`
+          : "";
       // 1行分のHTMLを返却します
       return `
         <tr>
@@ -1568,7 +1774,7 @@ async function loadAndRenderEnvironmentsDrawer() {
           <td><span class="micro-pill">${escapeHtml(sess.env_type || "unknown")}</span></td>
           <td class="mono-num">${escapeHtml(sess.worktree_rel_path)}</td>
           <td>${buildBoundaryLedHtml(bc.worktree_containment)} ${buildBoundaryLedHtml(bc.docker_isolation)} ${buildBoundaryLedHtml(bc.command_safety)} ${buildBoundaryLedHtml(bc.identity_gate)}</td>
-          <td>${escapeHtml(sess.runtime_state)} ${actionBtn}</td>
+          <td>${escapeHtml(sess.runtime_state)}${staleBadge} ${actionBtn}${releaseBtn}</td>
         </tr>
       `;
     })
@@ -1584,17 +1790,124 @@ async function loadAndRenderEnvironmentsDrawer() {
       const act = btn.getAttribute("data-quarantine-action");
       // Issue番号を取得します
       const issueNo = Number(btn.getAttribute("data-issue-number") || "0");
+      // 隔離APIリクエストボディを構築します
+      const qBody = {
+        action: act,
+        issue_number: issueNo,
+        reason: act === "release" ? "GUIからの再審査・隔離解除" : "GUIからの手動隔離指示",
+      };
+      // 個別リポジトリ選択時はrepo_idを連携します
+      if (activeRepoId) {
+        // repo_idを設定します
+        qBody.repo_id = activeRepoId;
+      }
       // 隔離APIを呼び出します
       await apiFetchJson(`/api/v1/environments/${encodeURIComponent(sid)}/quarantine`, {
         method: "POST",
-        body: JSON.stringify({
-          action: act,
-          issue_number: issueNo,
-          reason: act === "release" ? "GUIからの再審査・隔離解除" : "GUIからの手動隔離指示",
-        }),
+        body: JSON.stringify(qBody),
       });
       // ドロワーとコックピットを再描画します
       await Promise.all([loadAndRenderEnvironmentsDrawer(), refreshOverview()]);
+    });
+  });
+
+  // SCR-010-C07 進行中Issueロック一覧テーブルを描画します
+  const locksList = data.in_progress_locks || [];
+  // ロック件数バッジを更新します
+  const lockCountBadge = document.getElementById("env-lock-count-badge");
+  // 要素が存在する場合は件数を反映します
+  if (lockCountBadge) {
+    // 件数を設定します
+    lockCountBadge.textContent = `${locksList.length}件`;
+  }
+  // ロックテーブル本体要素を取得します
+  const locksTbody = document.getElementById("env-locks-tbody");
+  // 要素が存在する場合のみ描画します
+  if (locksTbody) {
+    // ロック0件時は案内行を表示します
+    if (locksList.length === 0) {
+      // 空メッセージ行を設定します
+      locksTbody.innerHTML = '<tr><td colspan="5">進行中Issueロックはありません。</td></tr>';
+    } else {
+      // 各ロック行のHTMLを生成します
+      locksTbody.innerHTML = locksList
+        .map((lk) => {
+          // 生存PIDがある場合は解除ボタンを無効化します（HC-81-02案B）
+          const hasAlive = Number(lk.alive_session_count || 0) > 0;
+          // 状態バッジを決定します
+          let statusLabel = '<span class="micro-pill">稼働中</span>';
+          // スタール理由別の表示ラベルを決定します
+          if (lk.stale_reason === "no_active_session") {
+            // セッション不在ロック表示です
+            statusLabel = '<span class="micro-pill stale-badge">セッション不在</span>';
+          } else if (lk.stale_reason === "quarantined_only") {
+            // 隔離残骸のみ表示です
+            statusLabel = '<span class="micro-pill stale-badge">隔離残骸（プロセス不在）</span>';
+          } else if (lk.is_stale) {
+            // プロセス不在スタール表示です
+            statusLabel = '<span class="micro-pill stale-badge">スタール（プロセス不在）</span>';
+          }
+          // PID一覧文字列を構築します
+          const pidsText = (lk.pids || []).length > 0 ? lk.pids.join(", ") : "-";
+          // 1行分のHTMLを返却します
+          return `
+            <tr>
+              <td class="mono-num">#${escapeHtml(lk.issue_number)}</td>
+              <td>${statusLabel}</td>
+              <td class="mono-num">${escapeHtml(lk.alive_session_count)} / ${escapeHtml(lk.stale_session_count)} / ${escapeHtml(lk.quarantined_stale_count)}</td>
+              <td class="mono-num">${escapeHtml(pidsText)}</td>
+              <td><button type="button" class="danger-glass-btn" data-release-issue="${escapeHtml(lk.issue_number)}" ${hasAlive ? 'disabled title="生存中プロセスのため先に停止または隔離してください"' : ""}>ロック解除</button></td>
+            </tr>
+          `;
+        })
+        .join("");
+    }
+  }
+
+  // セッション表・ロック表双方の「ロック解除」ボタンへイベントをバインドします
+  document.querySelectorAll("#scr-010 button[data-release-issue]").forEach((btn) => {
+    // クリック時にインライン確認ダイアログ経由でロック解除を実行します
+    btn.addEventListener("click", () => {
+      // 対象Issue番号を取得します
+      const relIssueNo = Number(btn.getAttribute("data-release-issue") || "0");
+      // 不正番号時は中断します
+      if (!(relIssueNo > 0)) {
+        // 何もしません
+        return;
+      }
+      // 確認ダイアログを開きます
+      openEnvConfirmDialog(
+        `Issue #${relIssueNo} の進行中ロックを解除します（OSプロセス停止は行いません）。`,
+        async (includeQuarantined) => {
+          // フィードバック要素を取得します
+          const fbEl = document.getElementById("env-action-feedback");
+          // リクエストボディを構築します
+          const relBody = {
+            include_quarantined: Boolean(includeQuarantined),
+            reason: "GUIからの進行中ロック解除",
+          };
+          // 個別リポジトリ選択時はrepo_idを連携します
+          if (activeRepoId) {
+            // repo_idを設定します
+            relBody.repo_id = activeRepoId;
+          }
+          // ロック解除APIを呼び出します
+          const res = await apiFetchJson(`/api/v1/state/in-progress/${encodeURIComponent(relIssueNo)}/release`, {
+            method: "POST",
+            body: JSON.stringify(relBody),
+          });
+          // 結果フィードバックを表示します
+          if (fbEl) {
+            // 結果を表示します
+            fbEl.textContent =
+              res.status === "NO_OP"
+                ? `Issue #${relIssueNo}: 削除対象なし（隔離残骸を保持しました）`
+                : `Issue #${relIssueNo} のロック解除完了（削除セッション: ${Number(res.removed_session_count || 0)}件）`;
+          }
+          // ドロワーとコックピットを再描画します
+          await Promise.all([loadAndRenderEnvironmentsDrawer(), refreshOverview()]);
+        },
+      );
     });
   });
 
