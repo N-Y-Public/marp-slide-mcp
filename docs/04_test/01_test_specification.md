@@ -2,9 +2,9 @@
 id: DOC-TST-001
 title: テスト仕様書
 doc_type: test
-version: 1.89.0
+version: 1.90.0
 status: Approved
-date: 2026-12-25
+date: 2026-12-26
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -112,6 +112,7 @@ tags:
 | 1.87.0 | 2026-12-25 | PBI-081 | 24H365D運用監視GUI孤立セッションクリーンアップ・進行中Issueロック解除・スタールUI整合総合テスト（TEST-ST-068）の追加（[B1-Req]同時編集）（Approved） |
 | 1.88.0 | 2026-12-25 | PBI-081 | `EXT-AUT-008`（認証/Origin/バリデーション/生存PID `409`/不在 `404`/隔離 `NO_OP`/排他競合 `409`/原子的保存/SSE通知）結合テスト（TEST-IT-055）の追加（[B2-Arch]同時編集）（Approved） |
 | 1.89.0 | 2026-12-25 | PBI-081 | `FN-AUT-218`〜`221`（明示 `repo_id` 検証・スタール5段階優先順位・`orphan_lock_count` 単一定義・一括回収・個別ロック解除）単体テスト（TEST-UT-073）の追加（[B3-Detail]同時編集）（Approved） |
+| 1.90.0 | 2026-12-26 | PBI-082 | `gui/app.js` 新規4ヘルパー関数の個別 `@spec` タグ（`FN-AUT-222`〜`225` / `INT-AUT-222`〜`225`）整合検証単体テスト（TEST-UT-074）の追加（[B3-Detail]同時編集）（Approved） |
 | 1.60.0 | 2026-12-19 | PBI-066 | GUI（`SCR-012`）/起動APIからの上書き廃止による `stage_agents` SSOT保護・実使用プロバイダ統合プリフライト・`split` 本番経路貫通総合テスト（TEST-ST-054）の追加（[B1-Req]同時編集）（Approved） |
 | 1.61.0 | 2026-12-19 | PBI-066 | 起動API上書き廃止（`ERR-VAL-006` 拒否・CLI引数非付与）・実使用プロバイダ統合プリフライト・`split` 経路 `worker_cmd_template` 非上書き＆`ERR-ENV-004`・`AUTONOMOUS_AGENT_PROVIDER` 整合結合テスト（TEST-IT-041）の追加（[B2-Arch]同時編集）（Approved） |
 | 1.62.0 | 2026-12-19 | PBI-066 | `validateDaemonStartParams`/`startManagedDaemon`/`buildDaemonPreflightReport`（TEST-UT-050）および `executeMasterDaemonCycle`/`executeStatelessWorkerStage`/`executeB5TestSelfDebugLoop`/`loadAndRenderDaemonDrawer` 単体テスト（TEST-UT-051）の追加（[B3-Detail]同時編集）（Approved） |
@@ -197,6 +198,7 @@ tags:
 | `TEST-UT-071` | [[03_program_specification#2.20.1 FN-AUT-216 validateRepositoriesStateIsolation\|FN-AUT-216]] | `state_file_path` に `"."`/`"./"`/`".\\"`/`"docs/.."`/`"docs\\.."` を指定した設定、`local_rel_path: "."` を指定した正常設定、および旧キー `"repositories_state"` を含む状態辞書が準備されている | `validate_repositories_state_isolation()`、`resolve_active_state_file_path()`、`normalize_daemon_state()` を単体実行する | ルート自身指定がすべて HTTP `403` キーワードを含まない `[ERR-VAL-006]` で拒否され、`local_rel_path: "."` は引き続き許容され、`normalize_daemon_state()` の戻り値から `"repositories_state"` が除去されていること | [[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013-AC41]] |
 | `TEST-UT-072` | [[03_program_specification#2.21.1 FN-AUT-217 resolveErrVal006HttpStatus\|FN-AUT-217]] | 4種の HTTP `403` 境界キーワードを含む `ERR-VAL-006` メッセージ群および一般入力検証違反（ルート自身・重複・欠落・空・空白）メッセージ群が準備されている | `_resolve_err_val_006_http_status()` を単体実行する | パス境界・`制御文字(NUL)` 違反はすべて `403`、ルート自身・一般入力検証違反はすべて `400` を返却すること | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014-AC28]] |
 | `TEST-UT-073` | [[03_program_specification#2.22.1 FN-AUT-218 resolveExplicitTargetRepo\|FN-AUT-218]] | 複数リポジトリ設定（`repo_id` 重複なし）、死亡/無効PID・生存PID・隔離済み・異 `repo_id` セッション・`in_progress_issues`・`escalated_issues`・`completed_issues` が混在するモック状態および注入 `pid_alive_fn` が準備されている | `_resolve_explicit_target_repo()`（`FN-AUT-218`）、`_annotate_sessions_and_build_in_progress_locks()`（`FN-AUT-219`）、`cleanup_stale_sessions_from_gui()`（`FN-AUT-220`）、および `release_in_progress_lock_from_gui()`（`FN-AUT-221`）を単体実行する | (1) 未知/不正/非文字列 `repo_id` が暗黙フォールバックせず `ERR-VAL-006` 拒否されること、(2) `in_progress_locks[].stale_reason` の5段階優先順位および `orphan_lock_count`（`no_active_session` のみ）が正確であること、(3) `cleanup_stale_sessions_from_gui` が `confirmed: true` 必須・生存PID保護・隔離既定保持/明示削除・異 `repo_id` 保持・0件 `NO_OP` を満たすこと、(4) `release_in_progress_lock_from_gui` が不正 `issue_number`/超過 `reason` 拒否・不在 `FileNotFoundError`・生存PID `RuntimeError`（`force` 迂回なし）・隔離のみ `NO_OP`・理由マスクを満たすこと | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014-AC29]] |
+| `TEST-UT-074` | [[03_program_specification#2.12.44 FN-AUT-222 getSelectedEnvRepoId\|FN-AUT-222]] | `gui/app.js` において4ヘルパー関数の `@spec` タグが個別ID（`FN-AUT-222`〜`225` / `INT-AUT-222`〜`225`）へ更新され、`loadAndRenderEnvironmentsDrawer` の `FN-AUT-078`/`INT-AUT-078` が維持された状態 | `gui/app.js` の各関数直上 `@spec` 行を解析する単体静的検証を実行する | 4関数直上に `FN-AUT-078`/`INT-AUT-078` が残存せず、個別 `FN-AUT-222`〜`225` / `INT-AUT-222`〜`225` が各1箇所ずつ存在し、`loadAndRenderEnvironmentsDrawer` の `FN-AUT-078`/`INT-AUT-078` が保持され、Q-09違反が `0` 件であること | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014-AC29]] |
 
 ## 2.2 結合テスト
 | テストID | 対象ID | 前提（Given） | 手順（When） | 期待結果（Then） | 上位ID |

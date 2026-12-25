@@ -2,9 +2,9 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.40.0
+version: 1.41.0
 status: Approved
-date: 2026-12-25
+date: 2026-12-26
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -70,6 +70,7 @@ tags:
 | 1.38.0 | 2026-12-22 | PBI-078 | リポジトリ状態分離一意性検証内部I/F（`INT-AUT-216`: `scripts/autonomous_config_ssot.py`）を追加し、`INT-AUT-199`/`200`/`201`/`202`/`215` の契約を更新（Approved） |
 | 1.39.0 | 2026-12-23 | PBI-079 | `ERR-VAL-006` HTTP ステータス判定共通内部I/F（`INT-AUT-217`: `scripts/autonomous_gui_server.py`）を追加し、`INT-AUT-216` へルート自身指定（`"."`/`"./"`/`".\\"`/`"docs/.."`/`"docs\\.."`）拒否を追記（Approved） |
 | 1.40.0 | 2026-12-25 | PBI-081 | 孤立セッション一括クリーンアップ・進行中Issueロック解除・スタール判定・明示 `repo_id` 検証の内部I/F（`INT-AUT-218`〜`INT-AUT-221`: `scripts/autonomous_gui_server.py`）を追加（Approved） |
+| 1.41.0 | 2026-12-26 | PBI-082 | `gui/app.js` 新規4ヘルパー関数の個別内部I/F（`INT-AUT-222`〜`INT-AUT-225`: `PRG-AUT-006`）を追加（Approved） |
 
 # 2 内部インターフェース
 
@@ -7930,3 +7931,105 @@ tags:
 | 不正 `issue_number`・非文字列/500文字超 `reason`・非 `bool` オプション・未登録/不正 `repo_id` | `ERR-VAL-006` |
 | 対象Issueが `in_progress_issues` にも対象 `active_sessions` にも不在 | `ERR-NOT-002` |
 | 生存中PIDセッション残存（`HC-81-02` 案B）または排他ロック（`_STATE_ACTION_LOCK`）競合 | `ERR-VAL-007` |
+
+## 2.305 INT-AUT-222 getSelectedEnvRepoId
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | ヘッダーのリポジトリフィルタ選択値から、環境監視API・操作APIへ渡す対象 `repo_id`（`ALL` または空文字時は `""`）を取得する |
+| 提供元 | `MOD-AUT-002` (`gui/app.js` / `PRG-AUT-006`) |
+| 利用元 | `MOD-AUT-002` (`loadAndRenderEnvironmentsDrawer`, `INT-AUT-225`) |
+
+### 2.305.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-222-IN01` | なし | `#repo-filter` DOM要素を直接参照する | 任意 | [[07_screen_specification#3.8 SCR-008 フルHD常時監視コックピット（計器盤カンバン）|SCR-008-C01]] |
+
+### 2.305.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-222-OUT01` | repo_id | 選択中リポジトリ識別子文字列（未選択・`ALL` 時は `""`） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.305.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| なし（要素不在時は `""` を返却） | なし |
+
+## 2.306 INT-AUT-223 openEnvConfirmDialog
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `SCR-010-C08` Liquid Glass インライン確認ダイアログを表示し、承認時コールバックおよび隔離残骸包含チェックボックス初期状態を設定する（`window.confirm` 不使用） |
+| 提供元 | `MOD-AUT-002` (`gui/app.js` / `PRG-AUT-006`) |
+| 利用元 | `MOD-AUT-002` (`loadAndRenderEnvironmentsDrawer`, `INT-AUT-225`) |
+
+### 2.306.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-223-IN01` | message | 確認ダイアログ表示メッセージ文字列 | 必須 | [[07_screen_specification#3.10 SCR-010 実行環境・隔離および脱獄監視詳細ドロワー|SCR-010-C08]] |
+| `INT-AUT-223-IN02` | onConfirm | 承認時に呼び出す非同期コールバック（引数: `includeQuarantined`） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-223-IN03` | defaultIncludeQuarantined | 隔離残骸包含チェックボックス初期値（既定 `false`） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.306.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-223-OUT01` | なし | ダイアログDOMを表示状態へ更新する | 任意 | [[07_screen_specification#3.10 SCR-010 実行環境・隔離および脱獄監視詳細ドロワー|SCR-010-C08]] |
+
+### 2.306.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| なし（必須3DOM要素欠落時は安全に早期return） | なし |
+
+## 2.307 INT-AUT-224 closeEnvConfirmDialog
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `SCR-010-C08` インライン確認ダイアログを非表示にし、待機中の実行コールバック参照を破棄する |
+| 提供元 | `MOD-AUT-002` (`gui/app.js` / `PRG-AUT-006`) |
+| 利用元 | `MOD-AUT-002` (`INT-AUT-225`) |
+
+### 2.307.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-224-IN01` | なし | `#env-confirm-dialog` 要素および待機コールバック変数を操作する | 任意 | [[07_screen_specification#3.10 SCR-010 実行環境・隔離および脱獄監視詳細ドロワー|SCR-010-C08]] |
+
+### 2.307.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-224-OUT01` | なし | ダイアログDOMを非表示化し参照を `null` 化する | 任意 | [[07_screen_specification#3.10 SCR-010 実行環境・隔離および脱獄監視詳細ドロワー|SCR-010-C08]] |
+
+### 2.307.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| なし（要素不在時は参照破棄のみ実行） | なし |
+
+## 2.308 INT-AUT-225 ensureEnvCleanupHandlersBound
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `SCR-010` の一括クリーンアップボタンおよび確認ダイアログ（キャンセル・確認実行）のクリックイベントを多重登録抑止付きで1度だけ初期化する |
+| 提供元 | `MOD-AUT-002` (`gui/app.js` / `PRG-AUT-006`) |
+| 利用元 | `MOD-AUT-002` (`loadAndRenderEnvironmentsDrawer`) |
+
+### 2.308.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-225-IN01` | なし | `#btn-cleanup-stale`・`#btn-env-confirm-cancel`・`#btn-env-confirm-ok` へイベント登録する | 任意 | [[07_screen_specification#3.10 SCR-010 実行環境・隔離および脱獄監視詳細ドロワー|SCR-010-C08]] |
+
+### 2.308.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-225-OUT01` | なし | `dataset.bound = "1"` を設定してイベント登録完了とする | 任意 | [[07_screen_specification#3.10 SCR-010 実行環境・隔離および脱獄監視詳細ドロワー|SCR-010-C08]] |
+
+### 2.308.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| ヘルパー自体は例外非送出。ただし `#btn-env-confirm-ok` クリックハンドラ内で非同期実行例外を `try/catch` 捕捉し、`#env-action-feedback` へエラー内容を表示する | `ERR-SYS-999` |

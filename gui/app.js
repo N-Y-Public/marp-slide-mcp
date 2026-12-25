@@ -1493,7 +1493,7 @@ function buildBoundaryLedHtml(layerObj) {
   return `<span class="led-dot ${cls}" title="${escapeHtml(st)}"></span>`;
 }
 
-// @spec FN-AUT-078 INT-AUT-078 getSelectedEnvRepoId
+// @spec FN-AUT-222 INT-AUT-222 getSelectedEnvRepoId
 // 現在選択中のリポジトリフィルタ値（ALL時は空文字）を返す補助関数です
 function _getSelectedEnvRepoId() {
   // フィルタセレクト値を取得します
@@ -1505,7 +1505,7 @@ function _getSelectedEnvRepoId() {
 // SCR-010-C08 インライン確認ダイアログで待機中の実行コールバックを保持します
 let _pendingEnvConfirmAction = null;
 
-// @spec FN-AUT-078 INT-AUT-078 openEnvConfirmDialog
+// @spec FN-AUT-223 INT-AUT-223 openEnvConfirmDialog
 // SCR-010-C08 インライン確認ダイアログを開く補助関数です（window.confirm不使用）
 function openEnvConfirmDialog(message, onConfirm, defaultIncludeQuarantined = false) {
   // ダイアログ要素を取得します
@@ -1529,7 +1529,7 @@ function openEnvConfirmDialog(message, onConfirm, defaultIncludeQuarantined = fa
   dialogEl.hidden = false;
 }
 
-// @spec FN-AUT-078 INT-AUT-078 closeEnvConfirmDialog
+// @spec FN-AUT-224 INT-AUT-224 closeEnvConfirmDialog
 // SCR-010-C08 インライン確認ダイアログを閉じる補助関数です
 function closeEnvConfirmDialog() {
   // ダイアログ要素を取得します
@@ -1543,7 +1543,7 @@ function closeEnvConfirmDialog() {
   _pendingEnvConfirmAction = null;
 }
 
-// @spec FN-AUT-078 INT-AUT-078 ensureEnvCleanupHandlersBound
+// @spec FN-AUT-225 INT-AUT-225 ensureEnvCleanupHandlersBound
 // SCR-010 のクリーンアップ・確認ダイアログのイベントを1度だけ初期化します
 function _ensureEnvCleanupHandlersBound() {
   // 一括クリーンアップボタンを取得します

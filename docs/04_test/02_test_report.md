@@ -2,9 +2,9 @@
 id: DOC-TST-002
 title: テスト成績書
 doc_type: test
-version: 1.51.0
+version: 1.52.0
 status: Approved
-date: 2026-12-25
+date: 2026-12-26
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -80,14 +80,15 @@ tags:
 | 1.49.0 | 2026-12-22 | PBI-078 | マルチリポジトリ状態ファイル分離SSOT強制（`FN-AUT-216`）・`PUT /api/v1/config/repositories` 生入力検証統一・`HC-76-02` 横断保護撤廃・`.casefold()` 統一の単体/結合/総合テスト結果（`TRS-UT-069-R01`, `TRS-UT-070-R01`, `TRS-IT-053-R01`, `TRS-ST-066-R01`）追加 |
 | 1.50.0 | 2026-12-23 | PBI-079 | 二次設定読込SSOT統一・ルート自身パス拒否・REST/SSE HTTP `403` 判定共通化（`FN-AUT-217`）・`repositories_state` 撤廃の単体/結合/総合テスト結果（`TRS-UT-071-R01`, `TRS-UT-072-R01`, `TRS-IT-054-R01`, `TRS-ST-067-R01`）追加 |
 | 1.51.0 | 2026-12-25 | PBI-081 | 24H365D運用監視GUI孤立セッション一括クリーンアップ・進行中Issueロック解除・スタール可視化（`FN-AUT-218`〜`221`, `EXT-AUT-008`, `SCR-008`/`SCR-010`）の単体/結合/総合テスト結果（`TRS-UT-073-R01`, `TRS-IT-055-R01`, `TRS-ST-068-R01`）追加 |
+| 1.52.0 | 2026-12-26 | PBI-082 | `gui/app.js` 新規4ヘルパー関数の個別 `@spec` タグ整備（`FN-AUT-222`〜`225`, `PRG-AUT-006`）の単体テスト結果（`TRS-UT-074-R01`）追加 |
 
 # 2 数値サマリー
 
 ## 2.1 サマリー表
 | 指標 | 計画値 | 実測値 | 判定 |
 | :--- | :--- | :--- | :--- |
-| 総テストケース数 | 196 | 196 | 合格（PASS） |
-| 合格件数 | 196 | 196 | 合格（PASS） |
+| 総テストケース数 | 197 | 197 | 合格（PASS） |
+| 合格件数 | 197 | 197 | 合格（PASS） |
 | 不合格件数 | 0 | 0 | 合格（PASS） |
 | トレーサビリティ断絶件数 | 0 | 0 | 合格（PASS） |
 
@@ -296,6 +297,7 @@ tags:
 | `TRS-UT-073-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-073]] | 2026-12-25 | PASS | `tests/test_autonomous_ops_gui.py` の `TestStaleSessionCleanupAndLockReleaseUnit` 全4件合格（明示 `repo_id` 厳格解決、5段階 `stale_reason` 優先順位・`orphan_lock_count` 単一定義、`cleanup-stale` の `confirmed` 必須・生存PID/異 `repo_id`/隔離既定保持/`emitted_reports` 保護・0件 `NO_OP`、`release` の不正番号/501文字拒否・不在 `404`・生存PID `409`［`force` 非対応］・理由マスク） | なし |
 | `TRS-IT-055-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-055]] | 2026-12-25 | PASS | `tests/test_autonomous_ops_gui.py` の `TestStaleSessionCleanupAndLockReleaseHttpIntegration` 合格（`401`/`403`/`400`/`404`/`409` 生存PID・排他ロック競合、`GET /api/v1/environments` 拡張集計、`POST /api/v1/state/cleanup-stale` `200 CLEANED`＋SSE更新通知） | なし |
 | `TRS-ST-068-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-068]] | 2026-12-25 | PASS | `tests/test_autonomous_ops_gui.py` の `TestStaleSessionCleanupAndLockReleaseSystem`＋`test_repository_docs_conform` 合格（`Ran 7 tests in 20.922s, OK`、`overview` 集計/`is_stale` 整合、GUI静的整合［`window.confirm` 不使用］、Q-09違反 `0` 件）、先行全スイート `249/254` 合格＋修正後対象全件合格・`npm run build` Exit 0 | なし |
+| `TRS-UT-074-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-074]] | 2026-12-26 | PASS | `tests/test_autonomous_ops_gui.py` の `TestGuiHelperIndividualSpecTagsUnit`＋`test_repository_docs_conform` 合格（`Ran 2 tests in 21.116s, OK`、`FN/INT-AUT-222`〜`225` 各1箇所、`loadAndRenderEnvironmentsDrawer` の `FN/INT-AUT-078` 維持、`node --check gui/app.js`・`npm run build` Exit 0、Q-09違反 `0` 件） | なし |
 
 # 4 不具合記録
 

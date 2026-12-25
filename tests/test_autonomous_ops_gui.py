@@ -4123,6 +4123,55 @@ class TestStaleSessionCleanupAndLockReleaseSystem(unittest.TestCase):
             self.assertIsNone(PRIVATE_KEY_PATTERN.search(text_val), f"Private key in {rel_path}")
 
 
+# @test TEST-UT-074
+# PBI-082 gui/app.js 新規4ヘルパー関数の個別@specタグ整合検証テストです
+class TestGuiHelperIndividualSpecTagsUnit(unittest.TestCase):
+    # @test TEST-UT-074
+    # 4ヘルパー関数が個別FN/INT-AUT-222〜225タグを持ち既存FN/INT-AUT-078が維持されることを検証します
+    def test_four_env_helpers_have_individual_spec_tags(self) -> None:
+        # gui/app.jsをUTF-8で読み込みます
+        js_text = (REPO_ROOT / "gui" / "app.js").read_text(encoding="utf-8")
+        # 検証対象の個別タグと関数宣言の対応定義です
+        expected_entries = (
+            ("FN-AUT-222", "INT-AUT-222", "getSelectedEnvRepoId", "function _getSelectedEnvRepoId("),
+            ("FN-AUT-223", "INT-AUT-223", "openEnvConfirmDialog", "function openEnvConfirmDialog("),
+            ("FN-AUT-224", "INT-AUT-224", "closeEnvConfirmDialog", "function closeEnvConfirmDialog("),
+            ("FN-AUT-225", "INT-AUT-225", "ensureEnvCleanupHandlersBound", "function _ensureEnvCleanupHandlersBound("),
+        )
+        # 行単位で分割して関数直上の@specコメントを厳密検証します
+        lines = js_text.splitlines()
+        # 各対象関数について個別タグの存在・一意性・旧タグ非残存を確認します
+        for fn_id, int_id, label_name, decl_prefix in expected_entries:
+            # 期待する完全@spec行文字列です
+            expected_spec = f"// @spec {fn_id} {int_id} {label_name}"
+            # 個別FN/INTタグの出現回数が各1箇所のみであることを検証します
+            self.assertEqual(js_text.count(fn_id), 1, f"{fn_id} count mismatch")
+            self.assertEqual(js_text.count(int_id), 1, f"{int_id} count mismatch")
+            # 対象関数宣言行を探索して直前2行が個別@spec行であることを確認します
+            matched_idx = next((idx for idx, line in enumerate(lines) if decl_prefix in line), None)
+            self.assertIsNotNone(matched_idx, f"Declaration not found: {decl_prefix}")
+            # 直上2行目（コメント行の直前）が個別@specであることを検証します
+            self.assertEqual(lines[matched_idx - 2].strip(), expected_spec)
+            # 直上3行以内に旧FN/INT-AUT-078が残存しないことを検証します
+            nearby_block = "\n".join(lines[max(0, matched_idx - 3) : matched_idx])
+            self.assertNotIn("FN-AUT-078", nearby_block)
+            self.assertNotIn("INT-AUT-078", nearby_block)
+        # loadAndRenderEnvironmentsDrawer本体の既存タグが維持されていることを検証します
+        drawer_idx = next(
+            (idx for idx, line in enumerate(lines) if "async function loadAndRenderEnvironmentsDrawer(" in line),
+            None,
+        )
+        self.assertIsNotNone(drawer_idx)
+        self.assertEqual(lines[drawer_idx - 2].strip(), "// @spec FN-AUT-078 INT-AUT-078 loadAndRenderEnvironmentsDrawer")
+        # Q-09衛生違反が0件であることを確認します
+        from validation_rules_ssot import HANGUL_PATTERN, HOST_PATH_PATTERN, PRIVATE_KEY_PATTERN
+
+        # gui/app.jsにホストパス・ハングル・秘密鍵が含まれないことを検証します
+        self.assertIsNone(HOST_PATH_PATTERN.search(js_text))
+        self.assertIsNone(HANGUL_PATTERN.search(js_text))
+        self.assertIsNone(PRIVATE_KEY_PATTERN.search(js_text))
+
+
 # スクリプト直接実行時のテストランナーエントリポイントです
 if __name__ == "__main__":
     # 全テストケースを実行します

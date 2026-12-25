@@ -2,9 +2,9 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.51.0
+version: 1.52.0
 status: Approved
-date: 2026-12-25
+date: 2026-12-26
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -83,6 +83,7 @@ tags:
 | 1.49.0 | 2026-12-22 | PBI-078 | `PRG-AUT-010` へ `FN-AUT-216`（`validate_repositories_state_isolation`）を追加し、`FN-AUT-199`〜`202`・`FN-AUT-215`・`autonomous_gui_server.py`（`_update_repositories_config`・`build_dashboard_snapshot`）・`raw_telemetry_collector.py` の分離SSOT強制および暫定横断保護撤廃仕様を追記（Approved） |
 | 1.50.0 | 2026-12-23 | PBI-079 | `PRG-AUT-004` へ `FN-AUT-217`（`_resolve_err_val_006_http_status`）を追加し、`autonomous_config_ssot.py`（ルート自身パス拒否）・`generate_reports.py`・`raw_telemetry_collector.py`（二次設定読込SSOT統一）・`autonomous_daemon.py`（`repositories_state` 撤廃）の差分仕様を追記（Approved） |
 | 1.51.0 | 2026-12-25 | PBI-081 | `PRG-AUT-004` へ `FN-AUT-218`〜`FN-AUT-221`（明示 `repo_id` 検証・スタール/ロック集計・一括クリーンアップ・個別ロック解除）を追加し、`resolve_session_liveness_pid` import・`_STATE_ACTION_LOCK`・`SCR-008`/`SCR-010` UI差分を追記（Approved） |
+| 1.52.0 | 2026-12-26 | PBI-082 | `PRG-AUT-006`（`gui/app.js`）へ `FN-AUT-222`〜`FN-AUT-225`（`2.12.44`〜`2.12.47`）の個別プログラム仕様を追加（Approved） |
 
 # 2 プログラム
 
@@ -6997,6 +6998,108 @@ tags:
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
 | API通信・操作失敗時 | `ERR-SYS-999` | キュー状態フィードバック帯へエラー詳細を表示する |
+
+### 2.12.44 FN-AUT-222 getSelectedEnvRepoId
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.12 PRG-AUT-006 24H365D運用監視GUIフロントエンドSPA|PRG-AUT-006]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.12.44.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-222-IN01` | なし | `#repo-filter` 要素の現在選択値を参照する | 任意 | [[07_screen_specification#3.8 SCR-008 フルHD常時監視コックピット（計器盤カンバン）|SCR-008-C01]] |
+
+#### 2.12.44.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-222-OUT01` | repo_id | `ALL` または空文字時は `""`、それ以外はトリム済み `repo_id` | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.12.44.3 処理論理
+1. `document.getElementById("repo-filter")?.value || "ALL"` を前後空白除去し、`!selVal || selVal === "ALL"` なら `""`、それ以外は `selVal` を返す（[[02_internal_interface_specification#2.305 INT-AUT-222 getSelectedEnvRepoId|INT-AUT-222]]）。
+
+#### 2.12.44.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| `#repo-filter` 要素不在時 | なし | 安全に `""` を返す |
+
+### 2.12.45 FN-AUT-223 openEnvConfirmDialog
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.12 PRG-AUT-006 24H365D運用監視GUIフロントエンドSPA|PRG-AUT-006]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.12.45.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-223-IN01` | message / onConfirm / defaultIncludeQuarantined | 確認文言・承認コールバック・隔離残骸チェック初期値（既定 `false`） | 必須 | [[07_screen_specification#3.10 SCR-010 実行環境・隔離および脱獄監視詳細ドロワー|SCR-010-C08]] |
+
+#### 2.12.45.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-223-OUT01` | なし | `#env-confirm-dialog` を表示し `_pendingEnvConfirmAction` へコールバックを保持する | 任意 | [[07_screen_specification#3.10 SCR-010 実行環境・隔離および脱獄監視詳細ドロワー|SCR-010-C08]] |
+
+#### 2.12.45.3 処理論理
+1. `#env-confirm-dialog`・`#env-confirm-message`・`#chk-env-include-quarantined` を取得し、欠落時は早期returnする。
+2. メッセージ・チェック初期値・`_pendingEnvConfirmAction` を設定し `dialogEl.hidden = false` とする（[[02_internal_interface_specification#2.306 INT-AUT-223 openEnvConfirmDialog|INT-AUT-223]]）。
+
+#### 2.12.45.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 必須3DOM要素のいずれかが不在時 | なし | 例外を送出せず早期returnする |
+
+### 2.12.46 FN-AUT-224 closeEnvConfirmDialog
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.12 PRG-AUT-006 24H365D運用監視GUIフロントエンドSPA|PRG-AUT-006]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.12.46.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-224-IN01` | なし | `#env-confirm-dialog` と `_pendingEnvConfirmAction` を参照する | 任意 | [[07_screen_specification#3.10 SCR-010 実行環境・隔離および脱獄監視詳細ドロワー|SCR-010-C08]] |
+
+#### 2.12.46.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-224-OUT01` | なし | ダイアログを非表示化し待機コールバック参照を破棄する | 任意 | [[07_screen_specification#3.10 SCR-010 実行環境・隔離および脱獄監視詳細ドロワー|SCR-010-C08]] |
+
+#### 2.12.46.3 処理論理
+1. `#env-confirm-dialog` が存在すれば `hidden = true` とし、`_pendingEnvConfirmAction = null` へ初期化する（[[02_internal_interface_specification#2.307 INT-AUT-224 closeEnvConfirmDialog|INT-AUT-224]]）。
+
+#### 2.12.46.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| `#env-confirm-dialog` 要素不在時 | なし | 参照破棄のみ実行し例外を送出しない |
+
+### 2.12.47 FN-AUT-225 ensureEnvCleanupHandlersBound
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.12 PRG-AUT-006 24H365D運用監視GUIフロントエンドSPA|PRG-AUT-006]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.12.47.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-225-IN01` | なし | `#btn-cleanup-stale`・`#btn-env-confirm-cancel`・`#btn-env-confirm-ok` 要素を参照する | 任意 | [[07_screen_specification#3.10 SCR-010 実行環境・隔離および脱獄監視詳細ドロワー|SCR-010-C08]] |
+
+#### 2.12.47.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-AUT-225-OUT01` | なし | 各ボタンへクリックハンドラを `dataset.bound = "1"` ガード付きで登録する | 任意 | [[07_screen_specification#3.10 SCR-010 実行環境・隔離および脱獄監視詳細ドロワー|SCR-010-C08]] |
+
+#### 2.12.47.3 処理論理
+1. `#btn-cleanup-stale`・`#btn-env-confirm-cancel`・`#btn-env-confirm-ok` に対し未登録（`!dataset.bound`）時のみ `dataset.bound = "1"` を設定してクリックイベントを登録する。
+2. `#btn-cleanup-stale` 押下時は既定回収件数・隔離残骸件数を含む確認ダイアログを開き、承認時は `confirmed: true`・選択中 `repo_id` 付きで `POST /api/v1/state/cleanup-stale` を呼び出してドロワーとコックピットを再描画する（[[02_internal_interface_specification#2.308 INT-AUT-225 ensureEnvCleanupHandlersBound|INT-AUT-225]]）。
+
+#### 2.12.47.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| `#btn-env-confirm-ok` クリックハンドラ内の非同期実行例外時 | `ERR-SYS-999` | `try/catch` で捕捉し `#env-action-feedback` へエラーメッセージ（``操作エラー: ${err.message \|\| err}``）を表示する（関数自体は例外非送出） |
 
 ## 2.13 PRG-AUT-007 デーモンプロセスライフサイクル管理モジュール
 | 項目 | 内容 |
