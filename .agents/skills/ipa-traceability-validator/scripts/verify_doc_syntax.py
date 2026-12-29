@@ -1351,6 +1351,47 @@ def check_gui_screen_cross_ref(repo_root: Path, screen_info: Dict[str, Any]) -> 
     return errors
 
 
+# 運用テンプレート（tpl_87〜tpl_98）の相対パス判定正規表現を定義します
+OP_TEMPLATE_RE = re.compile(r"^templates/tpl_(?:8[7-9]|9[0-8])_.*\.md$")
+
+
+# @spec FN-DOC-034 INT-DOC-034 checkHeadingBlankLines
+# 見出し行（# 〜 ######）直後の空行が厳密に1行かを検査する関数です（EOF・コードブロック・Frontmatter除外）
+def check_heading_blank_lines(lines: List[str], start: int, flags: List[bool], rel: str) -> List[str]:
+    # 検出した空行違反メッセージの一覧を初期化します
+    blank_errors: List[str] = []
+    # 本文開始行から末尾まで1行ずつ走査します
+    for idx in range(start, len(lines)):
+        # フェンスドコードブロック内の行は検査対象外とします
+        if flags[idx]:
+            # 次の行へ進みます
+            continue
+        # ATX見出し行（#〜###### + 半角スペース）に一致するか判定します
+        if not re.match(r"^(#{1,6}) (.*)$", lines[idx]):
+            # 見出し以外の行は読み飛ばします
+            continue
+        # 見出し直後に続く連続空行数を数えるカウンタを初期化します
+        blank_count = 0
+        # 次の非空行の位置を探すインデックスを初期化します
+        next_idx = idx + 1
+        # 空行が続くあいだインデックスと空行数を進めます
+        while next_idx < len(lines) and lines[next_idx].strip() == "":
+            # 連続空行数を1増やします
+            blank_count += 1
+            # 確認位置を次の行へ進めます
+            next_idx += 1
+        # 見出しの後に非空行が存在しない（ファイル末尾EOF）場合は違反としません
+        if next_idx >= len(lines):
+            # 次の行へ進みます
+            continue
+        # 空行数が厳密に1行でない（0行または2行以上）場合は違反として記録します
+        if blank_count != 1:
+            # 行番号（1始まり）と現在の空行数を添えてエラーを追加します
+            blank_errors.append(f"[HDG-BLANKLINE] {rel}:{idx + 1} 見出し直後は空行を厳密に1行にしてください（現在 {blank_count} 行）。")
+    # 検出した違反一覧を返却します
+    return blank_errors
+
+
 # @spec FN-DOC-007 INT-DOC-007 checkFile
 # 1つの図書を検査し、エラー一覧とID定義一覧を返す関数です
 def check_file(path: Path, rel: str, stems: Dict[str, Path], forbidden: Set[str], ledger: Set[str]) -> Tuple[List[str], List[Tuple[str, int]]]:
@@ -1364,6 +1405,8 @@ def check_file(path: Path, rel: str, stems: Dict[str, Path], forbidden: Set[str]
     fm, start = parse_frontmatter(lines)
     # コードブロック内判定を取得します
     flags = compute_fence_flags(lines, start)
+    # 見出し直後の厳密な空行1行規則を検査して結果を追加します
+    errors.extend(check_heading_blank_lines(lines, start, flags, rel))
 
     # 必須キーの存在を検査します
     for key in FM_KEYS:
@@ -1580,9 +1623,15 @@ def check_docs(docs_root: Path, rules_root: Path) -> Tuple[List[str], Dict[str, 
             continue
         # Frontmatterを解析します
         fm, start = parse_frontmatter(head_lines)
-        # doc_standard を持たない図書は対象外とします
+        # doc_standard を持たない図書の扱いを分岐します
         if "doc_standard" not in fm:
-            # 次の図書へ進みます
+            # 運用テンプレート（tpl_87〜tpl_98）は見出し直後空行1行規則のみ単独検査します
+            if OP_TEMPLATE_RE.match(rel):
+                # フェンスドコードブロック内判定を取得します
+                op_flags = compute_fence_flags(head_lines, start)
+                # 見出し直後空行1行規則の違反を集約します
+                errors.extend(check_heading_blank_lines(head_lines, start, op_flags, rel))
+            # 既存のFrontmatter・章番号・ID規則は適用せず次の図書へ進みます
             continue
         # 対象図書数を加算します
         count += 1

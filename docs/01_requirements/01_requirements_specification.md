@@ -2,7 +2,7 @@
 id: DOC-REQ-001
 title: 要件定義書
 doc_type: requirements
-version: 1.54.0
+version: 1.55.0
 status: Approved
 date: 2026-12-29
 author: N-Y-Public
@@ -17,17 +17,21 @@ tags:
 # 1 本書の位置づけ
 
 ## 1.1 目的
+
 「marp-slide-mcp」における業務要件、機能要件、非機能要件、および制約事項を定める。
 
 ## 1.2 記述対象
+
 記述対象は [[03_documentation_standard#2.1 図書一覧|図書一覧]] の本書の行に従う。
 
 ## 1.3 記述対象外と参照先
+
 - プロジェクト憲章および全体スコープ: [[01_project_charter#1 本書の位置づけ|プロジェクト憲章]]
 - システム方式およびアーキテクチャ: [[01_system_architecture#1 本書の位置づけ|システム方式設計書]]
 - 機能の振る舞いおよび業務フロー: [[02_functional_specification#1 本書の位置づけ|機能仕様書]]
 
 ## 1.4 改版履歴
+
 | 版 | 日付 | 起因PBI | 変更概要 |
 | :--- | :--- | :--- | :--- |
 | 1.0.0 | 2026-11-04 | PBI-016 | 規約 DOC-GOV-003 準拠への再編および旧要件テンプレート統合 |
@@ -85,10 +89,12 @@ tags:
 | 1.52.0 | 2026-12-28 | PBI-083 | 単体テスト実行時の生データ監視ログ汚染防止・抑止/実リポジトリ既定パス保護・安全な初期化導線・URLデコード後認証判定統一要件（`REQ-FNC-016-AC07`〜`AC10`, `REQ-NFR-009`、`HC-51-01`〜`03` 全案A・`NITS-2`確定）の追加（Approved） |
 | 1.53.0 | 2026-12-29 | PBI-085 | 画面仕様書の静的SVGワイヤーフレーム・画面別直接遷移図・テンプレート駆動双方向検査・実GUIドリフト防止クロスチェック要件（`REQ-NFR-007` 差分、`HC-085-01`〜`03` 全案A確定）の追加（Approved） |
 | 1.54.0 | 2026-12-29 | PBI-086 | 画面仕様書構文検査器の完全SSOT化（`03_documentation_standard.md` 静的SVG禁止要素9種表のFail-Closed動的読込）、テンプレート自己検証、遷移図宣言・フェンス境界検証と二次ノイズ抑止、SVG致命エラー時の部品ID比較抑止、JS字句走査後の `openDrawer` 一本化要件（`REQ-NFR-007` 差分、`HC-86-01`/`HC-86-02` 案A確定）の追加（Approved） |
+| 1.55.0 | 2026-12-29 | PBI-088 | 全対象設計図書・図書雛形（`doc_standard:` 保有37件）および運用テンプレート（`tpl_87`〜`tpl_98` の12件）におけるMarkdown見出し直後の厳密な空行1行必須化（0行・2行以上禁止、EOF・コードブロック・Frontmatter除外）と `[HDG-BLANKLINE]` 自動検査要件（`REQ-NFR-007` 差分、`HC-088-01` 案A-2・`HC-088-02` 案B確定）の追加（Approved） |
 
 # 2 業務要件
 
 ## 2.1 REQ-BIZ-001 資料作成体裁調整の効率化
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | なし |
@@ -98,6 +104,7 @@ tags:
 | 達成すべき業務像 | Markdown記法と自律リサイズにより手動レイアウト調整工数を削減する |
 
 ## 2.2 REQ-BIZ-002 仕様成果物の整合管理
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | なし |
@@ -107,6 +114,7 @@ tags:
 | 達成すべき業務像 | 要件追跡マトリクス（RTM）の自動検証により断絶0件を維持する |
 
 ## 2.3 REQ-BIZ-003 AI生成物の品質統制
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | なし |
@@ -116,6 +124,7 @@ tags:
 | 達成すべき業務像 | MCPツール経由の構造化データ連携により安定した出力を得る |
 
 ## 2.4 REQ-BIZ-004 24H365D非同期自律開発と階層別レポーティング
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | なし |
@@ -127,6 +136,7 @@ tags:
 # 3 機能要件
 
 ## 3.1 REQ-FNC-001 ビジネス標準テーマ提供機能
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `REQ-BIZ-001` |
@@ -136,6 +146,7 @@ tags:
 | 優先度 | Must |
 
 ### 3.1.1 受入基準
+
 | 受入基準ID | Given（前提） | When（操作） | Then（観測可能な期待結果） |
 | :--- | :--- | :--- | :--- |
 | `REQ-FNC-001-AC01` | 見出し記法（`#`〜`######`）を持つMarkdown | テーマを適用してレンダリング | 見出し自体は非表示となり、直後要素が各役割の位置に配置されること |
@@ -144,6 +155,7 @@ tags:
 | `REQ-FNC-001-AC04` | 任意のスライドデッキ | PDFを出力 | スライド枚数とPDF総ページ数が一致し末尾白紙ページが出力されないこと |
 
 ## 3.2 REQ-FNC-002 自律的要素リサイズ機能
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `REQ-BIZ-001` |
@@ -153,6 +165,7 @@ tags:
 | 優先度 | Must |
 
 ### 3.2.1 受入基準
+
 | 受入基準ID | Given（前提） | When（操作） | Then（観測可能な期待結果） |
 | :--- | :--- | :--- | :--- |
 | `REQ-FNC-002-AC01` | 行数の多い表 | レンダリングを実行 | 表が画面下端からはみ出さず自動縮小されること |
@@ -160,6 +173,7 @@ tags:
 | `REQ-FNC-002-AC03` | 既存クラス（`table-sm`, `dense` 等）を指定 | レンダリングを実行 | 既存と同等のスタイルが適用され後方互換性が維持されること |
 
 ## 3.3 REQ-FNC-003 構造化レイアウトクラス群
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `REQ-BIZ-001` |
@@ -169,6 +183,7 @@ tags:
 | 優先度 | Must |
 
 ### 3.3.1 受入基準
+
 | 受入基準ID | Given（前提） | When（操作） | Then（観測可能な期待結果） |
 | :--- | :--- | :--- | :--- |
 | `REQ-FNC-003-AC01` | `columns-2` クラスを指定した箇条書き | レンダリングを実行 | 左右2列に均等分割配置されること |
@@ -176,6 +191,7 @@ tags:
 | `REQ-FNC-003-AC03` | `conversation-content` クラスを指定 | レンダリングを実行 | アイコンと吹き出しのタイムライン形式で表示されること |
 
 ## 3.4 REQ-FNC-004 目次完全自動生成機能
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `REQ-BIZ-001` |
@@ -185,6 +201,7 @@ tags:
 | 優先度 | Must |
 
 ### 3.4.1 受入基準
+
 | 受入基準ID | Given（前提） | When（操作） | Then（観測可能な期待結果） |
 | :--- | :--- | :--- | :--- |
 | `REQ-FNC-004-AC01` | `toc` クラスを持つスライド | ビルドを実行 | 通常スライドの見出し一覧とページ番号リンクが自動生成されること |
@@ -192,6 +209,7 @@ tags:
 | `REQ-FNC-004-AC03` | 長文のタイトル項目 | 目次をレンダリング | 省略記号で見切れずに折り返されドットリーダー線と整列すること |
 
 ## 3.5 REQ-FNC-005 ネイティブPPTX変換機能
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `REQ-BIZ-001` |
@@ -201,6 +219,7 @@ tags:
 | 優先度 | Must |
 
 ### 3.5.1 受入基準
+
 | 受入基準ID | Given（前提） | When（操作） | Then（観測可能な期待結果） |
 | :--- | :--- | :--- | :--- |
 | `REQ-FNC-005-AC01` | Marp Markdownファイル | PPTX変換スクリプトを実行 | PowerPoint上でテキストや図形を個別選択・編集可能な `.pptx` が生成されること |
@@ -209,6 +228,7 @@ tags:
 | `REQ-FNC-005-AC04` | 表、Mermaid図、会話レイアウト、2段組 | PPTX変換を実行 | 重なりや崩れなく対応するネイティブ要素またはベクター描画として配置されること |
 
 ## 3.6 REQ-FNC-006 MCPサーバー連携機能
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `REQ-BIZ-003` |
@@ -218,6 +238,7 @@ tags:
 | 優先度 | Must |
 
 ### 3.6.1 受入基準
+
 | 受入基準ID | Given（前提） | When（操作） | Then（観測可能な期待結果） |
 | :--- | :--- | :--- | :--- |
 | `REQ-FNC-006-AC01` | JSON-RPC Stdio接続 | `generate_slide_deck` を呼出 | 指定された構造のMarkdownおよびPDFが正常に出力されること |
@@ -225,6 +246,7 @@ tags:
 | `REQ-FNC-006-AC03` | MCPサーバー本体（`src/index.ts`）の全8ツールおよび `saveDeckAndRebuild` / `loadDeck` が稼働している状態 | `filenamePrefix`・`fileId` へパストラバーサル文字や予約名、または `markdownPath` へ `ROOT_DIR` 外パス・シンボリックリンク脱出パス・非Markdown拡張子を指定 | 許可ディレクトリ外へのファイル操作および変換プロセス起動を行わず、ホスト絶対パスを含まない `ERR-VAL-001` で拒否され、既存の日本語スライドIDおよび `ROOT_DIR` 内正規Markdownパスとの互換性が維持されること |
 
 ## 3.7 REQ-FNC-007 AI協調プロンプト資産
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `REQ-BIZ-003` |
@@ -234,6 +256,7 @@ tags:
 | 優先度 | Should |
 
 ### 3.7.1 受入基準
+
 | 受入基準ID | Given（前提） | When（操作） | Then（観測可能な期待結果） |
 | :--- | :--- | :--- | :--- |
 | `REQ-FNC-007-AC01` | 提供されるプロンプトテンプレート | AIエージェントに入力 | 1スライド1主張の構造化スライド原稿が出力されること |
@@ -241,6 +264,7 @@ tags:
 | `REQ-FNC-007-AC03` | `marp-slides` スキルのサンプルスライドデッキ定義（`sample_deck_payload.json`） | JSON構文および各スライドの展開順序を検査 | 冒頭スライドの全体結論から後続スライドの各 `claim` までが聴衆の疑問と回答の連鎖（ナラティブフロー）として構成され、`generate_slide_deck` の入力スキーマに適合していること |
 
 ## 3.8 REQ-FNC-008 GitHub MCP連携・PAT分離機能
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `REQ-BIZ-002` |
@@ -250,6 +274,7 @@ tags:
 | 優先度 | Must |
 
 ### 3.8.1 受入基準
+
 | 受入基準ID | Given（前提） | When（操作） | Then（観測可能な期待結果） |
 | :--- | :--- | :--- | :--- |
 | `REQ-FNC-008-AC01` | GitHub外部書き込み操作前 | アカウント検証ゲートを実行 | 認証アカウントが期待値と不一致のときは直ちに処理が中断されること |
@@ -258,6 +283,7 @@ tags:
 | `REQ-FNC-008-AC04` | 複数のGit Worktree環境で `docker-compose.yml` を用いて `app`・`github-mcp`・`autonomous-gui` を実行する構成 | `docker-compose.yml` のネットワーク定義および異なるプロジェクト名での `docker compose run --rm` 実行を検証 | 全3サービス（`app`, `github-mcp`, `autonomous-gui`）に `network_mode: bridge` が定義されてトップレベル `networks:` が存在せず、複数Worktreeからの連続実行でも新規ブリッジネットワークが作成されず既定アドレスプールを消費しないこと |
 
 ## 3.9 REQ-FNC-009 業界標準GitHub運用・エージェント支援機能
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `REQ-BIZ-002` |
@@ -267,6 +293,7 @@ tags:
 | 優先度 | Must |
 
 ### 3.9.1 受入基準
+
 | 受入基準ID | Given（前提） | When（操作） | Then（観測可能な期待結果） |
 | :--- | :--- | :--- | :--- |
 | `REQ-FNC-009-AC01` | 規約外ブランチ名でのタスク着手 | タスク開始時プロトコルを実行 | `git branch -m` により規約準拠ブランチ名へ自動是正されること |
@@ -282,6 +309,7 @@ tags:
 | `REQ-FNC-009-AC11` | `.agents/rules/ipa-process-gate.md`、`AGENTS.md`、`GEMINI.md`、`IPA_FRAMEWORK_SETUP.md`、`.agents/skills/ipa-*/SKILL.md`、`.gitignore`、および `docs/templates/tpl_87_handoff_*.md`〜`tpl_93_handoff_*.md` | 工程別独立エージェント実行仕様、7種の成果報告・作業依頼書テンプレート、およびハンドオフ文書配置・非汚染運用ルールを検査 | Stage A（`A-Plan`/PBI独立レビュー）および Stage B（`B1-Req`〜`B6-RTM`/最終独立レビュー）を工程別独立セッションで引き継ぎ実行できるプロトコルがガバナンス文書・スキルへ統一記載され、`docs/templates/` 配下の全7種テンプレート（`tpl_87`〜`tpl_93`、最終独立レビュー `REJECT` 時差し戻し依頼書含む）に前工程証跡・局所化入力ファイル一覧・完了条件・制約事項が完備され、`docs/reports/handoff/PBI-xxx/` への配置と `.gitignore` によるリポジトリ非汚染が規定・設定され、`AGENTS.md` と `GEMINI.md` が完全一致かつ `ipa-process-gate.md` が24,000バイト以下であること |
 
 ## 3.10 REQ-FNC-010 設計図書記述規約・構文検査機能
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `REQ-BIZ-002` |
@@ -291,6 +319,7 @@ tags:
 | 優先度 | Must |
 
 ### 3.10.1 受入基準
+
 | 受入基準ID | Given（前提） | When（操作） | Then（観測可能な期待結果） |
 | :--- | :--- | :--- | :--- |
 | `REQ-FNC-010-AC01` | 規約適合対象の設計図書 | `verify_doc_syntax.py` を実行 | 構文違反が0件で終了コード0となること |
@@ -299,6 +328,7 @@ tags:
 | `REQ-FNC-010-AC04` | 正本規約図書（`03_documentation_standard.md` §3.6「禁止語リスト」・`04_id_numbering_rules.md` §2.1/§3.1/§4.1）、単一正本検証モジュール（`scripts/validation_rules_ssot.py`）、`verify_doc_syntax.py`、`verify_rtm.py`（`--mode custom` 含む）、および `evaluate_stage_a_to_b_gate()` | ID採番抽出・RTM全 `REQ-*`（`BIZ`/`FNC`/`NFR`/`CON`）追跡・カスタムRTM検査・PBI/AC検証・禁止語動的読込（および規約文書欠落時のFail-Closed検査）を実行 | (1) `REQ-BIZ-*`/`REQ-CON-*`/副種別2〜4文字/連番3〜4桁（`PBI-1000` 含む）が両検査器で漏れなく抽出・照合され旧 `REQ-F-*` および分類コードなし旧モジュールIDは受理されない、(2) 定義済みの全 `REQ-*`（業務・機能・非機能・制約）がRTMで前方・後方追跡される、(3) `verify_custom_files()` が前方・後方追跡双方を統一ID規則で検証する、(4) ハードコード `FORBIDDEN_WORDS` が0件であり規約文書不在時は `[RULE-MISSING]` でFail-Closed拒否される、(5) `evaluate_stage_a_to_b_gate()` と `verify_pbi_backlog()` が単一の `validate_pbi_content()` 基準（配置/`status`整合・必須見出し・全AC `Given→When→Then` 順序・複数行AC正規化・Q-09衛生・動的禁止語）で同一判定を返すこと |
 
 ## 3.11 REQ-FNC-011 24H365D自律開発オーケストレーション・階層別定期レポート生成機能
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `REQ-BIZ-004` |
@@ -308,6 +338,7 @@ tags:
 | 優先度 | Must |
 
 ### 3.11.1 受入基準
+
 | 受入基準ID | Given（前提） | When（操作） | Then（観測可能な期待結果） |
 | :--- | :--- | :--- | :--- |
 | `REQ-FNC-011-AC01` | 優先度ラベルと依存関係を持つ未対応Issue群とPBIドラフト | Issue選定およびStage A→Bゲート審査を実行 | 非ブロックの最高優先度Issueが選定され、起票エージェント（`ROLE-PM`）とは異なる独立審査エージェント（`ROLE-ARCH`）が `PASS` 判定したPBIのみがStage Bへ移行すること |
@@ -320,6 +351,7 @@ tags:
 | `REQ-FNC-011-AC08` | `docs/templates/tpl_96_daily_report.md`（`## 3.` 配下 `### 3.3 ローカル公開待機スタック一覧` および `## 5.` 位置維持）・`scripts/generate_reports.py`・`daemon_state.json`（`local_stack[]`, `human_check_items[]`, `approved_ids[]`）が構成された状態 | `generate_daily_and_weekly_reports` により日報を生成 | `local_stack[]` の層順（`Layer 1`, `Layer 2`...）・Issue番号・PBI ID・`base ← head`・`git diff --numstat` 差分規模（非Git/参照不能時は `取得不可`）・DoD結果（既定 `PASS`）・Stage B独立レビュー結果（欠損時は `未実施` / `-`）・4値公開可否ラベル（`READY TO SQUASH`, `WAITING (Layer 1 反映待ち)`, `NEEDS REVIEW (要確認解消待ち)`, `CONFLICT (競合解消待ち)`、空時中立行 `公開待機なし`）が出力され、セクション2へ `human_check_items[]` と `local_stack[].human_checks[]` の重複排除・承認済み除外後 `HUMAN-CHECK` 4点セットが出力され、全動的文字列にQ-09サニタイズと表保護（`|`→`/`）が適用されること |
 
 ## 3.12 REQ-FNC-012 中見出し（セクションディバイダー）スライド生成・章別目次機能
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `REQ-BIZ-001` |
@@ -329,6 +361,7 @@ tags:
 | 優先度 | Must |
 
 ### 3.12.1 受入基準
+
 | 受入基準ID | Given（前提） | When（操作） | Then（観測可能な期待結果） |
 | :--- | :--- | :--- | :--- |
 | `REQ-FNC-012-AC01` | スライドデッキ生成の入力データ | 4種類のパターン（`title-only`, `title-and-pages`, `all-chapters`, `all-chapters-and-pages`）の中見出しスライドデータを指定してレンダリングを実行 | パターンに応じたクラスディレクティブ（`<!-- _class: section-divider ... -->`）と章見出しMarkdownが生成され、不要な主張バーや図表タイトルが出力されないこと |
@@ -341,6 +374,7 @@ tags:
 | `REQ-FNC-012-AC08` | 中見出しショウケーススライド | Marpビルドを実行 | `size: 4:3`（960px × 720px）でレイアウト崩れなくPDFおよびHTMLが正常に出力されること |
 
 ## 3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `REQ-BIZ-004` |
@@ -350,6 +384,7 @@ tags:
 | 優先度 | Must |
 
 ### 3.13.1 受入基準
+
 | 受入基準ID | Given（前提） | When（操作） | Then（観測可能な期待結果） |
 | :--- | :--- | :--- | :--- |
 | `REQ-FNC-013-AC01` | 日報スケジュール（`07:30`, `11:50`, `18:00` JST）および週報スケジュール（水曜 `16:00` JST）が設定された環境 | 常駐オーケストレーターの時計監視・スケジュール判定を実行 | AIワーカーを介さず決定論的に `docs/reports/daily/` および `docs/reports/weekly/` へ該当スロットのレポートが出力され、同一スロットの二重出力が防止されること |
@@ -395,6 +430,7 @@ tags:
 | `REQ-FNC-013-AC41` | 二次設定読込（`scripts/generate_reports.py`, `scripts/raw_telemetry_collector.py`）・状態パス検証（`scripts/autonomous_config_ssot.py`）・状態正規化（`scripts/autonomous_daemon.py`）を含む自律開発ハーネス環境 | `validate_repositories_state_isolation()` / `resolve_active_state_file_path()` / `generate_daily_and_weekly_reports()` / `_load_report_state()` / `collect_ai_and_git_raw_telemetry()` / `normalize_daemon_state()` を実行 | (1) `state_file_path` の `"."`/`"./"`/`".\\"`/`"docs/.."`/`"docs\\.."` が HTTP `403` キーワードを含まない `[ERR-VAL-006]`（GUI API HTTP `400`）で拒否されること（`local_rel_path: "."` は引き続き許容）、(2) `generate_reports.py` が `load_validated_autonomous_config()` と `resolve_active_state_file_path()` を経由し不正設定・欠落を `[ERR-VAL-006]` で拒否しつつ不在時のみ `default_factory` で正常生成すること、(3) `raw_telemetry_collector.py` が正常設定時に `resolve_active_state_file_path()` 経由で厳格解決し、`parse_error` 時・不在時は安全返却すること、(4) `normalize_daemon_state()` が未使用廃止キー `repositories_state` を `pop` 除去して返却し `DAT-FIL-007-F01` 定義が削除されていること（`HC-79-01` 案B） |
 
 ## 3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `REQ-BIZ-004` |
@@ -404,6 +440,7 @@ tags:
 | 優先度 | Must |
 
 ### 3.14.1 受入基準
+
 | 受入基準ID | Given（前提） | When（操作） | Then（観測可能な期待結果） |
 | :--- | :--- | :--- | :--- |
 | `REQ-FNC-014-AC01` | 対象リポジトリのGitHub Open Issue・PR情報および常駐デーモンの拡張テレメトリ（`daemon_state.json`）が存在する状態 | メンテナーがフルHD（`1920×1080`）モニター上で運用トップ画面（`SCR-008`）を表示 | タブ切替や縦横スクロールなしで、3つの信号計器カード（要対応・日報主役計器、稼働パイプライン進捗、実行環境・隔離安全ランプ）と4列ミニマルカンバン（各カード最大3行で担当ロール・使用モデル・経過時間・進捗バー・環境区分を表示）が同一画面に静穏表示され、詳細操作時のみ1クリックでスライドオーバードロワー（`SCR-009`〜`SCR-011`）が開閉できること |
@@ -437,6 +474,7 @@ tags:
 | `REQ-FNC-014-AC29` | 監視GUIサーバー（`scripts/autonomous_gui_server.py`）およびフロントエンド（`gui/index.html`, `gui/app.js`, `gui/styles.css`）が稼働し、終了済み/無効PIDセッション・孤立 `in_progress_issues`・隔離済みセッション・生存中PIDセッション・`emitted_reports` が混在し得る状態 | `POST /api/v1/state/cleanup-stale`、`POST /api/v1/state/in-progress/{issue_number}/release`、`GET /api/v1/environments`、`GET /api/v1/overview` および `SCR-008`/`SCR-010` 操作を実行 | (1) `cleanup-stale` は `confirmed: true` 必須（`HC-81-03` 案A、欠落/`false`/非 `bool` は HTTP `400 ERR-VAL-006`）かつ明示 `repo_id` を暗黙フォールバックせず検証し、生存中PID・異 `repo_id` セッション・`emitted_reports`/`completed_issues`/`escalated_issues` を保持しつつ死亡/無効PIDの非隔離 `RUNNING` セッションと孤立ロックを回収（`include_quarantined: false` 既定で隔離済み保持、`true` 時のみ死亡/無効PID隔離済みも削除、`HC-81-01` 案A）、0件時は `200 NO_OP` で書込/監査/SSE非発生、更新時は監査 `STALE_SESSION_CLEANED_BY_GUI`・原子的保存・SSE通知を行うこと、(2) `in-progress/{issue_number}/release` は正整数（`^[1-9][0-9]*$`）・`reason`（文字列・500文字以内）を検証し、不在時は `404 ERR-NOT-002`、生存中PID残存時は `force` 等の迂回なく常に `409 ERR-VAL-007` 拒否（`HC-81-02` 案B）、隔離済みのみ残存時は `200 NO_OP`、解除時は監査 `IN_PROGRESS_LOCK_RELEASED_BY_GUI`・原子的保存・SSE通知を行うこと、(3) `GET /api/v1/environments` および `GET /api/v1/overview` が `is_stale`/`cleanable_by_default`/`stale_reason`（5段階優先順位）・`in_progress_locks`・`stale_session_count`/`quarantined_stale_count`/`orphan_lock_count`（`orphan_lock_count` は `stale_reason == "no_active_session"` 単一定義）を返却し、`SCR-010`/`SCR-008` に「スタール（プロセス不在）」バッジとインライン確認ダイアログ付き操作を提供すること |
 
 ## 3.15 REQ-FNC-015 監視GUIデスクトップアプリ風ワンクリック起動およびGUIからのデーモン起動・終了制御機能
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `REQ-BIZ-004` |
@@ -446,6 +484,7 @@ tags:
 | 優先度 | Must |
 
 ### 3.15.1 受入基準
+
 | 受入基準ID | Given（前提） | When（操作） | Then（観測可能な期待結果） |
 | :--- | :--- | :--- | :--- |
 | `REQ-FNC-015-AC01` | デスクトップショートカット作成スクリプトによりOSデスクトップ上へ監視GUI起動アイコンが配置され、かつGUIサーバーが未起動の状態 | メンテナーがデスクトップアイコンを1回クリック | GUIサーバーが自動起動されてヘルスチェック通過後（30秒以内）にChromeまたはEdgeのアプリウィンドウ（未導入時は既定ブラウザ）で `http://127.0.0.1:8787/` の監視GUIが表示され、既にGUIサーバーが稼働中の場合は二重起動せず既存稼働中GUIへ即座に接続されること |
@@ -464,6 +503,7 @@ tags:
 | `REQ-FNC-015-AC14` | `repositories[0].stage_agents` に異種プロバイダ（`pi`, `local-llm`, `llama-server` 等）が設定され、`raw_telemetry_collector.py` の `config_obj["daemon"]["agent_providers"]` 軽量CLI仕様投影・`raw_command_audit.jsonl`・`CHK-03` が稼働する環境（`execution_scope="docker-container"` 維持） | `CHK-03` を (a) `stage_agents` 工程（`startup_opts` 非継承）、(b) `pi` `--thinking`、(c) `local-llm` 明示/`default_model` 展開、(d) `llama-server` HTTP明示/空モデル `()`/CLIフォールスルー、(e) カスタムテンプレート（スペース/`=`/クォート）、(f) `worker_review_gate` 混入、(g) `config_obj.parse_error`、(h) モデル/思考レベル未抽出、(i) 既存OS実PID不一致ケースで実行 | (a)〜(e) が正本定義のみで正確に値抽出・一致/不一致判定され、(f) の `worker_review_gate` は `latest_worker_command` から除外され、(g) `parse_error` および (h) 未抽出は未検査スルーせず **`MISMATCH`**（`HC-76-02` 案A）となり、(i) 既存OS実PID `--model-name opus` 不一致 `MISMATCH` および `execution_scope="docker-container"` が維持されること |
 
 ## 3.16 REQ-FNC-016 24H365D運用監視GUI生データリアルタイム監視・真実性検証機能
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `REQ-BIZ-004` |
@@ -473,6 +513,7 @@ tags:
 | 優先度 | Must |
 
 ### 3.16.1 受入基準
+
 | 受入基準ID | Given（前提） | When（操作） | Then（観測可能な期待結果） |
 | :--- | :--- | :--- | :--- |
 | `REQ-FNC-016-AC01` | `scripts/raw_telemetry_collector.py` のコマンド監査・コンソール記録機能および `.gitignore` が設定された状態 | デーモン・ワーカー・DoD・起動ランチャーのコマンド実行イベントと標準出力/エラー出力行を記録し、最大件数（500件/1,000行）超過およびシークレット・ホスト絶対パス混入入力を付与 | `docs/reports/raw_command_audit.jsonl`（各出力上限16KB）および `docs/reports/raw_console_output.log` へ自動ローテーション付きで記録され、シークレット値とホスト絶対パスが `<redacted-token>` / `<masked-path>` へマスクされ、かつ両ファイルが `.gitignore` により追跡対象外となること |
@@ -489,6 +530,7 @@ tags:
 # 4 非機能要件
 
 ## 4.1 REQ-NFR-001 可用性・信頼性
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `REQ-BIZ-001` |
@@ -499,6 +541,7 @@ tags:
 | 検証基準 | `CHROME_PATH` 未指定状態でのビルド成功、死亡PID残留状態ファイルからの自動回収・次Issue遷移テスト合格、ならびにCLI起動二重起動拒否・自動隔離時親デーモン生存確認テスト合格 |
 
 ## 4.2 REQ-NFR-002 性能・拡張性
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `REQ-BIZ-001` |
@@ -509,6 +552,7 @@ tags:
 | 検証基準 | Dockerコンテナ内での処理時間計測 |
 
 ## 4.3 REQ-NFR-003 運用・保守性
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `REQ-BIZ-002` |
@@ -519,6 +563,7 @@ tags:
 | 検証基準 | レビューおよび単体テスト |
 
 ## 4.4 REQ-NFR-004 移行性
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `REQ-BIZ-001` |
@@ -529,6 +574,7 @@ tags:
 | 検証基準 | 生成成果物の互換性検証 |
 
 ## 4.5 REQ-NFR-005 セキュリティ・プライバシー
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `REQ-BIZ-002` |
@@ -539,6 +585,7 @@ tags:
 | 検証基準 | 静的スキャンおよびGitフック検証 |
 
 ## 4.6 REQ-NFR-006 システム環境・互換性
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `REQ-BIZ-001` |
@@ -549,16 +596,18 @@ tags:
 | 検証基準 | コンテナ内ビルドおよびフォント埋め込み検証 |
 
 ## 4.7 REQ-NFR-007 設計図書の記述一貫性・追跡性
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `REQ-BIZ-002` |
 | 状態 | Approved |
 | 後継ID | なし |
 | 大分類 | 運用・保守性 |
-| 要求レベル | 全見出し章節項番号、ID書式適合、定義1か所、テンプレート（`TPL-DD-007`）駆動の画面仕様書必須項目・表ヘッダ網羅および雛形自身の自己検証（画像プレースホルダと `2.1`/`3.1.4` `stateDiagram-v2` 単一ブロック確認）、正本規約 `03_documentation_standard.md` 第3.7節 `静的SVG禁止要素リスト` 表（9種）のFail-Closed動的読込による安全な静的SVGワイヤーフレーム検証（DTD/禁止要素/CSS外部参照/禁止URI/ホスト絶対パス0件・`524,288`バイト以下・部品ID双方向一致・SVG致命エラー時の二次ノイズ抑止）、1遷移ID=1遷移元画面・1対象部品・1操作・1遷移先画面のアトミック遷移定義および `2.1`/`3.x.4` 画面遷移図（単一かつ閉じられた `stateDiagram-v2` ブロック必須・境界異常時の連鎖抑止）との方向付きタプル双方向一致、実GUI実装（`gui/index.html` およびコメント除去済み `gui/app.js` の `openDrawer` 単一経路）とのクロスチェック乖離0件、構文検査器違反0件 |
+| 要求レベル | 全見出し章節項番号、全対象図書（`doc_standard:` 保有37件）および運用テンプレート（`tpl_87`〜`tpl_98` の12件）におけるATX見出し行（`#`〜`######`）直後の厳密な空行1行必須化（0行・2行以上禁止、EOF・コードブロック・Frontmatter除外。運用テンプレート12件には `[HDG-BLANKLINE]` のみ単独適用）、ID書式適合、定義1か所、テンプレート（`TPL-DD-007`）駆動の画面仕様書必須項目・表ヘッダ網羅および雛形自身の自己検証（画像プレースホルダと `2.1`/`3.1.4` `stateDiagram-v2` 単一ブロック確認）、正本規約 `03_documentation_standard.md` 第3.7節 `静的SVG禁止要素リスト` 表（9種）のFail-Closed動的読込による安全な静的SVGワイヤーフレーム検証（DTD/禁止要素/CSS外部参照/禁止URI/ホスト絶対パス0件・`524,288`バイト以下・部品ID双方向一致・SVG致命エラー時の二次ノイズ抑止）、1遷移ID=1遷移元画面・1対象部品・1操作・1遷移先画面のアトミック遷移定義および `2.1`/`3.x.4` 画面遷移図（単一かつ閉じられた `stateDiagram-v2` ブロック必須・境界異常時の連鎖抑止）との方向付きタプル双方向一致、実GUI実装（`gui/index.html` およびコメント除去済み `gui/app.js` の `openDrawer` 単一経路）とのクロスチェック乖離0件、構文検査器違反0件 |
 | 検証基準 | `verify_doc_syntax.py` および `verify_rtm.py` による自動検査 |
 
 ## 4.8 REQ-NFR-008 マルチエージェント相互牽制・生成と検証の分離統制
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `REQ-BIZ-004` |
@@ -569,6 +618,7 @@ tags:
 | 検証基準 | 同一エージェントID指定時のゲート拒否単体テストおよびシステムテスト |
 
 ## 4.9 REQ-NFR-009 GUI運用監視セキュリティ・隔離境界統制・商用OSS適合性
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `REQ-BIZ-004` |
@@ -581,6 +631,7 @@ tags:
 # 5 制約事項
 
 ## 5.1 REQ-CON-001 Docker実行基盤制約
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | なし |
@@ -589,6 +640,7 @@ tags:
 | 内容 | 開発環境におけるインストール、ビルド、テストはDockerコンテナ内で実行する |
 
 ## 5.2 REQ-CON-002 ライセンス制約
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | なし |

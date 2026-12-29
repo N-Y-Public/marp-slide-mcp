@@ -2,7 +2,7 @@
 id: DOC-RTM-001
 title: 要件追跡マトリクス
 doc_type: traceability
-version: 1.55.0
+version: 1.56.0
 status: Approved
 date: 2026-12-29
 author: N-Y-Public
@@ -16,17 +16,21 @@ tags:
 # 1 本書の位置づけ
 
 ## 1.1 目的
+
 「marp-slide-mcp」におけるバックログ項目、要件、設計、実装、テストケース、およびテスト結果の相互追跡関係を定める。
 
 ## 1.2 記述対象
+
 記述対象は [[03_documentation_standard#2.1 図書一覧|図書一覧]] の本書の行に従う。
 
 ## 1.3 記述対象外と参照先
+
 - 各IDの定義: [[04_id_numbering_rules#3.1 ID種別と定義元図書|ID種別と定義元図書]]
 - テストケース仕様: [[01_test_specification#2 テストケース|テストケース]]
 - テスト実行結果: [[02_test_report#3 実行結果|実行結果]]
 
 ## 1.4 改版履歴
+
 | 版 | 日付 | 起因PBI | 変更概要 |
 | :--- | :--- | :--- | :--- |
 | 1.0.0 | 2026-11-04 | PBI-016 | 初版作成（DOC-GOV-003およびDOC-GOV-004準拠） |
@@ -85,10 +89,12 @@ tags:
 | 1.53.0 | 2026-12-28 | PBI-083 | 単体テスト実行時の生ログ分離・抑止/実リポジトリ保護・安全初期化・URLデコード後認証統一（`PBI-083`, `REQ-FNC-016`, `REQ-NFR-009`, `EXT-AUT-006`, `EXT-CLI-003`, `SCR-013`, `MOD-AUT-001`, `MOD-AUT-002`, `PRG-AUT-009`, `FN-AUT-226`〜`231`, `TEST-UT-075`, `TEST-IT-056`, `TEST-ST-069`）の追跡行追加 |
 | 1.54.0 | 2026-12-29 | PBI-085 | 画面仕様書SVGワイヤーフレーム・画面別直接遷移図・テンプレート駆動双方向検査・実GUIドリフト防止クロスチェック（`PBI-085`, `REQ-NFR-007`, `MOD-DOC-001`, `PRG-DOC-001`, `FN-DOC-027`〜`031`, `TEST-UT-076`, `TEST-IT-057`, `TEST-ST-070`）の追跡行追加 |
 | 1.55.0 | 2026-12-29 | PBI-086 | 画面仕様書構文検査器の完全SSOT化（`PBI-086`, `REQ-NFR-007`, `MOD-DOC-001`, `PRG-DOC-001`, `FN-DOC-027`〜`033`, `TEST-UT-076`, `TEST-IT-057`, `TEST-ST-070`, `TRS-*-R02`）の追跡行追加 |
+| 1.56.0 | 2026-12-29 | PBI-088 | 全対象図書・図書雛形（37件）および運用テンプレート（`tpl_87`〜`tpl_98` の12件）における見出し直後空行1行必須化と `[HDG-BLANKLINE]` 自動検査（`PBI-088`, `REQ-NFR-007`, `MOD-DOC-001`, `PRG-DOC-001`, `FN-DOC-034`, `INT-DOC-034`, `TEST-UT-077`, `TEST-IT-058`, `TEST-ST-071`, `TRS-*-R01`）の追跡行追加 |
 
 # 2 追跡表
 
 ## 2.1 要件追跡表
+
 | PBI | 要件 | 機能 | 外部I/F | 画面 | モジュール | プログラム | 関数 | テストケース | テスト結果 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | [[PBI-001_sample\|PBI-001]] | [[01_requirements_specification#3.1 REQ-FNC-001 ビジネス標準テーマ提供機能\|REQ-FNC-001]] | [[02_functional_specification#2.1 FNC-001 スライドテーマ・スタイリング機能\|FNC-001]] | [[03_external_interface_specification#2.1 EXT-MCP-001 generate_slide_deck\|EXT-MCP-001]] | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]] | [[01_software_structure_design#2.1 MOD-SRV-001 MCPサービスモジュール\|MOD-SRV-001]] | [[03_program_specification#2.1 PRG-SRV-001 MCPサーバー本体\|PRG-SRV-001]] | [[03_program_specification#2.1.2 FN-SRV-002 generateSlideDeck\|FN-SRV-002]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-001]] | [[02_test_report#3.1 結果表\|TRS-UT-001-R01]] |
@@ -248,18 +254,20 @@ tags:
 | [[PBI-083_isolate_raw_telemetry_logs_in_tests\|PBI-083]] | [[01_requirements_specification#3.16 REQ-FNC-016 24H365D運用監視GUI生データリアルタイム監視・真実性検証機能\|REQ-FNC-016]]<br>[[01_requirements_specification#4.9 REQ-NFR-009 GUI運用監視セキュリティ・隔離境界統制・商用OSS適合性\|REQ-NFR-009]] | [[02_functional_specification#2.16 FNC-016 24H365D運用監視GUI生データリアルタイム監視・真実性検証機能\|FNC-016]] | [[03_external_interface_specification#2.21 EXT-AUT-006 raw_telemetry_monitoring_api\|EXT-AUT-006]]<br>[[03_external_interface_specification#2.11 EXT-CLI-003 autonomous_dev_loop\|EXT-CLI-003]] | [[07_screen_specification#3.13 SCR-013 生データリアルタイム監視・真実性検証ドロワー\|SCR-013]] | [[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]]<br>[[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | [[03_program_specification#2.15 PRG-AUT-009 生データリアルタイム監視・真実性検証コレクター\|PRG-AUT-009]]<br>[[03_program_specification#2.7 PRG-AUT-001 自律開発オーケストレーター\|PRG-AUT-001]]<br>[[03_program_specification#2.10 PRG-AUT-004 24H365D運用監視GUIバックエンドサーバー\|PRG-AUT-004]]<br>[[03_program_specification#2.12 PRG-AUT-006 24H365D運用監視GUIフロントエンドSPA\|PRG-AUT-006]] | [[03_program_specification#2.23.1 FN-AUT-226 isRawTelemetryWriteDisabled\|FN-AUT-226]]<br>[[03_program_specification#2.23.2 FN-AUT-227 _shouldSuppressRawTelemetryWrite\|FN-AUT-227]]<br>[[03_program_specification#2.23.3 FN-AUT-228 resetRawTelemetryLogs\|FN-AUT-228]]<br>[[03_program_specification#2.23.4 FN-AUT-229 resetRawTelemetryFromGui\|FN-AUT-229]]<br>[[03_program_specification#2.23.5 FN-AUT-230 openRawResetConfirmDialog\|FN-AUT-230]]<br>[[03_program_specification#2.23.6 FN-AUT-231 submitRawTelemetryReset\|FN-AUT-231]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-075]]<br>[[01_test_specification#2.2 結合テスト\|TEST-IT-056]]<br>[[01_test_specification#2.3 総合テスト\|TEST-ST-069]] | [[02_test_report#3.1 結果表\|TRS-UT-075-R01]]<br>[[02_test_report#3.1 結果表\|TRS-IT-056-R01]]<br>[[02_test_report#3.1 結果表\|TRS-ST-069-R01]] |
 | [[PBI-085_screen_spec_svg_wireframe_and_transitions\|PBI-085]] | [[01_requirements_specification#4.7 REQ-NFR-007 設計図書の記述一貫性・追跡性\|REQ-NFR-007]] | [[02_functional_specification#2.10 FNC-010 設計図書記述規約・構文検査機能\|FNC-010]] | 該当なし | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]]〜[[07_screen_specification#3.13 SCR-013 生データリアルタイム監視・真実性検証ドロワー\|SCR-013]] | [[01_software_structure_design#2.7 MOD-DOC-001 設計図書規約・構文検査モジュール\|MOD-DOC-001]] | [[03_program_specification#2.6 PRG-DOC-001 設計図書構文検査器\|PRG-DOC-001]] | [[03_program_specification#2.6.21 FN-DOC-027 loadScreenSpecSchema\|FN-DOC-027]]<br>[[03_program_specification#2.6.22 FN-DOC-028 validateWireframeSvg\|FN-DOC-028]]<br>[[03_program_specification#2.6.23 FN-DOC-029 parseStateDiagramEdges\|FN-DOC-029]]<br>[[03_program_specification#2.6.24 FN-DOC-030 checkScreenSpecification\|FN-DOC-030]]<br>[[03_program_specification#2.6.25 FN-DOC-031 checkGuiScreenCrossRef\|FN-DOC-031]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-076]]<br>[[01_test_specification#2.2 結合テスト\|TEST-IT-057]]<br>[[01_test_specification#2.3 総合テスト\|TEST-ST-070]] | [[02_test_report#3.1 結果表\|TRS-UT-076-R01]]<br>[[02_test_report#3.1 結果表\|TRS-IT-057-R01]]<br>[[02_test_report#3.1 結果表\|TRS-ST-070-R01]] |
 | [[PBI-086_harden_screen_spec_checker_followup\|PBI-086]] | [[01_requirements_specification#4.7 REQ-NFR-007 設計図書の記述一貫性・追跡性\|REQ-NFR-007]] | [[02_functional_specification#2.10 FNC-010 設計図書記述規約・構文検査機能\|FNC-010]] | 該当なし | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]]〜[[07_screen_specification#3.13 SCR-013 生データリアルタイム監視・真実性検証ドロワー\|SCR-013]] | [[01_software_structure_design#2.7 MOD-DOC-001 設計図書規約・構文検査モジュール\|MOD-DOC-001]] | [[03_program_specification#2.6 PRG-DOC-001 設計図書構文検査器\|PRG-DOC-001]] | [[03_program_specification#2.6.21 FN-DOC-027 loadScreenSpecSchema\|FN-DOC-027]]<br>[[03_program_specification#2.6.22 FN-DOC-028 validateWireframeSvg\|FN-DOC-028]]<br>[[03_program_specification#2.6.23 FN-DOC-029 parseStateDiagramEdges\|FN-DOC-029]]<br>[[03_program_specification#2.6.24 FN-DOC-030 checkScreenSpecification\|FN-DOC-030]]<br>[[03_program_specification#2.6.25 FN-DOC-031 checkGuiScreenCrossRef\|FN-DOC-031]]<br>[[03_program_specification#2.6.26 FN-DOC-032 extractMermaidBlocks\|FN-DOC-032]]<br>[[03_program_specification#2.6.27 FN-DOC-033 stripJsComments\|FN-DOC-033]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-076]]<br>[[01_test_specification#2.2 結合テスト\|TEST-IT-057]]<br>[[01_test_specification#2.3 総合テスト\|TEST-ST-070]] | [[02_test_report#3.1 結果表\|TRS-UT-076-R02]]<br>[[02_test_report#3.1 結果表\|TRS-IT-057-R02]]<br>[[02_test_report#3.1 結果表\|TRS-ST-070-R02]] |
+| [[PBI-088_blank_line_after_headings\|PBI-088]] | [[01_requirements_specification#4.7 REQ-NFR-007 設計図書の記述一貫性・追跡性\|REQ-NFR-007]] | [[02_functional_specification#2.10 FNC-010 設計図書記述規約・構文検査機能\|FNC-010]] | 該当なし | 該当なし | [[01_software_structure_design#2.7 MOD-DOC-001 設計図書規約・構文検査モジュール\|MOD-DOC-001]] | [[03_program_specification#2.6 PRG-DOC-001 設計図書構文検査器\|PRG-DOC-001]] | [[03_program_specification#2.6.28 FN-DOC-034 checkHeadingBlankLines\|FN-DOC-034]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-077]]<br>[[01_test_specification#2.2 結合テスト\|TEST-IT-058]]<br>[[01_test_specification#2.3 総合テスト\|TEST-ST-071]] | [[02_test_report#3.1 結果表\|TRS-UT-077-R01]]<br>[[02_test_report#3.1 結果表\|TRS-IT-058-R01]]<br>[[02_test_report#3.1 結果表\|TRS-ST-071-R01]] |
 
 ## 2.2 集計
+
 | 追跡指標 | 対象総数 | 追跡完了数 | 断絶数 |
 | :--- | :--- | :--- | :--- |
-| PBI追跡 | 69 | 69 | 0 |
+| PBI追跡 | 70 | 70 | 0 |
 | 業務要件追跡 | 4 | 4 | 0 |
 | 機能要件追跡 | 16 | 16 | 0 |
 | 非機能要件追跡 | 9 | 9 | 0 |
 | 制約事項追跡 | 2 | 2 | 0 |
 | モジュール追跡 | 9 | 9 | 0 |
 | プログラム追跡 | 17 | 17 | 0 |
-| 関数追跡（順方向・逆方向） | 319 | 319 | 0 |
-| 内部I/F追跡（有効319件＋廃止1件） | 320 | 320 | 0 |
-| 実装関数逆方向追跡（タグ付与済宣言関数） | 351 | 351 | 0 |
-| テストケース追跡 | 203 | 203 | 0 |
+| 関数追跡（順方向・逆方向） | 320 | 320 | 0 |
+| 内部I/F追跡（有効320件＋廃止1件） | 321 | 321 | 0 |
+| 実装関数逆方向追跡（タグ付与済宣言関数） | 352 | 352 | 0 |
+| テストケース追跡 | 206 | 206 | 0 |

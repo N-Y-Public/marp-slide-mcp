@@ -16,16 +16,20 @@ tags:
 # 1 本書の位置づけ
 
 ## 1.1 目的
+
 「marp-slide-mcp」における各テストケースの実行結果、定量的数値サマリー、および不具合記録を定める。
 
 ## 1.2 記述対象
+
 記述対象は [[03_documentation_standard#2.1 図書一覧|図書一覧]] の本書の行に従う。
 
 ## 1.3 記述対象外と参照先
+
 - テストケース仕様: [[01_test_specification#2 テストケース|テストケース]]
 - 要件追跡状況: [[01_traceability_matrix#2 追跡表|要件追跡マトリクス]]
 
 ## 1.4 改版履歴
+
 | 版 | 日付 | 起因PBI | 変更概要 |
 | :--- | :--- | :--- | :--- |
 | 1.0.0 | 2026-11-04 | PBI-016 | 初版作成（DOC-GOV-003およびDOC-GOV-004準拠） |
@@ -84,14 +88,16 @@ tags:
 | 1.53.0 | 2026-12-28 | PBI-083 | 単体テスト実行時の生ログ分離・抑止/実リポジトリ保護・安全初期化（SSOT/CLI/GUI）・URLデコード後認証判定統一・`ast` 静的回帰の単体/結合/総合テスト結果（`TRS-UT-075-R01`, `TRS-IT-056-R01`, `TRS-ST-069-R01`）追加 |
 | 1.54.0 | 2026-12-29 | PBI-085 | 画面仕様書SVGワイヤーフレーム・画面別遷移図・テンプレート駆動双方向検査・実GUIドリフト防止クロスチェックの単体/結合/総合テスト結果（`TRS-UT-076-R01`, `TRS-IT-057-R01`, `TRS-ST-070-R01`）追加 |
 | 1.55.0 | 2026-12-29 | PBI-086 | 画面仕様書構文検査器の完全SSOT化（禁止SVG要素9種動的読込・`TPL-DD-007`自己検証・Mermaid4境界/連鎖抑止・SVG致命エラー二次ノイズ抑止・JS字句走査＋`openDrawer`一本化）の単体/結合/総合テスト結果（`TRS-UT-076-R02`, `TRS-IT-057-R02`, `TRS-ST-070-R02`）追加 |
+| 1.56.0 | 2026-12-29 | PBI-088 | 全対象設計図書・雛形（37件）および運用テンプレート（`tpl_87`〜`tpl_98` の12件）における見出し直後の厳密な空行1行必須化と `[HDG-BLANKLINE]` 自動検査（`FN-DOC-034`/`INT-DOC-034`）の単体/結合/総合テスト結果（`TRS-UT-077-R01`, `TRS-IT-058-R01`, `TRS-ST-071-R01`）追加 |
 
 # 2 数値サマリー
 
 ## 2.1 サマリー表
+
 | 指標 | 計画値 | 実測値 | 判定 |
 | :--- | :--- | :--- | :--- |
-| 総テストケース数 | 203 | 203 | 合格（PASS） |
-| 合格件数 | 203 | 203 | 合格（PASS） |
+| 総テストケース数 | 206 | 206 | 合格（PASS） |
+| 合格件数 | 206 | 206 | 合格（PASS） |
 | 不合格件数 | 0 | 0 | 合格（PASS） |
 | トレーサビリティ断絶件数 | 0 | 0 | 合格（PASS） |
 
@@ -101,6 +107,7 @@ tags:
 # 3 実行結果
 
 ## 3.1 結果表
+
 | 結果ID | 対象テストID | 実行日 | 判定 | 実測値 | 不具合参照 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `TRS-UT-001-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-001]] | 2026-11-04 | PASS | Zod検証・マークダウン生成正常終了 | なし |
@@ -310,10 +317,14 @@ tags:
 | `TRS-UT-076-R02` | [[01_test_specification#2.1 単体テスト\|TEST-UT-076]] | 2026-12-29 | PASS | `tests/test_verify_doc_syntax.py` 単体テスト合格（`tpl_07`自己検証異常6種＋禁止要素表削除/空表の`[RULE-MISSING]`終了コード`2`、Mermaid4境界×2箇所の`[SCR-TRN-INVALID]`終了コード`1`と二次ノイズ0件、SVG致命エラー3種時の`[SCR-SVG-COMP-MISSING]`0件、`<set/>`/`<animateTransform/>`/`<animateMotion/>`/外部`xlink:href`個別遮断、正規表現クォート耐性・URL/除算保持・文字列内`openDrawer`非誤検知） | なし |
 | `TRS-IT-057-R02` | [[01_test_specification#2.2 結合テスト\|TEST-IT-057]] | 2026-12-29 | PASS | `tests/test_verify_doc_syntax.py` の `test_screen_transitions_and_gui_cross_ref` 合格（`03_documentation_standard.md` 第3.7節9種表動的読込、`TPL-DD-007`・`DOC-DD-007`・SVG・`gui/{index.html,app.js}` 結合検証、`strip_js_comments(..., keep_only_screen_literals=True)` 後の `openDrawer` 単一経路ドリフト検出） | なし |
 | `TRS-ST-070-R02` | [[01_test_specification#2.3 総合テスト\|TEST-ST-070]] | 2026-12-29 | PASS | Docker内 `npm run build` Exit 0、`verify_doc_syntax.py` 対象37図書違反 `0` 件、`verify_rtm.py` 断絶 `0` 件（`FN: 319`, `INT: 320`, `Rev CodeFns: 351/351/351`, `Doc Syntax: 37`）、および `test_verify_doc_syntax` 全16件合格（`Ran 16 tests in 73.347s, OK`, Exit 0） | なし |
+| `TRS-UT-077-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-077]] | 2026-12-29 | PASS | `tests/test_verify_doc_syntax.py` の `test_heading_blank_line_unit` 合格（密着本文・密着表・過剰2行空行の3件を `[HDG-BLANKLINE]` と行番号で検出し、空行1行・連続見出し・EOF・Frontmatter・コードブロックは誤検出 `0` 件） | なし |
+| `TRS-IT-058-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-058]] | 2026-12-29 | PASS | `tests/test_verify_doc_syntax.py` の `test_operational_templates_blank_line_only` 合格（運用テンプレート `tpl_87`〜`tpl_98` に対し `[HDG-BLANKLINE]` のみ単独適用、FM/CH1/HDG-FORMAT および `backlog/done/` 誤検出 `0` 件） | なし |
+| `TRS-ST-071-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-071]] | 2026-12-29 | PASS | Docker内 `npm run build` Exit 0、対象49ファイル（`doc_standard:` 37件＋運用テンプレート12件）一括整形3,529箇所完了、`verify_doc_syntax.py` 違反 `0` 件、`tests.test_verify_doc_syntax`（新テスト含む）/ `tests.test_plain_explanation_section` / `tests.test_independent_agent_handoff` 合格、`verify_rtm.py` 断絶 `0` 件（Exit 0） | なし |
 
 # 4 不具合記録
 
 ## 4.1 不具合一覧
+
 | 不具合 | 内容 | 重大度 | 対処 |
 | :--- | :--- | :--- | :--- |
 | なし | 重大不具合（Must/Critical）の残存は存在しない | なし | 該当事項なし |

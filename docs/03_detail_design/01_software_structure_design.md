@@ -16,18 +16,22 @@ tags:
 # 1 本書の位置づけ
 
 ## 1.1 目的
+
 「marp-slide-mcp」を構成するモジュールおよびクラスの物理・論理構造と依存関係を定める。
 
 ## 1.2 記述対象
+
 記述対象は [[03_documentation_standard#2.1 図書一覧|図書一覧]] の本書の行に従う。
 
 ## 1.3 記述対象外と参照先
+
 - システム全体方式: [[01_system_architecture#1 本書の位置づけ|システム方式設計書]]
 - 内部I/Fシグネチャ: [[02_internal_interface_specification#1 本書の位置づけ|内部I/F仕様書]]
 - プログラム処理ロジック: [[03_program_specification#1 本書の位置づけ|プログラム仕様書]]
 - データ構造の型形式: [[06_data_structure_specification#1 本書の位置づけ|データ構造仕様書]]
 
 ## 1.4 改版履歴
+
 | 版 | 日付 | 起因PBI | 変更概要 |
 | :--- | :--- | :--- | :--- |
 | 1.0.0 | 2026-11-04 | PBI-016 | 規約 DOC-GOV-003 準拠への再編およびデータ構造分離 |
@@ -66,6 +70,7 @@ tags:
 # 2 モジュール構成
 
 ## 2.1 MOD-SRV-001 MCPサービスモジュール
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `FNC-006` |
@@ -75,6 +80,7 @@ tags:
 | 責務 | MCPプロトコル処理、Zodスキーマ検証、Markdown変換、中見出しスライド生成、CRUDロジック |
 
 ### 2.1.1 依存関係
+
 ```mermaid
 flowchart LR
     MOD_SRV["MOD-SRV-001 (src/index.ts)"] --> MOD_ENG["MOD-ENG-001 (marp.config.js)"]
@@ -82,6 +88,7 @@ flowchart LR
 ```
 
 ## 2.2 MOD-ENG-001 カスタムMarpエンジン
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `FNC-004` |
@@ -91,12 +98,14 @@ flowchart LR
 | 責務 | 目次自動生成プラグイン（章別目次モード抽出含む）、Markdown-itトークン走査、静的リサイズ |
 
 ### 2.2.1 依存関係
+
 ```mermaid
 flowchart LR
     MOD_ENG["MOD-ENG-001 (marp.config.js)"] --> MOD_THM["MOD-THM-001 (themes/)"]
 ```
 
 ## 2.3 MOD-PPT-001 PPTXカスタムコンバーター
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `FNC-005` |
@@ -106,6 +115,7 @@ flowchart LR
 | 責務 | PuppeteerによるDOM計測、PptxGenJSオブジェクト変換 |
 
 ### 2.3.1 依存関係
+
 ```mermaid
 flowchart LR
     MOD_PPT["MOD-PPT-001 (convert.js)"] --> MOD_ENG["MOD-ENG-001 (marp.config.js)"]
@@ -113,6 +123,7 @@ flowchart LR
 ```
 
 ## 2.4 MOD-THM-001 ビジネステーマスタイル
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `FNC-001` |
@@ -122,12 +133,14 @@ flowchart LR
 | 責務 | 見出しアンカー非表示・絶対配置、自動リサイズ、レイアウト定義 |
 
 ### 2.4.1 依存関係
+
 ```mermaid
 flowchart LR
     MOD_THM["MOD-THM-001 (themes/)"] --> CSS_VAR[":root CSS変数"]
 ```
 
 ## 2.5 MOD-INF-001 GitHub MCP連携インフラ
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `FNC-008` |
@@ -137,12 +150,14 @@ flowchart LR
 | 責務 | リポジトリ専用PAT環境変数バインド、Antigravityプラグイン・Claude `.mcp.json` 両対応の揮発性Docker Composeワンショット実行統制、全サービス組み込みbridgeネットワーク統一による複数Worktreeアドレスプール枯渇防止、および未使用Compose既定ネットワーク整理補助（prune-networks） |
 
 ### 2.5.1 依存関係
+
 ```mermaid
 flowchart LR
     MOD_INF["MOD-INF-001 (インフラ)"] --> DOCKER["Docker実行環境"]
 ```
 
 ## 2.6 MOD-SKL-001 GitHub運用支援スキル体系
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `FNC-007` `FNC-009` |
@@ -152,12 +167,14 @@ flowchart LR
 | 責務 | Issue Forms/PRテンプレート、Issue完了コメントテンプレート、独立レビュー多観点チェックリストテンプレート（`tpl_94_independent_review.md`）、工程別独立エージェント実行および7種工程間「成果報告・作業依頼書」テンプレート（`tpl_87`〜`tpl_93`）・`.gitignore` 対象一時配置（`docs/reports/handoff/PBI-xxx/`）・`REJECT` 時差し戻し引き継ぎ、コントリビューション規約、ブランチ運用スキル、手動Stage A独立補助レビュー・人間承認ゲート、Stage B 最終独立セッション品質レビュー（`[B6-RTM]` 後・`done/` 移動前）、4区分レビュー指摘基準（`MUST`/`HUMAN-CHECK`/`SHOULD`/`NITS`）、工程統制ルール、7区分コミットタイミング・メッセージ規約および `commit-msg` フック検証、5種ドキュメントの管理職向け平易「解説」章記述規約、ならびに聴衆疑問駆動型（全体結論起点SCQA展開・ページ間Q&A連鎖）ナラティブ章立てスライド構築スキルとプロンプト資産 |
 
 ### 2.6.1 依存関係
+
 ```mermaid
 flowchart LR
     MOD_SKL["MOD-SKL-001 (スキル)"] --> MOD_INF["MOD-INF-001 (インフラ)"]
 ```
 
 ## 2.7 MOD-DOC-001 設計図書規約・構文検査モジュール
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `FNC-010` |
@@ -167,12 +184,14 @@ flowchart LR
 | 責務 | 図書体系・記述構文・ID附番規則の正本、単一正本検証SSOTモジュール（`PRG-DOC-002`: 正本規約表動的読込・ID正規表現・Q-09検出/マスク分離・PBI/AC検証・完了判定・コミットフックCLI）、構文検査器、RTM・プラグイン・MCP設定整合監査、5種ドキュメント・ひな型・レポート平易「解説」章検査（`FN-DOC-020`）、ならびに画面仕様書（`DOC-DD-007`）に対するテンプレート駆動項目網羅検証・静的SVG安全性/部品ID双方向一致・遷移タプル双方向一致・実GUIドリフト防止クロスチェック（`FN-DOC-027`〜`031`） |
 
 ### 2.7.1 依存関係
+
 ```mermaid
 flowchart LR
     MOD_DOC["MOD-DOC-001 (規約・検査)"] --> DOCS["docs/ 配下の全設計図書"]
 ```
 
 ## 2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `FNC-011` `FNC-013` |
@@ -182,6 +201,7 @@ flowchart LR
 | 責務 | 常駐監視デーモンループ、時計監視による日報（1日3回）・週報（毎週水曜16:00）自動生成（`## 0. 解説` 4項目および保留中 `human_check_items` の日報セクション2計上含む）、非同期フィードバック定期スキャン、Issue優先度選定、工程別ステートレスAIワーカー呼び出し（7区分コミット規約・平易解説章連動・Q-09安全 `review_ai` プロンプト統制を含む）、Stage A→B別エージェント静的審査・独立AI多観点レビュー併用ゲートおよび構造化レビュー結果解析（`FN-AUT-148`）、Stage A/B 共通のレビュー結果評価・HUMAN-CHECK登録・プロンプト生成（`FN-AUT-149`〜`FN-AUT-151`）、DoD後の Stage B 最終独立レビュー（`stage_b_review`・専用審査ロール `stage_b_reviewer_role`）と PBI `done/` 移動の後置（`FN-AUT-152`）、5種ドキュメント平易「解説」章単体検証（`FN-AUT-145`, `FN-AUT-146`）、DoD自動検証、PRドラフト・Issue完了コメントドラフト生成（`FN-AUT-147`）、工程別エージェント設定検証・解決・推奨ハイブリッドプリセット（`FN-AUT-153`〜`FN-AUT-155`）および `execution_mode: "http"` 向けOpenAI互換チャット直接実行（`FN-AUT-156`、ローカルLLM `hermes` / `pi` / `llama-server` 対応）、工程分割リレー実行（`stage_execution_mode` 既定 `"split"`・明示退避 `"legacy_single"`, `FN-AUT-162`）・ハンドオフ生成/検証（`FN-AUT-163`, `FN-AUT-164`）・`B5-Test` ローカル自己デバッグ反復＆条件付きクラウドエスカレーション（`FN-AUT-165`）・二層Docker隔離コマンドルーティング（`FN-AUT-166`）・任意人間PBI承認ゲート（`require_human_pbi_approval`）・`B-Review` 差し戻し先工程リレー、ローカル完結Stacked Branch連鎖管理・制約検証・`done/` コミット確定・`local_stack[]` 台帳永続化・失敗時残置隔離ロールバック（`FN-AUT-167`〜`FN-AUT-171`）、`needs_review` 状態分離解消（`FN-AUT-172`）、オーナー専用最下層ローカルSquash公開＆Issue完了コメント自動投稿・クローズ保証（`FN-AUT-173`）、上位自動連鎖Restack＆Drop/Rework再スタック（`FN-AUT-174`, `FN-AUT-175`）、CLI引数未指定時の `scripts/autonomous_config.json` 正本参照およびリポジトリ単位 `branch_strategy` 制約・全有効リポジトリ合算物理上限（`1〜10`）共通検証（`FN-AUT-167`, `FN-AUT-178`）、作業ツリーを汚染しない純粋文字列による6章完了コメントプレビュー生成（`FN-AUT-179`）、CLI直接起動時の `daemon.pid.json` SSOTロック取得・自己所有解放（`FN-AUT-185`〜`188` 参照・`ERR-VAL-007` 終了コード `2`）および `active_sessions[]` の `daemon_pid`/`worker_pid`/`pid_kind` 分離・実サブプロセスPID即時記録（`FN-AUT-006`, `FN-AUT-106`, `FN-AUT-165`）、ならびに起動時・サイクル開始時の終了済みPID孤立セッションおよび `in_progress_issues` 自動回収（`FN-AUT-142`） |
 
 ### 2.8.1 依存関係
+
 ```mermaid
 flowchart LR
     MOD_AUT["MOD-AUT-001 (自律開発・レポート)"] --> MOD_DOC["MOD-DOC-001 (規約・RTM検査)"]
@@ -190,6 +210,7 @@ flowchart LR
 ```
 
 ## 2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `FNC-014` `FNC-015` `FNC-016` |
@@ -199,6 +220,7 @@ flowchart LR
 | 責務 | マルチリポジトリテレメトリ集約、GitHub Closed Issue・Closed/Merged PRのTTLキャッシュ取得（`FN-AUT-143`, `FN-AUT-144`）による「完了・PR」レーン整合化とオフライン安全フォールバック、Stage B最終独立レビュー工程（`stage_b_review` / `STAGE_B_REVIEW_*`）および保留 `HUMAN-CHECK`（`pending_human_checks`）の識別・表示制御、HTTP/SSE APIおよびWeb SPA配信、日報・週報GUI返答と状態即時同期、実行環境3区分・4層脱獄境界検査と自動隔離統制、デスクトップアプリ風ワンクリック起動・ショートカット導入、GUIからのデーモン起動・安全終了・プリフライト診断制御、共通リポジトリ内設定パス安全解決（`FN-AUT-111`）・Windows/POSIX両対応の共通PID生存確認（`FN-AUT-141`）・CLI/GUI共通 `daemon.pid.json` SSOTロック管理（`FN-AUT-185`〜`188`）および自動/手動隔離時の親デーモンPID保護（`stop_managed_daemon()`・親PID `SIGTERM` 遮断と `protected_pids` ガード）、運用設定画面（`SCR-011-C02`）での動的プロバイダ一覧・9工程別 `stage_agents` 編集・推奨ハイブリッドプリセット適用・`branch_strategy`（`"local_stacked"`/`"current_branch"`）および `poll_interval_seconds` 編集・リポジトリ単位制約＋全有効リポジトリ合算上限（`1〜10`）の唯一正本ファイル（`scripts/autonomous_config.json`）原子更新（`FN-AUT-053`）・稼働中保存案内、ならびに `SCR-012` 重複設定入力廃止（読み取り専用正本サマリー＋`SCR-011` 誘導導線化）と `POST /api/v1/daemon/start` 正本参照・共通制約検証（`FN-AUT-087`）、工程分割各段階（`B1-Req`〜`B6-RTM`, `PBI_APPROVAL_PENDING`）のカンバン写像・二層Docker隔離整合判定、ローカルスタックの `GET /api/v1/overview` 統合・マスク済みDiff/非汚染プレビュー照会・最下層限定Squash反映/確認解消/差し戻し破棄/手動Restack操作API・並行排他制御（`FN-AUT-180`〜`182`）・`SCR-008`「完了・PR」列専用階層グループと `SCR-009` 下から順マージキューUI（`FN-AUT-183`, `FN-AUT-184`）、ならびに実実行コマンド台帳・生コンソール出力・Docker/AI/Git/GitHub API/ホストPC生データ収集と7軸真実性検証（`PRG-AUT-009` / `SCR-013`）の提供 |
 
 ### 2.9.1 依存関係
+
 ```mermaid
 flowchart LR
     MOD_GUI["MOD-AUT-002 (運用GUI・環境隔離監視)"] --> MOD_AUT["MOD-AUT-001 (自律開発・レポート)"]
@@ -208,6 +230,7 @@ flowchart LR
 # 3 クラス構成
 
 ## 3.1 CLS-PPT-001 PptxConverter
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `MOD-PPT-001` |

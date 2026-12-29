@@ -16,6 +16,7 @@ created_at_jst: "{{CREATED_AT_JST}}"
 > 本書は、工程別独立エージェント実行時の標準引き継ぎ書（保存先: `docs/reports/handoff/{{PBI_ID}}/02_b1_to_b2.md`、`.gitignore` 対象）である。次工程担当エージェントは本書に記載された入力ファイルと設計方針を起点として方式設計を実施すること。
 
 ## 1. 前工程の完了証跡
+
 - **対象 Issue / PBI:** `#{{TARGET_ISSUE}}` / `{{PBI_ID}}` (`type: {{PBI_TYPE}}`, `status: designing`)
 - **確定コミット:** `{{COMMIT_HASH}}` (`[B1-Req]...`)
 - **更新ファイル:**
@@ -29,6 +30,7 @@ created_at_jst: "{{CREATED_AT_JST}}"
   - {{ARCH_DIRECTION_NOTES}}
 
 ## 2. 次工程の入力ファイル一覧（局所化対象）
+
 - **必須入力:**
   - `docs/backlog/in_progress/{{PBI_FILE}}`
   - `docs/01_requirements/01_requirements_specification.md`（今回追加・更新した `REQ-*` 箇所 `L{{REQ_LINE_RANGE}}` のみ）
@@ -41,6 +43,7 @@ created_at_jst: "{{CREATED_AT_JST}}"
   - `.agents/skills/ipa-qa-engineer/SKILL.md`
 
 ## 3. 実施依頼内容・完了条件（Exit Criteria）
+
 - **依頼作業（`B2-Arch`）:**
   1. 対象 `REQ-*` に基づき、システム構成（ADR）・機能の振る舞い（`FNC-*`）・外部I/F（`EXT-*`）・エラーコード空間閉鎖（末尾の未定義エラー受け皿含む）を方式設計書へ差分追記する。
   2. **V字モデル同時編集**: 同一フェーズ内で `docs/04_test/01_test_specification.md` の `2.2 結合テスト`（`TEST-IT-*`）を差分追記する。
@@ -52,6 +55,7 @@ created_at_jst: "{{CREATED_AT_JST}}"
   - [ ] `[B2-Arch]` コミットを 1 件作成し、次工程用ハンドオフ文書（`03_b2_to_b3.md`）を出力したこと
 
 ## 4. 制約事項・引き継ぎ注意事項
+
 - **PII・ホスト絶対パス禁止（Q-09）:** 個人実名・ホスト固有絶対パス・秘密鍵・ハングル文字を一切含めないこと。
 - **Docker 実行原則:** コマンド実行はすべて `docker compose run --rm app <command>` 経由とする。
 - **エラー空間の閉鎖（Q-06）:** 外部I/Fを追加・変更する場合は、準正常系エラーコード全列挙と最終行の未定義エラー受け皿（`ERR-SYS-*`）を必ず記載すること。

@@ -16,6 +16,7 @@ created_at_jst: "{{CREATED_AT_JST}}"
 > 本書は、工程別独立エージェント実行時の標準引き継ぎ書（保存先: `docs/reports/handoff/{{PBI_ID}}/05_b4_to_b5.md`、`.gitignore` 対象）である。ローカルLLMが Docker 隔離環境でテスト実装および自己デバッグ反復を安全に完遂できるよう、ビルド結果・テスト対象・エスカレーション条件を明記する。
 
 ## 1. 前工程の完了証跡
+
 - **対象 Issue / PBI:** `#{{TARGET_ISSUE}}` / `{{PBI_ID}}` (`type: {{PBI_TYPE}}`, `status: implementing`)
 - **確定コミット:** `{{COMMIT_HASH}}` (`[B4-Impl]...`)
 - **変更・追加実装ファイル一覧:**
@@ -29,6 +30,7 @@ created_at_jst: "{{CREATED_AT_JST}}"
   - 検証対象テスト ID: `{{RELATED_TEST_IDS}}`
 
 ## 2. 次工程の入力ファイル一覧（局所化対象）
+
 - **必須入力:**
   - `docs/backlog/in_progress/{{PBI_FILE}}`（AC-1..N の確認）
   - `docs/04_test/01_test_specification.md`（`{{RELATED_TEST_IDS}}` 該当行のみ）
@@ -39,6 +41,7 @@ created_at_jst: "{{CREATED_AT_JST}}"
   - テスト実装・更新対象: `{{TARGET_TEST_FILES}}`
 
 ## 3. 実施依頼内容・完了条件（Exit Criteria）
+
 - **依頼作業（`B5-Test`）:**
   1. `{{PBI_ID}}` の `status` を `"testing"` へ更新する。
   2. `docs/04_test/01_test_specification.md` の該当 `TEST-*` に基づくテストコードを実装・更新し、テスト単位直上に `@test <TEST-ID>`（および `@spec`）と全行直上平易コメントを付与する。
@@ -54,6 +57,7 @@ created_at_jst: "{{CREATED_AT_JST}}"
   - [ ] `[B5-Test]` コミットを 1 件作成し、次工程用ハンドオフ文書（`06_b5_to_b6.md`）を出力したこと
 
 ## 4. 制約事項・引き継ぎ注意事項
+
 - **Docker 実行原則:** `unittest` / `npm run build` / スクリプトテストはすべて `docker compose run --rm app ...` で実行すること。
 - **テスト緩和・虚偽報告禁止:** 失敗テストのスキップ・アサーション緩和・未実行箇所の合格記載を厳禁とする。
 - **PII・ホスト絶対パス禁止（Q-09）:** テストコードおよび成績書にホスト絶対パスや個人実名を残さないこと。

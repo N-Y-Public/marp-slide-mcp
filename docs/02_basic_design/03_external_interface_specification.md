@@ -17,18 +17,22 @@ tags:
 # 1 本書の位置づけ
 
 ## 1.1 目的
+
 「marp-slide-mcp」が外部システム、AIクライアント、および開発者に対して提供する外部インターフェースの意味仕様とエラー体系を定める。
 
 ## 1.2 記述対象
+
 記述対象は [[03_documentation_standard#2.1 図書一覧|図書一覧]] の本書の行に従う。
 
 ## 1.3 記述対象外と参照先
+
 - システム要件: [[01_requirements_specification#1 本書の位置づけ|要件定義書]]
 - 各機能の振る舞い: [[02_functional_specification#1 本書の位置づけ|機能仕様書]]
 - 入出力データの型・桁・スキーマ形式: [[06_data_structure_specification#1 本書の位置づけ|データ構造仕様書]]
 - 生成・設定ファイルの構文形式: [[05_file_format_specification#1 本書の位置づけ|ファイル形式仕様書]]
 
 ## 1.4 改版履歴
+
 | 版 | 日付 | 起因PBI | 変更概要 |
 | :--- | :--- | :--- | :--- |
 | 1.0.0 | 2026-11-04 | PBI-016 | 規約 DOC-GOV-003 準拠への再編および意味／形式仕様の分離 |
@@ -66,6 +70,7 @@ tags:
 # 2 外部インターフェース
 
 ## 2.1 EXT-MCP-001 generate_slide_deck
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `FNC-006` |
@@ -75,16 +80,19 @@ tags:
 | 前提条件 | Stdio JSON-RPC 2.0 接続が確立していること |
 
 ### 2.1.1 入力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-MCP-001-IN01` | スライドデッキ入力 | デッキ全体の構造化データ | 必須 | [[06_data_structure_specification#2.1 DAT-TYP-001 SlideDeck|DAT-TYP-001]] |
 
 ### 2.1.2 出力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-MCP-001-OUT01` | 生成結果レスポンス | ファイルパスと生成完了メッセージ | 必須 | [[06_data_structure_specification#2.7 DAT-TYP-007 McpToolResponse|DAT-TYP-007]] |
 
 ## 2.2 EXT-MCP-002 get_slide_deck
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `FNC-006` |
@@ -94,16 +102,19 @@ tags:
 | 前提条件 | 対象ファイルが `slides/` 配下に存在すること |
 
 ### 2.2.1 入力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-MCP-002-IN01` | ファイルID | 取得対象スライドデッキの識別子 | 必須 | [[06_data_structure_specification#2.1 DAT-TYP-001 SlideDeck|DAT-TYP-001-F01]] |
 
 ### 2.2.2 出力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-MCP-002-OUT01` | 構造化デッキデータ | 解析されたスライドデッキ全体データ | 必須 | [[06_data_structure_specification#2.1 DAT-TYP-001 SlideDeck|DAT-TYP-001]] |
 
 ## 2.3 EXT-MCP-003 insert_slide
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `FNC-006` |
@@ -113,6 +124,7 @@ tags:
 | 前提条件 | 対象デッキが存在すること |
 
 ### 2.3.1 入力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-MCP-003-IN01` | ファイルID | 対象デッキの識別子 | 必須 | [[06_data_structure_specification#2.1 DAT-TYP-001 SlideDeck|DAT-TYP-001-F01]] |
@@ -120,11 +132,13 @@ tags:
 | `EXT-MCP-003-IN03` | スライドデータ | 挿入する通常スライドデータ | 必須 | [[06_data_structure_specification#2.3 DAT-TYP-003 NormalSlide|DAT-TYP-003]] |
 
 ### 2.3.2 出力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-MCP-003-OUT01` | 実行結果レスポンス | 更新後総ページ数とメッセージ | 必須 | [[06_data_structure_specification#2.7 DAT-TYP-007 McpToolResponse|DAT-TYP-007]] |
 
 ## 2.4 EXT-MCP-004 update_slide
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `FNC-006` |
@@ -134,6 +148,7 @@ tags:
 | 前提条件 | 指定ページが存在すること |
 
 ### 2.4.1 入力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-MCP-004-IN01` | ファイルID | 対象デッキの識別子 | 必須 | [[06_data_structure_specification#2.1 DAT-TYP-001 SlideDeck|DAT-TYP-001-F01]] |
@@ -141,11 +156,13 @@ tags:
 | `EXT-MCP-004-IN03` | スライドデータ | 更新後のスライドデータ | 必須 | [[06_data_structure_specification#2.3 DAT-TYP-003 NormalSlide|DAT-TYP-003]] |
 
 ### 2.4.2 出力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-MCP-004-OUT01` | 実行結果レスポンス | 更新完了メッセージ | 必須 | [[06_data_structure_specification#2.7 DAT-TYP-007 McpToolResponse|DAT-TYP-007]] |
 
 ## 2.5 EXT-MCP-005 delete_slide
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `FNC-006` |
@@ -155,17 +172,20 @@ tags:
 | 前提条件 | 指定ページが存在し、表紙以外のスライドであること |
 
 ### 2.5.1 入力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-MCP-005-IN01` | ファイルID | 対象デッキの識別子 | 必須 | [[06_data_structure_specification#2.1 DAT-TYP-001 SlideDeck|DAT-TYP-001-F01]] |
 | `EXT-MCP-005-IN02` | ページ番号 | 削除対象のページ番号（2以上） | 必須 | [[06_data_structure_specification#2.3 DAT-TYP-003 NormalSlide|DAT-TYP-003-F01]] |
 
 ### 2.5.2 出力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-MCP-005-OUT01` | 実行結果レスポンス | 削除後総ページ数とメッセージ | 必須 | [[06_data_structure_specification#2.7 DAT-TYP-007 McpToolResponse|DAT-TYP-007]] |
 
 ## 2.6 EXT-MCP-006 update_deck_settings
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `FNC-006` |
@@ -175,17 +195,20 @@ tags:
 | 前提条件 | 対象デッキが存在すること |
 
 ### 2.6.1 入力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-MCP-006-IN01` | ファイルID | 対象デッキの識別子 | 必須 | [[06_data_structure_specification#2.1 DAT-TYP-001 SlideDeck|DAT-TYP-001-F01]] |
 | `EXT-MCP-006-IN02` | デッキ設定 | 変更後のデッキ全体設定 | 必須 | [[06_data_structure_specification#2.6 DAT-TYP-006 DeckSettings|DAT-TYP-006]] |
 
 ### 2.6.2 出力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-MCP-006-OUT01` | 実行結果レスポンス | 設定変更完了メッセージ | 必須 | [[06_data_structure_specification#2.7 DAT-TYP-007 McpToolResponse|DAT-TYP-007]] |
 
 ## 2.7 EXT-MCP-007 export_to_pdf
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `FNC-006` |
@@ -195,16 +218,19 @@ tags:
 | 前提条件 | 対象Markdownファイルが存在すること |
 
 ### 2.7.1 入力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-MCP-007-IN01` | ファイルID | 対象デッキの識別子 | 必須 | [[06_data_structure_specification#2.1 DAT-TYP-001 SlideDeck|DAT-TYP-001-F01]] |
 
 ### 2.7.2 出力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-MCP-007-OUT01` | 出力結果 | 生成されたPDFファイルパス | 必須 | [[05_file_format_specification#2.2 DAT-FIL-002 PdfOutputFile|DAT-FIL-002]] |
 
 ## 2.8 EXT-MCP-008 github_pre_execution_identity_gate
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `FNC-008` |
@@ -214,16 +240,19 @@ tags:
 | 前提条件 | GitHub MCPサーバーが利用可能であること |
 
 ### 2.8.1 入力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-MCP-008-IN01` | なし | パラメータなし | 必須 | なし |
 
 ### 2.8.2 出力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-MCP-008-OUT01` | ユーザー情報 | 認証中ユーザー名とID | 必須 | [[06_data_structure_specification#2.7 DAT-TYP-007 McpToolResponse|DAT-TYP-007]] |
 
 ## 2.9 EXT-CLI-001 marp_cli_pdf
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `FNC-001` |
@@ -233,16 +262,19 @@ tags:
 | 前提条件 | Dockerコンテナ内またはNode.js実行環境が整備されていること |
 
 ### 2.9.1 入力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-CLI-001-IN01` | Markdown引数 | 変換元Markdownファイルパス | 必須 | [[05_file_format_specification#2.1 DAT-FIL-001 MarpMarkdownFile|DAT-FIL-001]] |
 
 ### 2.9.2 出力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-CLI-001-OUT01` | PDFファイル | 生成されたPDFバイナリファイル | 必須 | [[05_file_format_specification#2.2 DAT-FIL-002 PdfOutputFile|DAT-FIL-002]] |
 
 ## 2.10 EXT-CLI-002 custom_pptx_converter
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `FNC-005` |
@@ -252,17 +284,20 @@ tags:
 | 前提条件 | 対象MarkdownおよびPuppeteer実行環境が存在すること |
 
 ### 2.10.1 入力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-CLI-002-IN01` | 入力ファイルパス | 変換元Markdownパス | 必須 | [[05_file_format_specification#2.1 DAT-FIL-001 MarpMarkdownFile|DAT-FIL-001]] |
 | `EXT-CLI-002-IN02` | 出力ファイルパス | 変換先PPTXパス | 必須 | [[05_file_format_specification#2.3 DAT-FIL-003 PptxOutputFile|DAT-FIL-003]] |
 
 ### 2.10.2 出力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-CLI-002-OUT01` | PPTXファイル | 編集可能なネイティブPowerPointファイル | 必須 | [[05_file_format_specification#2.3 DAT-FIL-003 PptxOutputFile|DAT-FIL-003]] |
 
 ## 2.11 EXT-CLI-003 autonomous_dev_loop
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `FNC-011` |
@@ -272,6 +307,7 @@ tags:
 | 前提条件 | Dockerコンテナ内のPython 3実行環境および自律開発設定ファイルが存在すること |
 
 ### 2.11.1 入力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-CLI-003-IN01` | 実行サブコマンド | 実行する制御コマンド（`select-issue`, `review-gate`, `apply-feedback`, `validate-doc`, `run-daemon`, `serve-gui`, `reset-raw-telemetry`, `publish-stack`, `restack-stack`, `drop-stack-branch`, `resolve-stack-review`） | 必須 | [[05_file_format_specification#2.5 DAT-FIL-005 AutonomousConfigFile|DAT-FIL-005]] |
@@ -281,11 +317,13 @@ tags:
 | `EXT-CLI-003-IN05` | 生ログ初期化対象指定 | `reset-raw-telemetry` 実行時のリポジトリルート（`--repo-root`）および削除対象指定（`--target`: `all` / `commands` / `console`, 既定 `all`）。書込抑止は環境変数 `AUTONOMOUS_DISABLE_RAW_TELEMETRY`（真値 `1`/`true`/`yes`/`on`）で制御する | 任意 | [[05_file_format_specification#2.10 DAT-FIL-010 RawCommandAuditJsonlFile|DAT-FIL-010]] |
 
 ### 2.11.2 出力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-CLI-003-OUT01` | オーケストレーション結果 | 選定されたIssue情報、Stage A→Bゲート判定結果、5種文書解説章検証結果JSON、フィードバック反映結果JSON、またはスタック公開・Restack・Drop・解消結果JSON | 必須 | [[06_data_structure_specification#2.8 DAT-TYP-008 StageGateReviewResult|DAT-TYP-008]] |
 
 ## 2.12 EXT-CLI-004 generate_reports
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `FNC-011` |
@@ -295,16 +333,19 @@ tags:
 | 前提条件 | 日報テンプレート（`tpl_96_daily_report.md`）および週報テンプレート（`tpl_97_weekly_report.md`）が存在すること |
 
 ### 2.12.1 入力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-CLI-004-IN01` | レポート種別・日時指定 | 生成対象種別（`daily`, `weekly`, `auto`）および基準日時（JST） | 必須 | [[06_data_structure_specification#2.9 DAT-TYP-009 ReportScheduleConfig|DAT-TYP-009]] |
 
 ### 2.12.2 出力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-CLI-004-OUT01` | レポートファイル群 | 生成された日報Markdownおよび週報Markdownのパス情報 | 必須 | [[05_file_format_specification#2.6 DAT-FIL-006 AutonomousReportMarkdownFile|DAT-FIL-006]] |
 
 ## 2.13 EXT-CLI-005 autonomous_daemon
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `FNC-013` |
@@ -314,16 +355,19 @@ tags:
 | 前提条件 | Dockerコンテナ内のPython 3実行環境および自律開発設定ファイルが存在すること |
 
 ### 2.13.1 入力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-CLI-005-IN01` | デーモン起動パラメータ | 反復回数上限、ポーリング秒数（`--poll-interval`、未指定時は `autonomous_config.json` 正本参照）、GitHub自動取得対象リポジトリ（`--github-repo`、未指定時は正本参照）、並行Issue上限（`--max-concurrent-issues`、未指定時は `autonomous_config.json` 正本参照、`1〜10` 整数、`branch_strategy == "local_stacked"` 時は `1` 固定）、ブランチ戦略（`--branch-strategy`: 未指定時は正本参照、`local_stacked` 既定 / `current_branch` 退避）・`sync_origin_main`（既定 `true`）、CLIエージェントプロバイダ名（`--agent-provider`、未指定時は正本参照）、使用AIモデル名（`--model-name` / 環境変数 `AUTONOMOUS_MODEL_NAME`）、思考レベル（`--thinking-level` / 環境変数 `AUTONOMOUS_THINKING_LEVEL`）、工程実行モード（`--stage-execution-mode`: `split` 既定 / `legacy_single` 明示退避）、オフラインシミュレーションフラグ（`--simulate-workers`）、任意のローカルIssue JSONパス、および状態保存パス | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
 
 ### 2.13.2 出力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-CLI-005-OUT01` | デーモン実行サマリー | 実行されたサイクル数、生成レポート一覧、完了Issue一覧、保留Issue一覧、ローカルスタック台帳（`local_stack[]` / `stack_head_branch`）、およびPRドラフト出力パスを含むJSON結果 | 必須 | [[06_data_structure_specification#2.11 DAT-TYP-011 DaemonStateConfig|DAT-TYP-011]] |
 
 ## 2.14 EXT-CLI-006 autonomous_gui_server
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `FNC-014` |
@@ -333,16 +377,19 @@ tags:
 | 前提条件 | Dockerコンテナ内のPython 3実行環境および `scripts/autonomous_config.json` が存在すること |
 
 ### 2.14.1 入力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-CLI-006-IN01` | GUIサーバー起動オプション | バインドアドレス（既定 `127.0.0.1`）、ポート番号（既定 `8787`）、設定ファイルパス、および状態JSONパス（確定済み仕様: ASM-002） | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
 
 ### 2.14.2 出力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-CLI-006-OUT01` | GUIサーバー起動情報 | リッスンURL、認証トークン有効化状態、および登録リポジトリ一覧を含む起動ログ | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
 
 ## 2.15 EXT-AUT-001 get_ops_overview_api
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `FNC-014` |
@@ -352,16 +399,19 @@ tags:
 | 前提条件 | GUIサーバーが稼働しており、Origin検証および任意トークン認証を通過していること |
 
 ### 2.15.1 入力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-AUT-001-IN01` | 対象リポジトリフィルタ | クエリパラメータ `repo`（`ALL` または `owner/repo`） | 任意 | [[06_data_structure_specification#2.12 DAT-TYP-012 MultiRepoDashboardOverview|DAT-TYP-012]] |
 
 ### 2.15.2 出力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-AUT-001-OUT01` | 運用オーバービューJSON | KPIサマリー、リポジトリ一覧、Issue・PRパイプラインカード配列、および層順ローカル公開待機スタック配列（`local_stack[]`） | 必須 | [[06_data_structure_specification#2.13 DAT-TYP-013 IssuePipelineCard|DAT-TYP-013]] |
 
 ## 2.16 EXT-AUT-002 reports_and_reply_api
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `FNC-014` |
@@ -371,17 +421,20 @@ tags:
 | 前提条件 | `docs/reports/` 配下にレポートディレクトリが存在し、送信本文がUTF-8文字列であること |
 
 ### 2.16.1 入力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-AUT-002-IN01` | レポート種別フィルタ | クエリパラメータ `type`（`all` / `daily` / `weekly`）および対象 `report_id` | 任意 | [[06_data_structure_specification#2.14 DAT-TYP-014 ReportSummaryAndReply|DAT-TYP-014]] |
 | `EXT-AUT-002-IN02` | 返答コメントペイロード | メンテナーコメント本文および任意指示タグ（`[APPROVE: ...]`, `[REJECT: ...]`, `[PRIORITY: #xx]`, `[RESOLVE: <HC_ID>]`, `[DROP: <#xx/branch>]`, `[RESTACK]` / `[RESTACK: #xx]`） | 必須 | [[06_data_structure_specification#2.14 DAT-TYP-014 ReportSummaryAndReply|DAT-TYP-014]] |
 
 ### 2.16.2 出力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-AUT-002-OUT01` | レポート一覧・返答同期結果 | 更新済みレポートサマリー（`reply_status`, `resolved_elsewhere`, `escalation_count`, `mentioned_hc_ids`, `mentioned_asm_ids`, `mentioned_pbi_ids`）、および `GET /api/v1/reports` と `POST /api/v1/reports/{report_id}/reply` 共通の6キー `synced_state`（`approved_ids`, `rejected_ids`, `priority_order`, `restack_requests`, `drop_stack_targets`, `resolved_hc_ids`） | 必須 | [[05_file_format_specification#2.6 DAT-FIL-006 AutonomousReportMarkdownFile|DAT-FIL-006]] |
 
 ## 2.17 EXT-AUT-003 environment_sandbox_api
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `FNC-014` |
@@ -391,16 +444,19 @@ tags:
 | 前提条件 | ワーカーセッションまたは履歴情報が状態管理データに記録されていること |
 
 ### 2.17.1 入力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-AUT-003-IN01` | 対象セッションおよび操作指定 | 環境区分フィルタ、`session_id`、および隔離・再審査アクション指定 | 任意 | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015]] |
 
 ### 2.17.2 出力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-AUT-003-OUT01` | 環境・隔離ステータス一覧 | 全ワーカーの実行環境区分、4層境界チェック結果、健全性ステータス、およびマスク済み証跡ログ | 必須 | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015]] |
 
 ## 2.18 EXT-AUT-004 realtime_events_and_config_api
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `FNC-014` |
@@ -410,16 +466,19 @@ tags:
 | 前提条件 | 入力パラメータにホスト絶対パスや秘密鍵が含まれず、Origin検証に合格していること |
 
 ### 2.18.1 入力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-AUT-004-IN01` | 設定・購読パラメータ | SSE購読対象リポジトリ、または唯一の変更窓口 `PUT /api/v1/config/repositories` へ渡す `daemon`（`branch_strategy`, `poll_interval_seconds`）およびマルチリポジトリ（全エントリで一意な `repo_id`・非空かつ一意な固有 `state_file_path`［正規化前生入力検証: 入力検証系 HTTP `400` / パス境界・`制御文字(NUL)` HTTP `403`］・`model_name`, `thinking_level` カタログホワイトリスト検証・9工程別 `stage_agents`・各リポジトリ `max_concurrent_issues` [`local_stacked` 時は全有効リポジトリ各 `1`、`current_branch` 時は各 `1〜10` かつ有効リポジトリ合算 `1〜10`、`bool`/`float`/非数値不可]・`sandbox_monitor`）設定JSON | 任意 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
 
 ### 2.18.2 出力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-AUT-004-OUT01` | SSEイベントまたは設定応答 | 差分更新イベントストリームまたは現在の設定JSON（`daemon`［`branch_strategy`, `poll_interval_seconds`, `max_concurrent_issues`］、`repositories[]`、`agent_providers_catalog`［`hermes`, `pi`, `llama-server` 等含む］、および `recommended_hybrid_preset` 含む） | 必須 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
 
 ## 2.19 EXT-CLI-007 gui_desktop_launcher_and_shortcut
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `FNC-015` |
@@ -429,16 +488,19 @@ tags:
 | 前提条件 | Python 3実行環境および `scripts/gui_desktop_launcher.py` が存在すること |
 
 ### 2.19.1 入力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-CLI-007-IN01` | ランチャー起動・停止オプション | サブコマンド（`launch` / `health` / `stop` / `install-shortcut`、および `dev.ps1` / `dev.sh` の `gui-stop` / `gui-restart`）、強制再起動（`--restart`）、停止確認（`--confirmed` / `--stop-daemon`）、実行モード（`host` / `docker`）、ホスト・ポート（既定 `127.0.0.1:8787`）、および起動待機タイムアウト（既定 `30` 秒） | 任意 | [[06_data_structure_specification#2.16 DAT-TYP-016 GuiServerConfig|DAT-TYP-016]] |
 
 ### 2.19.2 出力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-CLI-007-OUT01` | 起動・停止または導入結果 | GUI接続先URL、使用ブラウザアプリモード種別、鮮度検知・再起動・停止結果JSON（`restarted`, `stale_detected`, `stopped`, `method`）、およびショートカット配置結果JSON | 必須 | [[05_file_format_specification#2.8 DAT-FIL-008 GuiWebAppManifestFile|DAT-FIL-008]] |
 
 ## 2.20 EXT-AUT-005 daemon_lifecycle_control_api
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `FNC-015` |
@@ -448,6 +510,7 @@ tags:
 | 前提条件 | GUIサーバーが稼働しており、変更系APIではOrigin検証および任意トークン認証を通過していること |
 
 ### 2.20.1 入力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-AUT-005-IN01` | デーモン起動・照会パラメータ | 実行時フラグ（`simulate_workers`, `fetch_github`）および正本 `scripts/autonomous_config.json` 参照値または数値・リポジトリ指定（`poll_interval_seconds`, `max_concurrent_issues`［単一/全有効リポジトリ合算 `1〜10`、`local_stacked` 時は `1` 固定、`bool`/`float` 不可］, `github_repo`）、ならびに `GET /api/v1/daemon/status` の任意 `?provider=` プレビュークエリ（※`agent_provider`・`model_name`・`thinking_level` の起動時上書き受付は廃止し、送信時は `[ERR-VAL-006]` で拒否） | 任意 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
@@ -455,12 +518,14 @@ tags:
 | `EXT-AUT-005-IN03` | GUIサーバー停止・再起動パラメータ | デーモン稼働中の明示確認フラグ（`confirmed`）およびデーモン先行安全停止フラグ（`stop_daemon_first`） | 任意 | [[06_data_structure_specification#2.18 DAT-TYP-018 DaemonControlRequest|DAT-TYP-018]] |
 
 ### 2.20.2 出力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-AUT-005-OUT01` | デーモン状態・ログ応答 | 稼働状態、PID、実行環境モード、プリフライト診断結果（`?provider=` 未指定時は標準9工程実使用全プロバイダ集合の統合 `cli_available` / `simulate_recommended` および `stage_agents_preflight`、`provider_catalog` 含む）、起動済みオプション（`override_mode: "ssot_config"`, `stage_agents_enabled`, `stage_agents_count`, `stage_providers`, 正本参照 `agent_provider` / `model_name` / `thinking_level`）、およびマスク済み最新ログ配列（最大200行） | 必須 | [[06_data_structure_specification#2.17 DAT-TYP-017 DaemonControlStatus|DAT-TYP-017]] |
 | `EXT-AUT-005-OUT02` | GUIサーバー鮮度・制御応答 | `/healthz` の `code_signature`・`repo_root_digest`・`pid`・`execution_mode`・`started_at_jst`・`shutdown_supported`、およびGUIサーバー停止・再起動応答JSON | 必須 | [[06_data_structure_specification#2.19 DAT-TYP-019 GuiServerHealthStatus|DAT-TYP-019]] |
 
 ## 2.21 EXT-AUT-006 raw_telemetry_monitoring_api
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `FNC-016` |
@@ -470,18 +535,21 @@ tags:
 | 前提条件 | GUIサーバーが稼働しており、任意Bearerトークン設定時はURLデコード・正規化後パス（`req_path`）に対する有効な認証ヘッダを付与し、`POST /api/v1/raw-telemetry/reset` ではOrigin/CSRF検証および厳格な `confirmed: true` 指定を通過し、設定パスがリポジトリ境界内に収まっていること |
 
 ### 2.21.1 入力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-AUT-006-IN01` | 生データ照会クエリパラメータ | 取得対象セクション（`sections=all` または `summary,commands,console,docker,ai,host` のカンマ区切り）、コンソール取得行数（`console_lines=1..1000`, 既定 `200`）、およびコマンド履歴件数（`command_limit=1..500`, 既定 `100`） | 任意 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020]] |
 | `EXT-AUT-006-IN02` | 生ログ初期化要求 | `POST /api/v1/raw-telemetry/reset` の JSON 本文（`confirmed: true`［厳格ブール必須］、任意 `target`: `"all"` / `"commands"` / `"console"`［既定 `"all"`］） | 必須 | [[05_file_format_specification#2.10 DAT-FIL-010 RawCommandAuditJsonlFile|DAT-FIL-010]] |
 
 ### 2.21.2 出力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-AUT-006-OUT01` | 生データ統合スナップショット | 7軸真実性クロスチェック配列（`DAT-TYP-021`）、コマンド台帳、生コンソールログ、Docker/AI/Git/GitHub API/ホストPC生データ、およびプローブ実行証跡（ホスト絶対パス・シークレットは常時マスク済み） | 必須 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020]] |
 | `EXT-AUT-006-OUT02` | 生ログ初期化結果 | 初期化対象（`target`）、削除済み相対POSIXパス配列（`deleted_files`）、未存在相対POSIXパス配列（`missing_files`）、およびJST実行時刻（`reset_at_jst`） | 必須 | [[05_file_format_specification#2.10 DAT-FIL-010 RawCommandAuditJsonlFile|DAT-FIL-010]] |
 
 ## 2.22 EXT-AUT-007 local_stack_gui_api
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `FNC-014` |
@@ -491,6 +559,7 @@ tags:
 | 前提条件 | GUIサーバーが稼働し、変更系APIではOrigin検証・任意Bearerトークン認証・排他ロックを通過し、`publish-bottom` 時は `confirmed: true`、最下層状態（`stack_index == 0`, `base_branch == "main"`, `status == "ready_to_publish"`, 未解消 `human_checks` 0件）、および事前アカウント検証ゲートを通過していること |
 
 ### 2.22.1 入力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-AUT-007-IN01` | 対象スタックIssue番号 | パスパラメータ `issue_number`（正の整数）および任意の `repo_id` クエリ（マルチリポジトリ時はプライマリ状態解決） | 必須 | [[06_data_structure_specification#2.25 DAT-TYP-025 LocalStackEntry|DAT-TYP-025]] |
@@ -499,12 +568,14 @@ tags:
 | `EXT-AUT-007-IN04` | 差し戻し・破棄・Restack要求 | `POST /api/v1/stack/{issue_number}/drop`（`confirmed: true`, `delete_branch`［既定 `false`］, `reason`, `mark_rejected`）および `POST /api/v1/stack/restack`（`start_index`［既定 `0`］） | 必須 | [[06_data_structure_specification#2.27 DAT-TYP-027 LocalStackActionResult|DAT-TYP-027]] |
 
 ### 2.22.2 出力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-AUT-007-OUT01` | スタックDiff・レビュー詳細応答 | `diff_available`・変更ファイル一覧（最大200件）・マスク済みDiff本文（最大200KB/2,000行、`diff_truncated`）・Stage B 4区分・`HUMAN-CHECK`・非汚染完了コメントプレビュー | 必須 | [[06_data_structure_specification#2.26 DAT-TYP-026 LocalStackDiffResponse|DAT-TYP-026]] |
 | `EXT-AUT-007-OUT02` | スタック操作実行結果 | 操作ステータス（`PUBLISHED` / `RESOLVED` / `DROPPED` / `RESTACKED` / `CONFLICT` / `EMPTY`）・公開SHA・コメント投稿/クローズ成否・更新後 `local_stack[]`・`stack_head_branch` | 必須 | [[06_data_structure_specification#2.27 DAT-TYP-027 LocalStackActionResult|DAT-TYP-027]] |
 
 ## 2.23 EXT-AUT-008 state_cleanup_and_lock_release_api
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | `FNC-014` |
@@ -514,12 +585,14 @@ tags:
 | 前提条件 | GUIサーバーが稼働し、Bearer認証トークン設定時は認証通過、Origin/Referer検証通過、GUIプロセス内排他ロック（`_STATE_ACTION_LOCK`）取得成功、`cleanup-stale` 時は `confirmed: true` 指定（`HC-81-03` 案A）、`release` 時は対象Issueに生存中PIDセッションが存在しないこと（`HC-81-02` 案B） |
 
 ### 2.23.1 入力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-AUT-008-IN01` | 孤立セッション一括整理要求 | `POST /api/v1/state/cleanup-stale` の JSON 本文（`confirmed: true`［必須］、任意 `repo_id`、任意 `include_quarantined`［既定 `false`、`HC-81-01` 案A］、任意 `include_orphan_locks`［既定 `true`］） | 必須 | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015]] |
 | `EXT-AUT-008-IN02` | 進行中ロック解除要求 | `POST /api/v1/state/in-progress/{issue_number}/release` のパス `issue_number`（`^[1-9][0-9]*$`）および任意 JSON 本文（`repo_id`, `include_quarantined`［既定 `false`］, `reason`［文字列・最大500文字］） | 必須 | [[06_data_structure_specification#2.28 DAT-TYP-028 InProgressLockEntry|DAT-TYP-028]] |
 
 ### 2.23.2 出力項目
+
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
 | :--- | :--- | :--- | :--- | :--- |
 | `EXT-AUT-008-OUT01` | 一括クリーンアップ結果 | 実行ステータス（`CLEANED` / `NO_OP`）、`repo_id`、`removed_sessions[]`、`cleaned_count`、`released_issues[]`、`kept_alive_count`、`kept_quarantined_count`、`updated_at_jst` | 必須 | [[06_data_structure_specification#2.15 DAT-TYP-015 EnvironmentSandboxStatus|DAT-TYP-015]] |
@@ -528,6 +601,7 @@ tags:
 # 3 エラー体系
 
 ## 3.1 エラーコード表
+
 | エラーコード | 名称 | 発生条件 | 利用者への表示 | 対象I/F |
 | :--- | :--- | :--- | :--- | :--- |
 | `ERR-VAL-001` | 入力検証エラー | Zodスキーマ検証失敗、必須項目欠落、またはMCPツール引数（`fileId`・`filenamePrefix`・`markdownPath`）の不正識別子・パストラバーサル・許可ディレクトリ外参照・シンボリックリンク脱出・非許可拡張子・排他引数違反 | バリデーション詳細メッセージ（ホスト絶対パス・PII非露出） | 全MCPツール |

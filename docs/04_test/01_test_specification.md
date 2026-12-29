@@ -2,7 +2,7 @@
 id: DOC-TST-001
 title: テスト仕様書
 doc_type: test
-version: 1.99.0
+version: 2.2.0
 status: Approved
 date: 2026-12-29
 author: N-Y-Public
@@ -16,16 +16,20 @@ tags:
 # 1 本書の位置づけ
 
 ## 1.1 目的
+
 「marp-slide-mcp」を構成する各機能および非機能要件を検証するための単体テスト、結合テスト、および総合テストのケース定義を定める。
 
 ## 1.2 記述対象
+
 記述対象は [[03_documentation_standard#2.1 図書一覧|図書一覧]] の本書の行に従う。
 
 ## 1.3 記述対象外と参照先
+
 - 要件定義: [[01_requirements_specification#3 機能要件|機能要件]]、[[01_requirements_specification#4 非機能要件|非機能要件]]
 - テスト結果サマリーおよび実行記録: [[02_test_report#2 数値サマリー|数値サマリー]]、[[02_test_report#3 実行結果|実行結果]]
 
 ## 1.4 改版履歴
+
 | 版 | 日付 | 起因PBI | 変更概要 |
 | :--- | :--- | :--- | :--- |
 | 1.0.0 | 2026-11-04 | PBI-016 | 初版作成（DOC-GOV-003およびDOC-GOV-004準拠） |
@@ -128,10 +132,14 @@ tags:
 | 1.97.0 | 2026-12-29 | PBI-086 | 静的SVG禁止要素9種の正本規約動的読込・テンプレート自己検証・遷移図宣言/フェンス境界検証と二次ノイズ抑止・SVG致命エラー時部品ID比較抑止・JSコメント除去後 `openDrawer` 一本化総合テスト（`TEST-ST-070`）の差分更新（[B1-Req]同時編集）（Approved） |
 | 1.98.0 | 2026-12-29 | PBI-086 | `03_documentation_standard.md` 静的SVG禁止要素9種表・`TPL-DD-007`・`DOC-DD-007`・コメント除去後 `openDrawer` 単一経路クロスチェック結合テスト（`TEST-IT-057`）の差分更新（[B2-Arch]同時編集）（Approved） |
 | 1.99.0 | 2026-12-29 | PBI-086 | 静的SVG禁止要素9種動的読込・`TPL-DD-007` 自己検証・Mermaid 4境界/連鎖抑止・SVG致命エラー二次ノイズ抑止・`<set/>`/`xlink:href`/`<animateTransform/>`/`<animateMotion/>`・`stripJsComments` 正規表現リテラル耐性・`openDrawer` 単一経路単体テスト（`TEST-UT-076`）の差分更新（[B3-Detail]同時編集）（Approved） |
+| 2.0.0 | 2026-12-29 | PBI-088 | 全対象設計図書・図書雛形（37件）および運用テンプレート（`tpl_87`〜`tpl_98` の12件）におけるMarkdown見出し直後の厳密な空行1行必須化と `[HDG-BLANKLINE]` 自動検査総合テスト（`TEST-ST-071`）の追加（[B1-Req]同時編集）（Approved） |
+| 2.1.0 | 2026-12-29 | PBI-088 | `check_docs()` における `doc_standard:` 保有図書と運用テンプレート `tpl_87`〜`tpl_98`（`[HDG-BLANKLINE]` 単独適用・Frontmatter/章番号非適用）の結合テスト（`TEST-IT-058`）の追加（[B2-Arch]同時編集）（Approved） |
+| 2.2.0 | 2026-12-29 | PBI-088 | `checkHeadingBlankLines`（`FN-DOC-034`）の0行/2行以上違反・1行正常・連続見出し・Frontmatter/コードブロック/EOF除外単体テスト（`TEST-UT-077`）の追加（[B3-Detail]同時編集）（Approved） |
 
 # 2 テストケース
 
 ## 2.1 単体テスト
+
 | テストID | 対象ID | 前提（Given） | 手順（When） | 期待結果（Then） | 上位ID |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `TEST-UT-001` | [[03_program_specification#2.1.2 FN-SRV-002 generateSlideDeck\|FN-SRV-002]] | 有効なSlideDeckデータおよび境界値データが準備されている | generateSlideDeckおよびZod検証を実行する | 見出しアンカー構造を持つMarp Markdown文字列が生成され必須欠落時にエラーが返却される | [[01_requirements_specification#3.1 REQ-FNC-001 ビジネス標準テーマ提供機能\|REQ-FNC-001-AC01]] |
@@ -210,8 +218,10 @@ tags:
 | `TEST-UT-074` | [[03_program_specification#2.12.44 FN-AUT-222 getSelectedEnvRepoId\|FN-AUT-222]] | `gui/app.js` において4ヘルパー関数の `@spec` タグが個別ID（`FN-AUT-222`〜`225` / `INT-AUT-222`〜`225`）へ更新され、`loadAndRenderEnvironmentsDrawer` の `FN-AUT-078`/`INT-AUT-078` が維持された状態 | `gui/app.js` の各関数直上 `@spec` 行を解析する単体静的検証を実行する | 4関数直上に `FN-AUT-078`/`INT-AUT-078` が残存せず、個別 `FN-AUT-222`〜`225` / `INT-AUT-222`〜`225` が各1箇所ずつ存在し、`loadAndRenderEnvironmentsDrawer` の `FN-AUT-078`/`INT-AUT-078` が保持され、Q-09違反が `0` 件であること | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014-AC29]] |
 | `TEST-UT-075` | [[03_program_specification#2.23.1 FN-AUT-226 isRawTelemetryWriteDisabled\|FN-AUT-226]] | `scripts/raw_telemetry_collector.py`（`FN-AUT-226`〜`228`）、一時ディレクトリ、および分離済み既存テスト3ファイルが準備されている | `is_raw_telemetry_write_disabled` 真偽境界、`AUTONOMOUS_DISABLE_RAW_TELEMETRY` 有効時の書込抑止とトラバーサル拒否先行、`unittest` 下でのハーネス実リポジトリ既定生ログ書込（未指定/明示指定双方）遮断、`reset_raw_telemetry_logs`（`all`/`commands`/`console`/未存在冪等/不正 `target` `ERR-VAL-006`/相対パス返却）、既存3テスト実行前後SHA-256不変、および `tests/*.py` の `ast` 静的走査（7関数への `REPO_ROOT` 引き渡し）を単体実行する | 全境界条件が期待通り（`suppressed: True`, 理由コード, `""`, `ERR-VAL-006`）に動作し、実リポジトリ生ログ2ファイルの存在・サイズ・SHA-256が完全一致、`ast` 静的走査違反が `0` 件であること | [[01_requirements_specification#3.16 REQ-FNC-016 24H365D運用監視GUI生データリアルタイム監視・真実性検証機能\|REQ-FNC-016-AC08]] |
 | `TEST-UT-076` | [[03_program_specification#2.6.21 FN-DOC-027 loadScreenSpecSchema\|FN-DOC-027]] | `verify_doc_syntax.py` の7関数（`FN-DOC-027`〜`033`）、`03_documentation_standard.md` 第3.7節 `静的SVG禁止要素リスト` 表、正常・異常・境界値の一時画面仕様書、SVG群、および一時 `gui/` ファイル群が準備されている | 必須見出し欠落・廃止見出し `配置図` 残存・属性表必須キー欠落・`3.x.1.1` 必須行欠落・`【TBD】` 残存・表ヘッダ不一致・`tpl_07` 自己検証異常（SVGプレースホルダ欠落/変更、`2.1`/`3.1.4` 宣言欠落/別記法/未閉じ/複数ブロック）・禁止要素表削除/空表・SVG欠落・別画面SVGリンク・`%2e%2e` パストラバーサル・symlink脱出・SVG `0` バイト / `524,289` バイト・`<!DOCTYPE`/`<!ENTITY`・禁止要素9種（`<set/>`/`<animateTransform/>`/`<animateMotion/>` 個別含む）・`on*`・外部 `href`/`xlink:href` 個別・`@import`/外部 `url(...)`・禁止URI3種・ホスト絶対パス・SVG致命エラー時（XML不正/0バイト/禁止要素）の部品ID比較抑止・部品ID欠落/余剰/重複/規約外・遷移複数画面混在・不正予約語/終了先・逆向き/誤遷移先エッジ・遷移ID欠落/余剰・Mermaid4境界（`flowchart TD`/空ブロック/未閉じ・異種フェンス/複数ブロック）と連鎖抑止・`SCR-NNN` 0件・UTF-8不正・`gui/app.js` 正規表現リテラル内クォート（`.replace(/"/g, "&quot;")`/`.replace(/'/g, "&#39;")`）とコメント化/文字列内URL/`openDrawer` 実呼出の各ケースを実行する | 正常時は違反 `0` 件・終了コード `0`、違反・境界異常は対応する固有エラーコード（`[TPL-HEADING-MISSING]`, `[TPL-TABLE-MISMATCH]`, `[SCR-SVG-MISSING]`, `[SCR-SVG-UNSAFE]`, `[SCR-SVG-COMP-MISSING]`, `[SCR-SVG-COMP-EXTRA]`, `[SCR-TRN-INVALID]`, `[SCR-TRN-MISSING]`, `[SCR-TRN-EXTRA]`, `[DOC-READ-ERR]`）で終了コード `1` となり、二次ノイズ（SVG致命エラー時の `[SCR-SVG-COMP-MISSING]`、Mermaid境界異常時の `エッジ構文不正`/`[SCR-TRN-MISSING]`/`[SCR-TRN-EXTRA]`）が `0` 件、非実呼出 `openDrawer` が `0` 件、`tpl_07` 不在・自己検証異常・禁止要素表不在/空表時は `[RULE-MISSING]` で終了コード `2` を返すこと | [[01_requirements_specification#4.7 REQ-NFR-007 設計図書の記述一貫性・追跡性\|REQ-NFR-007]] |
+| `TEST-UT-077` | [[03_program_specification#2.6.28 FN-DOC-034 checkHeadingBlankLines\|FN-DOC-034]] | `verify_doc_syntax.check_heading_blank_lines()` および `check_file()` に対し、正常・異常・境界パターンのMarkdown入力が準備されている | 見出し（`# `〜`###### `）直後の空行0行（本文・表・別見出し密着）、空行2行以上、空行1行正常（連続見出し含む）、EOF末尾見出し、Frontmatter内 `#` 行、フェンスドコードブロック（`` ``` `` / `~~~`）内 `#` 行の各ケースを実行する | 空行0行および空行2行以上が `[HDG-BLANKLINE]` と該当行番号で検出され、空行1行・連続見出し空行1行・EOF末尾見出し・Frontmatter内・コードブロック内は違反 `0` 件となること | [[01_requirements_specification#4.7 REQ-NFR-007 設計図書の記述一貫性・追跡性\|REQ-NFR-007]] |
 
 ## 2.2 結合テスト
+
 | テストID | 対象ID | 前提（Given） | 手順（When） | 期待結果（Then） | 上位ID |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `TEST-IT-001` | [[01_software_structure_design#2.1 MOD-SRV-001 MCPサービスモジュール\|MOD-SRV-001]] | MCPサーバーが起動可能な状態である | MCPツールを一連のシナリオ（作成、挿入、更新、取得）で連続呼び出しする | MarkdownおよびJSONキャッシュが整合して更新されスライド内容が反映される | [[01_requirements_specification#3.1 REQ-FNC-001 ビジネス標準テーマ提供機能\|REQ-FNC-001-AC01]] |
@@ -271,8 +281,10 @@ tags:
 | `TEST-IT-055` | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | `handle_gui_http_request` 上に `EXT-AUT-008`（`cleanup-stale`, `in-progress/{issue_number}/release`）および拡張済み `GET /api/v1/environments`・`GET /api/v1/overview` が稼働し、Bearerトークン・Origin・複数リポジトリ設定・排他ロックの結合条件が準備されている | トークン欠落（`401`）、非許可Origin（`403`）、`confirmed` 欠落/`false`・不正JSON/型・不正 `issue_number`（`0`/`-1`/`abc`/`01`）・501文字 `reason`・未登録/不正 `repo_id`（`400 ERR-VAL-006`）、不在Issue（`404 ERR-NOT-002`）、生存中PID（`409 ERR-VAL-007`）、排他ロック保持中（`409 ERR-VAL-007`）、隔離済みのみ残存（`200 NO_OP`）、正常更新（`200 CLEANED`/`RELEASED`＋監査上限切り詰め＋原子的保存＋SSE通知バージョン加算）を実行する | すべての境界ステータス・エラーコード・レスポンス契約・監査ログ上限切り詰め・SSE更新通知・非破壊フィールド保持（`emitted_reports` 等・異 `repo_id` セッション）が `EXT-AUT-008` 仕様と100%一致すること | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014-AC29]] |
 | `TEST-IT-056` | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | `handle_gui_http_request` 上に `EXT-AUT-006`（`GET /api/v1/raw-telemetry` および `POST /api/v1/raw-telemetry/reset`）、CLI `autonomous_dev_loop.py reset-raw-telemetry`、および一時リポジトリ上の2生ログファイルが準備されている | GUIへ未認証・URLエンコード `/%61pi/v1/raw-telemetry`（`401`）、不正Origin（`403`）、不正JSON・非dict・`confirmed` 欠落/`"false"`/`false`・不正 `target`（`400 ERR-VAL-006`）、正常 `commands`/`console`/`all`（`200`）を送信し、CLIへ正常値・不正 `target`（exit `2`）・`OSError` モック（`[ERR-SYS-999]` exit `1`）を実行する | GUI・CLI双方が `EXT-AUT-006`/`EXT-CLI-003` 契約通りに相対POSIXパス返却・指定ファイル削除・未存在冪等成功を行い、URLエンコード `/api/` 経路を含め全異常入力が規定ステータス・エラーコードで拒否されること | [[01_requirements_specification#3.16 REQ-FNC-016 24H365D運用監視GUI生データリアルタイム監視・真実性検証機能\|REQ-FNC-016-AC09]] |
 | `TEST-IT-057` | [[01_software_structure_design#2.7 MOD-DOC-001 設計図書規約・構文検査モジュール\|MOD-DOC-001]] | 一時リポジトリまたは実リポジトリに `03_documentation_standard.md`（第3.7節 `静的SVG禁止要素リスト` 9種表）・`tpl_07_screen_specification.md`（`TPL-DD-007`）、`07_screen_specification.md`（`DOC-DD-007`）、静的SVG群、および `gui/{index.html,app.js}` が配置されている | `verify_doc_syntax.py` 経由で `03_documentation_standard.md` 禁止要素表のFail-Closed動的読込、`TPL-DD-007` 自己検証・スキーマ解析、`DOC-DD-007` との構造一致・SVG安全検証・部品ID双方向一致（致命エラー時抑止）、`2.1`/`2.2`/`3.x.4` 方向付き遷移タプル双方向一致（宣言/フェンス異常時抑止）、および `gui/` 実コードクロスチェック（`data-screen-id` とコメント除去後 `openDrawer` 呼び出し先）を結合実行する | 正常時は違反 `0` 件・終了コード `0` となり、`gui/` に仕様未記載の遷移または未定義 `data-screen-id` を注入した場合は `[SCR-TRN-MISSING]` / `[SCR-TRN-INVALID]` で検出され終了コード `1` となること。`03_documentation_standard.md` 禁止要素表削除/空表・`TPL-DD-007` 必須宣言欠落時は `[RULE-MISSING]` で終了コード `2` となること | [[01_requirements_specification#4.7 REQ-NFR-007 設計図書の記述一貫性・追跡性\|REQ-NFR-007]] |
+| `TEST-IT-058` | [[01_software_structure_design#2.7 MOD-DOC-001 設計図書規約・構文検査モジュール\|MOD-DOC-001]] | 一時ディレクトリに `doc_standard:` 保有図書（適合/0行違反/2行以上違反）、運用テンプレート `templates/tpl_87_handoff_a_plan_to_b1.md`〜`tpl_98_pbi_template.md`（`doc_standard:` なし・章番号なし・プレースホルダあり）、および対象外 `backlog/done/PBI-001.md`（空行欠落あり）が配置されている | `verify_doc_syntax.check_docs()` を実行し、検出エラーコードと対象ファイルを検証する | `doc_standard:` 保有図書の全構文検査と運用テンプレートの見出し空行ルール（`[HDG-BLANKLINE]`）のみが実行され、運用テンプレートに対して `[FM-MISSING]`・`[CH1-MISSING]`・`[HDG-FORMAT]` が出力されず、対象外 `backlog/done/` の空行欠落も報告されないこと。違反注入時は `[HDG-BLANKLINE]` を返却し終了コード `1` となること | [[01_requirements_specification#4.7 REQ-NFR-007 設計図書の記述一貫性・追跡性\|REQ-NFR-007]] |
 
 ## 2.3 総合テスト
+
 | テストID | 対象ID | 前提（Given） | 手順（When） | 期待結果（Then） | 上位ID |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `TEST-ST-001` | [[01_software_structure_design#2.1 MOD-SRV-001 MCPサービスモジュール\|MOD-SRV-001]] | Dockerコンテナ実行環境が準備されている | TypeScriptビルドおよびMarp PDF出力を実行する | 終了コード0で正常終了し日本語フォントを含むPDFが出力される | [[01_requirements_specification#3.1 REQ-FNC-001 ビジネス標準テーマ提供機能\|REQ-FNC-001-AC01]] |
@@ -345,10 +357,12 @@ tags:
 | `TEST-ST-068` | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | `scripts/autonomous_gui_server.py`・`gui/index.html`・`gui/app.js`・`gui/styles.css`、および死亡/無効PIDセッション・生存PIDセッション・隔離済みセッション・異 `repo_id` セッション・孤立 `in_progress_issues`・`emitted_reports` が混在する一時状態環境 | `GET /api/v1/environments` → `GET /api/v1/overview` → `POST /api/v1/state/cleanup-stale`（`confirmed: true`）→ `POST /api/v1/state/in-progress/{issue_number}/release` の一連E2E操作、GUI静的整合検証（新API2経路・`in_progress_locks`描画・インライン確認ダイアログ［`window.confirm`不使用］・「スタール（プロセス不在）」バッジ・`repo_id`連携）、Docker内 `npm run build`・`unittest`・`verify_rtm.py`・Q-09衛生検査を実行する | 生存PID・異 `repo_id`・隔離済み既定保持・`emitted_reports`/`completed_issues`/`escalated_issues` が完全維持され、孤立セッション/ロックのみが原子的保存・監査記録・SSE通知付きで整理・解除され、`overview`/`environments` 集計が一致し、GUI静的整合および全検証が終了コード `0`・Q-09違反 `0` 件であること | [[01_requirements_specification#3.14 REQ-FNC-014 24H365D自律開発運用GUI監視・レポート返答・実行環境隔離監視機能\|REQ-FNC-014-AC29]] |
 | `TEST-ST-069` | [[01_software_structure_design#2.9 MOD-AUT-002 24H365D自律開発運用GUI監視・環境隔離監視モジュール\|MOD-AUT-002]] | 一時ディレクトリへ分離済みの既存テスト3ファイル、`scripts/{raw_telemetry_collector,autonomous_dev_loop,autonomous_gui_server}.py`、`gui/{index.html,app.js}`、および `ast` 静的回帰テストが準備されている | 対象3テストと全 `unittest` の実行前後ハッシュ比較、`AUTONOMOUS_DISABLE_RAW_TELEMETRY` 真偽境界・`unittest` 実リポジトリ誤書込遮断・トラバーサル拒否先行、`reset_raw_telemetry_logs`・CLI `reset-raw-telemetry`・GUI `POST /api/v1/raw-telemetry/reset`（URLエンコード `/api/` 経路401認証含む）と `SCR-013` インライン確認UI、Docker内 `npm run build`・`node --check gui/app.js`・`verify_rtm.py`・Q-09衛生検査を実行する | 実リポジトリの `raw_command_audit.jsonl` / `raw_console_output.log` 差分が `0` バイト、`ast` 走査対象7関数への `REPO_ROOT` 引き渡しが `0` 件、抑止/保護/リセット/URLエンコード認証401・不正Origin403・厳格 `confirmed` 400が全件期待通り動作し、全ビルド・テスト・RTM・Q-09検査が終了コード `0`・違反 `0` 件であること | [[01_requirements_specification#3.16 REQ-FNC-016 24H365D運用監視GUI生データリアルタイム監視・真実性検証機能\|REQ-FNC-016-AC07]] |
 | `TEST-ST-070` | [[01_software_structure_design#2.7 MOD-DOC-001 設計図書規約・構文検査モジュール\|MOD-DOC-001]] | 改訂済み `03_documentation_standard.md`（第3.7節 `静的SVG禁止要素リスト` 9種表含む）・`04_id_numbering_rules.md`、`tpl_07_screen_specification.md`、`07_screen_specification.md`（全13画面）、静的SVG13件（`scr-001.svg`〜`scr-013.svg`）、`gui/{index.html,app.js}`、および完全SSOT化済み `verify_doc_syntax.py` が配置されている | Docker内で `python3 -m unittest tests.test_verify_doc_syntax -v`、`python3 .agents/skills/ipa-traceability-validator/scripts/verify_doc_syntax.py`、および `python3 .agents/skills/ipa-traceability-validator/scripts/verify_rtm.py` を実行する | 全単体・体系テストが合格し、`03_documentation_standard.md` 静的SVG禁止要素9種表のFail-Closed動的読込・`TPL-DD-007` 自己検証・遷移図宣言およびフェンス境界検証・二次ノイズ抑止・SVG安全制約/Q-09/部品ID双方向一致・方向付き遷移タプル双方向一致・コメント除去後 `openDrawer` 単一経路の実GUIクロスチェック・RTM断絶がすべて違反0件かつ終了コード `0` であること | [[01_requirements_specification#4.7 REQ-NFR-007 設計図書の記述一貫性・追跡性\|REQ-NFR-007]] |
+| `TEST-ST-071` | [[01_software_structure_design#2.7 MOD-DOC-001 設計図書規約・構文検査モジュール\|MOD-DOC-001]] | 改訂済み `03_documentation_standard.md`（第3.2節・第6.2節）、一括整形済みの `doc_standard:` 保有37ファイル（正本18＋図書雛形19）、運用テンプレート `tpl_87`〜`tpl_98`（12ファイル）、および `[HDG-BLANKLINE]` 対応済み `verify_doc_syntax.py` が配置されている | Docker内で `python3 -m unittest tests.test_verify_doc_syntax tests.test_plain_explanation_section tests.test_independent_agent_handoff -v`、`python3 .agents/skills/ipa-traceability-validator/scripts/verify_doc_syntax.py`、および `python3 .agents/skills/ipa-traceability-validator/scripts/verify_rtm.py` を実行する | 対象計49ファイルすべてで見出し直後の厳密な空行1行規則違反 `[HDG-BLANKLINE]` が `0` 件、関連回帰テスト・RTM断絶がすべて `0` 件かつ終了コード `0` であること | [[01_requirements_specification#4.7 REQ-NFR-007 設計図書の記述一貫性・追跡性\|REQ-NFR-007]] |
 
 # 3 実行手順
 
 ## 3.1 実行コマンド
+
 ```bash
 # 1. 単体テスト実行 (DOC-TST-001)
 docker compose run --rm app python3 -m unittest discover -s tests -p "test_*.py"

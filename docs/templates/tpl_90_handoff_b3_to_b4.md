@@ -16,6 +16,7 @@ created_at_jst: "{{CREATED_AT_JST}}"
 > 本書は、工程別独立エージェント実行時の標準引き継ぎ書（保存先: `docs/reports/handoff/{{PBI_ID}}/04_b3_to_b4.md`、`.gitignore` 対象）である。ローカルLLMが詳細設計書から一意に実装できるよう、変更対象ファイル・関数・単体テスト期待値を明示する。
 
 ## 1. 前工程の完了証跡
+
 - **対象 Issue / PBI:** `#{{TARGET_ISSUE}}` / `{{PBI_ID}}` (`type: {{PBI_TYPE}}`, `status: designing`)
 - **確定コミット:** `{{COMMIT_HASH}}` (`[B3-Detail]...`)
 - **更新ファイル:**
@@ -28,6 +29,7 @@ created_at_jst: "{{CREATED_AT_JST}}"
   - {{DETAIL_DESIGN_SUMMARY}}
 
 ## 2. 次工程の入力ファイル一覧（局所化対象）
+
 - **必須入力（設計正本）:**
   - `docs/backlog/in_progress/{{PBI_FILE}}`
   - `docs/03_detail_design/03_program_specification.md`（実装対象 `FN-*` / `PRG-*` 節 `L{{PRG_LINE_RANGE}}` のみ）
@@ -38,6 +40,7 @@ created_at_jst: "{{CREATED_AT_JST}}"
   - `{{TARGET_IMPL_FILES}}`（各ファイルの変更対象関数・箇所を明記）
 
 ## 3. 実施依頼内容・完了条件（Exit Criteria）
+
 - **依頼作業（`B4-Impl`）:**
   1. `{{PBI_ID}}` の `status` を `"implementing"` へ更新する。
   2. 詳細設計書の仕様と 100% 一致する実装を行い、変更・追加したコードの全行直上に平易な日本語コメントおよび `@spec <ID>` タグを付与する。
@@ -50,6 +53,7 @@ created_at_jst: "{{CREATED_AT_JST}}"
   - [ ] `[B4-Impl]` コミットを 1 件作成し、`05_b4_to_b5.md` を出力したこと
 
 ## 4. 制約事項・引き継ぎ注意事項
+
 - **Docker 実行原則（厳守）:** ビルド・コマンド実行をホスト OS 上で直接行わず、必ず `docker compose run --rm app ...` を使用すること。
 - **スコープクリープ禁止:** 詳細設計書に記載のない機能追加・API変更・勝手なリファクタリングを行わないこと。設計変更が不可欠な場合は実装を中断して上位工程へエスカレーションすること。
 - **PII・ホスト絶対パス禁止（Q-09）:** ソースコード・テンプレート・コメント内に個人実名、ホスト絶対パス、秘密鍵、ハングル文字を含めないこと。

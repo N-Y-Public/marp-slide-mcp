@@ -16,6 +16,7 @@ created_at_jst: "{{CREATED_AT_JST}}"
 > 本書は、工程別独立エージェント実行時の標準引き継ぎ書（保存先: `docs/reports/handoff/{{PBI_ID}}/03_b2_to_b3.md`、`.gitignore` 対象）である。コンテキスト制約のあるローカルLLM（例: 64K枠）でも迷わず詳細設計できるよう、対象モジュールと境界を明確に局所化して引き継ぐ。
 
 ## 1. 前工程の完了証跡
+
 - **対象 Issue / PBI:** `#{{TARGET_ISSUE}}` / `{{PBI_ID}}` (`type: {{PBI_TYPE}}`, `status: designing`)
 - **確定コミット:** `{{COMMIT_HASH}}` (`[B2-Arch]...`)
 - **更新ファイル（または `N/A` 理由）:**
@@ -29,6 +30,7 @@ created_at_jst: "{{CREATED_AT_JST}}"
   - 外部・内部境界のポイント: {{API_BOUNDARY_SUMMARY}}
 
 ## 2. 次工程の入力ファイル一覧（局所化対象）
+
 > 設計図書全体を読み込まず、下記で指定された該当章・行範囲のみを参照して詳細設計を実施すること。
 - **必須入力:**
   - `docs/backlog/in_progress/{{PBI_FILE}}`
@@ -42,6 +44,7 @@ created_at_jst: "{{CREATED_AT_JST}}"
   - `docs/00_project_charter/04_id_numbering_rules.md`（ID採番規則）
 
 ## 3. 実施依頼内容・完了条件（Exit Criteria）
+
 - **依頼作業（`B3-Detail`）:**
   1. 対象モジュール（`MOD-*`）、プログラム（`PRG-*`）、内部関数（`FN-*` / `INT-*`）、データ構造/ファイル形式/画面仕様の変更点を詳細設計書へ差分追記する。
   2. 既存データ構造を変更する場合は参照箇所の影響調査を実施し、正常系・境界値・準正常系・異常系受け皿を明記する。
@@ -53,6 +56,7 @@ created_at_jst: "{{CREATED_AT_JST}}"
   - [ ] `[B3-Detail]` コミットを 1 件作成し、次工程用ハンドオフ文書（`04_b3_to_b4.md`）を出力したこと
 
 ## 4. 制約事項・引き継ぎ注意事項
+
 - **実装着手禁止:** `B3-Detail` ではソースコード（`src/`, `scripts/`, `gui/`, `themes/` 等）を編集しないこと。
 - **PII・ホスト絶対パス禁止（Q-09）:** 個人実名・ホスト固有絶対パス・秘密鍵・ハングル文字を含めないこと。
 - **ID 一意性・記述規約（`DOC-GOV-003` / `DOC-GOV-004`）:** 既存最大連番 + 1 で採番し、見出し番号の欠番・重複・階層飛ばしを行わないこと。

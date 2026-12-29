@@ -15,16 +15,20 @@ tags:
 # 1 本書の位置づけ
 
 ## 1.1 目的
+
 「marp-slide-mcp」が生成および読み込みを行うファイルの形式、構文、文字コード、および必須キーの仕様を定める。
 
 ## 1.2 記述対象
+
 記述対象は [[03_documentation_standard#2.1 図書一覧|図書一覧]] の本書の行に従う。
 
 ## 1.3 記述対象外と参照先
+
 - 変数・データ構造の内部型定義: [[06_data_structure_specification#1 本書の位置づけ|データ構造仕様書]]
 - 外部I/Fの入出力項目: [[03_external_interface_specification#1 本書の位置づけ|外部I/F仕様書]]
 
 ## 1.4 改版履歴
+
 | 版 | 日付 | 起因PBI | 変更概要 |
 | :--- | :--- | :--- | :--- |
 | 1.0.0 | 2026-11-04 | PBI-016 | 初版作成（意味仕様と形式仕様の分離） |
@@ -54,6 +58,7 @@ tags:
 # 2 ファイル形式
 
 ## 2.1 DAT-FIL-001 MarpMarkdownFile
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | なし |
@@ -65,6 +70,7 @@ tags:
 | 構文 | CommonMark / Marp Markdown |
 
 ### 2.1.1 キーまたは列
+
 | フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `DAT-FIL-001-F01` | Marp有効化 | `marp` | `boolean` | 4 | `true` | `true` | 必須 |
@@ -74,6 +80,7 @@ tags:
 | `DAT-FIL-001-F05` | ヘッダー | `header` | `string` | 0〜255 | 画像またはテキスト記法 | なし | 任意 |
 
 ### 2.1.2 記述例
+
 ```markdown
 ---
 marp: true
@@ -90,6 +97,7 @@ size: 4:3
 ```
 
 ## 2.2 DAT-FIL-002 PdfOutputFile
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | なし |
@@ -101,15 +109,18 @@ size: 4:3
 | 構文 | PDF 1.4〜1.7 仕様準拠 |
 
 ### 2.2.1 キーまたは列
+
 | フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `DAT-FIL-002-F01` | フォント埋め込み | `Font` | `string` | — | TrueType CIDFontType2 | なし | 必須 |
 | `DAT-FIL-002-F02` | 背景色指定 | `Background` | `string` | — | 単色DeviceRGB（#ffffff） | なし | 必須 |
 
 ### 2.2.2 記述例
+
 バイナリ形式のため記述例は省略する。
 
 ## 2.3 DAT-FIL-003 PptxOutputFile
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | なし |
@@ -121,14 +132,17 @@ size: 4:3
 | 構文 | ECMA-376 OpenXML 仕様準拠 |
 
 ### 2.3.1 キーまたは列
+
 | フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `DAT-FIL-003-F01` | スライドXML | `slide*.xml` | `XML` | — | オブジェクト別シェイプ要素 | なし | 必須 |
 
 ### 2.3.2 記述例
+
 バイナリ形式のため記述例は省略する。
 
 ## 2.4 DAT-FIL-004 McpConfigFile
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | なし |
@@ -140,6 +154,7 @@ size: 4:3
 | 構文 | JSON |
 
 ### 2.4.1 キーまたは列
+
 | フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `DAT-FIL-004-F01` | MCPサーバー定義 | `mcpServers` | `object` | — | サーバー名キーの辞書 | なし | 必須 |
@@ -147,6 +162,7 @@ size: 4:3
 | `DAT-FIL-004-F03` | コマンド引数 | `args` | `string[]` | 0〜20 | 文字列配列 | なし | 必須 |
 
 ### 2.4.2 記述例
+
 ```json
 {
   "mcpServers": {
@@ -159,6 +175,7 @@ size: 4:3
 ```
 
 ## 2.5 DAT-FIL-005 AutonomousConfigFile
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | なし |
@@ -170,6 +187,7 @@ size: 4:3
 | 構文 | JSON |
 
 ### 2.5.1 キーまたは列
+
 | フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `DAT-FIL-005-F01` | 日報設定 | `daily_report` | `object` | — | スケジュール配列（`07:30`, `11:50`, `18:00`）とテンプレートパス | なし | 必須 |
@@ -181,6 +199,7 @@ size: 4:3
 | `DAT-FIL-005-F07` | 実行環境隔離監視設定 | `sandbox_monitor` | `object` | — | `auto_quarantine_on_escape`（既定 `true`）、`allow_host_local_mode`、`audit_log_max_lines` | なし | 任意 |
 
 ### 2.5.2 記述例
+
 ```json
 {
   "daily_report": {
@@ -200,6 +219,7 @@ size: 4:3
 ```
 
 ## 2.6 DAT-FIL-006 AutonomousReportMarkdownFile
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | なし |
@@ -211,6 +231,7 @@ size: 4:3
 | 構文 | YAML Frontmatter + GitHub Flavored Markdown |
 
 ### 2.6.1 キーまたは列
+
 | フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `DAT-FIL-006-F01` | レポートID | `report_id` | `string` | 5〜30 | `^DR-\d{8}-(AM\|MD\|PM)$` または `^WR-\d{4}-W\d{2}$` | なし | 必須 |
@@ -222,6 +243,7 @@ size: 4:3
 | `DAT-FIL-006-F07` | 日報スケジュール時刻（JST） | `schedule_time_jst` | `string` | 5〜5 | `HH:MM`（既定正規値: `'07:30'` / `'11:50'` / `'18:00'`。水曜 `16:00` 付随日報は `'18:00'`） | なし | 任意（日報必須） |
 
 ### 2.6.2 記述例
+
 ```markdown
 ---
 report_id: "DR-20261107-AM"
@@ -235,6 +257,7 @@ generated_by: "report-generator-agent"
 ```
 
 ## 2.7 DAT-FIL-007 DaemonTelemetryStateFile
+
 > 本ファイル（`docs/reports/daemon_state.json`）、原子的書き込み一時ファイル（`docs/reports/.tmp_*.json`）、および自動生成PRドラフト（`docs/reports/pr_drafts/*.md`）は `.gitignore` 除外対象のランタイム生成物（Git非追跡）であり、クリーンチェックアウト直後の不在状態から実行時に親ディレクトリを含めて自動初期化・生成される。
 
 | 項目 | 内容 |
@@ -248,6 +271,7 @@ generated_by: "report-generator-agent"
 | 構文 | JSON |
 
 ### 2.7.1 キーまたは列
+
 | フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `DAT-FIL-007-F02` | 稼働中ワーカーセッション配列 | `active_sessions` | `object[]` | — | セッションID・工程・ロール・プロバイダ・モデル・`thinking_level`・JST開始時刻・環境区分・`pid`（実サブプロセスPIDまたは同一プロセス時は `daemon_pid`）・`daemon_pid`・`worker_pid`（外部サブプロセス時のみ正整数、同一プロセス内は `null`）・`pid_kind`（`'worker_subprocess' \| 'daemon_in_process'`） | `[]` | 任意 |
@@ -262,6 +286,7 @@ generated_by: "report-generator-agent"
 | `DAT-FIL-007-F11` | 処理済みスタック指示台帳配列 | `processed_stack_directives` | `string[]` | 0〜2000 | レポートファイル/ID＋指示種別＋対象＋発生位置に基づく冪等実行済みディレクティブ識別子配列 | `[]` | 必須 |
 
 ### 2.7.2 記述例
+
 ```json
 {
   "completed_issues": [25, 26],
@@ -283,6 +308,7 @@ generated_by: "report-generator-agent"
 ```
 
 ## 2.8 DAT-FIL-008 GuiWebAppManifestFile
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | なし |
@@ -294,6 +320,7 @@ generated_by: "report-generator-agent"
 | 構文 | Web App Manifest (JSON) |
 
 ### 2.8.1 キーまたは列
+
 | フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `DAT-FIL-008-F01` | アプリ正式名称 | `name` | `string` | 1〜80 | 単行文字列 | `'marp-slide-mcp 24H365D 自律開発コックピット'` | 必須 |
@@ -303,6 +330,7 @@ generated_by: "report-generator-agent"
 | `DAT-FIL-008-F05` | アイコン定義配列 | `icons` | `object[]` | 1〜10 | `src`, `sizes`, `type` を含むオブジェクト配列 | なし | 必須 |
 
 ### 2.8.2 記述例
+
 ```json
 {
   "name": "marp-slide-mcp 24H365D 自律開発コックピット",
@@ -327,6 +355,7 @@ generated_by: "report-generator-agent"
 ```
 
 ## 2.9 DAT-FIL-009 DaemonPidLockFile
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | なし |
@@ -338,6 +367,7 @@ generated_by: "report-generator-agent"
 | 構文 | JSON |
 
 ### 2.9.1 キーまたは列
+
 | フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `DAT-FIL-009-F01` | プロセスID | `pid` | `number` | 1〜10 | 1以上の整数 | なし | 必須 |
@@ -348,6 +378,7 @@ generated_by: "report-generator-agent"
 | `DAT-FIL-009-F06` | 停止要求JST時刻 | `stop_requested_at_jst` | `string` | 0〜25 | ISO8601 JST文字列または空文字 | `''` | 任意 |
 
 ### 2.9.2 記述例
+
 ```json
 {
   "pid": 12345,
@@ -366,6 +397,7 @@ generated_by: "report-generator-agent"
 ```
 
 ## 2.10 DAT-FIL-010 RawCommandAuditJsonlFile
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | なし |
@@ -377,6 +409,7 @@ generated_by: "report-generator-agent"
 | 構文 | JSON Lines（1行1コマンド実行イベント、最大500件自動ローテーション、`.gitignore` 対象） |
 
 ### 2.10.1 キーまたは列
+
 | フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `DAT-FIL-010-F01` | 連番 | `seq` | `number` | 1〜10 | 1以上の単調増加整数 | なし | 必須 |
@@ -387,11 +420,13 @@ generated_by: "report-generator-agent"
 | `DAT-FIL-010-F06` | 生標準出力・標準エラー出力 | `stdout_raw` | `string` | 0〜16384 | 16KB上限切詰・マスク済みの生 `stdout_raw` および `stderr_raw` | `''` | 必須 |
 
 ### 2.10.2 記述例
+
 ```json
 {"seq": 1, "timestamp_jst": "2026-12-08T01:00:00+09:00", "category": "worker_stage_b", "issue_number": 49, "pbi_id": "PBI-046", "session_id": "sess-49-b", "pid": 4120, "shell_mode": true, "command_raw": "\"agy\" --model \"gemini-4-neon\" --effort \"high\"", "argv": [], "cwd_rel": ".", "status": "COMPLETED", "returncode": 0, "duration_ms": 1240, "stdout_raw": "ok", "stderr_raw": ""}
 ```
 
 ## 2.11 DAT-FIL-011 RawConsoleOutputLogFile
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | なし |
@@ -403,6 +438,7 @@ generated_by: "report-generator-agent"
 | 構文 | 行指向テキストログ（`[JST時刻][チャネル] マスク済み生出力`、最大1,000行自動ローテーション、`.gitignore` 対象） |
 
 ### 2.11.1 キーまたは列
+
 | フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `DAT-FIL-011-F01` | 出力JST時刻 | `timestamp_jst` | `string` | 19〜25 | `[YYYY-MM-DDTHH:MM:SS+09:00]` | なし | 必須 |
@@ -410,12 +446,14 @@ generated_by: "report-generator-agent"
 | `DAT-FIL-011-F03` | マスク済み生出力行 | `message` | `string` | 0〜4000 | ホスト絶対パス・シークレットをマスク済みの1行テキスト | `''` | 必須 |
 
 ### 2.11.2 記述例
+
 ```text
 [2026-12-08T01:00:00+09:00][daemon] [GUI-DAEMON] デーモンを起動しました (pid=4120)
 [2026-12-08T01:00:02+09:00][dod] npm run build -> rc=0
 ```
 
 ## 2.12 DAT-FIL-012 HandoffReportMarkdownFile
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | なし |
@@ -427,6 +465,7 @@ generated_by: "report-generator-agent"
 | 構文 | YAML Frontmatter＋Markdown（`docs/templates/tpl_87_handoff_*.md`〜`tpl_93_handoff_*.md` 準拠、配置先 `docs/reports/handoff/PBI-xxx/`、`.gitignore` 対象） |
 
 ### 2.12.1 キーまたは列
+
 | フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `DAT-FIL-012-F01` | 雛形ID | `template_id` | `string` | 10〜20 | `'TPL-GOV-087'`〜`'TPL-GOV-093'` | なし | 必須 |
@@ -438,6 +477,7 @@ generated_by: "report-generator-agent"
 | `DAT-FIL-012-F07` | 完了条件・制約 | `section_3_4_criteria` | `string` | 1〜16000 | 次工程の Exit Criteria および Q-09/Docker実行等の制約事項 | なし | 必須 |
 
 ### 2.12.2 記述例
+
 ```markdown
 ---
 template_id: "TPL-GOV-090"
@@ -454,6 +494,7 @@ created_at_jst: "2026-12-14T08:00:00+09:00"
 ```
 
 ## 2.13 DAT-FIL-013 IssueCompletionCommentMarkdownFile
+
 | 項目 | 内容 |
 | :--- | :--- |
 | 上位ID | なし |
@@ -465,6 +506,7 @@ created_at_jst: "2026-12-14T08:00:00+09:00"
 | 構文 | 6章Markdown形式（`docs/templates/tpl_95_issue_completion_comment.md` 準拠、配置先 `docs/reports/pr_drafts/ISSUE_COMMENT_issue_<N>_<PBI>.md`、`.gitignore` 対象） |
 
 ### 2.13.1 キーまたは列
+
 | フィールドID | 論理名 | 物理名 | 型 | 桁・長さ | 値域・書式 | 既定値 | 必須 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `DAT-FIL-013-F01` | 解説章（4項目） | `section_1_explanation` | `string` | 1〜8000 | `## 1. 解説` 配下の `背景`・`作業内容`・`未対応時の影響・実害`・`実施による効果`（平易日本語） | なし | 必須 |
@@ -476,6 +518,7 @@ created_at_jst: "2026-12-14T08:00:00+09:00"
 | `DAT-FIL-013-F07` | 未置換プレースホルダ禁止 | `unfilled_placeholders` | `string` | 0 | 実コメント生成時に `{{[A-Z0-9_]+}}` が全章で0件であること（`FN-AUT-146` 検査） | なし | 必須 |
 
 ### 2.13.2 記述例
+
 ```markdown
 ## 1. 解説
 ### 背景

@@ -37,6 +37,7 @@ reviewed_at_jst: "{{REVIEWED_AT_JST}}"
 ## 2. 多観点レビューチェックリスト（確認根拠＋判定）
 
 ### 2.1 Stage A→B 移行レビュー（6観点）
+
 > `review_phase == "stage_a_to_b"` の場合は以下6観点すべての記入を必須とする。
 
 | # | 観点 | 確認ポイント | 確認根拠（参照ファイル・箇所） | 判定 (`PASS`/`MUST`/`HUMAN-CHECK`/`SHOULD`) |
@@ -49,6 +50,7 @@ reviewed_at_jst: "{{REVIEWED_AT_JST}}"
 | **6** | **ACの機械的テスト可能性** | 全ACが Given-When-Then 形式であり、観測可能な数値・ファイル・状態・終了コードでテスト実装できるか | {{SA_EVIDENCE_6}} | {{SA_JUDGMENT_6}} |
 
 ### 2.2 Stage B 最終レビュー（7観点）
+
 > `review_phase == "stage_b_final"`（`[B6-RTM]` コミット完了後・PBI の `done/` 移動および `detach` 直前、ならびに 24H365D デーモンの `stage_b_review` 工程時）の場合は以下7観点すべての記入を必須とする。実装セッションとは分離した独立セッション（既定 `ROLE-QA`、Stage A→B の `ROLE-ARCH` とは別ロール設定）が審査し、`PASS` 後にのみ `done/` へ移動する。
 
 | # | 観点 | 確認ポイント | 確認根拠（参照ファイル・箇所） | 判定 (`PASS`/`MUST`/`HUMAN-CHECK`/`SHOULD`) |
@@ -66,10 +68,12 @@ reviewed_at_jst: "{{REVIEWED_AT_JST}}"
 ## 3. 4区分指摘サマリー
 
 ### 3.1 `MUST`（ブロッカー：{{MUST_COUNT}}件）
+
 > 1件でも存在する場合は無条件で `REJECT` とし、Stage B 移行および完了を禁止する。
 {{MUST_SECTION_BODY}}
 
 ### 3.2 `HUMAN-CHECK`（人間に確認してほしい事項：{{HUMAN_CHECK_COUNT}}件）
+
 > 必ず「①論点 ②選択肢 ③AI推奨案と理由 ④未決定時の影響」の4点セットで記載する。
 
 | 管理ID | ① 論点 | ② 選択肢 | ③ AI推奨案と理由 | ④ 未決定時の影響 |
@@ -77,6 +81,7 @@ reviewed_at_jst: "{{REVIEWED_AT_JST}}"
 {{HUMAN_CHECK_ROWS}}
 
 ### 3.3 `SHOULD`（推奨改善・放置禁止：{{SHOULD_COUNT}}件）
+
 > すべての項目について「今回対応」または「新規PBI/Issue切り出し」のいずれかを必須記入する。
 
 | 管理ID | 対象箇所・改善内容 | 理由・将来リスク | 後続アクション (`今回対応` / `バックログ切り出し`) |
@@ -84,12 +89,14 @@ reviewed_at_jst: "{{REVIEWED_AT_JST}}"
 {{SHOULD_ROWS}}
 
 ### 3.4 `NITS`（軽微・完全任意：{{NITS_COUNT}}件）
+
 > 対応不要・バックログ起票不要。
 {{NITS_SECTION_BODY}}
 
 ---
 
 ## 4. 24H365D自動審査用 構造化JSON出力形式（`review_ai` / `stage_b_review` 共通契約）
+
 > 24H365D自律デーモンの `review_ai`（Stage A→B: `perspective_id` `1..6`）および `stage_b_review`（Stage B 最終: `perspective_id` `1..7`）ワーカーは、以下の構造化JSON（```json ... ``` ブロック）を標準出力へ含めること。
 
 ### 4.1 Stage A→B（6観点：`review_ai`）契約例
@@ -141,6 +148,7 @@ reviewed_at_jst: "{{REVIEWED_AT_JST}}"
 ```
 
 ### 4.2 Stage B 最終レビュー（7観点：`stage_b_review`）契約例
+
 > `review_phase == "stage_b_final"` の場合は `checklist` に `perspective_id` `1`〜`7` の全7観点を含めること。
 
 ```json

@@ -38,7 +38,7 @@ RTM_SPEC.loader.exec_module(RTM_MODULE)
 # 規約適合のFrontmatterを返す文字列を定義します
 FRONT = "---\nid: DOC-REQ-001\ntitle: 検査用\ndoc_type: requirements\nversion: 1.0.0\nstatus: Draft\ndate: 2026-11-04\nauthor: N-Y-Public\ndoc_standard: DOC-GOV-003@1.0.0\ntags:\n  - test\n---\n\n"
 # 第1章の固定構造を返す文字列を定義します
-CHAPTER1 = "# 1 本書の位置づけ\n## 1.1 目的\nx\n## 1.2 記述対象\nx\n## 1.3 記述対象外と参照先\nx\n## 1.4 改版履歴\nx\n"
+CHAPTER1 = "# 1 本書の位置づけ\n\n## 1.1 目的\n\nx\n## 1.2 記述対象\n\nx\n## 1.3 記述対象外と参照先\n\nx\n## 1.4 改版履歴\n\nx\n"
 # ホスト絶対パスの文字列を、ソース内に直書きせず連結で作ります
 HOST_PATH = "/Us" + "ers/someone/work"
 
@@ -68,9 +68,9 @@ class VerifyDocSyntaxTest(unittest.TestCase):
         # 違反を1種類ずつ含む図書本文を組み立てます
         body = (
             # 第2章の見出しと、各見出し違反を並べます
-            "# 2 違反集\n## 2.1 番号なし違反\n## 番号なしの見出し\n## 2.3 重複番号違反\n## 2.3 重複番号の二重\n"
+            "# 2 違反集\n\n## 2.1 番号なし違反\n\n## 番号なしの見出し\n\n## 2.3 重複番号違反\n\n## 2.3 重複番号の二重\n\n"
             # 階層飛ばしの見出しを並べます
-            "## 2.5 階層飛ばし\n#### 2.5.1.1 飛ばし見出し\n## 2.6 その他の違反\n"
+            "## 2.5 階層飛ばし\n\n#### 2.5.1.1 飛ばし見出し\n\n## 2.6 その他の違反\n\n"
             # 未登録ID接頭辞と、ID二重定義を並べます
             "ZZZ-001 は未登録の接頭辞である。\n| REQ-FNC-001 | a |\n| REQ-FNC-001 | b |\n"
             # 解決不能リンクと相対Markdownリンクを並べます
@@ -90,7 +90,7 @@ class VerifyDocSyntaxTest(unittest.TestCase):
     # @test TEST-UT-004 AC-5: コードブロック内は検査対象外であること
     def test_fenced_code_is_ignored(self):
         # コードブロック内に違反に見える行を含む図書本文を組み立てます
-        body = "# 2 コード例\n```text\n# comment\n[[no_such_file]]\n適宜\nZZZ-001\n```\n"
+        body = "# 2 コード例\n\n```text\n# comment\n[[no_such_file]]\n適宜\nZZZ-001\n```\n"
         # 検査を実行します
         errors, stats = run_check({"01_requirements/01_requirements_specification.md": FRONT + CHAPTER1 + body})
         # 違反が0件で、対象図書が1件であることを検証します
@@ -108,7 +108,7 @@ class VerifyDocSyntaxTest(unittest.TestCase):
     # @test TEST-UT-004 定義元図書の違反が検出されること
     def test_id_owner_violation(self):
         # 要件IDを基本設計の図書で定義する本文を組み立てます
-        text = FRONT.replace("DOC-REQ-001", "DOC-BD-002") + CHAPTER1 + "# 2 定義\n| REQ-FNC-002 | a |\n"
+        text = FRONT.replace("DOC-REQ-001", "DOC-BD-002") + CHAPTER1 + "# 2 定義\n\n| REQ-FNC-002 | a |\n"
         # 検査を実行します
         errors, _ = run_check({"02_basic_design/02_functional_specification.md": text})
         # ID-OWNERのみが1件検出されることを検証します
@@ -348,7 +348,9 @@ class VerifyDocSyntaxTest(unittest.TestCase):
         body = "\n".join([
             CHAPTER1.strip(),
             "# 2 画面遷移",
+            "",
             "## 2.1 画面遷移図",
+            "",
             "```mermaid",
             "stateDiagram-v2",
             "    [*] --> SCR_001",
@@ -356,12 +358,15 @@ class VerifyDocSyntaxTest(unittest.TestCase):
             "    SCR_002 --> [*] : TRN-002 終了",
             "```",
             "## 2.2 画面遷移定義",
+            "",
             "| 遷移ID | 遷移元画面 | 対象部品ID | 操作 | 遷移先画面 | 条件 | 上位ID |",
             "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
             "| `TRN-001` | `SCR-001` | `SCR-001-C01` | 押下 | `SCR-002` | 常時 | `FNC-001` |",
             "| `TRN-002` | `SCR-002` | `KEY:PageNext` | 終了 | `END` | 最終 | `FNC-001` |",
             "# 3 画面仕様",
+            "",
             "## 3.1 SCR-001 画面1",
+            "",
             "| 項目 | 内容 |",
             "| :--- | :--- |",
             "| 上位ID | `FNC-001` |",
@@ -370,28 +375,35 @@ class VerifyDocSyntaxTest(unittest.TestCase):
             "| 目的 | 試験 |",
             "| 表示条件 | 初期 |",
             "### 3.1.1 画面の見た目",
+            "",
             "#### 3.1.1.1 寸法と余白",
+            "",
             "| 項目 | 値 |",
             "| :--- | :--- |",
             "| 画面サイズ | 100px x 100px |",
             "| 余白 | 0px |",
             "| 配色・フォント | 白 |",
             "#### 3.1.1.2 ワイヤーフレーム",
+            "",
             "![SCR-001](./assets/wireframes/scr-001.svg)",
             "### 3.1.2 画面部品",
+            "",
             "| 部品ID | 名称 | 種別 | 表示内容の意味 | 形式参照 | 配置 |",
             "| :--- | :--- | :--- | :--- | :--- | :--- |",
             "| `SCR-001-C01` | ボタン | ボタン | 次へ | なし | 左上 |",
             "### 3.1.3 表示状態",
+            "",
             "| 状態 | 表示条件 | 見た目の差分 |",
             "| :--- | :--- | :--- |",
             "| 通常 | 既定 | なし |",
             "### 3.1.4 画面遷移図",
+            "",
             "```mermaid",
             "stateDiagram-v2",
             "    SCR_001 --> SCR_002 : TRN-001 遷移",
             "```",
             "## 3.2 SCR-002 画面2",
+            "",
             "| 項目 | 内容 |",
             "| :--- | :--- |",
             "| 上位ID | `FNC-001` |",
@@ -400,23 +412,29 @@ class VerifyDocSyntaxTest(unittest.TestCase):
             "| 目的 | 試験2 |",
             "| 表示条件 | 次画面 |",
             "### 3.2.1 画面の見た目",
+            "",
             "#### 3.2.1.1 寸法と余白",
+            "",
             "| 項目 | 値 |",
             "| :--- | :--- |",
             "| 画面サイズ | 100px x 100px |",
             "| 余白 | 0px |",
             "| 配色・フォント | 白 |",
             "#### 3.2.1.2 ワイヤーフレーム",
+            "",
             "![SCR-002](./assets/wireframes/scr-002.svg)",
             "### 3.2.2 画面部品",
+            "",
             "| 部品ID | 名称 | 種別 | 表示内容の意味 | 形式参照 | 配置 |",
             "| :--- | :--- | :--- | :--- | :--- | :--- |",
             "| `SCR-002-C01` | ラベル | テキスト | 終了 | なし | 中央 |",
             "### 3.2.3 表示状態",
+            "",
             "| 状態 | 表示条件 | 見た目の差分 |",
             "| :--- | :--- | :--- |",
             "| 通常 | 既定 | なし |",
             "### 3.2.4 画面遷移図",
+            "",
             "```mermaid",
             "stateDiagram-v2",
             "    SCR_001 --> SCR_002 : TRN-001 遷移",
@@ -798,6 +816,74 @@ class VerifyDocSyntaxTest(unittest.TestCase):
         self.assertEqual(actual, expected)
         # 実リポジトリ全体で構文検査（SVG・遷移タプル・GUIクロスチェック含む）が終了コード0であることを確認します
         self.assertEqual(MODULE.main(["--docs-root", str(REPO_ROOT / "docs"), "--rules-root", str(REPO_ROOT / "docs")]), 0)
+
+    # @test TEST-UT-077 AC-2/AC-3: 見出し直後の厳密な空行1行規則の正常・異常・境界検証
+    def test_heading_blank_line_unit(self):
+        # 0行（密着）・2行以上・1行正常・連続見出し・コードブロック・Frontmatter・EOF を含む本文を組み立てます
+        lines = [
+            "---",
+            "# frontmatter comment",
+            "title: sample",
+            "---",
+            "",
+            "# 1 正常章",
+            "",
+            "## 1.1 正常節",
+            "",
+            "本文",
+            "### 1.1.1 密着本文",
+            "密着している",
+            "#### 1.1.1.1 密着表",
+            "| a | b |",
+            "##### 1.1.1.1.1 過剰空行",
+            "",
+            "",
+            "空行2行の後ろ",
+            "```markdown",
+            "# code comment",
+            "## no blank needed",
+            "```",
+            "###### 1.1.1.1.1.1 EOF末尾見出し",
+        ]
+        # Frontmatter 終了位置とフェンスフラグを算出します
+        _, start = MODULE.parse_frontmatter(lines)
+        flags = MODULE.compute_fence_flags(lines, start)
+        # 空行規則検査を実行します
+        errs = MODULE.check_heading_blank_lines(lines, start, flags, "sample.md")
+        # 密着2件＋過剰空行1件の計3件のみが [HDG-BLANKLINE] として検出されることを検証します
+        self.assertEqual(len(errs), 3, errs)
+        self.assertTrue(all(e.startswith("[HDG-BLANKLINE] sample.md:") for e in errs), errs)
+        self.assertIn(":11 ", errs[0])
+        self.assertIn(":13 ", errs[1])
+        self.assertIn(":15 ", errs[2])
+
+    # @test TEST-IT-058 AC-2/AC-4: check_docs が運用テンプレートへ空行規則のみ単独適用すること
+    def test_operational_templates_blank_line_only(self):
+        # 正常な運用テンプレート・空行欠落の運用テンプレート・対象外バックログを用意します
+        files = {
+            "templates/tpl_95_issue_completion_comment.md": "## 1. 解説\n\n### 背景\n\n{{EXPLANATION_BACKGROUND}}\n",
+            "templates/tpl_98_pbi_template.md": "---\npbi_id: \"PBI-001\"\n---\n\n# タイトル\n本文密着\n",
+            "backlog/done/PBI-001.md": "# 過去記録\n密着でも対象外\n",
+        }
+        # 検査を実行します
+        errors, _ = run_check(files)
+        # 運用テンプレートの密着1件のみが検出され、FM/CH1/HDG-FORMAT や backlog/done の誤検出がないことを検証します
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("[HDG-BLANKLINE] templates/tpl_98_pbi_template.md:5", errors[0])
+
+    # @test TEST-ST-071 AC-4/AC-5: 実リポジトリ対象49ファイルで見出し直後空行違反が0件であること
+    def test_repository_heading_blank_lines_complete(self):
+        # 実リポジトリで check_docs を実行します
+        errors, stats = MODULE.check_docs(REPO_ROOT / "docs", REPO_ROOT / "docs")
+        # 違反0件かつ対象図書37件であることを検証します
+        self.assertEqual((errors, stats["doc_syntax_files"]), ([], 37), errors)
+        # 運用テンプレート12ファイルが実在することも確認します
+        op_templates = sorted(
+            p.relative_to(REPO_ROOT / "docs").as_posix()
+            for p in (REPO_ROOT / "docs" / "templates").glob("tpl_*.md")
+            if MODULE.OP_TEMPLATE_RE.match(p.relative_to(REPO_ROOT / "docs").as_posix())
+        )
+        self.assertEqual(len(op_templates), 12, op_templates)
 
 
 # スクリプトとして実行された場合にテストを開始します

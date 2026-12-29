@@ -16,6 +16,7 @@ created_at_jst: "{{CREATED_AT_JST}}"
 > 本書は、工程別独立エージェント実行時の標準引き継ぎ書（保存先: `docs/reports/handoff/{{PBI_ID}}/01_a_plan_to_b1.md`、`.gitignore` 対象）である。次工程担当エージェントは本書に記載された入力ファイルと制約事項のみを起点として作業を開始すること。
 
 ## 1. 前工程の完了証跡
+
 - **対象 Issue / PBI:** `#{{TARGET_ISSUE}}` / `{{PBI_ID}}` (`type: {{PBI_TYPE}}`)
 - **確定コミット:** `{{COMMIT_HASH}}` (`[A-Plan]docs: ...`)
 - **更新・作成ファイル:**
@@ -28,6 +29,7 @@ created_at_jst: "{{CREATED_AT_JST}}"
 - **関連 ID:** `{{RELATED_REQ_IDS}}`
 
 ## 2. 次工程の入力ファイル一覧（局所化対象）
+
 > コンテキスト長に制約のあるエージェントでも過不足なく参照できるよう、読むべきファイルと範囲を最小限に局所化して指定する。
 - **必須入力:**
   - `{{PBI_REL_PATH}}`（全文：背景・スコープ・受け入れ基準 AC-1..N・確定方針）
@@ -38,6 +40,7 @@ created_at_jst: "{{CREATED_AT_JST}}"
   - `.agents/skills/ipa-qa-engineer/SKILL.md`
 
 ## 3. 実施依頼内容・完了条件（Exit Criteria）
+
 - **依頼作業（`B1-Req`）:**
   1. `{{PBI_ID}}` の `status` を `"designing"` へ更新し、`docs/backlog/todo/` から `docs/backlog/in_progress/` へ移動する。
   2. PBI種別（`{{PBI_TYPE}}`）に従い、`docs/01_requirements/01_requirements_specification.md` に新規または更新 `REQ-*`（および GWT 形式 AC）を差分追記する。
@@ -49,6 +52,7 @@ created_at_jst: "{{CREATED_AT_JST}}"
   - [ ] `[B1-Req]` コミットを 1 件作成し、次工程用ハンドオフ文書（`02_b1_to_b2.md`）を出力したこと
 
 ## 4. 制約事項・引き継ぎ注意事項
+
 - **PII・ホスト絶対パス禁止（Q-09）:** 個人実名・ホストOS固有の絶対パス・秘密鍵・ハングル文字を一切含めないこと。すべて相対パスまたはロールIDで記述すること。
 - **Docker 実行原則:** コマンド検証が必要な場合はホスト直実行せず `docker compose run --rm app <command>` を使用すること。
 - **記述規約・越境禁止:** `DOC-GOV-003` / `DOC-GOV-004` を遵守し、方式設計・詳細設計・実装コードの先行編集を行わないこと。未確定事項が生じた場合は勝手に仕様を捏造せず `【仮定: ASM-NNN】` として明示すること。
