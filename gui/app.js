@@ -2939,6 +2939,32 @@ function initAutonomousOpsGui() {
     // クリック時にJSONダウンロードを実行します
     btnRawExport.addEventListener("click", () => exportRawTelemetryJson());
   }
+  // SCR-013 生ログ初期化ボタンを登録します
+  const btnRawReset = document.getElementById("btn-raw-reset");
+  // ボタンが存在する場合のみインライン確認バー表示を登録します
+  if (btnRawReset) {
+    // クリック時にインライン確認バーを開きます
+    btnRawReset.addEventListener("click", () => openRawResetConfirmDialog("all"));
+  }
+  // SCR-013 生ログ初期化キャンセルボタンを登録します
+  const btnRawResetCancel = document.getElementById("btn-raw-reset-cancel");
+  // ボタンが存在する場合のみ確認バー非表示処理を登録します
+  if (btnRawResetCancel) {
+    // クリック時に確認バーを閉じます
+    btnRawResetCancel.addEventListener("click", () => {
+      // 確認バー要素を取得します
+      const bar = document.getElementById("raw-reset-confirm-bar");
+      // 存在すれば非表示にします
+      if (bar) bar.hidden = true;
+    });
+  }
+  // SCR-013 生ログ初期化確定ボタンを登録します
+  const btnRawResetConfirm = document.getElementById("btn-raw-reset-confirm");
+  // ボタンが存在する場合のみAPI送信処理を登録します
+  if (btnRawResetConfirm) {
+    // クリック時にconfirmed: true付きで初期化APIを実行します
+    btnRawResetConfirm.addEventListener("click", () => submitRawTelemetryReset().catch(() => {}));
+  }
   // SCR-013 全幅切替ボタンを登録します
   const btnRawFullscreen = document.getElementById("btn-raw-fullscreen");
   // ボタンが存在する場合のみイベント登録します
@@ -4489,6 +4515,72 @@ function switchRawTelemetryTab(tabName) {
     // hidden属性を設定します
     panel.hidden = !show;
   });
+}
+
+// @spec FN-AUT-230 INT-AUT-230 openRawResetConfirmDialog
+// SCR-013のインライン生ログ初期化確認バーを表示し対象選択を初期化する関数です
+function openRawResetConfirmDialog(initialTarget) {
+  // 確認バー要素を取得します
+  const barEl = document.getElementById("raw-reset-confirm-bar");
+  // 要素が存在しない場合は安全に終了します
+  if (!barEl) return;
+  // 対象セレクトボックス要素を取得します
+  const selEl = document.getElementById("raw-reset-target");
+  // 許可対象一覧を定義します
+  const allowedTargets = ["all", "commands", "console"];
+  // 初期対象値を正規化します
+  const safeTarget = allowedTargets.includes(String(initialTarget || "")) ? String(initialTarget) : "all";
+  // セレクトボックスが存在すれば初期値を設定します
+  if (selEl) selEl.value = safeTarget;
+  // 確認バーを表示状態にします
+  barEl.hidden = false;
+}
+
+// @spec FN-AUT-231 INT-AUT-231 submitRawTelemetryReset
+// SCR-013からPOST /api/v1/raw-telemetry/resetを呼び出してローカル生ログを初期化し再描画する関数です
+async function submitRawTelemetryReset() {
+  // 確認バー要素を取得します
+  const barEl = document.getElementById("raw-reset-confirm-bar");
+  // 対象セレクト要素を取得します
+  const selEl = document.getElementById("raw-reset-target");
+  // 実行ボタン要素を取得します
+  const okBtn = document.getElementById("btn-raw-reset-confirm");
+  // フィードバック表示要素を取得します
+  const fbEl = document.getElementById("raw-fetch-feedback");
+  // 送信する対象識別子を決定します
+  const target = selEl && selEl.value ? String(selEl.value) : "all";
+  // 二重送信防止のため実行ボタンを一時無効化します
+  if (okBtn) okBtn.disabled = true;
+  // API送信とUI反映を例外保護下で実行します
+  try {
+    // 厳格なconfirmed: true付きで生ログ初期化APIを呼び出します
+    const res = await apiFetchJson("/api/v1/raw-telemetry/reset", {
+      // POSTメソッドを指定します
+      method: "POST",
+      // JSONリクエスト本文を設定します
+      body: JSON.stringify({ confirmed: true, target }),
+    });
+    // 確認バーを閉じます
+    if (barEl) barEl.hidden = true;
+    // 削除件数をフィードバック欄へ表示します
+    if (fbEl) {
+      // 削除済み配列長を算出します
+      const delCount = Array.isArray(res.deleted_files) ? res.deleted_files.length : 0;
+      // 正常完了メッセージを設定します
+      fbEl.textContent = `生ログ初期化完了 (${target}: 削除 ${delCount}件)`;
+    }
+    // 初期化後の最新スナップショットを再取得して描画します
+    await loadAndRenderRawTelemetry();
+  } catch (err) {
+    // 失敗時はエラーメッセージをフィードバック欄へ表示します
+    if (fbEl) {
+      // 例外メッセージを安全に表示します
+      fbEl.textContent = `生ログ初期化失敗: ${err && err.message ? err.message : String(err)}`;
+    }
+  } finally {
+    // 実行ボタンを再び有効化します
+    if (okBtn) okBtn.disabled = false;
+  }
 }
 
 // DOM構築完了後にGUIアプリケーションを初期化します

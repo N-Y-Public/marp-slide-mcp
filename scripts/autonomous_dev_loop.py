@@ -2249,6 +2249,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     # 解消メモ引数を追加します
     p_res.add_argument("--note", type=str, default="Reviewed and resolved by maintainer", help="解消履歴へ記録する確認メモ")
 
+    # 11. reset-raw-telemetry サブコマンド（ローカル生データ監視ログの安全な初期化）を定義します
+    p_raw_reset = subparsers.add_parser("reset-raw-telemetry", help="ローカルの生データ監視ログを安全に初期化します")
+    # リポジトリルートパス引数を追加します
+    p_raw_reset.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[1], help="リポジトリルートパス")
+    # 削除対象指定引数を追加します
+    p_raw_reset.add_argument("--target", type=str, default="all", help="初期化対象（all / commands / console）")
+
     # 引数を解析します
     args = parser.parse_args(argv)
 
@@ -2470,6 +2477,34 @@ def main(argv: Optional[List[str]] = None) -> int:
         ):
             # コンフリクト検知終了コード1を返却します
             return 1
+        # 正常終了コード0を返却します
+        return 0
+
+    # reset-raw-telemetry コマンドの処理です
+    if args.command == "reset-raw-telemetry":
+        # 生ログ初期化SSOT関数を遅延インポートします（循環インポート回避）
+        from raw_telemetry_collector import reset_raw_telemetry_logs
+        # 境界検証・入力検証エラーおよび想定外例外を明示捕捉して実行します
+        try:
+            # 指定対象のローカル生ログを安全に削除します
+            reset_res = reset_raw_telemetry_logs(repo_root=args.repo_root.resolve(), target=args.target)
+        except ValueError as val_exc:
+            # 入力・境界検証違反を標準エラー出力へ通知します
+            print(str(val_exc), file=sys.stderr, flush=True)
+            # 検証エラー終了コード2を返却します
+            return 2
+        except Exception as sys_exc:
+            # OSエラーや想定外例外をERR-SYS-999 JSON形式で出力します
+            err_payload = {
+                "error_code": "ERR-SYS-999",
+                "message": f"生ログ初期化中に想定外のエラーが発生しました: {type(sys_exc).__name__}",
+            }
+            # 標準エラー出力へJSONを返却します
+            print(json.dumps(err_payload, ensure_ascii=False), file=sys.stderr, flush=True)
+            # 異常終了コード1を返却します
+            return 1
+        # 初期化結果JSONを標準出力へ返却します
+        print(json.dumps(reset_res, ensure_ascii=False, indent=2))
         # 正常終了コード0を返却します
         return 0
 

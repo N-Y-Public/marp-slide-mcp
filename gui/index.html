@@ -677,10 +677,22 @@
         </select>
         <button id="btn-raw-refresh" type="button" class="secondary-glass-btn">↻ 手動更新</button>
         <button id="btn-raw-export" type="button" class="secondary-glass-btn">JSON保存</button>
+        <button id="btn-raw-reset" type="button" class="secondary-glass-btn raw-reset-btn">生ログ初期化</button>
         <button id="btn-raw-fullscreen" type="button" class="secondary-glass-btn">全幅切替</button>
         <button type="button" class="drawer-close-btn" data-close-drawer aria-label="閉じる">✕ 閉じる <span class="kbd-hint">Esc</span></button>
       </div>
     </header>
+
+    <div id="raw-reset-confirm-bar" class="raw-reset-confirm-bar" role="alertdialog" aria-label="生ログ初期化確認" hidden>
+      <span class="raw-reset-confirm-msg">ローカル生ログを削除します。対象を選択して実行してください（元に戻せません）。</span>
+      <select id="raw-reset-target" class="glass-select" aria-label="生ログ初期化対象">
+        <option value="all" selected>両方（コマンド＋コンソール）</option>
+        <option value="commands">実行コマンド台帳のみ</option>
+        <option value="console">コンソール生出力のみ</option>
+      </select>
+      <button id="btn-raw-reset-cancel" type="button" class="secondary-glass-btn">キャンセル</button>
+      <button id="btn-raw-reset-confirm" type="button" class="secondary-glass-btn raw-reset-confirm-btn">確認して初期化</button>
+    </div>
 
     <div class="drawer-body drawer-stack">
       <!-- SCR-013-C02: 7軸真実性クロスチェック表 -->

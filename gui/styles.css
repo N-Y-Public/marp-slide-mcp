@@ -1780,6 +1780,52 @@ body {
   gap: 8px;
 }
 
+/* SCR-013 生ログ初期化ボタンの警戒色アクセントです */
+.raw-reset-btn {
+  /* 薄い赤枠で注意を促します */
+  border-color: rgba(239, 68, 68, 0.45);
+}
+
+/* SCR-013 インライン生ログ初期化確認バーです */
+.raw-reset-confirm-bar {
+  /* 横並び配置にします */
+  display: flex;
+  /* 狭幅時は折り返し許可します */
+  flex-wrap: wrap;
+  /* 垂直中央揃えにします */
+  align-items: center;
+  /* 要素間の余白を設定します */
+  gap: 10px;
+  /* 内側余白を設定します */
+  padding: 10px 16px;
+  /* 警戒トーンの半透明背景を設定します */
+  background: rgba(239, 68, 68, 0.12);
+  /* 下境界線を表示します */
+  border-bottom: 1px solid rgba(239, 68, 68, 0.35);
+}
+
+/* hidden属性付きの確認バーは確実に非表示にします */
+.raw-reset-confirm-bar[hidden] {
+  /* 非表示にします */
+  display: none;
+}
+
+/* 確認バー内のメッセージ文字スタイルです */
+.raw-reset-confirm-msg {
+  /* 残り幅を占有します */
+  flex: 1 1 260px;
+  /* 可読性を保つ文字サイズにします */
+  font-size: 13px;
+}
+
+/* 初期化確定ボタンの強調スタイルです */
+.raw-reset-confirm-btn {
+  /* 強い赤枠と背景で誤操作防止の視認性を高めます */
+  border-color: rgba(239, 68, 68, 0.8);
+  /* 半透明赤背景を設定します */
+  background: rgba(239, 68, 68, 0.25);
+}
+
 /* ヘッダー内インラインラベルです */
 .raw-inline-label {
   /* 文字サイズを設定します */

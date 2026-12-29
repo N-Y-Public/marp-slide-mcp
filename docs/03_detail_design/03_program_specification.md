@@ -2,9 +2,9 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.52.0
+version: 1.53.0
 status: Approved
-date: 2026-12-26
+date: 2026-12-28
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -84,6 +84,7 @@ tags:
 | 1.50.0 | 2026-12-23 | PBI-079 | `PRG-AUT-004` へ `FN-AUT-217`（`_resolve_err_val_006_http_status`）を追加し、`autonomous_config_ssot.py`（ルート自身パス拒否）・`generate_reports.py`・`raw_telemetry_collector.py`（二次設定読込SSOT統一）・`autonomous_daemon.py`（`repositories_state` 撤廃）の差分仕様を追記（Approved） |
 | 1.51.0 | 2026-12-25 | PBI-081 | `PRG-AUT-004` へ `FN-AUT-218`〜`FN-AUT-221`（明示 `repo_id` 検証・スタール/ロック集計・一括クリーンアップ・個別ロック解除）を追加し、`resolve_session_liveness_pid` import・`_STATE_ACTION_LOCK`・`SCR-008`/`SCR-010` UI差分を追記（Approved） |
 | 1.52.0 | 2026-12-26 | PBI-082 | `PRG-AUT-006`（`gui/app.js`）へ `FN-AUT-222`〜`FN-AUT-225`（`2.12.44`〜`2.12.47`）の個別プログラム仕様を追加（Approved） |
+| 1.53.0 | 2026-12-28 | PBI-083 | `PRG-AUT-009`・`PRG-AUT-001`・`PRG-AUT-004`・`PRG-AUT-006` へ生ログ抑止/実リポジトリ保護/初期化・URLデコード後認証統一仕様（`FN-AUT-226`〜`FN-AUT-231`）を追加（Approved） |
 
 # 2 プログラム
 
@@ -7976,3 +7977,35 @@ tags:
 ### 2.22.5 フロントエンドUI・既存API差分（PBI-081）
 - `scripts/autonomous_gui_server.py`: `resolve_session_liveness_pid` を import へ追加し、`GET /api/v1/environments` の `cfg["repositories"][0]` 固定参照を `FN-AUT-218` へ統一する。`GET /api/v1/overview` の `sandbox_summary` へ `stale_session_count`/`quarantined_stale_count`/`orphan_lock_count` を、`issue_cards[]` へ `is_stale`/`stale_reason` を追加する。
 - `gui/index.html`, `gui/app.js`, `gui/styles.css`: `SCR-010` へ一括クリーンアップボタン（`stale_session_count + orphan_lock_count` バッジ、`stale_session_count + orphan_lock_count + quarantined_stale_count == 0` 時のみ無効）、セッション行・ロック一覧（`SCR-010-C07`）の「スタール（プロセス不在）」/「隔離残骸（プロセス不在）」/「セッション不在」バッジ、生存PID行の解除ボタン無効化、および Liquid Glass インライン確認ダイアログ（`SCR-010-C08`, `window.confirm` 不使用）を追加し、選択中 `repo_id` を全 API 呼出へ連携する。`SCR-008-C04` と `SCR-008-C06` にスタール注意表示を反映する。
+
+## 2.23 単体テスト生ログ分離・汚染防止ガード・安全リセット・認証判定統一差分（PBI-083）
+
+### 2.23.1 FN-AUT-226 isRawTelemetryWriteDisabled
+- 入力: `env_vars`（省略時は `os.environ`）（[[02_internal_interface_specification#2.309 INT-AUT-226 isRawTelemetryWriteDisabled\|INT-AUT-226]]）。
+- 処理論理: `AUTONOMOUS_DISABLE_RAW_TELEMETRY` の値を文字列化・前後空白除去・小文字化し、定数集合 `_RAW_DISABLE_TRUTHY_VALUES = {"1", "true", "yes", "on"}` に含まれる場合のみ `True` を返す。未設定・空文字・`"0"`・`"false"` 等のそれ以外は `False` を返す。
+
+### 2.23.2 FN-AUT-227 _shouldSuppressRawTelemetryWrite
+- 入力: `target_path`（境界検証済み `Path`）（[[02_internal_interface_specification#2.310 INT-AUT-227 _shouldSuppressRawTelemetryWrite\|INT-AUT-227]]）。
+- 処理論理: ① `is_raw_telemetry_write_disabled()` が `True` なら `"disabled_by_env"` を返す。② `"unittest" in sys.modules` かつ `target_path.resolve()` がハーネス自身のリポジトリルート定数 `_HARNESS_REPO_ROOT = Path(__file__).resolve().parents[1]` 配下の既定生ログ2パス（`docs/reports/raw_command_audit.jsonl`, `docs/reports/raw_console_output.log`）のいずれかと一致するなら `"blocked_unittest_real_repo_write"` を返す。③ いずれも非該当なら `None` を返す。`append_raw_command_audit` および `append_raw_console_line` は常に `resolve_configured_repo_path()` による境界検証を先行させた後に本関数を評価し、抑止時はそれぞれ `{"suppressed": True, "seq": None, "timestamp_jst": ..., "category": ..., "status": ..., "reason": reason}` および `""` を返す。
+
+### 2.23.3 FN-AUT-228 resetRawTelemetryLogs
+- 入力: `repo_root`, `target="all"`, `now_jst=None`（[[02_internal_interface_specification#2.311 INT-AUT-228 resetRawTelemetryLogs\|INT-AUT-228]]）。
+- 処理論理: `target` を前後空白除去・小文字化し、`("all", "commands", "console")` 外は `ValueError("[ERR-VAL-006] ...")` を送出する。対象相対パス集合（`commands`→監査JSONL、`console`→コンソールLOG、`all`→両方）の各要素を `resolve_configured_repo_path()` で境界検証する。`_RAW_FILE_LOCK` 下で存在時は `unlink(missing_ok=True)` して `deleted_files`、不在時は `missing_files` へPOSIX相対パスで記録し、`{"target", "deleted_files", "missing_files", "reset_at_jst"}` を返す。`OSError` は再送出する。
+
+### 2.23.4 FN-AUT-229 resetRawTelemetryFromGui
+- 入力: `repo_root`, `body_obj`, `now_jst=None`（[[02_internal_interface_specification#2.312 INT-AUT-229 resetRawTelemetryFromGui\|INT-AUT-229]]）。
+- 処理論理: `body_obj` が `dict` であること、`body_obj.get("confirmed") is True`（厳格ブール検査、文字列 `"false"` 等を拒否）、および `target` が文字列（未指定時は `"all"`）であることを検証する（違反は `ValueError("[ERR-VAL-006] ...")`）。検証通過後に `reset_raw_telemetry_logs()` を呼び出し、`{"status": "RESET", **result}` を返す。
+
+### 2.23.5 FN-AUT-230 openRawResetConfirmDialog
+- 入力: `initial_target="all"`（[[02_internal_interface_specification#2.313 INT-AUT-230 openRawResetConfirmDialog\|INT-AUT-230]]）。
+- 処理論理: `#raw-reset-confirm-bar` の `hidden` を解除し、`#raw-reset-target` を `all` / `commands` / `console` のいずれかで初期化する（`window.confirm` 不使用）。
+
+### 2.23.6 FN-AUT-231 submitRawTelemetryReset
+- 入力: なし（`#raw-reset-target` 値を参照）（[[02_internal_interface_specification#2.314 INT-AUT-231 submitRawTelemetryReset\|INT-AUT-231]]）。
+- 処理論理: 確認バーを無効化しつつ `POST /api/v1/raw-telemetry/reset`（`{confirmed: true, target}`）を呼び出し、成功時は確認バーを閉じて `#raw-fetch-feedback` へ件数・対象を通知した上で `loadAndRenderRawTelemetry()` を再実行する。失敗時は `try/catch` で捕捉しエラー内容を `#raw-fetch-feedback` へ表示する。
+
+### 2.23.7 既存プログラム差分（PBI-083）
+- `scripts/autonomous_dev_loop.py`（`PRG-AUT-001`）: `reset-raw-telemetry` サブコマンド（`--repo-root`, `--target all|commands|console`）を追加し、`ValueError` 時は標準エラー出力へメッセージを出して終了コード `2`、`OSError` / 想定外 `Exception` 時は `[ERR-SYS-999]` JSON を標準エラー出力へ出して終了コード `1` を返す。
+- `scripts/autonomous_gui_server.py`（`PRG-AUT-004`）: ① `NITS-2` 是正として API Bearer 認証判定を `raw_path.startswith("/api/")` から URLデコード・正規化後の `req_path.startswith("/api/")` へ統一する。② `POST /api/v1/raw-telemetry/reset` ルートを追加し、不正JSON時は HTTP `400 ERR-VAL-006` を返す。
+- `gui/index.html` / `gui/app.js`（`PRG-AUT-006`）: `SCR-013-C01` へ「生ログ初期化」ボタンおよびインライン確認バー（`#raw-reset-confirm-bar`・対象セレクト・キャンセル・実行）を追加する。
+- 既存テスト3ファイル隔離: `tests/test_autonomous_dev_system.py`（L2699/2712/2725）・`tests/test_autonomous_ops_gui.py`（L1838/1860/1877、`tmp_root` 向け `tmp_sig`/`tmp_digest` 必須算出）・`tests/test_gui_desktop_launcher_and_daemon_control.py`（L317/330/364）を `tempfile.TemporaryDirectory()` へ分離する。

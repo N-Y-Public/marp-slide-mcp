@@ -11,6 +11,14 @@
 # ---------------------------------------------------------------------------
 # 標準ライブラリのインポート
 # ---------------------------------------------------------------------------
+# AST静的走査用モジュールをインポートします
+import ast
+# ハッシュ比較用モジュールをインポートします
+import hashlib
+# 標準エラー出力捕捉用モジュールをインポートします
+import io
+# 環境変数・属性差し替え用モジュールをインポートします
+from unittest.mock import patch
 # 日時およびタイムゾーン生成用モジュールをインポートします
 from datetime import datetime, timedelta, timezone
 # JSON解析用モジュールをインポートします
@@ -832,6 +840,384 @@ class TestCliDaemonTelemetryChk01Integration(unittest.TestCase):
             chk01 = next(c for c in snap["truth_checks"] if c["check_id"] == "CHK-01")
             # MATCH判定を確認します
             self.assertEqual(chk01["status"], "MATCH")
+
+
+# @test TEST-UT-075
+# 生ログ書込抑止・unittest実リポジトリ保護・安全初期化SSOT・ast静的回帰の単体テストクラスです
+class TestRawTelemetryIsolationAndResetUnit(unittest.TestCase):
+    # @test TEST-UT-075
+    # is_raw_telemetry_write_disabledの真偽境界・抑止時挙動・トラバーサル拒否先行を検証します
+    def test_disable_env_flag_and_boundary_order(self) -> None:
+        # 真値（前後空白・大文字混在含む）はTrueを返すことを確認します
+        for truthy_val in ("1", "true", "TRUE", " yes ", "On"):
+            # 環境変数辞書を注入して判定します
+            self.assertTrue(
+                raw_telemetry_collector.is_raw_telemetry_write_disabled(
+                    {"AUTONOMOUS_DISABLE_RAW_TELEMETRY": truthy_val}
+                )
+            )
+        # 偽値・空文字・未設定はFalseを返すことを確認します
+        for falsy_val in ("", "0", "false", "no", "off", "2"):
+            # 偽値パターンを検証します
+            self.assertFalse(
+                raw_telemetry_collector.is_raw_telemetry_write_disabled(
+                    {"AUTONOMOUS_DISABLE_RAW_TELEMETRY": falsy_val}
+                )
+            )
+        # 未設定時はFalseを確認します
+        self.assertFalse(raw_telemetry_collector.is_raw_telemetry_write_disabled({}))
+
+        # 一時ディレクトリで環境変数抑止・通常書込・境界検証先行順序を検証します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートを作成します
+            root = Path(tmp_dir)
+            # 抑止フラグ有効時のコマンド監査・コンソール書込を検証します
+            with patch.dict(os.environ, {"AUTONOMOUS_DISABLE_RAW_TELEMETRY": "true"}, clear=False):
+                # コマンド監査追記が抑止されファイルを生成しないことを確認します
+                sup_res = raw_telemetry_collector.append_raw_command_audit(
+                    repo_root=root,
+                    category="worker_stage_a",
+                    command_raw="echo suppressed",
+                )
+                # 抑止結果と理由コードを検証します
+                self.assertTrue(sup_res.get("suppressed"))
+                self.assertEqual(sup_res.get("reason"), "disabled_by_env")
+                self.assertIsNone(sup_res.get("seq"))
+                self.assertFalse((root / "docs" / "reports" / "raw_command_audit.jsonl").exists())
+                # コンソール書込が空文字返却かつファイル未生成であることを確認します
+                sup_line = raw_telemetry_collector.append_raw_console_line(
+                    repo_root=root,
+                    line="suppressed console line",
+                    channel="worker",
+                )
+                self.assertEqual(sup_line, "")
+                self.assertFalse((root / "docs" / "reports" / "raw_console_output.log").exists())
+                # 抑止フラグ有効時でも境界外パス指定は先に拒否されることを確認します
+                with patch.object(
+                    raw_telemetry_collector,
+                    "resolve_configured_repo_path",
+                    side_effect=ValueError("[ERR-VAL-006] 許可ディレクトリ外への参照です"),
+                ):
+                    with self.assertRaises(ValueError) as ctx:
+                        raw_telemetry_collector.append_raw_command_audit(
+                            repo_root=root,
+                            category="worker_stage_a",
+                            command_raw="echo traversal",
+                        )
+                    # エラーコードがERR-VAL-006であることを確認します
+                    self.assertIn("ERR-VAL-006", str(ctx.exception))
+            # 抑止フラグ偽値時は一時ディレクトリへ通常通り記録されることを確認します
+            with patch.dict(os.environ, {"AUTONOMOUS_DISABLE_RAW_TELEMETRY": "0"}, clear=False):
+                # コマンド監査記録を実行します
+                ok_res = raw_telemetry_collector.append_raw_command_audit(
+                    repo_root=root,
+                    category="worker_stage_a",
+                    command_raw="echo allowed",
+                )
+                # 通常記録されたことを確認します
+                self.assertFalse(ok_res.get("suppressed", False))
+                self.assertEqual(ok_res.get("seq"), 1)
+                self.assertTrue((root / "docs" / "reports" / "raw_command_audit.jsonl").is_file())
+
+    # @test TEST-UT-075
+    # unittest実行中のハーネス実リポジトリ既定生ログ誤書込遮断（未指定・明示指定双方）を検証します
+    def test_unittest_blocks_harness_real_repo_default_raw_logs(self) -> None:
+        # 環境変数抑止を無効化した状態でunittest自動保護を検証します
+        with tempfile.TemporaryDirectory() as tmp_dir, patch.dict(
+            os.environ, {"AUTONOMOUS_DISABLE_RAW_TELEMETRY": "0"}, clear=False
+        ):
+            # 擬似ハーネスリポジトリルートを作成します
+            fake_harness_root = Path(tmp_dir)
+            # 保護対象生ログパスを定義します
+            audit_path = fake_harness_root / "docs" / "reports" / "raw_command_audit.jsonl"
+            # コンソール生出力パスを定義します
+            console_path = fake_harness_root / "docs" / "reports" / "raw_console_output.log"
+            # 既存内容を配置して改変されないことをSHA-256で検証します
+            audit_path.parent.mkdir(parents=True, exist_ok=True)
+            audit_path.write_text('{"seq": 1, "category": "keep"}\n', encoding="utf-8")
+            console_path.write_text("[2026-12-28T00:00:00+09:00][daemon] keep\n", encoding="utf-8")
+            # 事前ハッシュを計算します
+            before_audit_sha = hashlib.sha256(audit_path.read_bytes()).hexdigest()
+            before_console_sha = hashlib.sha256(console_path.read_bytes()).hexdigest()
+
+            # _HARNESS_REPO_ROOTを擬似ルートへ差し替えて安全に検証します
+            with patch.object(raw_telemetry_collector, "_HARNESS_REPO_ROOT", fake_harness_root):
+                # 未指定（デフォルトパス解決）での誤書込が遮断されることを確認します
+                r1 = raw_telemetry_collector.append_raw_command_audit(
+                    repo_root=fake_harness_root,
+                    category="worker_stage_a",
+                    command_raw="echo blocked-default",
+                )
+                # 明示audit_file_path指定での誤書込も遮断されることを確認します
+                r2 = raw_telemetry_collector.append_raw_command_audit(
+                    repo_root=fake_harness_root,
+                    category="worker_stage_a",
+                    command_raw="echo blocked-explicit",
+                    audit_file_path=audit_path,
+                )
+                # コンソール生出力（未指定・明示指定）も遮断されることを確認します
+                c1 = raw_telemetry_collector.append_raw_console_line(
+                    repo_root=fake_harness_root,
+                    line="blocked console default",
+                    channel="worker",
+                )
+                c2 = raw_telemetry_collector.append_raw_console_line(
+                    repo_root=fake_harness_root,
+                    line="blocked console explicit",
+                    channel="worker",
+                    log_file_path=console_path,
+                )
+            # 抑止結果・理由コード・空文字返却を検証します
+            self.assertTrue(r1.get("suppressed"))
+            self.assertEqual(r1.get("reason"), "blocked_unittest_real_repo_write")
+            self.assertTrue(r2.get("suppressed"))
+            self.assertEqual(r2.get("reason"), "blocked_unittest_real_repo_write")
+            self.assertEqual(c1, "")
+            self.assertEqual(c2, "")
+            # ファイル内容SHA-256が1バイトも変化していないことを確認します
+            self.assertEqual(hashlib.sha256(audit_path.read_bytes()).hexdigest(), before_audit_sha)
+            self.assertEqual(hashlib.sha256(console_path.read_bytes()).hexdigest(), before_console_sha)
+
+    # @test TEST-UT-075
+    # reset_raw_telemetry_logsの正常系・未存在冪等・不正target・相対パス出力を検証します
+    def test_reset_raw_telemetry_logs_unit(self) -> None:
+        # 一時リポジトリで削除動作と異常系を検証します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートを作成します
+            root = Path(tmp_dir)
+            # 両方の生ログファイルを配置します
+            audit_file = root / "docs" / "reports" / "raw_command_audit.jsonl"
+            console_file = root / "docs" / "reports" / "raw_console_output.log"
+            audit_file.parent.mkdir(parents=True, exist_ok=True)
+            audit_file.write_text('{"seq": 1}\n', encoding="utf-8")
+            console_file.write_text("[2026-12-28T00:00:00+09:00][daemon] line\n", encoding="utf-8")
+
+            # commandsのみ削除した場合、consoleが残ることを確認します
+            res_cmd = raw_telemetry_collector.reset_raw_telemetry_logs(repo_root=root, target="commands")
+            self.assertEqual(res_cmd["target"], "commands")
+            self.assertEqual(res_cmd["deleted_files"], ["docs/reports/raw_command_audit.jsonl"])
+            self.assertEqual(res_cmd["missing_files"], [])
+            self.assertFalse(audit_file.exists())
+            self.assertTrue(console_file.exists())
+
+            # allで残りのconsoleが削除され、未存在commandsはmissing_filesへ入ることを確認します
+            res_all = raw_telemetry_collector.reset_raw_telemetry_logs(repo_root=root, target="all")
+            self.assertEqual(res_all["deleted_files"], ["docs/reports/raw_console_output.log"])
+            self.assertEqual(res_all["missing_files"], ["docs/reports/raw_command_audit.jsonl"])
+            self.assertFalse(console_file.exists())
+
+            # 不正targetがERR-VAL-006で拒否されることを確認します
+            with self.assertRaises(ValueError) as ctx:
+                raw_telemetry_collector.reset_raw_telemetry_logs(repo_root=root, target="invalid")
+            self.assertIn("ERR-VAL-006", str(ctx.exception))
+
+    # @test TEST-UT-075
+    # tests/*.pyのAST静的走査で対象7関数へREPO_ROOTを渡す回帰が0件であることを検証します
+    def test_ast_no_test_passes_repo_root_to_log_writing_functions(self) -> None:
+        # 検査対象の関数名集合を定義します
+        protected_funcs = {
+            "execute_stateless_worker_stage",
+            "ensure_gui_server_running",
+            "launch_gui_desktop_app",
+            "start_managed_daemon",
+            "stop_managed_daemon",
+            "append_raw_command_audit",
+            "append_raw_console_line",
+        }
+        # 違反記録リストを初期化します
+        violations: List[str] = []
+        # tests配下の全Pythonファイルを走査します
+        for py_file in sorted((REPO_ROOT / "tests").glob("*.py")):
+            # ASTへパースします
+            tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=py_file.name)
+            # REPO_ROOTの単純別名変数集合を収集します
+            aliases = {"REPO_ROOT"}
+            # 同一スコープ内の単純代入（alias = REPO_ROOT）を抽出します
+            for node in ast.walk(tree):
+                # 代入文で右辺が既知別名の場合を検出します
+                if isinstance(node, ast.Assign) and isinstance(node.value, ast.Name) and node.value.id in aliases:
+                    # 代入先変数名を別名集合へ追加します
+                    for tgt in node.targets:
+                        if isinstance(tgt, ast.Name):
+                            aliases.add(tgt.id)
+            # 式がREPO_ROOTまたはその別名（Path等ラップ含む）を参照するか判定する補助関数です
+            def _is_repo_root_ref(expr: ast.AST) -> bool:
+                # 直接参照または別名変数
+                if isinstance(expr, ast.Name) and expr.id in aliases:
+                    return True
+                # REPO_ROOT / "..." のようなパス結合
+                if isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Div):
+                    return _is_repo_root_ref(expr.left)
+                return False
+
+            # 全関数呼び出しノードを検査します
+            for node in ast.walk(tree):
+                # 呼び出し式以外を除外します
+                if not isinstance(node, ast.Call):
+                    continue
+                # 呼び出し先関数名を抽出します
+                func_name = ""
+                if isinstance(node.func, ast.Name):
+                    func_name = node.func.id
+                elif isinstance(node.func, ast.Attribute):
+                    func_name = node.func.attr
+                # 対象7関数以外はスキップします
+                if func_name not in protected_funcs:
+                    continue
+                # 位置引数・キーワード引数の双方を検査します
+                all_arg_exprs = list(node.args) + [kw.value for kw in node.keywords]
+                # REPO_ROOT参照が含まれていれば違反として記録します
+                if any(_is_repo_root_ref(arg_expr) for arg_expr in all_arg_exprs):
+                    violations.append(f"{py_file.name}:L{node.lineno}:{func_name}")
+        # 違反件数が0件であることを厳格に検証します
+        self.assertEqual(violations, [], f"REPO_ROOTを直接渡すテスト呼び出しが残存しています: {violations}")
+
+
+# @test TEST-IT-056
+# EXT-AUT-006初期化API・URLデコード後認証判定・EXT-CLI-003初期化CLIの結合テストクラスです
+class TestRawTelemetryResetApiAndCliIntegration(unittest.TestCase):
+    # @test TEST-IT-056
+    # POST /api/v1/raw-telemetry/reset・URLエンコード/api/認証・CLI reset-raw-telemetryを結合検証します
+    def test_reset_api_url_encoded_auth_and_cli(self) -> None:
+        # 一時リポジトリでAPIとCLIの異常系・正常系を結合検証します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時ルートを作成します
+            root = Path(tmp_dir)
+            # 生ログファイルを配置します
+            audit_file = root / "docs" / "reports" / "raw_command_audit.jsonl"
+            console_file = root / "docs" / "reports" / "raw_console_output.log"
+            audit_file.parent.mkdir(parents=True, exist_ok=True)
+            audit_file.write_text('{"seq": 1}\n', encoding="utf-8")
+            console_file.write_text("[2026-12-28T00:00:00+09:00][daemon] hello\n", encoding="utf-8")
+
+            # テスト用の仮認証文字列を組み立てます（Q-09静的トークン誤検知回避）
+            test_gui_auth_val = "gui-auth-" + "case-51"
+            # トークン認証有効下で通常APIとURLエンコードAPIの両方が401拒否されることを確認します
+            with patch.dict(os.environ, {"AUTONOMOUS_GUI_TOKEN": test_gui_auth_val}, clear=False):
+                # 通常パス未認証は401
+                st_norm, _, _, _ = autonomous_gui_server.handle_gui_http_request(
+                    repo_root=root, method="GET", raw_path="/api/v1/raw-telemetry", headers={}, body_bytes=b""
+                )
+                self.assertEqual(st_norm, 401)
+                # URLエンコード経路（/%61pi/...）未認証も401で遮断されることを確認します（NITS-2）
+                st_enc, _, _, _ = autonomous_gui_server.handle_gui_http_request(
+                    repo_root=root, method="GET", raw_path="/%61pi/v1/raw-telemetry", headers={}, body_bytes=b""
+                )
+                self.assertEqual(st_enc, 401)
+                # URLエンコードPOST経路も未認証で401拒否されます
+                st_enc_post, _, _, _ = autonomous_gui_server.handle_gui_http_request(
+                    repo_root=root,
+                    method="POST",
+                    raw_path="/%61pi/v1/raw-telemetry/reset",
+                    headers={},
+                    body_bytes=b'{"confirmed": true}',
+                )
+                self.assertEqual(st_enc_post, 401)
+
+                # 認証ヘッダを準備します
+                auth_hdr = {"Authorization": f"Bearer {test_gui_auth_val}", "Host": "127.0.0.1:8787"}
+                # 不正Originは403で拒否されることを確認します
+                st_csrf, _, _, _ = autonomous_gui_server.handle_gui_http_request(
+                    repo_root=root,
+                    method="POST",
+                    raw_path="/api/v1/raw-telemetry/reset",
+                    headers={**auth_hdr, "Origin": "https://evil.example.com"},
+                    body_bytes=b'{"confirmed": true, "target": "all"}',
+                )
+                self.assertEqual(st_csrf, 403)
+                # 不正JSON・非dict・confirmed欠落/false/"false"・不正targetはすべて400 ERR-VAL-006
+                bad_bodies = [
+                    b"{not-json",
+                    b'["not-dict"]',
+                    b'{}',
+                    b'{"confirmed": false}',
+                    b'{"confirmed": "false"}',
+                    b'{"confirmed": 1}',
+                    b'{"confirmed": true, "target": "bad"}',
+                    b'{"confirmed": true, "target": 123}',
+                ]
+                for raw_body in bad_bodies:
+                    st_bad, _, body_bad, _ = autonomous_gui_server.handle_gui_http_request(
+                        repo_root=root,
+                        method="POST",
+                        raw_path="/api/v1/raw-telemetry/reset",
+                        headers=auth_hdr,
+                        body_bytes=raw_body,
+                    )
+                    self.assertEqual(st_bad, 400, f"Expected 400 for body={raw_body!r}")
+                    self.assertIn("ERR-VAL-006", body_bad.decode("utf-8"))
+                # 正常リクエスト（commandsのみ）が200で対象ファイルのみ削除することを確認します
+                st_ok, _, body_ok, _ = autonomous_gui_server.handle_gui_http_request(
+                    repo_root=root,
+                    method="POST",
+                    raw_path="/api/v1/raw-telemetry/reset",
+                    headers=auth_hdr,
+                    body_bytes=b'{"confirmed": true, "target": "commands"}',
+                )
+                self.assertEqual(st_ok, 200)
+                ok_json = json.loads(body_ok.decode("utf-8"))
+                self.assertEqual(ok_json["status"], "RESET")
+                self.assertEqual(ok_json["deleted_files"], ["docs/reports/raw_command_audit.jsonl"])
+                self.assertFalse(audit_file.exists())
+                self.assertTrue(console_file.exists())
+
+            # CLI reset-raw-telemetry の正常・不正target(exit 2)・OSError([ERR-SYS-999] exit 1)を検証します
+            import autonomous_dev_loop
+
+            # 正常CLI実行（console削除）
+            buf_out = io.StringIO()
+            with patch("sys.stdout", buf_out):
+                rc_ok = autonomous_dev_loop.main(
+                    ["reset-raw-telemetry", "--repo-root", str(root), "--target", "console"]
+                )
+            self.assertEqual(rc_ok, 0)
+            cli_json = json.loads(buf_out.getvalue())
+            self.assertEqual(cli_json["deleted_files"], ["docs/reports/raw_console_output.log"])
+
+            # 不正target時はERR-VAL-006で終了コード2
+            buf_err = io.StringIO()
+            with patch("sys.stderr", buf_err):
+                rc_val = autonomous_dev_loop.main(
+                    ["reset-raw-telemetry", "--repo-root", str(root), "--target", "invalid"]
+                )
+            self.assertEqual(rc_val, 2)
+            self.assertIn("ERR-VAL-006", buf_err.getvalue())
+
+            # OSError発生時は[ERR-SYS-999] JSONで終了コード1
+            buf_sys_err = io.StringIO()
+            with patch(
+                "raw_telemetry_collector.reset_raw_telemetry_logs",
+                side_effect=OSError("disk error"),
+            ), patch("sys.stderr", buf_sys_err):
+                rc_sys = autonomous_dev_loop.main(
+                    ["reset-raw-telemetry", "--repo-root", str(root), "--target", "all"]
+                )
+            self.assertEqual(rc_sys, 1)
+            sys_json = json.loads(buf_sys_err.getvalue())
+            self.assertEqual(sys_json["error_code"], "ERR-SYS-999")
+
+
+# @test TEST-ST-069
+# SCR-013生ログ初期化インライン確認UIと認証統一の総合静的検証クラスです
+class TestRawTelemetryResetGuiStructureSystem(unittest.TestCase):
+    # @test TEST-ST-069
+    # SCR-013生ログ初期化ボタン・確認バー・window.confirm不使用・@specタグ整合を検証します
+    def test_scr013_reset_ui_and_spec_tags(self) -> None:
+        # HTMLとJSを読み込みます
+        html_text = (REPO_ROOT / "gui" / "index.html").read_text(encoding="utf-8")
+        js_text = (REPO_ROOT / "gui" / "app.js").read_text(encoding="utf-8")
+        # SCR-013ヘッダーとインライン確認バー要素を検証します
+        for elem_id in ("btn-raw-reset", "raw-reset-confirm-bar", "raw-reset-target", "btn-raw-reset-cancel", "btn-raw-reset-confirm"):
+            self.assertIn(elem_id, html_text)
+        # JSに初期化関数・API経路・window.confirm不使用が満たされていることを確認します
+        self.assertIn("openRawResetConfirmDialog", js_text)
+        self.assertIn("submitRawTelemetryReset", js_text)
+        self.assertIn("/api/v1/raw-telemetry/reset", js_text)
+        # コメント行を除外したJS実行コード上にwindow.confirm()呼び出しが存在しないことを検証します
+        js_code_lines = [ln for ln in js_text.splitlines() if not ln.lstrip().startswith("//")]
+        self.assertNotIn("window.confirm(", "\n".join(js_code_lines))
+        self.assertIn("@spec FN-AUT-230 INT-AUT-230 openRawResetConfirmDialog", js_text)
+        self.assertIn("@spec FN-AUT-231 INT-AUT-231 submitRawTelemetryReset", js_text)
 
 
 # 単体実行エントリポイントです

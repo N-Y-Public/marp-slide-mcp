@@ -2,9 +2,9 @@
 id: DOC-DD-007
 title: 画面仕様書
 doc_type: detail_design
-version: 1.14.0
+version: 1.15.0
 status: Approved
-date: 2026-12-25
+date: 2026-12-28
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -43,6 +43,7 @@ tags:
 | 1.12.0 | 2026-12-19 | PBI-064 | `SCR-008`「完了・PR」列最上部へ専用「ローカル承認待ちスタック」階層グループ（`SCR-008-C08`）を追加し、`SCR-009` へ「下から順マージキュー（4タブ: Diff / Stage B 4区分 / HUMAN-CHECK / 完了コメントプレビュー）＆最下層限定Squash反映・確認ダイアログ・順序ロック・Drop/Restack操作」（`SCR-009-C07`）を追加（Approved） |
 | 1.13.0 | 2026-12-19 | PBI-066 | `SCR-012-C02`/`C03` へ `stage_agents` ハイブリッド適用状態（設定工程数・使用プロバイダ概要）のサマリー表示および実使用プロバイダ集合統合プリフライト結果表示を反映（Approved） |
 | 1.14.0 | 2026-12-25 | PBI-081 | `SCR-010` へ孤立セッション一括クリーンアップ操作・スタールバッジ・進行中Issueロック一覧（`SCR-010-C07`）・Liquid Glass インライン確認ダイアログ（`SCR-010-C08`）を追加し、`SCR-008-C04`/`C06` へスタール注意表示を追加（Approved） |
+| 1.15.0 | 2026-12-28 | PBI-083 | `SCR-013-C01` へ「生ログ初期化」ボタンおよびインライン確認バー（`window.confirm` 不使用・対象選択 `all`/`commands`/`console`）を追加（Approved） |
 
 # 2 画面遷移
 
@@ -666,7 +667,7 @@ flowchart TB
 ### 3.13.2 画面部品
 | 部品ID | 名称 | 種別 | 表示内容の意味 | 形式参照 | 配置 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `SCR-013-C01` | ドロワーヘッダー・制御帯 | ヘッダー | タイトル「生データリアルタイム監視・真実性検証」、実行スコープピル、最終収集JST時刻、手動更新、自動更新セレクト（OFF/5s/10s/30s）、JSONエクスポート、全幅切替、`✕ 閉じる Esc` | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020]] | ドロワー最上部（高さ `56px`） |
+| `SCR-013-C01` | ドロワーヘッダー・制御帯 | ヘッダー | タイトル「生データリアルタイム監視・真実性検証」、実行スコープピル、最終収集JST時刻、手動更新、自動更新セレクト（OFF/5s/10s/30s）、JSONエクスポート、生ログ初期化ボタン＋インライン確認バー（対象 `all`/`commands`/`console`・キャンセル・実行、`window.confirm` 不使用）、全幅切替、`✕ 閉じる Esc` | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020]] | ドロワー最上部（高さ `56px`＋確認バー展開時直下） |
 | `SCR-013-C02` | 7軸真実性クロスチェック表 | カードグリッド | `CHK-01`〜`CHK-07`（PID実在＆`--simulate-workers`、`state` 鮮度、モデル/思考レベル3点照合、Docker隔離諸条件、ホスト安全性、直近 `git log` vs カンバン、GitHub API実レスポンス時刻）の一致/乖離判定とクリック時該当タブ誘導 | [[06_data_structure_specification#2.21 DAT-TYP-021 TruthVerificationCheckItem|DAT-TYP-021]] | 第1セクション |
 | `SCR-013-C03` | タブ・検索制御帯 | タブバー | 5領域タブ（実行コマンド / コンソール生出力 / Docker生状態 / 生成AI・Git・GitHub API / ホストPC）と即時キーワードフィルタ入力 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020]] | 第2セクション |
 | `SCR-013-C04` | 実実行コマンド台帳パネル | テーブル・展開枠 | 時刻・カテゴリ・状態・PID・`rc`・所要ms・マスク済み実コマンド列と、行ごとの生 `stdout`/`stderr` 展開領域 | [[05_file_format_specification#2.10 DAT-FIL-010 RawCommandAuditJsonlFile|DAT-FIL-010]] | コマンドタブ内 |

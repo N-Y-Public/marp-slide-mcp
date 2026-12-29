@@ -2,9 +2,9 @@
 id: DOC-REQ-001
 title: 要件定義書
 doc_type: requirements
-version: 1.51.0
+version: 1.52.0
 status: Approved
-date: 2026-12-25
+date: 2026-12-28
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -82,6 +82,7 @@ tags:
 | 1.49.0 | 2026-12-22 | PBI-078 | マルチリポジトリ状態ファイル分離のSSOT強制（`repo_id`重複禁止・全エントリ`state_file_path`必須/一意性強制・黙認補完/黙認重複排除廃止・`HC-76-02`暫定横断防御撤廃）要件（`REQ-FNC-013-AC40`, `REQ-FNC-014-AC27`）の追加（Approved） |
 | 1.50.0 | 2026-12-23 | PBI-079 | 二次設定読込の黙認補完撤廃・ルート自身パス（`"."`/`"./"`/`".\\"`/`"docs/.."`/`"docs\\.."`）拒否・REST/SSE HTTP `403` 判定共通化・未使用廃止キー `repositories_state` 撤廃要件（`REQ-FNC-013-AC41`, `REQ-FNC-014-AC28`）の追加（Approved） |
 | 1.51.0 | 2026-12-25 | PBI-081 | 24H365D運用監視GUIの孤立セッション一括クリーンアップ・進行中Issueロック解除・環境/概要スタール可視化要件（`REQ-FNC-014-AC29`、`HC-81-01`案A/`HC-81-02`案B/`HC-81-03`案A確定）の追加（Approved） |
+| 1.52.0 | 2026-12-28 | PBI-083 | 単体テスト実行時の生データ監視ログ汚染防止・抑止/実リポジトリ既定パス保護・安全な初期化導線・URLデコード後認証判定統一要件（`REQ-FNC-016-AC07`〜`AC10`, `REQ-NFR-009`、`HC-51-01`〜`03` 全案A・`NITS-2`確定）の追加（Approved） |
 
 # 2 業務要件
 
@@ -478,6 +479,10 @@ tags:
 | `REQ-FNC-016-AC04` | ホストPC生ステータスプローブ関数がWindowsホスト・Linuxホスト・Dockerコンテナ内部を模擬または実実行する状態 | CPU/メモリ使用率、稼働プロセス一覧（上位100件）、ネットワーク接続一覧の取得を実行 | 実行環境に応じた `execution_scope`（`host-windows` / `host-linux` / `docker-container`）が明示され、OSコマンドまたは `/proc` 由来の生出力（Windows非特権 `CommandLine` 取得制限の区別含む）と `LISTEN` / 非ループバック外部 `ESTABLISHED` に分類された接続情報およびプローブ証跡が返却されること |
 | `REQ-FNC-016-AC05` | `GET /api/v1/raw-telemetry` エンドポイントおよび監視GUIの `SCR-013` ドロワーが稼働している状態 | 認証なし/あり・有効クエリ/不正クエリでAPIを呼び出し、GUI上で `SCR-008` から `SCR-013` を開いて7軸クロスチェック・各領域タブ・検索・自動更新トグル（閉鎖時停止）・JSONエクスポートを操作 | APIは認証（`401`）とクエリ検証（不正時 `400 ERR-VAL-006`）を強制しつつシークレット/ホストパス非露出でJSONを返却し、GUIは全領域の生データ（`git log` 照合およびGitHub API実レスポンス時刻含む）と取得証跡を描画してドロワー閉鎖時に自動更新を停止すること |
 | `REQ-FNC-016-AC06` | `PBI-046` の設計図書差分更新・全行直上平易コメント規則準拠実装・回帰テスト追加が完了した状態 | Dockerコンテナ内で `npm run build`、`python3 -m unittest discover -s tests -p "test_*.py"`、および `verify_rtm.py` を実行 | ビルドエラー0件、既存および追加テスト全件合格、トレーサビリティ断絶0件・設計図書構文違反0件（終了コード0）となること |
+| `REQ-FNC-016-AC07` | 既存単体テスト3ファイル（計9箇所のモック実行呼び出し）が一時ディレクトリへ分離された状態（署名・ダイジェスト再計算は一時ルート基準） | Dockerコンテナ内で対象3テストおよび全 `unittest` を実行 | 全テストが終了コード `0` で合格し、実行前後で実リポジトリの `docs/reports/raw_command_audit.jsonl` および `raw_console_output.log` の存在状態・サイズ・SHA-256ハッシュが完全一致（差分 `0` バイト）すること |
+| `REQ-FNC-016-AC08` | `AUTONOMOUS_DISABLE_RAW_TELEMETRY` 環境変数および `unittest` 実行時のハーネス実リポジトリ既定生ログ保護ガードが `scripts/raw_telemetry_collector.py` の単一入口へ実装された状態（境界検証先行） | 真値（`1`/`true`/`yes`/`on`）・偽値/未設定・境界外パス・`unittest` 下での実リポジトリ既定生ログパス書込（未指定/明示指定双方）および一時ディレクトリ書込を実行 | 境界外パスは抑止フラグ有効時でも拒否され、真値抑止時は `suppressed: True` / `reason: "disabled_by_env"`（コンソールは `""`）、`unittest` 実リポジトリ書込時は `suppressed: True` / `reason: "blocked_unittest_real_repo_write"`（コンソールは `""`）を返してファイルが一切変更されず、一時ディレクトリへの通常テスト書込は影響なく成功すること |
+| `REQ-FNC-016-AC09` | ローカル生ログ初期化の単一SSOT関数、CLI `reset-raw-telemetry`、GUI `POST /api/v1/raw-telemetry/reset`、および `SCR-013` のインライン確認ダイアログ（`window.confirm` 不使用）が実装された状態 | 有効 `target`（`commands`/`console`/`all`）・未存在ファイル・不正 `target`・CLI `OSError`・GUI未認証/不正Origin/URLエンコード`/api/`経路/不正JSON/非dict/`confirmed` 厳格 `True` 以外で各経路を呼び出す | 有効値時は指定ファイルのみ安全に削除（未存在時は `missing_files` 計上で冪等成功・相対POSIXパスのみ返却）され、不正値・未確認（文字列 `"false"` 等含む）・不正JSON/非dictは `ERR-VAL-006`（CLI終了コード `2` / GUI HTTP `400`）、CLI `OSError`/未定義例外は `[ERR-SYS-999]`（終了コード `1`）、未認証（URLエンコード経路含む）は HTTP `401`、不正Originは HTTP `403` で拒否されること |
+| `REQ-FNC-016-AC10` | 全 `tests/*.py` を `ast` 静的走査する回帰テストが追加された状態 | Dockerコンテナ内で `npm run build`、`python3 -m unittest discover -s tests -p "test_*.py"`、`verify_rtm.py`、および Q-09 衛生検査を実行 | テスト内で対象7関数（`execute_stateless_worker_stage`/`ensure_gui_server_running`/`launch_gui_desktop_app`/`start_managed_daemon`/`stop_managed_daemon`/`append_raw_command_audit`/`append_raw_console_line`）へ `REPO_ROOT`（直接・別名・位置/キーワード引数）を渡す箇所が `0` 件であり、ビルド・テスト・RTM 検証・Q-09 検査がすべて終了コード `0`・違反 `0` 件であること |
 
 # 4 非機能要件
 
@@ -568,7 +573,7 @@ tags:
 | 状態 | Approved |
 | 後継ID | なし |
 | 大分類 | セキュリティ |
-| 要求レベル | GUIサーバーは既定でローカルループバック（`127.0.0.1:8787`）に限定バインドし、Origin/CSRF検証、パストラバーサル防止、任意トークン認証（`AUTONOMOUS_GUI_TOKEN`）、ホスト絶対パスおよびPII非出力を100%強制する（確定済み仕様: ASM-002）。環境外脱獄検知時は該当ワーカーを即時停止・隔離する（確定済み仕様: ASM-003）。GUIからのデーモン制御APIはホワイトリスト検証済み引数のみを `shell=False` で起動してPID排他ロックにより二重起動を拒否し、リアルタイムログはホスト絶対パス・認証情報をマスクした上で最大200行のみ保持する（確定済み仕様: ASM-008）。加えて生データ監視機能（`SCR-013` / `GET /api/v1/raw-telemetry`）は完全読み取り専用の固定許可リストコマンド（`shell=False`・5秒タイムアウト）のみを実行し、`.gitignore` 対象の永続生ログ（コマンド500件・コンソール1,000行上限ローテーション）およびAPI応答のすべてからホスト絶対パス・認証トークン・シークレット値を常時マスク除去する。さらにローカルスタックDiff・操作API（`/api/v1/stack/*`）ではOrigin/Bearer認証境界・Git参照名の先頭ハイフン（オプション注入）防止・`shell=False`・差分200ファイル/200KB/2,000行上限・Q-09マスク・最下層以外公開拒否（`ERR-VAL-006`）・事前アカウント検証ゲート・並行操作排他ロック（`ERR-VAL-007`）・作業ツリー非汚染プレビューを強制する。また新規依存パッケージはすべてMIT・Apache-2.0・BSD・ISCの商用利用可能OSSのみに限定し、組み込みフォント資産はSIL OFL 1.1（`IBM Plex Sans JP`・`IBM Plex Mono`・`Zen Kaku Gothic New`）に限定して外部DBを要求しない（確定済み仕様: ASM-001） |
+| 要求レベル | GUIサーバーは既定でローカルループバック（`127.0.0.1:8787`）に限定バインドし、Origin/CSRF検証、パストラバーサル防止、任意トークン認証（`AUTONOMOUS_GUI_TOKEN`）、ホスト絶対パスおよびPII非出力を100%強制する（確定済み仕様: ASM-002）。環境外脱獄検知時は該当ワーカーを即時停止・隔離する（確定済み仕様: ASM-003）。GUIからのデーモン制御APIはホワイトリスト検証済み引数のみを `shell=False` で起動してPID排他ロックにより二重起動を拒否し、リアルタイムログはホスト絶対パス・認証情報をマスクした上で最大200行のみ保持する（確定済み仕様: ASM-008）。加えて生データ監視機能（`SCR-013` / `GET /api/v1/raw-telemetry`）は完全読み取り専用の固定許可リストコマンド（`shell=False`・5秒タイムアウト）のみを実行し、`.gitignore` 対象の永続生ログ（コマンド500件・コンソール1,000行上限ローテーション）およびAPI応答のすべてからホスト絶対パス・認証トークン・シークレット値を常時マスク除去する。さらにローカルスタックDiff・操作API（`/api/v1/stack/*`）ではOrigin/Bearer認証境界・Git参照名の先頭ハイフン（オプション注入）防止・`shell=False`・差分200ファイル/200KB/2,000行上限・Q-09マスク・最下層以外公開拒否（`ERR-VAL-006`）・事前アカウント検証ゲート・並行操作排他ロック（`ERR-VAL-007`）・作業ツリー非汚染プレビューを強制する。加えてAPIトークン認証判定はURLデコード・正規化後のパス（`req_path`）に対して統一適用してエンコード経路での認証迂回を防止し、生データ監視ログの初期化API（`POST /api/v1/raw-telemetry/reset`）では厳格な `confirmed === true` 確認・境界検証・相対パス応答を強制するとともに、`unittest` 実行時の実環境生ログ汚染を境界検証先行の単一ガードで遮断する。また新規依存パッケージはすべてMIT・Apache-2.0・BSD・ISCの商用利用可能OSSのみに限定し、組み込みフォント資産はSIL OFL 1.1（`IBM Plex Sans JP`・`IBM Plex Mono`・`Zen Kaku Gothic New`）に限定して外部DBを要求しない（確定済み仕様: ASM-001） |
 | 検証基準 | 異常系セキュリティ単体テスト（パストラバーサル・Origin不正・脱獄検知隔離）およびライセンス監査 |
 
 # 5 制約事項

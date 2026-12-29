@@ -97,8 +97,119 @@ SECRET_KV_MASK_RE = re.compile(
 # 代表的なAPIキー接頭辞（sk-*, AIza*）を検出する正規表現です
 PROVIDER_KEY_MASK_RE = re.compile(r"\b(?:sk-[A-Za-z0-9_-]{12,}|AIza[A-Za-z0-9_-]{16,})\b")
 
+# 生データログの既定相対パス定数を定義します
+DEFAULT_RAW_COMMAND_AUDIT_REL = "docs/reports/raw_command_audit.jsonl"
+# コンソール生出力の既定相対パス定数を定義します
+DEFAULT_RAW_CONSOLE_OUTPUT_REL = "docs/reports/raw_console_output.log"
+# ハーネス自身のリポジトリルート定数を定義します
+_HARNESS_REPO_ROOT = Path(__file__).resolve().parents[1]
+# 生ログ書込抑止環境変数の真値集合を定義します
+_RAW_DISABLE_TRUTHY_VALUES = ("1", "true", "yes", "on")
+
 # 複数スレッドからの同時ファイル追記を保護するロックオブジェクトです
 _RAW_FILE_LOCK = threading.Lock()
+
+
+# @spec FN-AUT-226 INT-AUT-226 isRawTelemetryWriteDisabled
+# 環境変数 AUTONOMOUS_DISABLE_RAW_TELEMETRY の真偽を単一箇所で判定する関数です
+def is_raw_telemetry_write_disabled(env_vars: Optional[Dict[str, str]] = None) -> bool:
+    # 検査対象の環境変数辞書を決定します
+    source = env_vars if env_vars is not None else os.environ
+    # 環境変数値を前後空白除去・小文字化して取得します
+    raw_val = str(source.get("AUTONOMOUS_DISABLE_RAW_TELEMETRY", "") or "").strip().lower()
+    # 許可された真値集合に含まれるかを返却します
+    return raw_val in _RAW_DISABLE_TRUTHY_VALUES
+
+
+# @spec FN-AUT-227 INT-AUT-227 _shouldSuppressRawTelemetryWrite
+# 境界検証済み出力先パスに対して環境変数抑止またはunittest時の実リポジトリ誤書込遮断を判定する関数です
+def _should_suppress_raw_telemetry_write(target_path: Path) -> Optional[str]:
+    # 環境変数による明示的な書込抑止を優先判定します
+    if is_raw_telemetry_write_disabled():
+        # 環境変数抑止の理由コードを返却します
+        return "disabled_by_env"
+    # unittest実行中の場合のみハーネス実リポジトリの既定生ログパス保護を検査します
+    if "unittest" in sys.modules:
+        # ハーネス実リポジトリの既定生ログ2ファイルの解決済みパス集合を構築します
+        try:
+            # 対象パスを絶対正規化します
+            resolved_target = target_path.resolve()
+            # 保護対象のコマンド監査・コンソール生出力の正規化パスを列挙します
+            protected_paths = (
+                (_HARNESS_REPO_ROOT / DEFAULT_RAW_COMMAND_AUDIT_REL).resolve(),
+                (_HARNESS_REPO_ROOT / DEFAULT_RAW_CONSOLE_OUTPUT_REL).resolve(),
+            )
+            # 保護対象パスと一致した場合は書込を遮断します
+            if resolved_target in protected_paths:
+                # unittest実リポジトリ保護の理由コードを返却します
+                return "blocked_unittest_real_repo_write"
+        except Exception:
+            # パス解決に失敗した場合は通常判定へ戻します
+            return None
+    # 抑止不要のためNoneを返却します
+    return None
+
+
+# @spec FN-AUT-228 INT-AUT-228 resetRawTelemetryLogs
+# 境界検証および排他ロック下でローカル生ログを安全に削除し相対POSIXパス結果を返す関数です
+def reset_raw_telemetry_logs(
+    repo_root: Path,
+    target: str = "all",
+    now_jst: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    # 対象指定文字列を前後空白除去・小文字化して正規化します
+    clean_target = str(target if target is not None else "all").strip().lower()
+    # 許可された削除対象識別子マップを定義します
+    target_rel_map: Dict[str, Tuple[str, ...]] = {
+        # コマンド監査台帳のみを対象とします
+        "commands": (DEFAULT_RAW_COMMAND_AUDIT_REL,),
+        # コンソール生出力のみを対象とします
+        "console": (DEFAULT_RAW_CONSOLE_OUTPUT_REL,),
+        # コマンド監査台帳とコンソール生出力の双方を対象とします
+        "all": (DEFAULT_RAW_COMMAND_AUDIT_REL, DEFAULT_RAW_CONSOLE_OUTPUT_REL),
+    }
+    # 許可値以外はERR-VAL-006で拒否します
+    if clean_target not in target_rel_map:
+        # 不正な対象指定エラーを送出します
+        raise ValueError(f"[ERR-VAL-006] 生ログ初期化対象 target が不正です: {target}（許可値: all / commands / console）")
+    # 対象相対パス群を境界検証付きで解決します
+    resolved_targets: List[Tuple[str, Path]] = []
+    # 対象相対パスを順に検証解決します
+    for rel_str in target_rel_map[clean_target]:
+        # リポジトリ境界内であることを保証します
+        safe_path = resolve_configured_repo_path(
+            repo_root=repo_root,
+            configured_path=rel_str,
+            default_rel_path=rel_str,
+        )
+        # 相対パスと解決済みPathの組を保持します
+        resolved_targets.append((rel_str, safe_path))
+    # 削除済み・未存在の相対パス記録リストを初期化します
+    deleted_files: List[str] = []
+    # 未存在ファイルの相対パスリストを初期化します
+    missing_files: List[str] = []
+    # スレッドロック下で対象ファイルを安全に削除します
+    with _RAW_FILE_LOCK:
+        # 解決済みの全対象ファイルを処理します
+        for rel_str, safe_path in resolved_targets:
+            # ファイルが存在する場合は削除してdeleted_filesへ記録します
+            if safe_path.is_file():
+                # OSエラーは呼び出し元で捕捉させるためそのまま送出します
+                safe_path.unlink(missing_ok=True)
+                # 削除済み相対パスを追加します
+                deleted_files.append(rel_str)
+            else:
+                # 既に存在しない場合は冪等にmissing_filesへ記録します
+                missing_files.append(rel_str)
+    # 実行完了のJST時刻文字列を生成します
+    reset_at_jst = (now_jst or datetime.now(JST)).isoformat(timespec="seconds")
+    # ホスト絶対パスを含まない結果辞書を返却します
+    return {
+        "target": clean_target,
+        "deleted_files": deleted_files,
+        "missing_files": missing_files,
+        "reset_at_jst": reset_at_jst,
+    }
 
 
 # @spec FN-AUT-123 INT-AUT-123 maskRawTelemetryText
@@ -357,22 +468,35 @@ def append_raw_command_audit(
         if audit_file_path is not None
         else resolve_configured_repo_path(
             repo_root=repo_root,
-            configured_path="docs/reports/raw_command_audit.jsonl",
-            default_rel_path="docs/reports/raw_command_audit.jsonl",
+            configured_path=DEFAULT_RAW_COMMAND_AUDIT_REL,
+            default_rel_path=DEFAULT_RAW_COMMAND_AUDIT_REL,
         )
     )
     # JSTタイムスタンプ文字列を生成します
     ts_iso = (now_jst or datetime.now(JST)).isoformat(timespec="seconds")
-    # 保持上限件数を1以上へ正規化します
-    keep_limit = max(1, int(max_entries))
-    # 引数配列をマスク済みリストへ変換します
-    masked_argv = [mask_raw_telemetry_text(str(item)) for item in (argv or [])]
     # 状態コードを正規化します
     norm_status = str(status or "COMPLETED").upper()
     # 許可値以外はCOMPLETEDへ正規化します
     if norm_status not in ("RUNNING", "COMPLETED", "FAILED"):
         # 既定値へ戻します
         norm_status = "COMPLETED"
+    # 境界検証完了後に環境変数抑止・unittest実リポジトリ誤書込保護を評価します
+    suppress_reason = _should_suppress_raw_telemetry_write(target_path)
+    # 抑止対象の場合はファイルを一切作成・更新せず構造化結果を返却します
+    if suppress_reason is not None:
+        # 抑止通知付き辞書を返却します
+        return {
+            "suppressed": True,
+            "seq": None,
+            "timestamp_jst": ts_iso,
+            "category": mask_raw_telemetry_text(str(category or "command")),
+            "status": norm_status,
+            "reason": suppress_reason,
+        }
+    # 保持上限件数を1以上へ正規化します
+    keep_limit = max(1, int(max_entries))
+    # 引数配列をマスク済みリストへ変換します
+    masked_argv = [mask_raw_telemetry_text(str(item)) for item in (argv or [])]
 
     # スレッドロック下で既存行読込・連番採番・ローテーション保存を実行します
     with _RAW_FILE_LOCK:
@@ -524,16 +648,20 @@ def append_raw_console_line(
     max_lines: int = DEFAULT_MAX_CONSOLE_LINES,
     now_jst: Optional[datetime] = None,
 ) -> str:
-    # 書き込み先ログファイルパスを解決します
+    # 書き込み先ログファイルパスを解決します（常に境界検証を先行させます）
     target_path = (
         log_file_path
         if log_file_path is not None
         else resolve_configured_repo_path(
             repo_root=repo_root,
-            configured_path="docs/reports/raw_console_output.log",
-            default_rel_path="docs/reports/raw_console_output.log",
+            configured_path=DEFAULT_RAW_CONSOLE_OUTPUT_REL,
+            default_rel_path=DEFAULT_RAW_CONSOLE_OUTPUT_REL,
         )
     )
+    # 境界検証完了後に環境変数抑止・unittest実リポジトリ誤書込保護を評価します
+    if _should_suppress_raw_telemetry_write(target_path) is not None:
+        # 抑止時はファイルを一切作成・更新せず空文字を返却します
+        return ""
     # チャネル名を正規化します
     clean_channel = str(channel or "daemon").strip().lower()
     # 許可リスト外チャネルはdaemonへ正規化します

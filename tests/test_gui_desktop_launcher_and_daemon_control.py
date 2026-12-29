@@ -310,73 +310,77 @@ class TestDaemonProcessManagerAndLauncherUnit(unittest.TestCase):
 
     # デスクトップランチャーの既起動二重起動防止・ブラウザ検出・ショートカット定義を検証します
     def test_gui_desktop_launcher_functions(self) -> None:
-        # 1. 既に起動済みの場合は新しいサーバーを起動しないことを確認します
-        spawn_calls: List[Any] = []
-        # 既起動ヘルスチェックを注入して確認します
-        res_existing = ensure_gui_server_running(
-            repo_root=REPO_ROOT,
-            mode="host",
-            health_fn=lambda _h, _p: True,
-            popen_fn=lambda *a, **kw: spawn_calls.append(a),
-        )
-        self.assertTrue(res_existing["already_running"])
-        self.assertFalse(res_existing["started_new_server"])
-        self.assertEqual(len(spawn_calls), 0)
+        # 実環境生ログへの混入を防ぐため一時ディレクトリへ隔離して検証します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 一時リポジトリルートを設定します
+            tmp_root = Path(tmp_dir)
+            # 1. 既に起動済みの場合は新しいサーバーを起動しないことを確認します
+            spawn_calls: List[Any] = []
+            # 既起動ヘルスチェックを注入して確認します
+            res_existing = ensure_gui_server_running(
+                repo_root=tmp_root,
+                mode="host",
+                health_fn=lambda _h, _p: True,
+                popen_fn=lambda *a, **kw: spawn_calls.append(a),
+            )
+            self.assertTrue(res_existing["already_running"])
+            self.assertFalse(res_existing["started_new_server"])
+            self.assertEqual(len(spawn_calls), 0)
 
-        # 2. 未起動の場合はサーバーを起動し、3回目のヘルスチェックでreadyになることを確認します
-        health_seq = iter([False, False, True])
-        # 未起動時の起動シーケンスをテストします
-        res_new = ensure_gui_server_running(
-            repo_root=REPO_ROOT,
-            mode="host",
-            timeout_seconds=5.0,
-            health_fn=lambda _h, _p: next(health_seq, True),
-            popen_fn=lambda *a, **kw: spawn_calls.append((a, kw)),
-            sleep_fn=lambda _s: None,
-        )
-        self.assertFalse(res_new["already_running"])
-        self.assertTrue(res_new["started_new_server"])
-        self.assertEqual(len(spawn_calls), 1)
+            # 2. 未起動の場合はサーバーを起動し、3回目のヘルスチェックでreadyになることを確認します
+            health_seq = iter([False, False, True])
+            # 未起動時の起動シーケンスをテストします
+            res_new = ensure_gui_server_running(
+                repo_root=tmp_root,
+                mode="host",
+                timeout_seconds=5.0,
+                health_fn=lambda _h, _p: next(health_seq, True),
+                popen_fn=lambda *a, **kw: spawn_calls.append((a, kw)),
+                sleep_fn=lambda _s: None,
+            )
+            self.assertFalse(res_new["already_running"])
+            self.assertTrue(res_new["started_new_server"])
+            self.assertEqual(len(spawn_calls), 1)
 
-        # 3. Chrome検出時は --app モードになり、未導入時は既定ブラウザフォールバックになることを確認します
-        app_browser = detect_app_mode_browser(
-            url="http://127.0.0.1:8787/",
-            platform_name="Linux",
-            which_fn=lambda cmd: "/usr/bin/google-chrome" if cmd == "google-chrome" else None,
-            exists_fn=lambda _p: False,
-        )
-        self.assertTrue(app_browser["app_mode"])
-        self.assertEqual(app_browser["command"], ["/usr/bin/google-chrome", "--app=http://127.0.0.1:8787/"])
+            # 3. Chrome検出時は --app モードになり、未導入時は既定ブラウザフォールバックになることを確認します
+            app_browser = detect_app_mode_browser(
+                url="http://127.0.0.1:8787/",
+                platform_name="Linux",
+                which_fn=lambda cmd: "/usr/bin/google-chrome" if cmd == "google-chrome" else None,
+                exists_fn=lambda _p: False,
+            )
+            self.assertTrue(app_browser["app_mode"])
+            self.assertEqual(app_browser["command"], ["/usr/bin/google-chrome", "--app=http://127.0.0.1:8787/"])
 
-        fallback_browser = detect_app_mode_browser(
-            url="http://127.0.0.1:8787/",
-            platform_name="Linux",
-            which_fn=lambda _c: None,
-            exists_fn=lambda _p: False,
-        )
-        self.assertFalse(fallback_browser["app_mode"])
-        self.assertEqual(fallback_browser["fallback"], "default_browser")
+            fallback_browser = detect_app_mode_browser(
+                url="http://127.0.0.1:8787/",
+                platform_name="Linux",
+                which_fn=lambda _c: None,
+                exists_fn=lambda _p: False,
+            )
+            self.assertFalse(fallback_browser["app_mode"])
+            self.assertEqual(fallback_browser["fallback"], "default_browser")
 
-        # 4. launchGuiDesktopApp が統合起動結果を返すことを確認します
-        opened_urls: List[str] = []
-        # 統合起動関数をテストします
-        launch_res = launch_gui_desktop_app(
-            repo_root=REPO_ROOT,
-            health_fn=lambda _h, _p: True,
-            which_fn=lambda _c: None,
-            exists_fn=lambda _p: False,
-            open_browser_fn=lambda u: opened_urls.append(u) or True,
-        )
-        self.assertTrue(launch_res["already_running"])
-        self.assertEqual(opened_urls, ["http://127.0.0.1:8787/"])
+            # 4. launchGuiDesktopApp が統合起動結果を返すことを確認します
+            opened_urls: List[str] = []
+            # 統合起動関数をテストします
+            launch_res = launch_gui_desktop_app(
+                repo_root=tmp_root,
+                health_fn=lambda _h, _p: True,
+                which_fn=lambda _c: None,
+                exists_fn=lambda _p: False,
+                open_browser_fn=lambda u: opened_urls.append(u) or True,
+            )
+            self.assertTrue(launch_res["already_running"])
+            self.assertEqual(opened_urls, ["http://127.0.0.1:8787/"])
 
-        # 5. OS別ショートカット定義が正しく生成されることを確認します
-        win_sc = build_shortcut_definition(REPO_ROOT, platform_name="Windows")
-        mac_sc = build_shortcut_definition(REPO_ROOT, platform_name="Darwin")
-        lin_sc = build_shortcut_definition(REPO_ROOT, platform_name="Linux")
-        self.assertTrue(win_sc["filename"].endswith(".lnk"))
-        self.assertTrue(mac_sc["filename"].endswith(".command"))
-        self.assertTrue(lin_sc["filename"].endswith(".desktop"))
+            # 5. OS別ショートカット定義が正しく生成されることを確認します
+            win_sc = build_shortcut_definition(tmp_root, platform_name="Windows")
+            mac_sc = build_shortcut_definition(tmp_root, platform_name="Darwin")
+            lin_sc = build_shortcut_definition(tmp_root, platform_name="Linux")
+            self.assertTrue(win_sc["filename"].endswith(".lnk"))
+            self.assertTrue(mac_sc["filename"].endswith(".command"))
+            self.assertTrue(lin_sc["filename"].endswith(".desktop"))
 
 
 # @test TEST-IT-010

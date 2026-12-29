@@ -1829,62 +1829,71 @@ class TestAtomicWriteRetryAndServerFreshnessUnit(unittest.TestCase):
         self.assertEqual(sig1, sig2)
         self.assertRegex(digest, r"^[0-9a-f]{16}$")
 
-        # 2. 最新署名かつ同一リポジトリ稼働中は再利用されることを確認します
-        spawn_calls = []
-        # 停止呼び出し記録配列です
-        stop_calls = []
-        # 最新状態の確保を実行します
-        fresh_res = ensure_gui_server_running(
-            repo_root=REPO_ROOT,
-            mode="host",
-            health_info_fn=lambda _h, _p: {"status": "ok", "code_signature": sig1, "repo_root_digest": digest},
-            stop_fn=lambda **kw: stop_calls.append(kw) or {"stopped": True},
-            popen_fn=lambda *a, **kw: spawn_calls.append(a),
-            sleep_fn=lambda _s: None,
-        )
-        # 既起動再利用かつ再起動なしであることを検証します
-        self.assertTrue(fresh_res["already_running"])
-        self.assertFalse(fresh_res["restarted"])
-        self.assertFalse(fresh_res["stale_detected"])
-        self.assertEqual(len(stop_calls), 0)
-        self.assertEqual(len(spawn_calls), 0)
+        # 2〜4. 実環境生ログ汚染防止のため一時ディレクトリへ隔離し、一時ルート基準の署名・ダイジェストを算出して検証します
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            # 検証用の一時リポジトリルートを設定します
+            tmp_root = Path(tmp_dir)
+            # 一時ルート基準のコード世代署名を算出します（ensure_gui_server_runningの期待値と一致させるため必須）
+            tmp_sig = compute_gui_server_code_signature(tmp_root)
+            # 一時ルート基準のリポジトリダイジェストを算出します
+            tmp_digest = compute_repo_root_digest(tmp_root)
 
-        # 3. 旧世代署名（または署名欠落）検知時は安全停止後に最新サーバーが再起動されることを確認します
-        seq_iter = iter([
-            {"status": "ok", "code_signature": "0000000000000000", "repo_root_digest": digest},
-            None,
-            {"status": "ok", "code_signature": sig1, "repo_root_digest": digest},
-        ])
-        # 旧世代からの自動再起動を実行します
-        restarted_res = ensure_gui_server_running(
-            repo_root=REPO_ROOT,
-            mode="host",
-            health_info_fn=lambda _h, _p: next(seq_iter, {"status": "ok", "code_signature": sig1, "repo_root_digest": digest}),
-            stop_fn=lambda **kw: stop_calls.append(kw) or {"stopped": True, "method": "rest_shutdown_api"},
-            popen_fn=lambda *a, **kw: spawn_calls.append(a),
-            sleep_fn=lambda _s: None,
-        )
-        # 旧世代検知・停止・新規起動・再起動フラグを検証します
-        self.assertTrue(restarted_res["stale_detected"])
-        self.assertTrue(restarted_res["restarted"])
-        self.assertTrue(restarted_res["started_new_server"])
-        self.assertFalse(restarted_res["already_running"])
-        self.assertEqual(len(stop_calls), 1)
-        self.assertEqual(len(spawn_calls), 1)
+            # 2. 最新署名かつ同一リポジトリ稼働中は再利用されることを確認します
+            spawn_calls = []
+            # 停止呼び出し記録配列です
+            stop_calls = []
+            # 最新状態の確保を実行します
+            fresh_res = ensure_gui_server_running(
+                repo_root=tmp_root,
+                mode="host",
+                health_info_fn=lambda _h, _p: {"status": "ok", "code_signature": tmp_sig, "repo_root_digest": tmp_digest},
+                stop_fn=lambda **kw: stop_calls.append(kw) or {"stopped": True},
+                popen_fn=lambda *a, **kw: spawn_calls.append(a),
+                sleep_fn=lambda _s: None,
+            )
+            # 既起動再利用かつ再起動なしであることを検証します
+            self.assertTrue(fresh_res["already_running"])
+            self.assertFalse(fresh_res["restarted"])
+            self.assertFalse(fresh_res["stale_detected"])
+            self.assertEqual(len(stop_calls), 0)
+            self.assertEqual(len(spawn_calls), 0)
 
-        # 4. 自動停止不能な旧世代サーバー時は警告を返却してクラッシュしないことを確認します
-        warn_res = ensure_gui_server_running(
-            repo_root=REPO_ROOT,
-            mode="host",
-            health_info_fn=lambda _h, _p: {"status": "ok"},
-            stop_fn=lambda **_kw: {"stopped": False, "legacy_server_detected": True, "warning": "旧世代サーバー警告"},
-            popen_fn=lambda *a, **kw: spawn_calls.append(a),
-            sleep_fn=lambda _s: None,
-        )
-        # 警告付きで返却されることを確認します
-        self.assertTrue(warn_res["stale_detected"])
-        self.assertFalse(warn_res["restarted"])
-        self.assertIn("旧世代サーバー警告", warn_res["warning"])
+            # 3. 旧世代署名（または署名欠落）検知時は安全停止後に最新サーバーが再起動されることを確認します
+            seq_iter = iter([
+                {"status": "ok", "code_signature": "0000000000000000", "repo_root_digest": tmp_digest},
+                None,
+                {"status": "ok", "code_signature": tmp_sig, "repo_root_digest": tmp_digest},
+            ])
+            # 旧世代からの自動再起動を実行します
+            restarted_res = ensure_gui_server_running(
+                repo_root=tmp_root,
+                mode="host",
+                health_info_fn=lambda _h, _p: next(seq_iter, {"status": "ok", "code_signature": tmp_sig, "repo_root_digest": tmp_digest}),
+                stop_fn=lambda **kw: stop_calls.append(kw) or {"stopped": True, "method": "rest_shutdown_api"},
+                popen_fn=lambda *a, **kw: spawn_calls.append(a),
+                sleep_fn=lambda _s: None,
+            )
+            # 旧世代検知・停止・新規起動・再起動フラグを検証します
+            self.assertTrue(restarted_res["stale_detected"])
+            self.assertTrue(restarted_res["restarted"])
+            self.assertTrue(restarted_res["started_new_server"])
+            self.assertFalse(restarted_res["already_running"])
+            self.assertEqual(len(stop_calls), 1)
+            self.assertEqual(len(spawn_calls), 1)
+
+            # 4. 自動停止不能な旧世代サーバー時は警告を返却してクラッシュしないことを確認します
+            warn_res = ensure_gui_server_running(
+                repo_root=tmp_root,
+                mode="host",
+                health_info_fn=lambda _h, _p: {"status": "ok"},
+                stop_fn=lambda **_kw: {"stopped": False, "legacy_server_detected": True, "warning": "旧世代サーバー警告"},
+                popen_fn=lambda *a, **kw: spawn_calls.append(a),
+                sleep_fn=lambda _s: None,
+            )
+            # 警告付きで返却されることを確認します
+            self.assertTrue(warn_res["stale_detected"])
+            self.assertFalse(warn_res["restarted"])
+            self.assertIn("旧世代サーバー警告", warn_res["warning"])
 
 
 # @test TEST-IT-016

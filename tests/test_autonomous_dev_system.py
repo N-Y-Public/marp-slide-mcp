@@ -2690,13 +2690,15 @@ class TestModelAndThinkingCatalogAndCliPropagationUnit(unittest.TestCase):
         # CLIバイナリ検出関数モックを定義します
         fake_which = lambda name: f"/usr/local/bin/{name}"
 
-        # subprocess.runを差し替えてワーカーコマンド展開を検証します
-        with patch("autonomous_daemon.subprocess.run", side_effect=_fake_run):
+        # subprocess.runを差し替え、一時ディレクトリへ隔離してワーカーコマンド展開を検証します
+        with tempfile.TemporaryDirectory() as worker_tmp_dir, patch("autonomous_daemon.subprocess.run", side_effect=_fake_run):
+            # ワーカーコマンド展開用の一時リポジトリルートを作成します（実環境生ログ汚染を防止）
+            worker_tmp_root = Path(worker_tmp_dir)
             # 1. antigravity + gemini-4-carbon + high 指定時に両フラグと環境変数が設定されることを確認します
             execute_stateless_worker_stage(
                 stage_name="stage_b",
                 issue_info=sample_issue,
-                repo_root=REPO_ROOT,
+                repo_root=worker_tmp_root,
                 agent_role="ROLE-DEV",
                 pbi_id="PBI-937",
                 agent_provider="antigravity",
@@ -2709,7 +2711,7 @@ class TestModelAndThinkingCatalogAndCliPropagationUnit(unittest.TestCase):
             execute_stateless_worker_stage(
                 stage_name="stage_a",
                 issue_info=sample_issue,
-                repo_root=REPO_ROOT,
+                repo_root=worker_tmp_root,
                 agent_role="ROLE-PM",
                 pbi_id="PBI-937",
                 agent_provider="antigravity",
@@ -2722,7 +2724,7 @@ class TestModelAndThinkingCatalogAndCliPropagationUnit(unittest.TestCase):
             execute_stateless_worker_stage(
                 stage_name="stage_a",
                 issue_info=sample_issue,
-                repo_root=REPO_ROOT,
+                repo_root=worker_tmp_root,
                 agent_role="ROLE-PM",
                 pbi_id="PBI-937",
                 agent_provider="local-llm",

@@ -2,9 +2,9 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.41.0
+version: 1.42.0
 status: Approved
-date: 2026-12-26
+date: 2026-12-28
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -71,6 +71,7 @@ tags:
 | 1.39.0 | 2026-12-23 | PBI-079 | `ERR-VAL-006` HTTP ステータス判定共通内部I/F（`INT-AUT-217`: `scripts/autonomous_gui_server.py`）を追加し、`INT-AUT-216` へルート自身指定（`"."`/`"./"`/`".\\"`/`"docs/.."`/`"docs\\.."`）拒否を追記（Approved） |
 | 1.40.0 | 2026-12-25 | PBI-081 | 孤立セッション一括クリーンアップ・進行中Issueロック解除・スタール判定・明示 `repo_id` 検証の内部I/F（`INT-AUT-218`〜`INT-AUT-221`: `scripts/autonomous_gui_server.py`）を追加（Approved） |
 | 1.41.0 | 2026-12-26 | PBI-082 | `gui/app.js` 新規4ヘルパー関数の個別内部I/F（`INT-AUT-222`〜`INT-AUT-225`: `PRG-AUT-006`）を追加（Approved） |
+| 1.42.0 | 2026-12-28 | PBI-083 | 生データ監視ログ書込抑止・`unittest` 実リポジトリ誤書込保護・初期化SSOT・GUI初期化API/UI内部I/F（`INT-AUT-226`〜`INT-AUT-231`）を追加（Approved） |
 
 # 2 内部インターフェース
 
@@ -8033,3 +8034,155 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | ヘルパー自体は例外非送出。ただし `#btn-env-confirm-ok` クリックハンドラ内で非同期実行例外を `try/catch` 捕捉し、`#env-action-feedback` へエラー内容を表示する | `ERR-SYS-999` |
+
+## 2.309 INT-AUT-226 isRawTelemetryWriteDisabled
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 環境変数 `AUTONOMOUS_DISABLE_RAW_TELEMETRY` の真偽を判定し、明示的な生ログ書込抑止フラグの状態を単一箇所で返す |
+| 提供元 | `MOD-AUT-002` (`scripts/raw_telemetry_collector.py` / `PRG-AUT-009`) |
+| 利用元 | `MOD-AUT-002` (`INT-AUT-227`) |
+
+### 2.309.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-226-IN01` | 環境変数辞書 | 省略時は `os.environ` を参照し、単体テスト時は任意マッピングを注入可能 | 任意 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020]] |
+
+### 2.309.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-226-OUT01` | 抑止真偽値 | 前後空白除去・小文字化値が `"1"`, `"true"`, `"yes"`, `"on"` のいずれかなら `True`、それ以外は `False` | 必須 | [[06_data_structure_specification#2.20 DAT-TYP-020 RawTelemetrySnapshot|DAT-TYP-020]] |
+
+### 2.309.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| なし | なし |
+
+## 2.310 INT-AUT-227 _shouldSuppressRawTelemetryWrite
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 境界検証済み `target_path` に対して、環境変数抑止または `unittest` 実行時のハーネス実リポジトリ既定生ログ誤書込遮断の要否と理由コードを判定する |
+| 提供元 | `MOD-AUT-002` (`scripts/raw_telemetry_collector.py` / `PRG-AUT-009`) |
+| 利用元 | `MOD-AUT-002` (`INT-AUT-125`, `INT-AUT-127`) |
+
+### 2.310.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-227-IN01` | 解決済み出力先パス | `resolve_configured_repo_path()` 等で解決済みの生ログ対象 `Path` | 必須 | [[05_file_format_specification#2.10 DAT-FIL-010 RawCommandAuditJsonlFile|DAT-FIL-010]] |
+
+### 2.310.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-227-OUT01` | 抑止理由コード | 環境変数真値時は `"disabled_by_env"`、`"unittest" in sys.modules` かつハーネス既定生ログ2ファイル一致時は `"blocked_unittest_real_repo_write"`、通常書込許可時は `None` | 必須 | [[05_file_format_specification#2.10 DAT-FIL-010 RawCommandAuditJsonlFile|DAT-FIL-010]] |
+
+### 2.310.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| なし（パス解決失敗時は安全に通常判定へフォールバック） | なし |
+
+## 2.311 INT-AUT-228 resetRawTelemetryLogs
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | リポジトリ境界検証と `_RAW_FILE_LOCK` 排他ロック下でローカル生ログ（コマンド監査台帳・コンソール生出力）を安全に削除し、相対POSIXパスのみを返す |
+| 提供元 | `MOD-AUT-002` (`scripts/raw_telemetry_collector.py` / `PRG-AUT-009`) |
+| 利用元 | `MOD-AUT-001` (`PRG-AUT-001` CLI), `MOD-AUT-002` (`INT-AUT-229`) |
+
+### 2.311.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-228-IN01` | 対象リポジトリと種別 | `repo_root`（`Path`）および `target`（`"all"` / `"commands"` / `"console"`, 既定 `"all"`） | 必須 | [[05_file_format_specification#2.10 DAT-FIL-010 RawCommandAuditJsonlFile|DAT-FIL-010]] |
+
+### 2.311.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-228-OUT01` | 初期化結果辞書 | `target`, `deleted_files[]`, `missing_files[]`, `reset_at_jst`（相対POSIXパスのみ） | 必須 | [[05_file_format_specification#2.10 DAT-FIL-010 RawCommandAuditJsonlFile|DAT-FIL-010]] |
+
+### 2.311.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| `target` が許可値外、または境界外パス指定時 | `ERR-VAL-006` |
+| 削除対象ファイルのOSエラー時（呼び出し元で捕捉） | `ERR-SYS-999` |
+
+## 2.312 INT-AUT-229 resetRawTelemetryFromGui
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `POST /api/v1/raw-telemetry/reset` のリクエスト本文を厳格検証（`dict`、`confirmed is True`、`target` 許可値）し、`INT-AUT-228` を呼び出して結果を返す |
+| 提供元 | `MOD-AUT-002` (`scripts/autonomous_gui_server.py` / `PRG-AUT-004`) |
+| 利用元 | `MOD-AUT-002` (`handle_gui_http_request`) |
+
+### 2.312.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-229-IN01` | 初期化API要求本文 | `repo_root`, `body_obj`（`confirmed: true` 厳格必須, 任意 `target`）, `now_jst` | 必須 | [[05_file_format_specification#2.10 DAT-FIL-010 RawCommandAuditJsonlFile|DAT-FIL-010]] |
+
+### 2.312.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-229-OUT01` | 初期化API結果辞書 | `status: "RESET"` および `INT-AUT-228` 返却の `target`, `deleted_files`, `missing_files`, `reset_at_jst` | 必須 | [[05_file_format_specification#2.10 DAT-FIL-010 RawCommandAuditJsonlFile|DAT-FIL-010]] |
+
+### 2.312.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 非 `dict`、`confirmed is not True`（文字列 `"false"` 等含む）、不正 `target` 指定時 | `ERR-VAL-006` |
+| 想定外OS例外発生時 | `ERR-SYS-999` |
+
+## 2.313 INT-AUT-230 openRawResetConfirmDialog
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `SCR-013` のインライン生ログ初期化確認バー（`window.confirm` 不使用）を表示し、対象選択（`all`/`commands`/`console`）と実行/キャンセル待機状態へ切り替える |
+| 提供元 | `MOD-AUT-002` (`gui/app.js` / `PRG-AUT-006`) |
+| 利用元 | `MOD-AUT-002` (`SCR-013` イベント登録) |
+
+### 2.313.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-230-IN01` | 初期対象種別 | 省略時は `"all"`（選択バー `#raw-reset-target` を初期化） | 任意 | [[07_screen_specification#3.13 SCR-013 生データリアルタイム監視・真実性検証ドロワー|SCR-013-C01]] |
+
+### 2.313.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-230-OUT01` | なし | `#raw-reset-confirm-bar` の `hidden` 属性を解除して表示状態へ遷移する | 任意 | [[07_screen_specification#3.13 SCR-013 生データリアルタイム監視・真実性検証ドロワー|SCR-013-C01]] |
+
+### 2.313.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| なし（要素不在時は無操作） | なし |
+
+## 2.314 INT-AUT-231 submitRawTelemetryReset
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `POST /api/v1/raw-telemetry/reset` を `confirmed: true` と選択対象付きで呼び出し、完了後に確認バーを閉じて `SCR-013` を即時再取得・再描画する |
+| 提供元 | `MOD-AUT-002` (`gui/app.js` / `PRG-AUT-006`) |
+| 利用元 | `MOD-AUT-002` (`SCR-013` 確認実行ボタン) |
+
+### 2.314.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-231-IN01` | なし | `#raw-reset-target` の選択値を読み取り送信する | 任意 | [[07_screen_specification#3.13 SCR-013 生データリアルタイム監視・真実性検証ドロワー|SCR-013-C01]] |
+
+### 2.314.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-231-OUT01` | API応答JSON | `#raw-fetch-feedback` へ完了/エラーメッセージを表示し、`loadAndRenderRawTelemetry()` を再実行する | 任意 | [[07_screen_specification#3.13 SCR-013 生データリアルタイム監視・真実性検証ドロワー|SCR-013-C01]] |
+
+### 2.314.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| API通信失敗・HTTP 4xx/5xx時は `try/catch` で捕捉し `#raw-fetch-feedback` へ表示する | `ERR-SYS-999` |

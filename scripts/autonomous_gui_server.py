@@ -146,7 +146,12 @@ from sandbox_monitor import (  # noqa: E402
     sanitize_payload,
 )
 # 生データリアルタイム監視・真実性検証コレクター関数をインポートします
-from raw_telemetry_collector import collect_raw_telemetry_snapshot  # noqa: E402
+from raw_telemetry_collector import (  # noqa: E402
+    # 統合生データスナップショット収集関数です
+    collect_raw_telemetry_snapshot,
+    # ローカル生ログ安全初期化関数です
+    reset_raw_telemetry_logs,
+)
 
 # 日本標準時（JST: UTC+9）タイムゾーン定数を定義します
 JST = timezone(timedelta(hours=9))
@@ -4308,6 +4313,33 @@ def _annotate_sessions_and_build_in_progress_locks(
     }
 
 
+# @spec FN-AUT-229 INT-AUT-229 resetRawTelemetryFromGui
+# POST /api/v1/raw-telemetry/reset の入力検証（厳格confirmed）と生ログ初期化を実行する関数です
+def reset_raw_telemetry_from_gui(
+    repo_root: Path,
+    body_obj: Any,
+    now_jst: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    # リクエストボディが辞書型JSONオブジェクトであることを検証します
+    if not isinstance(body_obj, dict):
+        # 非オブジェクトJSONをERR-VAL-006で拒否します
+        raise ValueError("[ERR-VAL-006] 生ログ初期化リクエストはJSONオブジェクトで指定してください。")
+    # confirmedパラメータを厳格にbool Trueか検証します（文字列"false"等の真値化を防止）
+    if body_obj.get("confirmed") is not True:
+        # 未確認または非bool指定をERR-VAL-006で拒否します
+        raise ValueError("[ERR-VAL-006] 生ログ初期化を実行するには confirmed: true を明示指定してください。")
+    # targetパラメータを取得します（未指定時は"all"）
+    raw_target = body_obj.get("target", "all")
+    # targetが文字列型であることを検証します
+    if not isinstance(raw_target, str):
+        # 非文字列targetをERR-VAL-006で拒否します
+        raise ValueError("[ERR-VAL-006] target は文字列（all / commands / console）で指定してください。")
+    # SSOT初期化関数を呼び出して安全に削除します
+    result = reset_raw_telemetry_logs(repo_root=repo_root, target=raw_target, now_jst=now_jst)
+    # 実行ステータスを付与して返却します
+    return {"status": "RESET", **result}
+
+
 # @spec FN-AUT-220 INT-AUT-220 cleanupStaleSessionsFromGui
 # POST /api/v1/state/cleanup-stale の本体処理（一括回収・原子的保存・監査・SSE通知）を実行する関数です
 def cleanup_stale_sessions_from_gui(
@@ -4893,8 +4925,8 @@ def handle_gui_http_request(
     token_env_name = str(gui_cfg.get("token_env_var", "AUTONOMOUS_GUI_TOKEN"))
     # 環境変数から期待トークン値を取得します
     expected_token = (os.environ.get(token_env_name) or "").strip()
-    # トークンが設定されている場合はAPI通信にBearer認証を必須とします
-    if expected_token and raw_path.startswith("/api/"):
+    # トークンが設定されている場合はURLデコード・正規化後の全APIパスにBearer認証を必須とします（NITS-2是正）
+    if expected_token and req_path.startswith("/api/"):
         # Authorizationヘッダを取得します
         auth_val = hdrs.get("authorization", "").strip()
         # Bearerプレフィックスを外してトークン比較を行います
@@ -5104,6 +5136,23 @@ def handle_gui_http_request(
             )
             # 200 JSONレスポンスを返却します
             return _json_response(200, raw_snap)
+
+        # POST /api/v1/raw-telemetry/reset (EXT-AUT-006 ローカル生データ監視ログ安全初期化)
+        if upper_method == "POST" and req_path == "/api/v1/raw-telemetry/reset":
+            # JSONリクエストボディを厳格パースします
+            try:
+                # UTF-8でデコードし空文字は空オブジェクトとして解析します
+                body_obj = json.loads(body_bytes.decode("utf-8") or "{}")
+            except Exception:
+                # 不正JSON構文はERR-VAL-006で拒否します
+                return _json_response(
+                    400,
+                    {"error_code": "ERR-VAL-006", "message": "生ログ初期化リクエストJSONの構文が不正です。"},
+                )
+            # 厳格検証および生ログ初期化を実行します
+            reset_res = reset_raw_telemetry_from_gui(repo_root=repo_root, body_obj=body_obj, now_jst=now_jst)
+            # 200 JSONレスポンスを返却します
+            return _json_response(200, reset_res)
 
         # GET /api/v1/overview (EXT-AUT-001)
         if upper_method == "GET" and req_path == "/api/v1/overview":
