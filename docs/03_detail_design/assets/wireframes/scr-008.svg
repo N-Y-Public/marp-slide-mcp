@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080" role="img" aria-label="SCR-008 フルHD常時監視コックピット ワイヤーフレーム">
+  <rect x="0" y="0" width="1920" height="1080" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="2"/>
+  <g data-component-id="SCR-008-C01">
+    <rect x="0" y="0" width="1920" height="56" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="32" y="34" font-family="sans-serif" font-size="18" font-weight="bold" fill="#0f172a">marp-slide-mcp /</text>
+    <rect x="210" y="12" width="220" height="32" rx="8" fill="#f8fafc" stroke="#94a3b8" stroke-width="1"/>
+    <text x="224" y="33" font-family="sans-serif" font-size="13" fill="#334155">[セレクト] すべてのリポジトリ ▼</text>
+    <rect x="1150" y="12" width="160" height="32" rx="16" fill="#fef3c7" stroke="#f59e0b" stroke-width="1"/>
+    <text x="1230" y="33" font-family="sans-serif" font-size="13" fill="#92400e" text-anchor="middle">[ボタン] ○ デーモン停止中</text>
+    <rect x="1326" y="12" width="100" height="32" rx="16" fill="#dcfce7" stroke="#10b981" stroke-width="1"/>
+    <text x="1376" y="33" font-family="sans-serif" font-size="13" fill="#065f46" text-anchor="middle">● 稼働中</text>
+    <text x="1450" y="34" font-family="monospace" font-size="14" fill="#334155">12:00:00 JST</text>
+    <rect x="1590" y="12" width="150" height="32" rx="8" fill="#e2e8f0" stroke="#64748b" stroke-width="1"/>
+    <text x="1665" y="33" font-family="sans-serif" font-size="13" fill="#0f172a" text-anchor="middle">[ボタン] 生データ検証</text>
+    <rect x="1756" y="12" width="44" height="32" rx="8" fill="#e2e8f0" stroke="#64748b" stroke-width="1"/>
+    <text x="1778" y="33" font-family="sans-serif" font-size="15" fill="#0f172a" text-anchor="middle">⚙</text>
+    <text x="1860" y="33" font-family="sans-serif" font-size="11" fill="#64748b" text-anchor="end">SCR-008-C01</text>
+  </g>
+  <g data-component-id="SCR-008-C02">
+    <rect x="40" y="88" width="600" height="170" rx="16" fill="#ffffff" stroke="#f59e0b" stroke-width="1.5"/>
+    <circle cx="70" cy="122" r="7" fill="#10b981"/>
+    <text x="86" y="128" font-family="sans-serif" font-size="16" font-weight="bold" fill="#0f172a">要対応・日報</text>
+    <text x="610" y="128" font-family="monospace" font-size="24" font-weight="bold" fill="#0f172a" text-anchor="end">0 件</text>
+    <text x="64" y="170" font-family="sans-serif" font-size="14" fill="#64748b">日報・週報の確認待ち事項はありません。</text>
+    <rect x="64" y="200" width="160" height="28" rx="14" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="144" y="219" font-family="sans-serif" font-size="12" fill="#475569" text-anchor="middle">最新レポート待機中</text>
+    <rect x="440" y="196" width="176" height="36" rx="8" fill="#0f172a"/>
+    <text x="528" y="219" font-family="sans-serif" font-size="13" fill="#ffffff" text-anchor="middle">[ボタン] 確認して返答 →</text>
+    <text x="610" y="248" font-family="sans-serif" font-size="11" fill="#64748b" text-anchor="end">SCR-008-C02</text>
+  </g>
+  <g data-component-id="SCR-008-C03">
+    <rect x="660" y="88" width="600" height="170" rx="16" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+    <circle cx="690" cy="122" r="7" fill="#3b82f6"/>
+    <text x="706" y="128" font-family="sans-serif" font-size="16" font-weight="bold" fill="#0f172a">稼働パイプライン</text>
+    <text x="1230" y="128" font-family="monospace" font-size="24" font-weight="bold" fill="#0f172a" text-anchor="end">0 / 1 並行</text>
+    <rect x="684" y="156" width="546" height="10" rx="5" fill="#e2e8f0"/>
+    <rect x="684" y="156" width="180" height="10" rx="5" fill="#3b82f6"/>
+    <text x="684" y="219" font-family="monospace" font-size="13" fill="#475569">残存 Issue: 0 件  |  Open PR: 0 件</text>
+    <rect x="1030" y="196" width="200" height="36" rx="8" fill="#e2e8f0" stroke="#64748b" stroke-width="1"/>
+    <text x="1130" y="219" font-family="sans-serif" font-size="13" fill="#0f172a" text-anchor="middle">[ボタン] デーモン開始・管理</text>
+    <text x="1230" y="248" font-family="sans-serif" font-size="11" fill="#64748b" text-anchor="end">SCR-008-C03</text>
+  </g>
+  <g data-component-id="SCR-008-C04">
+    <rect x="1280" y="88" width="600" height="170" rx="16" fill="#ffffff" stroke="#10b981" stroke-width="1.5"/>
+    <circle cx="1310" cy="122" r="7" fill="#10b981"/>
+    <text x="1326" y="128" font-family="sans-serif" font-size="16" font-weight="bold" fill="#0f172a">実行環境・隔離</text>
+    <text x="1850" y="128" font-family="sans-serif" font-size="20" font-weight="bold" fill="#065f46" text-anchor="end">すべて安全</text>
+    <text x="1304" y="170" font-family="sans-serif" font-size="14" fill="#64748b">4層境界チェック異常なし（クリックで詳細）</text>
+    <text x="1304" y="219" font-family="monospace" font-size="13" fill="#475569">Local: 0 · Docker: 0 · Cloud: 0</text>
+    <text x="1850" y="219" font-family="sans-serif" font-size="13" fill="#1d4ed8" text-anchor="end">詳細を開く →</text>
+    <text x="1850" y="248" font-family="sans-serif" font-size="11" fill="#64748b" text-anchor="end">SCR-008-C04</text>
+  </g>
+  <g data-component-id="SCR-008-C05">
+    <rect x="40" y="286" width="442" height="754" rx="16" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.5"/>
+    <text x="64" y="320" font-family="sans-serif" font-size="15" font-weight="bold" fill="#0f172a">待機 (N)</text>
+    <rect x="506" y="286" width="442" height="754" rx="16" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.5"/>
+    <text x="530" y="320" font-family="sans-serif" font-size="15" font-weight="bold" fill="#0f172a">設計・審査 (N)</text>
+    <rect x="972" y="286" width="442" height="754" rx="16" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.5"/>
+    <text x="996" y="320" font-family="sans-serif" font-size="15" font-weight="bold" fill="#0f172a">実装・検証 (N)</text>
+    <rect x="1438" y="286" width="442" height="754" rx="16" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1.5"/>
+    <text x="1462" y="320" font-family="sans-serif" font-size="15" font-weight="bold" fill="#0f172a">完了・PR (N)</text>
+    <text x="1860" y="1028" font-family="sans-serif" font-size="11" fill="#475569" text-anchor="end">SCR-008-C05 4列カンバン</text>
+  </g>
+  <g data-component-id="SCR-008-C06">
+    <rect x="526" y="344" width="402" height="118" rx="12" fill="#ffffff" stroke="#64748b" stroke-width="1"/>
+    <text x="544" y="370" font-family="monospace" font-size="12" fill="#334155">● #50 repo-name  00:12</text>
+    <text x="544" y="398" font-family="sans-serif" font-size="14" font-weight="bold" fill="#0f172a">Issue タイトル（最大3行）</text>
+    <rect x="544" y="416" width="120" height="6" rx="3" fill="#e2e8f0"/>
+    <rect x="544" y="416" width="68" height="6" rx="3" fill="#3b82f6"/>
+    <text x="676" y="424" font-family="sans-serif" font-size="11" fill="#475569">モデル / ロール / [環境ラベル]</text>
+    <text x="912" y="452" font-family="sans-serif" font-size="11" fill="#64748b" text-anchor="end">SCR-008-C06</text>
+  </g>
+  <g data-component-id="SCR-008-C08">
+    <rect x="1458" y="344" width="402" height="180" rx="12" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/>
+    <text x="1476" y="370" font-family="sans-serif" font-size="13" font-weight="bold" fill="#1e3a8a">ローカル承認待ちスタック (Layer 1 → 2)</text>
+    <rect x="1474" y="384" width="370" height="58" rx="8" fill="#ffffff" stroke="#93c5fd" stroke-width="1"/>
+    <text x="1488" y="408" font-family="monospace" font-size="12" fill="#0f172a">Layer 1: main ← #xx [ready_to_publish]</text>
+    <text x="1488" y="428" font-family="sans-serif" font-size="11" fill="#64748b">クリックでSCR-009該当層を開く</text>
+    <rect x="1474" y="450" width="370" height="58" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="1488" y="474" font-family="monospace" font-size="12" fill="#475569">Layer 2: #xx ← #yy [locked]</text>
+    <text x="1844" y="516" font-family="sans-serif" font-size="11" fill="#1e3a8a" text-anchor="end">SCR-008-C08</text>
+  </g>
+  <g data-component-id="SCR-008-C07">
+    <rect x="40" y="1050" width="360" height="22" rx="4" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1" stroke-dasharray="4,2"/>
+    <text x="52" y="1065" font-family="monospace" font-size="11" fill="#475569">SCR-008-C07 [非表示] SSE自動同期コントローラ</text>
+  </g>
+</svg>

@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080" role="img" aria-label="SCR-009 日報・週報閲覧および即時返答ドロワー ワイヤーフレーム">
+  <rect x="0" y="0" width="576" height="1080" fill="#0f172a" fill-opacity="0.35"/>
+  <text x="288" y="540" font-family="sans-serif" font-size="18" fill="#ffffff" text-anchor="middle">左30%: 背面SCR-008暗転オーバーレイ（クリックで閉じる）</text>
+  <rect x="576" y="0" width="1344" height="1080" fill="#ffffff" stroke="#94a3b8" stroke-width="2"/>
+  <g data-component-id="SCR-009-C01">
+    <rect x="576" y="0" width="1344" height="56" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="608" y="34" font-family="sans-serif" font-size="18" font-weight="bold" fill="#0f172a">日報・週報レビュー &amp; 返答</text>
+    <rect x="880" y="12" width="260" height="32" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-width="1"/>
+    <text x="894" y="33" font-family="sans-serif" font-size="13" fill="#334155">[セレクト] レポート切替 ▼</text>
+    <rect x="1750" y="12" width="138" height="32" rx="8" fill="#e2e8f0" stroke="#64748b" stroke-width="1"/>
+    <text x="1819" y="33" font-family="sans-serif" font-size="13" fill="#0f172a" text-anchor="middle">[ボタン] ✕ 閉じる Esc</text>
+    <text x="1720" y="33" font-family="sans-serif" font-size="11" fill="#64748b" text-anchor="end">SCR-009-C01</text>
+  </g>
+  <g data-component-id="SCR-009-C06">
+    <rect x="1156" y="14" width="110" height="28" rx="14" fill="#fef3c7" stroke="#f59e0b" stroke-width="1"/>
+    <text x="1211" y="32" font-family="sans-serif" font-size="12" fill="#92400e" text-anchor="middle">確認待ち (C06)</text>
+  </g>
+  <g data-component-id="SCR-009-C07">
+    <rect x="608" y="72" width="1280" height="44" rx="8" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
+    <rect x="616" y="78" width="200" height="32" rx="6" fill="#0f172a"/>
+    <text x="716" y="99" font-family="sans-serif" font-size="13" fill="#ffffff" text-anchor="middle">[タブ] 日報・週報＆返答</text>
+    <rect x="826" y="78" width="260" height="32" rx="6" fill="#ffffff" stroke="#64748b" stroke-width="1"/>
+    <text x="956" y="99" font-family="sans-serif" font-size="13" fill="#0f172a" text-anchor="middle">[タブ] 下から順マージキュー (0件)</text>
+    <text x="1872" y="99" font-family="sans-serif" font-size="11" fill="#475569" text-anchor="end">SCR-009-C07 切替タブ・4タブ・Squash公開/Drop/Restack</text>
+  </g>
+  <g data-component-id="SCR-009-C02">
+    <rect x="608" y="136" width="720" height="908" rx="12" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+    <text x="636" y="172" font-family="sans-serif" font-size="15" font-weight="bold" fill="#0f172a">SCR-009-C02 レポートMarkdown本文ビューア（左56%）</text>
+    <text x="636" y="216" font-family="sans-serif" font-size="13" fill="#475569">・エグゼクティブサマリー / 解説</text>
+    <text x="636" y="246" font-family="sans-serif" font-size="13" fill="#475569">・要確認事項カード（AI推奨案含む）</text>
+    <text x="636" y="276" font-family="sans-serif" font-size="13" fill="#475569">・マルチエージェント審査サマリー</text>
+  </g>
+  <g data-component-id="SCR-009-C03">
+    <rect x="1352" y="136" width="536" height="92" rx="12" fill="#f8fafc" stroke="#94a3b8" stroke-width="1"/>
+    <text x="1376" y="164" font-family="sans-serif" font-size="13" font-weight="bold" fill="#334155">SCR-009-C03 ワンクリック指示プリセット</text>
+    <rect x="1376" y="178" width="150" height="34" rx="17" fill="#dcfce7" stroke="#10b981" stroke-width="1"/>
+    <text x="1451" y="199" font-family="monospace" font-size="11" fill="#065f46" text-anchor="middle">[APPROVE: ...]</text>
+    <rect x="1538" y="178" width="150" height="34" rx="17" fill="#fee2e2" stroke="#ef4444" stroke-width="1"/>
+    <text x="1613" y="199" font-family="monospace" font-size="11" fill="#991b1b" text-anchor="middle">[REJECT: ...]</text>
+    <rect x="1700" y="178" width="164" height="34" rx="17" fill="#dbeafe" stroke="#3b82f6" stroke-width="1"/>
+    <text x="1782" y="199" font-family="monospace" font-size="11" fill="#1e3a8a" text-anchor="middle">[PRIORITY: #xx]</text>
+  </g>
+  <g data-component-id="SCR-009-C04">
+    <rect x="1352" y="248" width="536" height="320" rx="12" fill="#f8fafc" stroke="#94a3b8" stroke-width="1"/>
+    <text x="1376" y="278" font-family="sans-serif" font-size="13" font-weight="bold" fill="#334155">SCR-009-C04 コメント・返答フォーム</text>
+    <rect x="1376" y="294" width="488" height="190" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="1"/>
+    <text x="1394" y="324" font-family="sans-serif" font-size="13" fill="#64748b">[テキストエリア] 自由記述・指示タグ入力欄</text>
+    <rect x="1624" y="502" width="240" height="44" rx="8" fill="#0f172a"/>
+    <text x="1744" y="529" font-family="sans-serif" font-size="13" fill="#ffffff" text-anchor="middle">[ボタン] 保存してデーモンへ反映</text>
+  </g>
+  <g data-component-id="SCR-009-C05">
+    <rect x="1352" y="588" width="536" height="456" rx="12" fill="#0f172a" stroke="#334155" stroke-width="1"/>
+    <text x="1376" y="622" font-family="sans-serif" font-size="13" font-weight="bold" fill="#e2e8f0">SCR-009-C05 daemon_state.json 同期プレビュー</text>
+    <text x="1376" y="662" font-family="monospace" font-size="13" fill="#93c5fd">{</text>
+    <text x="1396" y="688" font-family="monospace" font-size="13" fill="#e2e8f0">"approved_ids": [],</text>
+    <text x="1396" y="714" font-family="monospace" font-size="13" fill="#e2e8f0">"rejected_ids": [],</text>
+    <text x="1396" y="740" font-family="monospace" font-size="13" fill="#e2e8f0">"priority_order": []</text>
+    <text x="1376" y="766" font-family="monospace" font-size="13" fill="#93c5fd">}</text>
+  </g>
+</svg>

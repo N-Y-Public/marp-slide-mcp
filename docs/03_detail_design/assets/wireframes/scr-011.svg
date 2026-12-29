@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080" role="img" aria-label="SCR-011 マルチリポジトリ・並行度・運用設定ドロワー ワイヤーフレーム">
+  <rect x="0" y="0" width="653" height="1080" fill="#0f172a" fill-opacity="0.35"/>
+  <text x="326" y="540" font-family="sans-serif" font-size="18" fill="#ffffff" text-anchor="middle">左34%: 背面SCR-008暗転オーバーレイ</text>
+  <rect x="653" y="0" width="1267" height="1080" fill="#ffffff" stroke="#94a3b8" stroke-width="2"/>
+  <g data-component-id="SCR-011-C01">
+    <rect x="653" y="0" width="1267" height="56" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="685" y="34" font-family="sans-serif" font-size="18" font-weight="bold" fill="#0f172a">マルチリポジトリ・並行度・運用設定</text>
+    <rect x="1750" y="12" width="138" height="32" rx="8" fill="#e2e8f0" stroke="#64748b" stroke-width="1"/>
+    <text x="1819" y="33" font-family="sans-serif" font-size="13" fill="#0f172a" text-anchor="middle">[ボタン] ✕ 閉じる Esc</text>
+    <text x="1726" y="33" font-family="sans-serif" font-size="11" fill="#64748b" text-anchor="end">SCR-011-C01</text>
+  </g>
+  <g data-component-id="SCR-011-C02">
+    <rect x="685" y="76" width="1203" height="500" rx="12" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+    <text x="713" y="108" font-family="sans-serif" font-size="15" font-weight="bold" fill="#0f172a">SCR-011-C02 運用ポリシーおよび監視リポジトリ設定群（repositories[]）</text>
+    <rect x="713" y="126" width="380" height="36" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-width="1"/>
+    <text x="729" y="149" font-family="sans-serif" font-size="12" fill="#334155">[セレクト] branch_strategy: local_stacked ▼</text>
+    <rect x="1113" y="126" width="220" height="36" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-width="1"/>
+    <text x="1129" y="149" font-family="monospace" font-size="12" fill="#334155">[数値] 間隔(秒): 30</text>
+    <rect x="1353" y="126" width="210" height="36" rx="18" fill="#dbeafe" stroke="#3b82f6" stroke-width="1"/>
+    <text x="1458" y="149" font-family="monospace" font-size="12" fill="#1e3a8a" text-anchor="middle">合計並行数: 1 / 10</text>
+    <rect x="1676" y="126" width="184" height="36" rx="8" fill="#e2e8f0" stroke="#64748b" stroke-width="1"/>
+    <text x="1768" y="149" font-family="sans-serif" font-size="12" fill="#0f172a" text-anchor="middle">[ボタン] + リポジトリを追加</text>
+    <rect x="713" y="182" width="1147" height="368" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <text x="739" y="216" font-family="sans-serif" font-size="13" font-weight="bold" fill="#0f172a">[トグル] 有効  |  owner/repo  |  [数値] max_concurrent_issues (1〜10)</text>
+    <rect x="739" y="236" width="320" height="34" rx="6" fill="#f8fafc" stroke="#94a3b8" stroke-width="1"/>
+    <text x="753" y="258" font-family="sans-serif" font-size="12" fill="#334155">[セレクト] 既定プロバイダ ▼</text>
+    <rect x="1079" y="236" width="320" height="34" rx="6" fill="#f8fafc" stroke="#94a3b8" stroke-width="1"/>
+    <text x="1093" y="258" font-family="sans-serif" font-size="12" fill="#334155">[セレクト] モデル ▼</text>
+    <rect x="1419" y="236" width="240" height="34" rx="6" fill="#f8fafc" stroke="#94a3b8" stroke-width="1"/>
+    <text x="1433" y="258" font-family="sans-serif" font-size="12" fill="#334155">[セレクト] 思考レベル ▼</text>
+    <rect x="739" y="292" width="1095" height="236" rx="8" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1"/>
+    <text x="761" y="324" font-family="sans-serif" font-size="13" font-weight="bold" fill="#334155">9工程別 stage_agents 設定パネル（プロバイダ / モデル / 思考レベル / endpoint_url / Docker隔離 / エスカレーション先）</text>
+    <rect x="761" y="346" width="280" height="32" rx="8" fill="#dbeafe" stroke="#3b82f6" stroke-width="1"/>
+    <text x="901" y="367" font-family="sans-serif" font-size="12" fill="#1e3a8a" text-anchor="middle">[ボタン] 推奨ハイブリッドプリセット適用</text>
+  </g>
+  <g data-component-id="SCR-011-C03">
+    <rect x="685" y="596" width="1203" height="128" rx="12" fill="#f8fafc" stroke="#94a3b8" stroke-width="1"/>
+    <text x="713" y="626" font-family="sans-serif" font-size="14" font-weight="bold" fill="#0f172a">SCR-011-C03 定時レポートスケジュール・事前アカウント検証ゲート</text>
+    <text x="713" y="668" font-family="monospace" font-size="13" fill="#334155">日報: 07:30 / 11:50 / 18:00 JST   |   週報: WED 16:00 JST   |   ● N-Y-Public 検証済み</text>
+  </g>
+  <g data-component-id="SCR-011-C04">
+    <rect x="685" y="744" width="1203" height="240" rx="12" fill="#f8fafc" stroke="#94a3b8" stroke-width="1"/>
+    <text x="713" y="776" font-family="sans-serif" font-size="14" font-weight="bold" fill="#0f172a">SCR-011-C04 ローカルサーバー・環境隔離統制</text>
+    <text x="713" y="814" font-family="sans-serif" font-size="13" fill="#334155">[チェック] Docker隔離強制（require_docker_isolation）</text>
+    <text x="713" y="844" font-family="sans-serif" font-size="13" fill="#334155">[チェック] ホストローカルCLI連携許可（allow_host_local_mode）</text>
+    <text x="713" y="874" font-family="sans-serif" font-size="13" fill="#334155">[チェック] 境界逸脱検知時に自動停止・隔離（ERR-ENV-005）</text>
+    <rect x="713" y="894" width="680" height="36" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-width="1"/>
+    <text x="729" y="917" font-family="sans-serif" font-size="12" fill="#64748b">[パスワード入力] AUTONOMOUS_GUI_TOKEN</text>
+    <text x="713" y="960" font-family="monospace" font-size="12" fill="#475569">Bind: 127.0.0.1:8787 · Origin検証: 有効</text>
+  </g>
+  <g data-component-id="SCR-011-C05">
+    <rect x="653" y="1016" width="1267" height="64" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="685" y="1054" font-family="sans-serif" font-size="12" fill="#475569">SCR-011-C05 保存フィードバック表示域</text>
+    <rect x="1552" y="1030" width="144" height="36" rx="8" fill="#e2e8f0" stroke="#64748b" stroke-width="1"/>
+    <text x="1624" y="1053" font-family="sans-serif" font-size="13" fill="#0f172a" text-anchor="middle">[ボタン] キャンセル</text>
+    <rect x="1712" y="1030" width="176" height="36" rx="8" fill="#0f172a"/>
+    <text x="1800" y="1053" font-family="sans-serif" font-size="13" fill="#ffffff" text-anchor="middle">[ボタン] 保存して反映</text>
+  </g>
+</svg>

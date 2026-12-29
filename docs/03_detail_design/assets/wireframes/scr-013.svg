@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080" role="img" aria-label="SCR-013 生データリアルタイム監視・真実性検証ドロワー ワイヤーフレーム">
+  <rect x="0" y="0" width="230" height="1080" fill="#0f172a" fill-opacity="0.35"/>
+  <text x="115" y="540" font-family="sans-serif" font-size="14" fill="#ffffff" text-anchor="middle">左12%: 暗転背景</text>
+  <rect x="230" y="0" width="1690" height="1080" fill="#ffffff" stroke="#94a3b8" stroke-width="2"/>
+  <g data-component-id="SCR-013-C01">
+    <rect x="230" y="0" width="1690" height="56" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="258" y="34" font-family="sans-serif" font-size="17" font-weight="bold" fill="#0f172a">生データリアルタイム監視・真実性検証</text>
+    <rect x="610" y="14" width="110" height="28" rx="14" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="665" y="32" font-family="monospace" font-size="11" fill="#334155" text-anchor="middle">scope: -</text>
+    <rect x="1030" y="12" width="120" height="32" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-width="1"/>
+    <text x="1090" y="33" font-family="sans-serif" font-size="12" fill="#334155" text-anchor="middle">[セレクト] OFF ▼</text>
+    <rect x="1162" y="12" width="110" height="32" rx="8" fill="#e2e8f0" stroke="#64748b" stroke-width="1"/>
+    <text x="1217" y="33" font-family="sans-serif" font-size="12" fill="#0f172a" text-anchor="middle">[ボタン] 手動更新</text>
+    <rect x="1284" y="12" width="110" height="32" rx="8" fill="#e2e8f0" stroke="#64748b" stroke-width="1"/>
+    <text x="1339" y="33" font-family="sans-serif" font-size="12" fill="#0f172a" text-anchor="middle">[ボタン] JSON保存</text>
+    <rect x="1406" y="12" width="122" height="32" rx="8" fill="#fee2e2" stroke="#ef4444" stroke-width="1"/>
+    <text x="1467" y="33" font-family="sans-serif" font-size="12" fill="#991b1b" text-anchor="middle">[ボタン] 生ログ初期化</text>
+    <rect x="1540" y="12" width="104" height="32" rx="8" fill="#e2e8f0" stroke="#64748b" stroke-width="1"/>
+    <text x="1592" y="33" font-family="sans-serif" font-size="12" fill="#0f172a" text-anchor="middle">[ボタン] 全幅切替</text>
+    <rect x="1656" y="12" width="134" height="32" rx="8" fill="#e2e8f0" stroke="#64748b" stroke-width="1"/>
+    <text x="1723" y="33" font-family="sans-serif" font-size="12" fill="#0f172a" text-anchor="middle">[ボタン] ✕ 閉じる Esc</text>
+    <text x="1898" y="33" font-family="sans-serif" font-size="11" fill="#64748b" text-anchor="end">SCR-013-C01</text>
+  </g>
+  <g data-component-id="SCR-013-C02">
+    <rect x="258" y="76" width="1634" height="126" rx="12" fill="#f8fafc" stroke="#94a3b8" stroke-width="1"/>
+    <text x="282" y="104" font-family="sans-serif" font-size="14" font-weight="bold" fill="#0f172a">SCR-013-C02 7軸真実性クロスチェック表（CHK-01〜CHK-07）</text>
+    <rect x="282" y="118" width="218" height="68" rx="8" fill="#dcfce7" stroke="#10b981" stroke-width="1"/>
+    <text x="391" y="156" font-family="monospace" font-size="12" fill="#065f46" text-anchor="middle">CHK-01 MATCH</text>
+    <rect x="510" y="118" width="218" height="68" rx="8" fill="#dcfce7" stroke="#10b981" stroke-width="1"/>
+    <text x="619" y="156" font-family="monospace" font-size="12" fill="#065f46" text-anchor="middle">CHK-02 MATCH</text>
+    <rect x="738" y="118" width="218" height="68" rx="8" fill="#dcfce7" stroke="#10b981" stroke-width="1"/>
+    <text x="847" y="156" font-family="monospace" font-size="12" fill="#065f46" text-anchor="middle">CHK-03 MATCH</text>
+    <rect x="966" y="118" width="218" height="68" rx="8" fill="#dcfce7" stroke="#10b981" stroke-width="1"/>
+    <text x="1075" y="156" font-family="monospace" font-size="12" fill="#065f46" text-anchor="middle">CHK-04 MATCH</text>
+    <rect x="1194" y="118" width="218" height="68" rx="8" fill="#fef3c7" stroke="#f59e0b" stroke-width="1"/>
+    <text x="1303" y="156" font-family="monospace" font-size="12" fill="#92400e" text-anchor="middle">CHK-05 WARN</text>
+    <rect x="1422" y="118" width="218" height="68" rx="8" fill="#dcfce7" stroke="#10b981" stroke-width="1"/>
+    <text x="1531" y="156" font-family="monospace" font-size="12" fill="#065f46" text-anchor="middle">CHK-06 MATCH</text>
+    <rect x="1650" y="118" width="218" height="68" rx="8" fill="#dcfce7" stroke="#10b981" stroke-width="1"/>
+    <text x="1759" y="156" font-family="monospace" font-size="12" fill="#065f46" text-anchor="middle">CHK-07 MATCH</text>
+  </g>
+  <g data-component-id="SCR-013-C03">
+    <rect x="258" y="218" width="1634" height="54" rx="10" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
+    <rect x="274" y="229" width="160" height="32" rx="6" fill="#0f172a"/>
+    <text x="354" y="250" font-family="sans-serif" font-size="12" fill="#ffffff" text-anchor="middle">[タブ] 実行コマンド台帳</text>
+    <rect x="444" y="229" width="160" height="32" rx="6" fill="#ffffff" stroke="#94a3b8" stroke-width="1"/>
+    <text x="524" y="250" font-family="sans-serif" font-size="12" fill="#0f172a" text-anchor="middle">[タブ] コンソール生出力</text>
+    <rect x="614" y="229" width="150" height="32" rx="6" fill="#ffffff" stroke="#94a3b8" stroke-width="1"/>
+    <text x="689" y="250" font-family="sans-serif" font-size="12" fill="#0f172a" text-anchor="middle">[タブ] Docker生状態</text>
+    <rect x="774" y="229" width="170" height="32" rx="6" fill="#ffffff" stroke="#94a3b8" stroke-width="1"/>
+    <text x="859" y="250" font-family="sans-serif" font-size="12" fill="#0f172a" text-anchor="middle">[タブ] 生成AI・Git・API</text>
+    <rect x="954" y="229" width="140" height="32" rx="6" fill="#ffffff" stroke="#94a3b8" stroke-width="1"/>
+    <text x="1024" y="250" font-family="sans-serif" font-size="12" fill="#0f172a" text-anchor="middle">[タブ] ホストPC</text>
+    <rect x="1420" y="229" width="452" height="32" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-width="1"/>
+    <text x="1438" y="250" font-family="sans-serif" font-size="12" fill="#64748b">[検索入力] コマンド・ログ・プロセスを検索...</text>
+    <text x="1400" y="250" font-family="sans-serif" font-size="11" fill="#64748b" text-anchor="end">SCR-013-C03</text>
+  </g>
+  <g data-component-id="SCR-013-C04">
+    <rect x="258" y="288" width="1634" height="230" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+    <text x="282" y="318" font-family="sans-serif" font-size="14" font-weight="bold" fill="#0f172a">SCR-013-C04 実実行コマンド台帳パネル（# / JST時刻 / カテゴリ / rc / PID / コマンド / stdout・stderr）</text>
+    <line x1="258" y1="336" x2="1892" y2="336" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="282" y="368" font-family="monospace" font-size="12" fill="#334155">1 | 12:00:00 | docker | rc=0 (120ms) | 1234 | docker ps --format ...</text>
+  </g>
+  <g data-component-id="SCR-013-C05">
+    <rect x="258" y="534" width="1634" height="196" rx="10" fill="#0f172a" stroke="#334155" stroke-width="1"/>
+    <text x="282" y="564" font-family="sans-serif" font-size="13" font-weight="bold" fill="#e2e8f0">SCR-013-C05 コンソール生出力ターミナル（チャネル絞込 / Tail Follow / コピー）</text>
+    <rect x="282" y="578" width="200" height="28" rx="6" fill="#1e293b" stroke="#64748b" stroke-width="1"/>
+    <text x="296" y="596" font-family="sans-serif" font-size="11" fill="#e2e8f0">[セレクト] 全チャネル ▼</text>
+    <text x="500" y="596" font-family="sans-serif" font-size="12" fill="#e2e8f0">[チェック] Tail Follow</text>
+    <rect x="660" y="578" width="130" height="28" rx="6" fill="#334155" stroke="#64748b" stroke-width="1"/>
+    <text x="725" y="596" font-family="sans-serif" font-size="11" fill="#ffffff" text-anchor="middle">[ボタン] コピー</text>
+    <text x="282" y="646" font-family="monospace" font-size="12" fill="#94a3b8">[daemon] 12:00:00 JST 起動待機中...</text>
+  </g>
+  <g data-component-id="SCR-013-C06">
+    <rect x="258" y="746" width="806" height="304" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+    <text x="282" y="778" font-family="sans-serif" font-size="14" font-weight="bold" fill="#0f172a">SCR-013-C06 Docker諸条件・生成AI・Git・APIインスペクタ</text>
+    <text x="282" y="818" font-family="sans-serif" font-size="12" fill="#475569">（Dockerタブ / AIタブ切替時に展開）</text>
+  </g>
+  <g data-component-id="SCR-013-C07">
+    <rect x="1086" y="746" width="806" height="304" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+    <text x="1110" y="778" font-family="sans-serif" font-size="14" font-weight="bold" fill="#0f172a">SCR-013-C07 ホストPC生データインスペクタ</text>
+    <text x="1110" y="818" font-family="sans-serif" font-size="12" fill="#475569">（execution_scope案内 / CPU・メモリ / プロセス / 通信）</text>
+  </g>
+</svg>

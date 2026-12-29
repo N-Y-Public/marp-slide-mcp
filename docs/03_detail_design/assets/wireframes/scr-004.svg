@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 720" width="960" height="720" role="img" aria-label="SCR-004 2段組スライド ワイヤーフレーム">
+  <rect x="0" y="0" width="960" height="720" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+  <rect x="60" y="20" width="840" height="50" rx="4" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="80" y="51" font-family="sans-serif" font-size="16" fill="#475569">2段組スライド（各列48%幅 / ギャップ4%）</text>
+  <g data-component-id="SCR-004-C01">
+    <rect x="60" y="100" width="403" height="560" rx="8" fill="#f8fafc" stroke="#1e3a8a" stroke-width="1.5"/>
+    <text x="261" y="136" font-family="sans-serif" font-size="16" font-weight="bold" fill="#1e3a8a" text-anchor="middle">SCR-004-C01 左カラム（48%）</text>
+    <rect x="84" y="160" width="355" height="476" rx="4" fill="#ffffff" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="4,4"/>
+    <text x="261" y="400" font-family="sans-serif" font-size="14" fill="#64748b" text-anchor="middle">左列コンテンツ領域</text>
+  </g>
+  <g data-component-id="SCR-004-C02">
+    <rect x="497" y="100" width="403" height="560" rx="8" fill="#f8fafc" stroke="#0f766e" stroke-width="1.5"/>
+    <text x="698" y="136" font-family="sans-serif" font-size="16" font-weight="bold" fill="#0f766e" text-anchor="middle">SCR-004-C02 右カラム（48%）</text>
+    <rect x="521" y="160" width="355" height="476" rx="4" fill="#ffffff" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="4,4"/>
+    <text x="698" y="400" font-family="sans-serif" font-size="14" fill="#64748b" text-anchor="middle">右列コンテンツ領域</text>
+  </g>
+</svg>

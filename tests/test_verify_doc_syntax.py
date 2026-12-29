@@ -153,10 +153,25 @@ class VerifyDocSyntaxTest(unittest.TestCase):
         self.assertTrue((REPO_ROOT / "docs" / "templates" / "tpl_97_weekly_report.md").is_file())
         # 画面仕様書雛形の見出し一覧を取得します
         headings = MODULE.list_headings(REPO_ROOT / "docs" / "templates" / "tpl_07_screen_specification.md")
-        # 画面遷移図・遷移定義・見た目・画面部品の見出しが存在することを検証します
-        for needed in ["2.1 画面遷移図", "2.2 画面遷移定義", "3.1.1 画面の見た目", "3.1.2 画面部品", "3.1.3 表示状態"]:
+        # 画面遷移図・遷移定義・見た目・ワイヤーフレーム・画面部品・表示状態・画面別遷移図の見出しが存在することを検証します
+        for needed in [
+            "2.1 画面遷移図",
+            "2.2 画面遷移定義",
+            "3.1.1 画面の見た目",
+            "3.1.1.1 寸法と余白",
+            "3.1.1.2 ワイヤーフレーム",
+            "3.1.2 画面部品",
+            "3.1.3 表示状態",
+            "3.1.4 画面遷移図",
+        ]:
             # 必須見出しの存在を検証します
             self.assertIn(needed, [h for h in headings if h.startswith(needed.split(" ")[0] + " ")])
+        # 廃止済みの旧見出し「配置図」がテンプレートから除去されていることを検証します
+        self.assertFalse(any(h.endswith(" 配置図") for h in headings))
+        # 新7列ヘッダがテンプレートに定義されていることを検証します
+        tpl_text = (REPO_ROOT / "docs" / "templates" / "tpl_07_screen_specification.md").read_text(encoding="utf-8")
+        # 7列遷移定義ヘッダの存在を検証します
+        self.assertIn("| 遷移ID | 遷移元画面 | 対象部品ID | 操作 | 遷移先画面 | 条件 | 上位ID |", tpl_text)
 
     # @test TEST-ST-010 AC-1/AC-2: 規約図書に必須の章とID種別28種が記載されていること
     def test_standard_contents(self):
@@ -187,16 +202,20 @@ class VerifyDocSyntaxTest(unittest.TestCase):
 
     # @test TEST-ST-010 AC-7: 追加ファイルにホスト絶対パスが含まれないこと
     def test_no_host_path_in_added_files(self):
-        # 検査対象の追加ファイル群を列挙します
-        targets = list((REPO_ROOT / "docs" / "templates").glob("tpl_*.md")) + [
-            # 規約図書2件を追加します
-            REPO_ROOT / "docs" / "00_project_charter" / "03_documentation_standard.md",
-            REPO_ROOT / "docs" / "00_project_charter" / "04_id_numbering_rules.md",
-            # 検査器とテストを追加します
-            SCRIPT_PATH,
-            RTM_SCRIPT_PATH,
-            Path(__file__),
-        ]
+        # 検査対象の追加ファイル群（静的SVGワイヤーフレーム含む）を列挙します
+        targets = (
+            list((REPO_ROOT / "docs" / "templates").glob("tpl_*.md"))
+            + sorted((REPO_ROOT / "docs" / "03_detail_design" / "assets" / "wireframes").glob("*.svg"))
+            + [
+                # 規約図書2件を追加します
+                REPO_ROOT / "docs" / "00_project_charter" / "03_documentation_standard.md",
+                REPO_ROOT / "docs" / "00_project_charter" / "04_id_numbering_rules.md",
+                # 検査器とテストを追加します
+                SCRIPT_PATH,
+                RTM_SCRIPT_PATH,
+                Path(__file__),
+            ]
+        )
         # 各ファイルを検査します
         for target in targets:
             # ホスト絶対パスの出現がないことを検証します
@@ -296,6 +315,277 @@ class VerifyDocSyntaxTest(unittest.TestCase):
             self.assertEqual(ok_stats["documented_code_fns"], 2)
             # INTタグ付き関数数が2件であることを確認します
             self.assertEqual(ok_stats["documented_code_ints"], 2)
+
+    # 画面仕様書検証テスト用の最小正常ドキュメントとSVG群を構築する補助関数です
+    def _build_valid_screen_spec(self, root: Path, svg_001: str = None, svg_002: str = None) -> Path:
+        # 詳細設計およびワイヤーフレーム保存ディレクトリを作成します
+        wf_dir = root / "docs" / "03_detail_design" / "assets" / "wireframes"
+        # ディレクトリを再帰的に生成します
+        wf_dir.mkdir(parents=True, exist_ok=True)
+        # 既定SVG1（部品C01を含む安全なSVG）を定義します
+        default_svg_1 = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+            '<g data-component-id="SCR-001-C01"><rect x="0" y="0" width="50" height="50"/></g>'
+            "</svg>"
+        )
+        # 既定SVG2（部品C01を含む安全なSVG）を定義します
+        default_svg_2 = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+            '<g data-component-id="SCR-002-C01"><rect x="0" y="0" width="50" height="50"/></g>'
+            "</svg>"
+        )
+        # SVGファイル2件を書き込みます
+        (wf_dir / "scr-001.svg").write_text(default_svg_1 if svg_001 is None else svg_001, encoding="utf-8")
+        # 2画面目SVGを書き込みます
+        (wf_dir / "scr-002.svg").write_text(default_svg_2 if svg_002 is None else svg_002, encoding="utf-8")
+        # 画面仕様書本文を組み立てます
+        fm = (
+            "---\nid: DOC-DD-007\ntitle: 画面仕様書\ndoc_type: detail_design\n"
+            "version: 2.0.0\nstatus: Approved\ndate: 2026-12-29\nauthor: N-Y-Public\n"
+            "doc_standard: DOC-GOV-003@1.0.0\ntags:\n  - test\n---\n\n"
+        )
+        # 本文テキストを定義します
+        body = "\n".join([
+            CHAPTER1.strip(),
+            "# 2 画面遷移",
+            "## 2.1 画面遷移図",
+            "```mermaid",
+            "stateDiagram-v2",
+            "    [*] --> SCR_001",
+            "    SCR_001 --> SCR_002 : TRN-001 遷移",
+            "    SCR_002 --> [*] : TRN-002 終了",
+            "```",
+            "## 2.2 画面遷移定義",
+            "| 遷移ID | 遷移元画面 | 対象部品ID | 操作 | 遷移先画面 | 条件 | 上位ID |",
+            "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+            "| `TRN-001` | `SCR-001` | `SCR-001-C01` | 押下 | `SCR-002` | 常時 | `FNC-001` |",
+            "| `TRN-002` | `SCR-002` | `KEY:PageNext` | 終了 | `END` | 最終 | `FNC-001` |",
+            "# 3 画面仕様",
+            "## 3.1 SCR-001 画面1",
+            "| 項目 | 内容 |",
+            "| :--- | :--- |",
+            "| 上位ID | `FNC-001` |",
+            "| 状態 | Approved |",
+            "| 後継ID | なし |",
+            "| 目的 | 試験 |",
+            "| 表示条件 | 初期 |",
+            "### 3.1.1 画面の見た目",
+            "#### 3.1.1.1 寸法と余白",
+            "| 項目 | 値 |",
+            "| :--- | :--- |",
+            "| 画面サイズ | 100px x 100px |",
+            "| 余白 | 0px |",
+            "| 配色・フォント | 白 |",
+            "#### 3.1.1.2 ワイヤーフレーム",
+            "![SCR-001](./assets/wireframes/scr-001.svg)",
+            "### 3.1.2 画面部品",
+            "| 部品ID | 名称 | 種別 | 表示内容の意味 | 形式参照 | 配置 |",
+            "| :--- | :--- | :--- | :--- | :--- | :--- |",
+            "| `SCR-001-C01` | ボタン | ボタン | 次へ | なし | 左上 |",
+            "### 3.1.3 表示状態",
+            "| 状態 | 表示条件 | 見た目の差分 |",
+            "| :--- | :--- | :--- |",
+            "| 通常 | 既定 | なし |",
+            "### 3.1.4 画面遷移図",
+            "```mermaid",
+            "stateDiagram-v2",
+            "    SCR_001 --> SCR_002 : TRN-001 遷移",
+            "```",
+            "## 3.2 SCR-002 画面2",
+            "| 項目 | 内容 |",
+            "| :--- | :--- |",
+            "| 上位ID | `FNC-001` |",
+            "| 状態 | Approved |",
+            "| 後継ID | なし |",
+            "| 目的 | 試験2 |",
+            "| 表示条件 | 次画面 |",
+            "### 3.2.1 画面の見た目",
+            "#### 3.2.1.1 寸法と余白",
+            "| 項目 | 値 |",
+            "| :--- | :--- |",
+            "| 画面サイズ | 100px x 100px |",
+            "| 余白 | 0px |",
+            "| 配色・フォント | 白 |",
+            "#### 3.2.1.2 ワイヤーフレーム",
+            "![SCR-002](./assets/wireframes/scr-002.svg)",
+            "### 3.2.2 画面部品",
+            "| 部品ID | 名称 | 種別 | 表示内容の意味 | 形式参照 | 配置 |",
+            "| :--- | :--- | :--- | :--- | :--- | :--- |",
+            "| `SCR-002-C01` | ラベル | テキスト | 終了 | なし | 中央 |",
+            "### 3.2.3 表示状態",
+            "| 状態 | 表示条件 | 見た目の差分 |",
+            "| :--- | :--- | :--- |",
+            "| 通常 | 既定 | なし |",
+            "### 3.2.4 画面遷移図",
+            "```mermaid",
+            "stateDiagram-v2",
+            "    SCR_001 --> SCR_002 : TRN-001 遷移",
+            "    SCR_002 --> [*] : TRN-002 終了",
+            "```",
+        ])
+        # 画面仕様書ファイルのパスを組み立てます
+        spec_path = root / "docs" / "03_detail_design" / "07_screen_specification.md"
+        # ファイルへ書き込みます
+        spec_path.write_text(fm + body + "\n", encoding="utf-8")
+        # 画面仕様書パスを返却します
+        return spec_path
+
+    # @test TEST-UT-076 AC-5: テンプレート駆動見出し・表・TBD・廃止見出し・0件・UTF-8不正・tpl不在検証
+    def test_screen_spec_template_and_rule_errors(self):
+        # 一時ディレクトリ上で各異常系を検証します
+        with tempfile.TemporaryDirectory() as tmp:
+            # 基準パスを取得します
+            root = Path(tmp)
+            # 正常系が違反0件・終了コード0であることを確認します
+            spec_path = self._build_valid_screen_spec(root)
+            # 検査を実行します
+            errs, _ = MODULE.check_docs(root / "docs", REPO_ROOT / "docs")
+            # 正常系違反0件を検証します
+            self.assertEqual(errs, [])
+            # 廃止見出し「配置図」残存・【TBD】残存・必須行欠落を検証します
+            orig = spec_path.read_text(encoding="utf-8")
+            # 廃止見出しとTBDと表ヘッダ不一致を注入します
+            bad = orig.replace("#### 3.1.1.2 ワイヤーフレーム", "#### 3.1.1.2 配置図")
+            bad = bad.replace("| 余白 | 0px |", "", 1)
+            bad = bad.replace("| 表示条件 | 初期 |", "| 表示条件 | 【TBD】 |")
+            bad = bad.replace("| 部品ID | 名称 | 種別 | 表示内容の意味 | 形式参照 | 配置 |", "| 部品ID | 名称 |", 1)
+            spec_path.write_text(bad, encoding="utf-8")
+            # 検査を実行します
+            errs_bad, _ = MODULE.check_docs(root / "docs", REPO_ROOT / "docs")
+            # 連結文字列を取得します
+            joined = "\n".join(errs_bad)
+            # 期待エラーコードを検証します
+            self.assertIn("[TPL-HEADING-MISSING]", joined)
+            self.assertIn("[TPL-TABLE-MISMATCH]", joined)
+            # 画面パート0件を検証します
+            empty_spec = orig.split("# 3 画面仕様")[0] + "# 3 画面仕様\n"
+            spec_path.write_text(empty_spec, encoding="utf-8")
+            errs_zero, _ = MODULE.check_docs(root / "docs", REPO_ROOT / "docs")
+            self.assertIn("[TPL-HEADING-MISSING]", "\n".join(errs_zero))
+            # UTF-8不正バイト列を書き込んで [DOC-READ-ERR] を検証します
+            spec_path.write_bytes(b"\xff\xfe\x00\x01")
+            errs_utf8, _ = MODULE.check_docs(root / "docs", REPO_ROOT / "docs")
+            self.assertIn("[DOC-READ-ERR]", "\n".join(errs_utf8))
+            # tpl_07 不在時に終了コード2と [RULE-MISSING] を返すことを検証します
+            empty_rules = root / "empty_rules"
+            empty_rules.mkdir()
+            self.assertEqual(MODULE.main(["--docs-root", str(root / "docs"), "--rules-root", str(empty_rules)]), 2)
+
+    # @test TEST-UT-076 AC-5: SVG安全性（DTD/危険要素/CSS/URI/サイズ/パス脱出）および部品ID双方向検証
+    def test_wireframe_svg_security_and_component_sync(self):
+        # 一時ディレクトリ上でSVG異常系を網羅検証します
+        with tempfile.TemporaryDirectory() as tmp:
+            # 基準パスを取得します
+            root = Path(tmp)
+            # 正常雛形を作成します
+            spec_path = self._build_valid_screen_spec(root)
+            # SVG格納ディレクトリを取得します
+            wf_dir = root / "docs" / "03_detail_design" / "assets" / "wireframes"
+            # 各種危険SVGサンプルを検証します
+            unsafe_samples = [
+                '<!DOCTYPE svg [<!ENTITY xxe "bad">]><svg xmlns="http://www.w3.org/2000/svg"><g data-component-id="SCR-001-C01"/></svg>',
+                '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script><g data-component-id="SCR-001-C01"/></svg>',
+                '<svg xmlns="http://www.w3.org/2000/svg"><foreignObject/><g data-component-id="SCR-001-C01"/></svg>',
+                '<svg xmlns="http://www.w3.org/2000/svg"><animate/><g data-component-id="SCR-001-C01"/></svg>',
+                '<svg xmlns="http://www.w3.org/2000/svg"><iframe/><g data-component-id="SCR-001-C01"/></svg>',
+                '<svg xmlns="http://www.w3.org/2000/svg"><embed/><g data-component-id="SCR-001-C01"/></svg>',
+                '<svg xmlns="http://www.w3.org/2000/svg"><object/><g data-component-id="SCR-001-C01"/></svg>',
+                '<svg xmlns="http://www.w3.org/2000/svg" onload="x()"><g data-component-id="SCR-001-C01"/></svg>',
+                '<svg xmlns="http://www.w3.org/2000/svg"><a href="https://example.com"/><g data-component-id="SCR-001-C01"/></svg>',
+                '<svg xmlns="http://www.w3.org/2000/svg"><style>@import url(https://x);</style><g data-component-id="SCR-001-C01"/></svg>',
+                '<svg xmlns="http://www.w3.org/2000/svg"><rect style="fill:url(https://x)"/><g data-component-id="SCR-001-C01"/></svg>',
+                '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="data:image/png;base64,AA"/><g data-component-id="SCR-001-C01"/></svg>',
+                '<svg xmlns="http://www.w3.org/2000/svg"><a href="javascript:alert(1)"/><g data-component-id="SCR-001-C01"/></svg>',
+                '<svg xmlns="http://www.w3.org/2000/svg"><a href="vbscript:msg"/><g data-component-id="SCR-001-C01"/></svg>',
+                '<svg xmlns="http://www.w3.org/2000/svg"><text>' + HOST_PATH + '</text><g data-component-id="SCR-001-C01"/></svg>',
+                '<svg xmlns="http://www.w3.org/2000/svg" unclosed',
+                '<html xmlns="http://www.w3.org/1999/xhtml"><g data-component-id="SCR-001-C01"/></html>',
+            ]
+            # 全危険サンプルが [SCR-SVG-UNSAFE] で遮断されることを確認します
+            for sample in unsafe_samples:
+                # 1画面目SVGを上書きします
+                (wf_dir / "scr-001.svg").write_text(sample, encoding="utf-8")
+                # 検証を実行します
+                errs, _ = MODULE.validate_wireframe_svg("SCR-001", "./assets/wireframes/scr-001.svg", spec_path.parent)
+                # [SCR-SVG-UNSAFE] 検出を確認します
+                self.assertTrue(any("[SCR-SVG-UNSAFE]" in e for e in errs), sample[:60])
+            # 0バイトおよび524,289バイト境界を検証します
+            (wf_dir / "scr-001.svg").write_bytes(b"")
+            errs_0, _ = MODULE.validate_wireframe_svg("SCR-001", "./assets/wireframes/scr-001.svg", spec_path.parent)
+            self.assertTrue(any("[SCR-SVG-UNSAFE]" in e for e in errs_0))
+            (wf_dir / "scr-001.svg").write_bytes(b"a" * 524289)
+            errs_big, _ = MODULE.validate_wireframe_svg("SCR-001", "./assets/wireframes/scr-001.svg", spec_path.parent)
+            self.assertTrue(any("[SCR-SVG-UNSAFE]" in e for e in errs_big))
+            # パストラバーサル（%2e%2e）・別画面SVGリンクを検証します
+            errs_trav, _ = MODULE.validate_wireframe_svg("SCR-001", "./assets/wireframes/%2e%2e/scr-001.svg", spec_path.parent)
+            self.assertTrue(any("[SCR-SVG-MISSING]" in e for e in errs_trav))
+            errs_wrong, _ = MODULE.validate_wireframe_svg("SCR-001", "./assets/wireframes/scr-002.svg", spec_path.parent)
+            self.assertTrue(any("[SCR-SVG-MISSING]" in e for e in errs_wrong))
+            # シンボリックリンクによる基準ディレクトリ外脱出を検証します
+            outside_svg = root / "outside.svg"
+            outside_svg.write_text('<svg xmlns="http://www.w3.org/2000/svg"><g data-component-id="SCR-001-C01"/></svg>', encoding="utf-8")
+            link_svg = wf_dir / "scr-001.svg"
+            link_svg.unlink()
+            try:
+                link_svg.symlink_to(outside_svg)
+                errs_sym, _ = MODULE.validate_wireframe_svg("SCR-001", "./assets/wireframes/scr-001.svg", spec_path.parent)
+                self.assertTrue(any("[SCR-SVG-MISSING]" in e for e in errs_sym))
+            except OSError:
+                pass
+            finally:
+                # 検証用シンボリックリンクを後片付けして後続テストの通常ファイル書き込みへ影響させません
+                if link_svg.is_symlink() or link_svg.exists():
+                    link_svg.unlink()
+            # 部品ID欠落・余剰・規約外・重複を検証します
+            self._build_valid_screen_spec(
+                root,
+                svg_001='<svg xmlns="http://www.w3.org/2000/svg"><g data-component-id="SCR-001-C99"/><g data-component-id="SCR-001-C99"/><g data-component-id="BAD"/></svg>',
+            )
+            errs_comp, _ = MODULE.check_docs(root / "docs", REPO_ROOT / "docs")
+            joined_comp = "\n".join(errs_comp)
+            self.assertIn("[SCR-SVG-COMP-MISSING]", joined_comp)
+            self.assertIn("[SCR-SVG-COMP-EXTRA]", joined_comp)
+
+    # @test TEST-UT-076 TEST-IT-057 AC-4/AC-5: 遷移定義アトミック性・方向付きタプル双方向一致・GUIクロスチェック
+    def test_screen_transitions_and_gui_cross_ref(self):
+        # 一時ディレクトリ上で遷移違反とGUI乖離を検証します
+        with tempfile.TemporaryDirectory() as tmp:
+            # 基準パスを取得します
+            root = Path(tmp)
+            # 正常雛形を作成します
+            spec_path = self._build_valid_screen_spec(root)
+            # 遷移違反（不正予約語・複数混在・逆向き矢印・欠落）を注入します
+            orig = spec_path.read_text(encoding="utf-8")
+            broken = orig.replace("`KEY:PageNext`", "`BAD_TOKEN`")
+            broken = broken.replace("    SCR_001 --> SCR_002 : TRN-001 遷移\n", "    SCR_002 --> SCR_001 : TRN-001 遷移\n", 1)
+            broken = broken.replace("    SCR_002 --> [*] : TRN-002 終了\n", "")
+            spec_path.write_text(broken, encoding="utf-8")
+            errs, _ = MODULE.check_docs(root / "docs", REPO_ROOT / "docs")
+            joined = "\n".join(errs)
+            self.assertIn("[SCR-TRN-INVALID]", joined)
+            self.assertIn("[SCR-TRN-MISSING]", joined)
+            self.assertIn("[SCR-TRN-EXTRA]", joined)
+            # GUIクロスチェック（正常およびドリフト注入）を検証します
+            gui_dir = root / "gui"
+            gui_dir.mkdir()
+            (gui_dir / "index.html").write_text('<div data-screen-id="SCR-001"></div><div data-screen-id="SCR-099"></div>', encoding="utf-8")
+            (gui_dir / "app.js").write_text('openDrawer("scr-002"); openDrawer("scr-099");', encoding="utf-8")
+            self._build_valid_screen_spec(root)
+            errs_gui, _ = MODULE.check_docs(root / "docs", REPO_ROOT / "docs")
+            joined_gui = "\n".join(errs_gui)
+            self.assertIn("[SCR-TRN-INVALID]", joined_gui)
+            self.assertIn("[SCR-TRN-MISSING]", joined_gui)
+
+    # @test TEST-ST-070 AC-3/AC-4: 実リポジトリ全13画面SVG・遷移定義・実GUIクロスチェック総合合格
+    def test_repository_screen_wireframes_complete(self):
+        # ワイヤーフレーム格納ディレクトリを確認します
+        wf_dir = REPO_ROOT / "docs" / "03_detail_design" / "assets" / "wireframes"
+        # scr-001.svg〜scr-013.svg の全13件が存在することを検証します
+        expected = [f"scr-{i:03d}.svg" for i in range(1, 14)]
+        actual = sorted(p.name for p in wf_dir.glob("*.svg"))
+        self.assertEqual(actual, expected)
+        # 実リポジトリ全体で構文検査（SVG・遷移タプル・GUIクロスチェック含む）が終了コード0であることを確認します
+        self.assertEqual(MODULE.main(["--docs-root", str(REPO_ROOT / "docs"), "--rules-root", str(REPO_ROOT / "docs")]), 0)
 
 
 # スクリプトとして実行された場合にテストを開始します

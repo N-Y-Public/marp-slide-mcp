@@ -2,9 +2,9 @@
 id: TPL-DD-007
 title: 画面仕様書（雛形）
 doc_type: template
-version: 1.0.0
-status: Draft
-date: 2026-11-04
+version: 2.0.0
+status: Approved
+date: 2026-12-29
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -33,14 +33,15 @@ tags:
 ## 2.1 画面遷移図
 ```mermaid
 stateDiagram-v2
-    [*] --> 【TBD】画面A
-    【TBD】画面A --> 【TBD】画面B : 【TBD】契機
+    [*] --> SCR_001
+    SCR_001 --> SCR_002 : TRN-001 【TBD】操作要約
+    SCR_002 --> [*] : TRN-002 【TBD】デッキ終了
 ```
 
 ## 2.2 画面遷移定義
-| 遷移ID | 遷移元 | 遷移先 | 契機 | 条件 | 上位ID |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| 【TBD】 | 【TBD】 | 【TBD】 | 【TBD】 | 【TBD】 | 【TBD】 |
+| 遷移ID | 遷移元画面 | 対象部品ID | 操作 | 遷移先画面 | 条件 | 上位ID |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 【TBD】 | 【TBD】 | 【TBD】 | 【TBD】 | 【TBD】 | 【TBD】 | 【TBD】 |
 
 # 3 画面仕様
 
@@ -62,13 +63,8 @@ stateDiagram-v2
 | 余白 | 【TBD】上・右・下・左と単位 |
 | 配色・フォント | 【TBD】 |
 
-#### 3.1.1.2 配置図
-```mermaid
-flowchart TB
-    subgraph 画面["【TBD】画面全体"]
-        C01["【TBD】画面部品"]
-    end
-```
+#### 3.1.1.2 ワイヤーフレーム
+![SCR-NNN ワイヤーフレーム](./assets/wireframes/scr-nnn.svg)
 
 ### 3.1.2 画面部品
 | 部品ID | 名称 | 種別 | 表示内容の意味 | 形式参照 | 配置 |
@@ -79,3 +75,10 @@ flowchart TB
 | 状態 | 表示条件 | 見た目の差分 |
 | :--- | :--- | :--- |
 | 【TBD】 | 【TBD】 | 【TBD】 |
+
+### 3.1.4 画面遷移図
+```mermaid
+stateDiagram-v2
+    SCR_NNN --> SCR_MMM : TRN-NNN 【TBD】操作要約
+    SCR_MMM --> SCR_NNN : TRN-MMM 【TBD】操作要約
+```

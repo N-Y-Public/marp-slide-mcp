@@ -2,9 +2,9 @@
 id: DOC-TST-002
 title: テスト成績書
 doc_type: test
-version: 1.53.0
+version: 1.54.0
 status: Approved
-date: 2026-12-28
+date: 2026-12-29
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -82,14 +82,15 @@ tags:
 | 1.51.0 | 2026-12-25 | PBI-081 | 24H365D運用監視GUI孤立セッション一括クリーンアップ・進行中Issueロック解除・スタール可視化（`FN-AUT-218`〜`221`, `EXT-AUT-008`, `SCR-008`/`SCR-010`）の単体/結合/総合テスト結果（`TRS-UT-073-R01`, `TRS-IT-055-R01`, `TRS-ST-068-R01`）追加 |
 | 1.52.0 | 2026-12-26 | PBI-082 | `gui/app.js` 新規4ヘルパー関数の個別 `@spec` タグ整備（`FN-AUT-222`〜`225`, `PRG-AUT-006`）の単体テスト結果（`TRS-UT-074-R01`）追加 |
 | 1.53.0 | 2026-12-28 | PBI-083 | 単体テスト実行時の生ログ分離・抑止/実リポジトリ保護・安全初期化（SSOT/CLI/GUI）・URLデコード後認証判定統一・`ast` 静的回帰の単体/結合/総合テスト結果（`TRS-UT-075-R01`, `TRS-IT-056-R01`, `TRS-ST-069-R01`）追加 |
+| 1.54.0 | 2026-12-29 | PBI-085 | 画面仕様書SVGワイヤーフレーム・画面別遷移図・テンプレート駆動双方向検査・実GUIドリフト防止クロスチェックの単体/結合/総合テスト結果（`TRS-UT-076-R01`, `TRS-IT-057-R01`, `TRS-ST-070-R01`）追加 |
 
 # 2 数値サマリー
 
 ## 2.1 サマリー表
 | 指標 | 計画値 | 実測値 | 判定 |
 | :--- | :--- | :--- | :--- |
-| 総テストケース数 | 200 | 200 | 合格（PASS） |
-| 合格件数 | 200 | 200 | 合格（PASS） |
+| 総テストケース数 | 203 | 203 | 合格（PASS） |
+| 合格件数 | 203 | 203 | 合格（PASS） |
 | 不合格件数 | 0 | 0 | 合格（PASS） |
 | トレーサビリティ断絶件数 | 0 | 0 | 合格（PASS） |
 
@@ -302,6 +303,9 @@ tags:
 | `TRS-UT-075-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-075]] | 2026-12-28 | PASS | `tests/test_raw_telemetry_monitoring.py` の `TestRawTelemetryIsolationAndResetUnit` 全4件合格（環境変数真偽境界・トラバーサル拒否先行、`unittest` 実リポジトリ既定パス保護［未指定/明示指定双方SHA-256不変］、`reset_raw_telemetry_logs` 正常/未存在冪等/`ERR-VAL-006`、`ast` 走査7関数 `REPO_ROOT` 引き渡し `0` 件） | なし |
 | `TRS-IT-056-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-056]] | 2026-12-28 | PASS | `tests/test_raw_telemetry_monitoring.py` の `TestRawTelemetryResetApiAndCliIntegration` 合格（`POST /api/v1/raw-telemetry/reset` の `401`［`/%61pi/` URLエンコード経路含む］/`403`/`400`［不正JSON/非dict/`confirmed` 厳格検証/不正 `target`］/`200`、CLI `reset-raw-telemetry` 正常 `0`/不正 `target` `2`/`OSError` `[ERR-SYS-999]` `1`） | なし |
 | `TRS-ST-069-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-069]] | 2026-12-28 | PASS | 先行フル `unittest` 261件実行で259件合格（失敗2件は `test_scr013_reset_ui_and_spec_tags`［コメント行 `window.confirm` 誤反応］と `test_verify_rtm_full`［RTM登録前］）、実行前後で実リポジトリ `raw_command_audit.jsonl`（108,463B）・`raw_console_output.log`（35,643B）SHA-256完全一致（`0` バイト差分）。是正後に `test_raw_telemetry_monitoring`＋`test_verify_doc_syntax` 全24件再実行合格（`Ran 24 tests in 44.801s, OK`、`SCR-013` 初期化UI/`window.confirm(` 不使用/`@spec` 整合、Q-09ダミー認証文字列修正済み）、`npm run build`・`node --check gui/app.js`・`verify_rtm.py`（断絶 `0` 件）すべて Exit 0 | なし |
+| `TRS-UT-076-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-076]] | 2026-12-29 | PASS | `tests/test_verify_doc_syntax.py` 新規単体テスト合格（必須見出し欠落・廃止見出し `配置図` 残存・属性表キー/`3.x.1.1` 行欠落・`【TBD】` 残存・表ヘッダ不一致・画面0件・UTF-8不正・`tpl_07` 不在終了コード `2`・SVG安全性17種＋0B/524,289B＋`%2e%2e`/symlink脱出/別画面リンク・部品ID欠落/余剰/重複/規約外・遷移定義違反・逆向き/欠落エッジ全件検出） | なし |
+| `TRS-IT-057-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-057]] | 2026-12-29 | PASS | `tests/test_verify_doc_syntax.py` の `test_screen_transitions_and_gui_cross_ref` 合格（`TPL-DD-007`・`DOC-DD-007`・SVG・`gui/{index.html,app.js}` 結合検証、未定義 `data-screen-id` `[SCR-TRN-INVALID]` および未記載 `openDrawer` `[SCR-TRN-MISSING]` 検出） | なし |
+| `TRS-ST-070-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-070]] | 2026-12-29 | PASS | Docker内 `npm run build` Exit 0、`verify_doc_syntax.py` 対象37図書違反 `0` 件（初回実行で既存 `SCR-004`/`005`/`006` 寸法表 `余白` 行欠落3件を自動検出し是正済み）、`test_repository_screen_wireframes_complete`（SVG全13件・全47遷移タプル双方向一致・実GUI乖離 `0` 件）および `verify_rtm.py`（断絶 `0` 件）全合格 | なし |
 
 # 4 不具合記録
 

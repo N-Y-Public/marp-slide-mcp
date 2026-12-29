@@ -2,9 +2,9 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.42.0
+version: 1.43.0
 status: Approved
-date: 2026-12-28
+date: 2026-12-29
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -72,6 +72,7 @@ tags:
 | 1.40.0 | 2026-12-25 | PBI-081 | 孤立セッション一括クリーンアップ・進行中Issueロック解除・スタール判定・明示 `repo_id` 検証の内部I/F（`INT-AUT-218`〜`INT-AUT-221`: `scripts/autonomous_gui_server.py`）を追加（Approved） |
 | 1.41.0 | 2026-12-26 | PBI-082 | `gui/app.js` 新規4ヘルパー関数の個別内部I/F（`INT-AUT-222`〜`INT-AUT-225`: `PRG-AUT-006`）を追加（Approved） |
 | 1.42.0 | 2026-12-28 | PBI-083 | 生データ監視ログ書込抑止・`unittest` 実リポジトリ誤書込保護・初期化SSOT・GUI初期化API/UI内部I/F（`INT-AUT-226`〜`INT-AUT-231`）を追加（Approved） |
+| 1.43.0 | 2026-12-29 | PBI-085 | 画面仕様書テンプレート駆動検証・静的SVG安全性/部品ID双方向検証・Mermaid状態遷移図解析・実GUIクロスチェック内部I/F（`INT-DOC-027`〜`INT-DOC-031`: `verify_doc_syntax.py`）を追加（Approved） |
 
 # 2 内部インターフェース
 
@@ -8186,3 +8187,135 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | API通信失敗・HTTP 4xx/5xx時は `try/catch` で捕捉し `#raw-fetch-feedback` へ表示する | `ERR-SYS-999` |
+
+## 2.315 INT-DOC-027 loadScreenSpecSchema
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 画面仕様書雛形（`tpl_07_screen_specification.md`）から必須見出し構造・属性表キー・寸法行・表ヘッダ列定義を動的抽出する |
+| 提供元 | `MOD-DOC-001` (`.agents/skills/ipa-traceability-validator/scripts/verify_doc_syntax.py`) |
+| 利用元 | `MOD-DOC-001` |
+
+### 2.315.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-027-IN01` | template_path | 画面仕様書雛形ファイルのパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.315.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-027-OUT01` | スキーマ辞書 | 必須見出し・必須属性キー・寸法行・表ヘッダ列定義を含む辞書 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.315.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 雛形不在・UTF-8不正・必須構造欠落時 | `ERR-NOT-001` |
+
+## 2.316 INT-DOC-028 validateWireframeSvg
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | ワイヤーフレームSVGリンクのパス安全性・サイズ上限・DTD/危険要素/CSS/URI安全性・Q-09・`data-component-id` 集合を検証する |
+| 提供元 | `MOD-DOC-001` (`.agents/skills/ipa-traceability-validator/scripts/verify_doc_syntax.py`) |
+| 利用元 | `MOD-DOC-001` |
+
+### 2.316.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-028-IN01` | screen_id | 親セクションの画面ID（`SCR-NNN`） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-028-IN02` | svg_link | Markdown画像リンクの相対パス文字列 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-028-IN03` | spec_dir | 画面仕様書ファイルの親ディレクトリ | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.316.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-028-OUT01` | 検証結果タプル | エラーリストとSVG内抽出済み `data-component-id` 集合 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.316.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| パス違反・サイズ異常・危険要素・DTD・Q-09違反・UTF-8不正時 | `ERR-VAL-001` |
+
+## 2.317 INT-DOC-029 parseStateDiagramEdges
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | Mermaid `stateDiagram-v2` コードブロックから `(遷移元ノード, 遷移先ノード, TRN-NNN)` タプル一覧を抽出する（開始 `[*]` 矢印除外、終了 `[*]` を `END` へ正規化） |
+| 提供元 | `MOD-DOC-001` (`.agents/skills/ipa-traceability-validator/scripts/verify_doc_syntax.py`) |
+| 利用元 | `MOD-DOC-001` |
+
+### 2.317.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-029-IN01` | mermaid_lines | Mermaidフェンス内の行リスト | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.317.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-029-OUT01` | エッジタプル集合 | `(遷移元ノード, 遷移先ノード, 遷移ID)` の集合と不正行リスト | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.317.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| エッジ構文不正または `TRN-NNN` ラベル欠落時 | `ERR-VAL-001` |
+
+## 2.318 INT-DOC-030 checkScreenSpecification
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 画面仕様書（`DOC-DD-007`）に対しテンプレート網羅・SVG検証・部品ID双方向一致・`2.2` アトミック遷移定義・`2.1`/`3.x.4` 方向付きタプル双方向一致を検査する |
+| 提供元 | `MOD-DOC-001` (`.agents/skills/ipa-traceability-validator/scripts/verify_doc_syntax.py`) |
+| 利用元 | `MOD-DOC-001` |
+
+### 2.318.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-030-IN01` | path | 画面仕様書ファイルのパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-030-IN02` | rel | `docs/` 基準の相対POSIXパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-030-IN03` | lines | 画面仕様書の全行リスト | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-030-IN04` | start | Frontmatter直後の本文開始インデックス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-030-IN05` | schema | `loadScreenSpecSchema` の返却スキーマ辞書 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.318.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-030-OUT01` | エラー一覧・遷移情報 | 違反メッセージリストおよび解析済み画面・遷移データ辞書 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.318.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 画面0件・必須項目欠落・表列不一致・SVG/遷移不一致時 | `ERR-VAL-001` |
+
+## 2.319 INT-DOC-031 checkGuiScreenCrossRef
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 実GUI実装（`gui/index.html` の `data-screen-id` および `gui/app.js` のドロワー遷移先）と画面仕様書 `DOC-DD-007` の乖離を検出する |
+| 提供元 | `MOD-DOC-001` (`.agents/skills/ipa-traceability-validator/scripts/verify_doc_syntax.py`) |
+| 利用元 | `MOD-DOC-001` |
+
+### 2.319.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-031-IN01` | repo_root | リポジトリルート（`gui/` 親ディレクトリ） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-031-IN02` | screen_info | `checkScreenSpecification` が返却した画面ID集合・遷移先集合 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.319.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-031-OUT01` | エラー一覧 | GUI実装と仕様書の乖離違反メッセージリスト | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.319.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| `gui/` 内ファイルのUTF-8不正・読込不能または未定義画面/遷移欠落時 | `ERR-VAL-001` |

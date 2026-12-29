@@ -2,9 +2,9 @@
 id: DOC-DD-001
 title: ソフトウェア構造設計書
 doc_type: detail_design
-version: 1.30.0
+version: 1.31.0
 status: Approved
-date: 2026-12-22
+date: 2026-12-29
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -61,6 +61,7 @@ tags:
 | 1.28.0 | 2026-12-19 | PBI-066 | `MOD-AUT-002`（`FN-AUT-087`, `FN-AUT-088`, `FN-AUT-090`, `FN-AUT-100`）へGUI起動時AI上書きキー廃止（`ERR-VAL-006` 拒否・`override_mode: "ssot_config"`）・実使用ユニークプロバイダ集合統合プリフライト判定・`SCR-012` ハイブリッドサマリー表示を追記し、`MOD-AUT-001`（`FN-AUT-006`, `FN-AUT-039`, `FN-AUT-165`）へ `split` 本番経路 `worker_cmd_template` 非上書き・`repo_id` 伝播・`AUTONOMOUS_AGENT_PROVIDER` 整合を追記（Approved） |
 | 1.29.0 | 2026-12-21 | PBI-070 | `MOD-AUT-001` へ循環インポートゼロの共通設定SSOTモジュール `scripts/autonomous_config_ssot.py`（`FN-AUT-199`〜`204`）を追加し、`MOD-AUT-002` へ重複6キー同期廃止・全有効リポジトリ横断SSE監視/集計・`gui_server.{host,port,allowed_origins}` 統一・8プロバイダ単一導出・`health --repo-root` を追記（Approved） |
 | 1.30.0 | 2026-12-22 | PBI-074 | `MOD-DOC-001` へ循環インポートゼロの検証ルールSSOT共通モジュール `scripts/validation_rules_ssot.py`（`PRG-DOC-002`, `FN-DOC-021`〜`026`）および `.githooks/pre-commit` Fail-Closed 委譲構成を追加し、`MOD-AUT-001`/`MOD-AUT-002` の参照元を統一（Approved） |
+| 1.31.0 | 2026-12-29 | PBI-085 | `MOD-DOC-001` へ画面仕様書テンプレート（`TPL-DD-007`）駆動の必須項目網羅検証・静的SVG安全性および部品ID双方向一致検査・方向付き遷移タプル双方向一致検査・実GUIドリフト防止クロスチェック（`FN-DOC-027`〜`031`）を追加（Approved） |
 
 # 2 モジュール構成
 
@@ -163,7 +164,7 @@ flowchart LR
 | 状態 | Approved |
 | 後継ID | なし |
 | 主要ファイル | `docs/00_project_charter/03_documentation_standard.md`, `scripts/validation_rules_ssot.py`, `verify_doc_syntax.py`, `verify_rtm.py`, `.githooks/pre-commit` |
-| 責務 | 図書体系・記述構文・ID附番規則の正本、単一正本検証SSOTモジュール（`PRG-DOC-002`: 正本規約表動的読込・ID正規表現・Q-09検出/マスク分離・PBI/AC検証・完了判定・コミットフックCLI）、構文検査器、RTM・プラグイン・MCP設定整合監査、および5種ドキュメント・ひな型・レポート平易「解説」章検査（`FN-DOC-020`） |
+| 責務 | 図書体系・記述構文・ID附番規則の正本、単一正本検証SSOTモジュール（`PRG-DOC-002`: 正本規約表動的読込・ID正規表現・Q-09検出/マスク分離・PBI/AC検証・完了判定・コミットフックCLI）、構文検査器、RTM・プラグイン・MCP設定整合監査、5種ドキュメント・ひな型・レポート平易「解説」章検査（`FN-DOC-020`）、ならびに画面仕様書（`DOC-DD-007`）に対するテンプレート駆動項目網羅検証・静的SVG安全性/部品ID双方向一致・遷移タプル双方向一致・実GUIドリフト防止クロスチェック（`FN-DOC-027`〜`031`） |
 
 ### 2.7.1 依存関係
 ```mermaid
