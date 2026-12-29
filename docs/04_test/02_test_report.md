@@ -2,7 +2,7 @@
 id: DOC-TST-002
 title: テスト成績書
 doc_type: test
-version: 1.54.0
+version: 1.55.0
 status: Approved
 date: 2026-12-29
 author: N-Y-Public
@@ -83,6 +83,7 @@ tags:
 | 1.52.0 | 2026-12-26 | PBI-082 | `gui/app.js` 新規4ヘルパー関数の個別 `@spec` タグ整備（`FN-AUT-222`〜`225`, `PRG-AUT-006`）の単体テスト結果（`TRS-UT-074-R01`）追加 |
 | 1.53.0 | 2026-12-28 | PBI-083 | 単体テスト実行時の生ログ分離・抑止/実リポジトリ保護・安全初期化（SSOT/CLI/GUI）・URLデコード後認証判定統一・`ast` 静的回帰の単体/結合/総合テスト結果（`TRS-UT-075-R01`, `TRS-IT-056-R01`, `TRS-ST-069-R01`）追加 |
 | 1.54.0 | 2026-12-29 | PBI-085 | 画面仕様書SVGワイヤーフレーム・画面別遷移図・テンプレート駆動双方向検査・実GUIドリフト防止クロスチェックの単体/結合/総合テスト結果（`TRS-UT-076-R01`, `TRS-IT-057-R01`, `TRS-ST-070-R01`）追加 |
+| 1.55.0 | 2026-12-29 | PBI-086 | 画面仕様書構文検査器の完全SSOT化（禁止SVG要素9種動的読込・`TPL-DD-007`自己検証・Mermaid4境界/連鎖抑止・SVG致命エラー二次ノイズ抑止・JS字句走査＋`openDrawer`一本化）の単体/結合/総合テスト結果（`TRS-UT-076-R02`, `TRS-IT-057-R02`, `TRS-ST-070-R02`）追加 |
 
 # 2 数値サマリー
 
@@ -306,6 +307,9 @@ tags:
 | `TRS-UT-076-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-076]] | 2026-12-29 | PASS | `tests/test_verify_doc_syntax.py` 新規単体テスト合格（必須見出し欠落・廃止見出し `配置図` 残存・属性表キー/`3.x.1.1` 行欠落・`【TBD】` 残存・表ヘッダ不一致・画面0件・UTF-8不正・`tpl_07` 不在終了コード `2`・SVG安全性17種＋0B/524,289B＋`%2e%2e`/symlink脱出/別画面リンク・部品ID欠落/余剰/重複/規約外・遷移定義違反・逆向き/欠落エッジ全件検出） | なし |
 | `TRS-IT-057-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-057]] | 2026-12-29 | PASS | `tests/test_verify_doc_syntax.py` の `test_screen_transitions_and_gui_cross_ref` 合格（`TPL-DD-007`・`DOC-DD-007`・SVG・`gui/{index.html,app.js}` 結合検証、未定義 `data-screen-id` `[SCR-TRN-INVALID]` および未記載 `openDrawer` `[SCR-TRN-MISSING]` 検出） | なし |
 | `TRS-ST-070-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-070]] | 2026-12-29 | PASS | Docker内 `npm run build` Exit 0、`verify_doc_syntax.py` 対象37図書違反 `0` 件（初回実行で既存 `SCR-004`/`005`/`006` 寸法表 `余白` 行欠落3件を自動検出し是正済み）、`test_repository_screen_wireframes_complete`（SVG全13件・全47遷移タプル双方向一致・実GUI乖離 `0` 件）および `verify_rtm.py`（断絶 `0` 件）全合格 | なし |
+| `TRS-UT-076-R02` | [[01_test_specification#2.1 単体テスト\|TEST-UT-076]] | 2026-12-29 | PASS | `tests/test_verify_doc_syntax.py` 単体テスト合格（`tpl_07`自己検証異常6種＋禁止要素表削除/空表の`[RULE-MISSING]`終了コード`2`、Mermaid4境界×2箇所の`[SCR-TRN-INVALID]`終了コード`1`と二次ノイズ0件、SVG致命エラー3種時の`[SCR-SVG-COMP-MISSING]`0件、`<set/>`/`<animateTransform/>`/`<animateMotion/>`/外部`xlink:href`個別遮断、正規表現クォート耐性・URL/除算保持・文字列内`openDrawer`非誤検知） | なし |
+| `TRS-IT-057-R02` | [[01_test_specification#2.2 結合テスト\|TEST-IT-057]] | 2026-12-29 | PASS | `tests/test_verify_doc_syntax.py` の `test_screen_transitions_and_gui_cross_ref` 合格（`03_documentation_standard.md` 第3.7節9種表動的読込、`TPL-DD-007`・`DOC-DD-007`・SVG・`gui/{index.html,app.js}` 結合検証、`strip_js_comments(..., keep_only_screen_literals=True)` 後の `openDrawer` 単一経路ドリフト検出） | なし |
+| `TRS-ST-070-R02` | [[01_test_specification#2.3 総合テスト\|TEST-ST-070]] | 2026-12-29 | PASS | Docker内 `npm run build` Exit 0、`verify_doc_syntax.py` 対象37図書違反 `0` 件、`verify_rtm.py` 断絶 `0` 件（`FN: 319`, `INT: 320`, `Rev CodeFns: 351/351/351`, `Doc Syntax: 37`）、および `test_verify_doc_syntax` 全16件合格（`Ran 16 tests in 73.347s, OK`, Exit 0） | なし |
 
 # 4 不具合記録
 

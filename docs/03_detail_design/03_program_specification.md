@@ -2,7 +2,7 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.54.0
+version: 1.55.0
 status: Approved
 date: 2026-12-29
 author: N-Y-Public
@@ -86,6 +86,7 @@ tags:
 | 1.52.0 | 2026-12-26 | PBI-082 | `PRG-AUT-006`（`gui/app.js`）へ `FN-AUT-222`〜`FN-AUT-225`（`2.12.44`〜`2.12.47`）の個別プログラム仕様を追加（Approved） |
 | 1.53.0 | 2026-12-28 | PBI-083 | `PRG-AUT-009`・`PRG-AUT-001`・`PRG-AUT-004`・`PRG-AUT-006` へ生ログ抑止/実リポジトリ保護/初期化・URLデコード後認証統一仕様（`FN-AUT-226`〜`FN-AUT-231`）を追加（Approved） |
 | 1.54.0 | 2026-12-29 | PBI-085 | `PRG-DOC-001` へ `FN-DOC-027`〜`FN-DOC-031`（画面仕様テンプレート駆動検証・SVG安全性/部品ID一致・遷移タプル一致・実GUIクロスチェック）および検査器エラーコード11種を追加（Approved） |
+| 1.55.0 | 2026-12-29 | PBI-086 | `PRG-DOC-001` の `FN-DOC-027`〜`031` を完全SSOT化（禁止SVG要素動的読込・テンプレート自己検証・遷移図4境界検証と連鎖抑止・SVG致命エラー時二次ノイズ抑止・コメント除去後 `openDrawer` 一本化）し、`FN-DOC-032`（`extractMermaidBlocks`）・`FN-DOC-033`（`stripJsComments`）を追加（Approved） |
 
 # 2 プログラム
 
@@ -2288,7 +2289,8 @@ tags:
 
 #### 2.6.21.3 処理論理
 1. `docs/templates/tpl_07_screen_specification.md` をUTF-8で読み込み、第2章固定見出し（`2.1 画面遷移図`, `2.2 画面遷移定義`）と表ヘッダ列定義、`3.1 SCR-NNN` 配下のサブ見出しテンプレート（`3.x.1`, `3.x.1.1`, `3.x.1.2`, `3.x.2`, `3.x.3`, `3.x.4`）、属性表必須キー、寸法表必須行、各表ヘッダ列定義を動的抽出する。
-2. 結果を [[02_internal_interface_specification#2.315 INT-DOC-027 loadScreenSpecSchema|INT-DOC-027]] の契約で返却する。
+2. 雛形自身の自己検証として、(a) `3.1.1.2` セクションに `MD_IMAGE_LINK_RE` で抽出した画像リンクがちょうど1件存在し `WIREFRAME_PLACEHOLDER_PATH`（`./assets/wireframes/scr-nnn.svg`）に完全一致すること、(b) `2.1` および `3.1.4` それぞれの範囲から `extract_mermaid_blocks`（`FN-DOC-032`）で単一かつ閉じられた Mermaid ブロックが1件だけ抽出され、先頭非空行が `STATE_DIAGRAM_HEADER`（`stateDiagram-v2`）に完全一致することを必須検証する。
+3. 結果を [[02_internal_interface_specification#2.315 INT-DOC-027 loadScreenSpecSchema|INT-DOC-027]] の契約で返却する。
 
 #### 2.6.21.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -2308,6 +2310,7 @@ tags:
 | `FN-DOC-028-IN01` | screen_id | 親セクションの画面ID（`SCR-NNN`） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 | `FN-DOC-028-IN02` | svg_link | Markdown画像リンク文字列 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 | `FN-DOC-028-IN03` | spec_dir | 画面仕様書ファイルの親ディレクトリ | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-DOC-028-IN04` | forbidden_svg_tags | `03_documentation_standard.md` 第3.7節表から動的読込した静的SVG禁止要素名集合 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.6.22.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
@@ -2315,9 +2318,9 @@ tags:
 | `FN-DOC-028-OUT01` | 検証結果タプル | エラーリストとSVG内抽出済み `data-component-id` 集合 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.6.22.3 処理論理
-1. リンク文字列が厳密に `./assets/wireframes/scr-<nnn>.svg`（親 `SCR-NNN` の数字・小文字一致、`%2e%2e` や `..` 拒否）に一致するか検査し、シンボリックリンク解決後に `spec_dir / "assets" / "wireframes"` 配下であることを `is_relative_to()` で確認する。
-2. ファイル存在・サイズ境界（`1`〜`524,288` バイト）・UTF-8妥当性・XMLパース前の `<!DOCTYPE` / `<!ENTITY` 拒否・ホスト絶対パス拒否を検査する。
-3. XMLパース後にルート要素が `{http://www.w3.org/2000/svg}svg` または無名前空間 `svg` であることを確認し、禁止要素（`script`, `foreignObject`, `animate`, `set`, `iframe`, `embed`, `object`）、`on*` 属性、外部 `href`/`xlink:href`、`<style>`/`style=` 内 `@import`・外部 `url(...)`、`javascript:`/`vbscript:`/`data:` URIを拒否する。
+1. 共通相対ディレクトリ定数 `WIREFRAME_REL_DIR`（`./assets/wireframes`）から期待リンク・基準ディレクトリ・候補パスを導出し、リンク文字列が厳密に `./assets/wireframes/scr-<nnn>.svg`（親 `SCR-NNN` の数字・小文字一致、`%2e%2e` や `..` 拒否）に一致するか検査し、シンボリックリンク解決後に基準ディレクトリ配下であることを `is_relative_to()` で確認する。
+2. ファイル存在・サイズ境界（`1`〜`524,288` バイト）・UTF-8妥当性・XMLパース前の `<!DOCTYPE` / `<!ENTITY` 拒否・ホスト絶対パス拒否を検査する（ホスト絶対パス違反は他セキュリティ違反との一括報告のため早期リターンしない）。
+3. XMLパース後にルート要素が `{http://www.w3.org/2000/svg}svg` または無名前空間 `svg` であることを確認し、必須引数 `forbidden_svg_tags`（`03_documentation_standard.md` 第3.7節から動的読込した9種）、`on*` 属性、外部 `href`/`xlink:href`、`<style>`/`style=` 内 `@import`・外部 `url(...)`、`javascript:`/`vbscript:`/`data:` URIを拒否する。
 4. 全要素の `data-component-id` 属性値を収集し、空文字・規約正規表現 `^SCR-\d{3,4}-C\d{2}$` 不一致・同一SVG内重複を検出して [[02_internal_interface_specification#2.316 INT-DOC-028 validateWireframeSvg|INT-DOC-028]] の契約で返却する。
 
 #### 2.6.22.4 異常系
@@ -2345,9 +2348,10 @@ tags:
 | `FN-DOC-029-OUT01` | エッジ集合と不正行 | `(遷移元ノード, 遷移先ノード, TRN-NNN)` 集合および不正エッジ一覧 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.6.23.3 処理論理
-1. `stateDiagram-v2` 内の `-->` 行を走査し、開始状態矢印（`[*] --> SCR_NNN` かつラベルなし）を除外する。
-2. 終了状態ノード（`[*]`）を `END` へ正規化し、コロン後のラベル先頭にある `TRN-NNN` を抽出して `(src_node, dst_node, trn_id)` タプル集合を構築する。ラベル欠落または `SCR_NNN` 以外の不正ノードは不正行リストへ追加する。
-3. 結果を [[02_internal_interface_specification#2.317 INT-DOC-029 parseStateDiagramEdges|INT-DOC-029]] の契約で返却する。
+1. `mermaid_lines` の最初の非空行を探索し、非空行が存在しない（空ブロック）または `STATE_DIAGRAM_HEADER`（`stateDiagram-v2`）に完全一致しない場合は、後続行を走査せず単一の宣言不正メッセージ（`STATE_DIAGRAM_HEADER` 定数を含む）のみを不正行リストへ追加して早期リターンする。
+2. 以降の `-->` 行を走査し、開始状態矢印（`[*] --> SCR_NNN` かつラベルなし）を除外する。
+3. 終了状態ノード（`[*]`）を `END` へ正規化し、コロン後のラベル先頭にある `TRN-NNN` を抽出して `(src_node, dst_node, trn_id)` タプル集合を構築する。ラベル欠落または `SCR_NNN` 以外の不正ノードは不正行リストへ追加する。
+4. 結果を [[02_internal_interface_specification#2.317 INT-DOC-029 parseStateDiagramEdges|INT-DOC-029]] の契約で返却する。
 
 #### 2.6.23.4 異常系
 | 条件 | エラーコード | 動作 |
@@ -2369,6 +2373,7 @@ tags:
 | `FN-DOC-030-IN03` | lines | 画面仕様書の全行リスト | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 | `FN-DOC-030-IN04` | start | 本文開始行インデックス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 | `FN-DOC-030-IN05` | schema | テンプレートスキーマ辞書 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-DOC-030-IN06` | forbidden_svg_tags | `03_documentation_standard.md` 第3.7節表から動的読込した静的SVG禁止要素名集合 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 #### 2.6.24.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
@@ -2378,9 +2383,9 @@ tags:
 #### 2.6.24.3 処理論理
 1. `doc_type == "detail_design"` かつ `id == "DOC-DD-007"` の図書のみを対象とする（`TPL-DD-007` テンプレート自身は誤爆防止のため除外する）。
 2. `schema` に基づき第2章固定見出し・表ヘッダ列・廃止見出し `配置図` 不在・`【TBD】` 不在・`SCR-NNN` 1件以上を検証する。
-3. 各 `SCR-NNN` パートで必須サブ見出し、属性表必須キー、寸法表必須行、画面部品表/表示状態表ヘッダ、`validateWireframeSvg` によるSVG安全性と部品ID双方向一致を検証する。
+3. 各 `SCR-NNN` パートで必須サブ見出し、属性表必須キー、寸法表必須行、画面部品表/表示状態表ヘッダ、`validateWireframeSvg`（`forbidden_svg_tags` 引数必須）によるSVG安全性と部品ID双方向一致を検証する。ただし `svg_errs` に `SVG_FATAL_ERROR_CODES`（`[SCR-SVG-MISSING]`, `[SCR-SVG-UNSAFE]`）で開始する致命エラーが1件以上含まれる場合は、部品ID双方向比較をスキップして二次ノイズを抑止する。
 4. `2.2 画面遷移定義` の各行について `TRN-NNN` 重複・単一画面/単一部品・定義済み `SCR-NNN`/終了先 `END`・所属 `SCR-NNN-Cnn` または閉じた予約語 `{SYSTEM, KEY:Escape, KEY:PageNext, OVERLAY}` を検証する。
-5. `parseStateDiagramEdges` により `2.1` 全体遷移図および全 `3.x.4` 画面別遷移図の `(遷移元ノード, 遷移先ノード, TRN-NNN)` タプル集合と `2.2` の双方向一致を検証する。
+5. `extract_mermaid_blocks`（`FN-DOC-032`）および `parseStateDiagramEdges` により、`2.1` 全体遷移図と全 `3.x.4` 画面別遷移図を4境界（ブロック0件は `[TPL-HEADING-MISSING]`、複数/未閉じ・異種フェンス終了は `[SCR-TRN-INVALID]` かつエッジ比較抑止、空ブロック/先頭宣言不正は `[SCR-TRN-INVALID]` かつ `[SCR-TRN-MISSING]`/`[SCR-TRN-EXTRA]` 連鎖抑止、正常 `stateDiagram-v2` は双方向タプル一致検証）で検査する。
 6. 画面仕様書検査器の固有エラーコード体系（`[TPL-HEADING-MISSING]`, `[TPL-TABLE-MISMATCH]`, `[SCR-SVG-MISSING]`, `[SCR-SVG-UNSAFE]`, `[SCR-SVG-COMP-MISSING]`, `[SCR-SVG-COMP-EXTRA]`, `[SCR-TRN-INVALID]`, `[SCR-TRN-MISSING]`, `[SCR-TRN-EXTRA]`, `[DOC-READ-ERR]`, `[RULE-MISSING]`）に従い結果を [[02_internal_interface_specification#2.318 INT-DOC-030 checkScreenSpecification|INT-DOC-030]] の契約で返却する。
 
 #### 2.6.24.4 異常系
@@ -2417,7 +2422,7 @@ tags:
 #### 2.6.25.3 処理論理
 1. `repo_root / "gui" / "index.html"` および `repo_root / "gui" / "app.js"` の両方が存在する場合のみ実行する（`gui/` 不在の一時テストディレクトリではスキップする）。
 2. `gui/index.html` の `data-screen-id="SCR-NNN"` がすべて画面仕様書定義済み `SCR-NNN` に含まれることを検証する。
-3. `gui/app.js` の `openDrawer("scr-nnn")` / `openRawTelemetryDrawer(...)` が示す遷移先画面がすべて画面仕様書 `2.2` の遷移先に含まれることを検証する。
+3. `strip_js_comments`（`FN-DOC-033`）で `gui/app.js` からコメントおよび `scr-nnn` 以外の文字列リテラルを除去（`keep_only_screen_literals=True`）し、`openDrawer("scr-nnn")` 単一経路が示す遷移先画面がすべて画面仕様書 `2.2` の遷移先に含まれることを検証する（`openRawTelemetryDrawer` 固有判定は廃止、`HC-86-01` 案A）。
 4. 結果を [[02_internal_interface_specification#2.319 INT-DOC-031 checkGuiScreenCrossRef|INT-DOC-031]] の契約で返却する。
 
 #### 2.6.25.4 異常系
@@ -2426,6 +2431,63 @@ tags:
 | GUI内 `data-screen-id` が画面仕様書に未定義 | `ERR-VAL-001` | `[SCR-TRN-INVALID]`（終了コード `1`） |
 | `gui/app.js` の遷移先画面が `2.2` に欠落 | `ERR-VAL-001` | `[SCR-TRN-MISSING]`（終了コード `1`） |
 | GUIファイルUTF-8不正・読込不能 | `ERR-SYS-001` | `[DOC-READ-ERR]`（終了コード `1`） |
+
+### 2.6.26 FN-DOC-032 extractMermaidBlocks
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.6 PRG-DOC-001 設計図書構文検査器|PRG-DOC-001]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.6.26.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-DOC-032-IN01` | lines | 対象図書の全行リスト | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-DOC-032-IN02` | start | 走査開始行インデックス（含む） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-DOC-032-IN03` | end | 走査終了行インデックス（含まない） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.6.26.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-DOC-032-OUT01` | 抽出結果タプル | Mermaidブロック本文行リスト一覧とフェンス異常フラグ | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.6.26.3 処理論理
+1. 開始・終了フェンス（```` ``` ```` または `~~~`、長さ3以上）を走査し、通常フェンス内の見出し誤認や `mermaid` 以外のコードブロックをスキップする。
+2. 開始フェンスが `mermaid` 言語指定を持つ場合、同一文字かつ開始以上の長さを持つ終了フェンスが現れるまでを1ブロックとして収集する。
+3. 範囲終端までに終了フェンスが閉じられない場合、または異種フェンスが混在した場合は異常フラグを `True` として [[02_internal_interface_specification#2.320 INT-DOC-032 extractMermaidBlocks|INT-DOC-032]] の契約で返却する。
+
+#### 2.6.26.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| 未閉じフェンス・異種フェンス混在 | `ERR-VAL-001` | 異常フラグ `True` を返却し呼び出し元で `[RULE-MISSING]` または `[SCR-TRN-INVALID]` を報告する |
+
+### 2.6.27 FN-DOC-033 stripJsComments
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | [[#2.6 PRG-DOC-001 設計図書構文検査器|PRG-DOC-001]] |
+| 状態 | Approved |
+| 後継ID | なし |
+
+#### 2.6.27.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-DOC-033-IN01` | js_text | JavaScriptソース本文文字列 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `FN-DOC-033-IN02` | keep_only_screen_literals | 遷移先抽出向けに画面ID以外の文字列リテラルを空リテラル化するかどうかのフラグ | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.6.27.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `FN-DOC-033-OUT01` | コメント除去済み文字列 | コメント箇所のみ空白置換したJavaScriptソース文字列 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+#### 2.6.27.3 処理論理
+1. 1文字ずつ字句走査し、単一行コメント（`//...`）とブロックコメント（`/*...*/`）のみを空白へ置換する（改行は維持する）。
+2. 文字列リテラル（`'...'`, `"..."`, `` `...` ``、バックスラッシュエスケープ対応、単一/二重引用符は改行で強制リセット）および直前トークンから判定した正規表現リテラル（`/.../flags`、文字クラス `[...]` 内 `/` 対応・改行リセット対応）を保護し、URL内 `//` や正規表現内クォートで破綻しないようにする。`keep_only_screen_literals=True` 時は、`scr-nnn` 形式以外の文字列リテラルを空リテラルへ置換して文字列内 `openDrawer(...)` 誤検知を防ぐ。
+3. 結果を [[02_internal_interface_specification#2.321 INT-DOC-033 stripJsComments|INT-DOC-033]] の契約で返却する。
+
+#### 2.6.27.4 異常系
+| 条件 | エラーコード | 動作 |
+| :--- | :--- | :--- |
+| なし（未閉じ文字列/正規表現は改行で安全リセットする） | なし | 安全に走査を継続して結果を返却する |
 ## 2.7 PRG-AUT-001 自律開発オーケストレーター
 | 項目 | 内容 |
 | :--- | :--- |

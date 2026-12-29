@@ -2,7 +2,7 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.43.0
+version: 1.44.0
 status: Approved
 date: 2026-12-29
 author: N-Y-Public
@@ -73,6 +73,7 @@ tags:
 | 1.41.0 | 2026-12-26 | PBI-082 | `gui/app.js` 新規4ヘルパー関数の個別内部I/F（`INT-AUT-222`〜`INT-AUT-225`: `PRG-AUT-006`）を追加（Approved） |
 | 1.42.0 | 2026-12-28 | PBI-083 | 生データ監視ログ書込抑止・`unittest` 実リポジトリ誤書込保護・初期化SSOT・GUI初期化API/UI内部I/F（`INT-AUT-226`〜`INT-AUT-231`）を追加（Approved） |
 | 1.43.0 | 2026-12-29 | PBI-085 | 画面仕様書テンプレート駆動検証・静的SVG安全性/部品ID双方向検証・Mermaid状態遷移図解析・実GUIクロスチェック内部I/F（`INT-DOC-027`〜`INT-DOC-031`: `verify_doc_syntax.py`）を追加（Approved） |
+| 1.44.0 | 2026-12-29 | PBI-086 | `INT-DOC-028`/`030` への `forbidden_svg_tags` 必須引数追加、`INT-DOC-031` のコメント除去後 `openDrawer` 単一経路化、および `INT-DOC-032`（`extractMermaidBlocks`）・`INT-DOC-033`（`stripJsComments`）を追加（Approved） |
 
 # 2 内部インターフェース
 
@@ -8229,6 +8230,7 @@ tags:
 | `INT-DOC-028-IN01` | screen_id | 親セクションの画面ID（`SCR-NNN`） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 | `INT-DOC-028-IN02` | svg_link | Markdown画像リンクの相対パス文字列 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 | `INT-DOC-028-IN03` | spec_dir | 画面仕様書ファイルの親ディレクトリ | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-028-IN04` | forbidden_svg_tags | `03_documentation_standard.md` 第3.7節表から動的読込した静的SVG禁止要素名集合 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 ### 2.316.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
@@ -8283,6 +8285,7 @@ tags:
 | `INT-DOC-030-IN03` | lines | 画面仕様書の全行リスト | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 | `INT-DOC-030-IN04` | start | Frontmatter直後の本文開始インデックス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 | `INT-DOC-030-IN05` | schema | `loadScreenSpecSchema` の返却スキーマ辞書 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-030-IN06` | forbidden_svg_tags | `03_documentation_standard.md` 第3.7節表から動的読込した静的SVG禁止要素名集合 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
 
 ### 2.318.2 出力項目
 | 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
@@ -8300,7 +8303,7 @@ tags:
 | 上位ID | `MOD-DOC-001` |
 | 状態 | Approved |
 | 後継ID | なし |
-| 目的 | 実GUI実装（`gui/index.html` の `data-screen-id` および `gui/app.js` のドロワー遷移先）と画面仕様書 `DOC-DD-007` の乖離を検出する |
+| 目的 | 実GUI実装（`gui/index.html` の `data-screen-id` およびコメント除去後 `gui/app.js` の `openDrawer` 呼び出し先）と画面仕様書 `DOC-DD-007` の乖離を検出する |
 | 提供元 | `MOD-DOC-001` (`.agents/skills/ipa-traceability-validator/scripts/verify_doc_syntax.py`) |
 | 利用元 | `MOD-DOC-001` |
 
@@ -8319,3 +8322,56 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | `gui/` 内ファイルのUTF-8不正・読込不能または未定義画面/遷移欠落時 | `ERR-VAL-001` |
+
+## 2.320 INT-DOC-032 extractMermaidBlocks
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 指定行範囲から同一フェンス記号対で閉じられた Mermaid コードブロック一覧および未閉じ/異種フェンス終了異常フラグを抽出する |
+| 提供元 | `MOD-DOC-001` (`.agents/skills/ipa-traceability-validator/scripts/verify_doc_syntax.py`) |
+| 利用元 | `MOD-DOC-001` |
+
+### 2.320.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-032-IN01` | lines | 対象図書の全行リスト | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-032-IN02` | start | 走査開始行インデックス（含む） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-032-IN03` | end | 走査終了行インデックス（含まない） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.320.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-032-OUT01` | 抽出結果タプル | ブロック行リスト一覧および未閉じ/異種フェンス終了異常フラグ | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.320.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 未閉じフェンスまたは開始/終了フェンス記号不一致時 | `ERR-VAL-001` |
+
+## 2.321 INT-DOC-033 stripJsComments
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | JavaScriptソース文字列から文字列リテラルおよび正規表現リテラルを保護しつつ単一行コメントとブロックコメントを空白置換する |
+| 提供元 | `MOD-DOC-001` (`.agents/skills/ipa-traceability-validator/scripts/verify_doc_syntax.py`) |
+| 利用元 | `MOD-DOC-001` |
+
+### 2.321.1 入力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-033-IN01` | js_text | JavaScriptソース本文文字列 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-033-IN02` | keep_only_screen_literals | 遷移先抽出向けに画面ID以外の文字列リテラルを空リテラル化するかどうかのフラグ | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.321.2 出力項目
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-033-OUT01` | コメント除去済み文字列 | コメント箇所のみ空白置換したJavaScriptソース文字列 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.321.3 例外
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| なし（不正リテラル境界は改行リセットで安全収束する） | なし |

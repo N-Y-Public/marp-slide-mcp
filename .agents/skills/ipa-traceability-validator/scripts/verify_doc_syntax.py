@@ -71,8 +71,33 @@ INLINE_CODE_PATTERN = re.compile(r"`[^`]*`")
 EXCLUDED_DIRS = {"backlog", "legacy"}
 # ワイヤーフレームSVGファイルサイズの上限バイト数（512KB）を定義します
 MAX_SVG_BYTES = 524288
-# SVG内で禁止する要素ローカル名（小文字）の集合を定義します
-FORBIDDEN_SVG_TAGS = {"script", "foreignobject", "animate", "set", "iframe", "embed", "object"}
+# Markdown画像リンク抽出用の共通正規表現を定義します
+MD_IMAGE_LINK_RE = re.compile(r"!\[[^\]]*\]\(([^)]+)\)")
+# ワイヤーフレームSVG格納先の基準相対ディレクトリを定義します（SSOT）
+WIREFRAME_REL_DIR = "./assets/wireframes"
+# 画面仕様書雛形に必須となるワイヤーフレーム画像プレースホルダパスを導出します
+WIREFRAME_PLACEHOLDER_PATH = f"{WIREFRAME_REL_DIR}/scr-nnn.svg"
+# 遷移図Mermaidブロックで必須となる先頭宣言行を定義します
+STATE_DIAGRAM_HEADER = "stateDiagram-v2"
+# SVG部品ID双方向比較を抑止する致命エラーコード接頭辞を定義します
+SVG_FATAL_ERROR_CODES = ("[SCR-SVG-MISSING]", "[SCR-SVG-UNSAFE]")
+# 直後に正規表現リテラルが開始し得るJavaScript予約語集合を定義します
+JS_REGEX_PREFIX_KEYWORDS = {
+    "return",
+    "case",
+    "throw",
+    "typeof",
+    "void",
+    "delete",
+    "in",
+    "instanceof",
+    "new",
+    "of",
+    "yield",
+    "await",
+    "do",
+    "else",
+}
 # 非部品操作の許可対象部品ID予約語（閉じた集合・HC-085-03案A）を定義します
 ALLOWED_NON_COMPONENT_TARGETS = {"SYSTEM", "KEY:Escape", "KEY:PageNext", "OVERLAY"}
 # SVG許可名前空間を定義します
@@ -163,8 +188,269 @@ def list_headings(path: Path) -> List[str]:
     return result
 
 
+# @spec FN-DOC-032 INT-DOC-032 extractMermaidBlocks
+# 指定行範囲から同一フェンス記号対で閉じられたMermaidブロック一覧と異常フラグを抽出する関数です
+def extract_mermaid_blocks(lines: List[str], start: int, end: int) -> Tuple[List[List[str]], bool]:
+    # 抽出したMermaidブロック一覧を初期化します
+    blocks: List[List[str]] = []
+    # 現在収集中のブロック行リストを初期化します
+    current_lines: List[str] = []
+    # フェンス文字（バッククォートまたはチルダ）を初期化します
+    fence_char = ""
+    # フェンス開始記号の長さを初期化します
+    fence_len = 0
+    # 現在ブロックがMermaidかどうかのフラグを初期化します
+    in_mermaid = False
+    # 未閉じまたは異種フェンス終了の異常フラグを初期化します
+    has_error = False
+    # 指定範囲の各行を順に走査します
+    for idx in range(start, end):
+        # 前後空白を除いた行文字列を取得します
+        stripped = lines[idx].strip()
+        # フェンス外の場合は開始フェンスを判定します
+        if not fence_char:
+            # 開始フェンス（長さ3以上の同一記号）を照合します
+            open_m = re.match(r"^(`{3,}|~{3,})(.*)$", stripped)
+            # 開始フェンスに一致した場合の処理です
+            if open_m:
+                # 開始記号文字列を取得します
+                marker = open_m.group(1)
+                # 記号文字を記録します
+                fence_char = marker[0]
+                # 記号長を記録します
+                fence_len = len(marker)
+                # 言語指定の最初のトークンを小文字で取得します
+                info_tokens = open_m.group(2).strip().lower().split()
+                # Mermaidブロック開始かどうかを判定します
+                in_mermaid = bool(info_tokens) and info_tokens[0] == "mermaid"
+                # 収集バッファを初期化します
+                current_lines = []
+            # 次の行へ進みます
+            continue
+        # フェンス内の場合は終了フェンスを判定します
+        close_m = re.match(r"^(`{3,}|~{3,})\s*$", stripped)
+        # 終了フェンス候補行に一致した場合の処理です
+        if close_m:
+            # 終了記号文字列を取得します
+            close_marker = close_m.group(1)
+            # 同一記号かつ開始長以上であれば正常終了とします
+            if close_marker[0] == fence_char and len(close_marker) >= fence_len:
+                # Mermaidブロックであれば結果一覧へ追加します
+                if in_mermaid:
+                    # 収集した行リストを登録します
+                    blocks.append(current_lines)
+                # フェンス状態をリセットします
+                fence_char = ""
+                # フェンス長をリセットします
+                fence_len = 0
+                # Mermaidフラグをリセットします
+                in_mermaid = False
+                # 収集バッファをリセットします
+                current_lines = []
+                # 次の行へ進みます
+                continue
+            # 異種記号フェンスで閉じようとしたMermaidブロックは異常扱いとします
+            if in_mermaid:
+                # フェンス異常フラグを立てます
+                has_error = True
+        # Mermaidブロック内の本文行を記録します
+        if in_mermaid:
+            # 元のインデントを保って追加します
+            current_lines.append(lines[idx])
+    # 範囲終端までMermaidブロックが閉じられていなければ異常とします
+    if fence_char and in_mermaid:
+        # 未閉じ異常フラグを立てます
+        has_error = True
+    # ブロック一覧と異常フラグを返却します
+    return blocks, has_error
+
+
+# @spec FN-DOC-033 INT-DOC-033 stripJsComments
+# 文字列リテラルと正規表現リテラルを保護しつつJavaScriptのコメントを空白置換する関数です
+def strip_js_comments(js_text: str, keep_only_screen_literals: bool = False) -> str:
+    # 出力文字バッファを初期化します
+    out: List[str] = []
+    # 入力文字列の長さを取得します
+    length = len(js_text)
+    # 走査位置を初期化します
+    idx = 0
+    # 直前の非空白文字を記録します
+    last_sig = ""
+    # 直前の識別子語を記録します
+    last_word = ""
+    # 文字列末尾まで1文字ずつ走査します
+    while idx < length:
+        # 現在文字を取得します
+        ch = js_text[idx]
+        # 次文字を取得します（末尾なら空文字）
+        nxt = js_text[idx + 1] if idx + 1 < length else ""
+        # 単一行コメント開始の判定です
+        if ch == "/" and nxt == "/":
+            # 改行直前までコメントとして読み飛ばします
+            idx += 2
+            # 改行が出るまで空白へ置換します
+            while idx < length and js_text[idx] != "\n":
+                # 空白を出力します
+                out.append(" ")
+                # 次位置へ進めます
+                idx += 1
+            # 次のループへ進みます
+            continue
+        # ブロックコメント開始の判定です
+        if ch == "/" and nxt == "*":
+            # 開始2文字を空白へ置換します
+            out.append("  ")
+            # 位置を2文字進めます
+            idx += 2
+            # 終端記号まで走査します
+            while idx < length:
+                # 終端記号を検出したら終了します
+                if js_text[idx] == "*" and idx + 1 < length and js_text[idx + 1] == "/":
+                    # 終端2文字を空白へ置換します
+                    out.append("  ")
+                    # 位置を2文字進めます
+                    idx += 2
+                    # ループを抜けます
+                    break
+                # 改行は行番号維持のためそのまま保持します
+                out.append("\n" if js_text[idx] == "\n" else " ")
+                # 次位置へ進めます
+                idx += 1
+            # 次のループへ進みます
+            continue
+        # 文字列リテラルまたはテンプレートリテラルの判定です
+        if ch in ("'", '"', "`"):
+            # 開始引用符を保持します
+            quote = ch
+            # 文字列トークン収集バッファを初期化します
+            lit_buf: List[str] = [ch]
+            # 次位置へ進めます
+            idx += 1
+            # 閉じ引用符まで保護して収集します
+            while idx < length:
+                # 文字列内文字を取得します
+                sch = js_text[idx]
+                # バックスラッシュエスケープを2文字まとめて保護します
+                if sch == "\\" and idx + 1 < length:
+                    # エスケープ2文字をそのまま収集します
+                    lit_buf.append(js_text[idx : idx + 2])
+                    # 位置を2文字進めます
+                    idx += 2
+                    # 次の文字へ進みます
+                    continue
+                # 単一/二重引用符は改行で強制リセットして破綻を防ぎます
+                if quote != "`" and sch == "\n":
+                    # 改行を収集します
+                    lit_buf.append(sch)
+                    # 次位置へ進めます
+                    idx += 1
+                    # 保護状態を抜けます
+                    break
+                # 文字をそのまま収集します
+                lit_buf.append(sch)
+                # 次位置へ進めます
+                idx += 1
+                # 閉じ引用符に到達したら終了します
+                if sch == quote:
+                    # 保護状態を抜けます
+                    break
+            # 収集したリテラル文字列を結合します
+            lit_text = "".join(lit_buf)
+            # 遷移先抽出モードでは画面IDリテラル以外を空文字列へ置換し誤検知を防ぎます
+            if keep_only_screen_literals:
+                # 閉じ引用符付きの画面ID文字列（"scr-nnn" 等）かどうかを判定します
+                inner = lit_text[1:-1] if len(lit_text) >= 2 and lit_text[-1] == quote else ""
+                # 画面IDリテラルのみそのまま保持し、それ以外は空リテラルへ置換します（SCREEN_ID_RE再利用でSSOT化）
+                out.append(lit_text if SCREEN_ID_RE.fullmatch(inner.upper()) else f"{quote}{quote}")
+            else:
+                # 通常モードではリテラルをそのまま保持します
+                out.append(lit_text)
+            # 直前の有意文字を引用符として記録します
+            last_sig = quote
+            # 識別子状態をクリアします
+            last_word = ""
+            # 次のループへ進みます
+            continue
+        # 正規表現リテラル開始候補を直前トークンから判定します
+        if ch == "/" and (
+            last_sig == ""
+            or last_sig in "(=,[!&|?:;{}~+-*%"
+            or last_word in JS_REGEX_PREFIX_KEYWORDS
+        ):
+            # 開始スラッシュを出力します
+            out.append(ch)
+            # 次位置へ進めます
+            idx += 1
+            # 文字クラス内フラグを初期化します
+            in_class = False
+            # 正規表現終端または改行まで保護して出力します
+            while idx < length:
+                # 正規表現内文字を取得します
+                rch = js_text[idx]
+                # バックスラッシュエスケープを2文字まとめて保護します
+                if rch == "\\" and idx + 1 < length:
+                    # エスケープ2文字を出力します
+                    out.append(js_text[idx : idx + 2])
+                    # 位置を2文字進めます
+                    idx += 2
+                    # 次の文字へ進みます
+                    continue
+                # 改行に到達したら安全リセットして破綻を防ぎます
+                if rch == "\n":
+                    # 改行を出力します
+                    out.append(rch)
+                    # 次位置へ進めます
+                    idx += 1
+                    # 保護状態を抜けます
+                    break
+                # 文字クラス開始を検知します
+                if rch == "[":
+                    # 文字クラス内フラグを立てます
+                    in_class = True
+                elif rch == "]":
+                    # 文字クラス内フラグを降ろします
+                    in_class = False
+                # 文字をそのまま出力します
+                out.append(rch)
+                # 次位置へ進めます
+                idx += 1
+                # 文字クラス外の終端スラッシュで終了します
+                if rch == "/" and not in_class:
+                    # 後続の正規表現フラグ文字をそのまま消費します
+                    while idx < length and js_text[idx].isalpha():
+                        # フラグ文字を出力します
+                        out.append(js_text[idx])
+                        # 次位置へ進めます
+                        idx += 1
+                    # 保護状態を抜けます
+                    break
+            # 直前の有意文字を終端スラッシュとして記録します
+            last_sig = "/"
+            # 識別子状態をクリアします
+            last_word = ""
+            # 次のループへ進みます
+            continue
+        # 通常文字をそのまま出力します
+        out.append(ch)
+        # 識別子構成文字であれば直前語へ蓄積します
+        if ch.isalnum() or ch in ("_", "$"):
+            # 直前文字も識別子なら連結し、それ以外は新規開始します
+            last_word = (last_word + ch) if (last_sig and (last_sig.isalnum() or last_sig in ("_", "$"))) else ch
+            # 直前有意文字を更新します
+            last_sig = ch
+        elif not ch.isspace():
+            # 記号文字を有意文字として記録します
+            last_sig = ch
+            # 識別子状態をクリアします
+            last_word = ""
+        # 次位置へ進めます
+        idx += 1
+    # 結合したコメント除去済み文字列を返却します
+    return "".join(out)
+
+
 # @spec FN-DOC-027 INT-DOC-027 loadScreenSpecSchema
-# 画面仕様書雛形（tpl_07_screen_specification.md）から必須構造・表列定義を動的抽出する関数です
+# 画面仕様書雛形（tpl_07_screen_specification.md）から必須構造・表列定義を動的抽出し自己検証する関数です
 def load_screen_spec_schema(template_path: Path) -> Optional[Dict[str, Any]]:
     # 雛形ファイルが存在しない場合は解析不能として返します
     if not template_path.is_file():
@@ -195,6 +481,10 @@ def load_screen_spec_schema(template_path: Path) -> Optional[Dict[str, Any]]:
     attr_keys: List[str] = []
     # 寸法表必須行一覧を保持します
     size_keys: List[str] = []
+    # 自己検証用: 3.1.1.2 ワイヤーフレーム節の画像リンク一覧を保持します
+    placeholder_links: List[str] = []
+    # 自己検証用: 各対象セクションの開始・終了行範囲を保持します
+    section_spans: Dict[str, List[int]] = {}
     # 現在の追跡セクションキーを初期化します
     current_key = ""
     # 行を順に走査します
@@ -209,6 +499,10 @@ def load_screen_spec_schema(template_path: Path) -> Optional[Dict[str, Any]]:
         head = re.match(r"^(#{1,6}) (.*)$", line)
         # 見出し行の場合に追跡キーとスキーマ配列を更新します
         if head:
+            # 追跡中のセクション終端行を確定します
+            if current_key in section_spans and len(section_spans[current_key]) == 1:
+                # 現在見出し直前を終端として記録します
+                section_spans[current_key].append(idx)
             # 見出しレベルを取得します
             level = len(head.group(1))
             # 見出し本文を取得します
@@ -219,6 +513,10 @@ def load_screen_spec_schema(template_path: Path) -> Optional[Dict[str, Any]]:
                 ch2_headings.append(text)
                 # 現在セクションキーを設定します
                 current_key = text.split(" ", 1)[0]
+                # 2.1 の範囲開始を記録します
+                if current_key == "2.1":
+                    # 開始行インデックスを記録します
+                    section_spans["2.1"] = [idx + 1]
                 # 次の行へ進みます
                 continue
             # 画面パート定義見出しを判定します
@@ -239,12 +537,22 @@ def load_screen_spec_schema(template_path: Path) -> Optional[Dict[str, Any]]:
                 screen_subheadings.append((level, suffix, title))
                 # 現在セクションキーを更新します
                 current_key = f"sub_{suffix}"
+                # 3.1.4 の範囲開始を記録します
+                if current_key == "sub_4":
+                    # 開始行インデックスを記録します
+                    section_spans["sub_4"] = [idx + 1]
                 # 次の行へ進みます
                 continue
             # その他見出しでは追跡キーを解除します
             current_key = ""
             # 次の行へ進みます
             continue
+        # 3.1.1.2 ワイヤーフレーム節の画像リンクプレースホルダを収集します
+        if current_key == "sub_1.2":
+            # 共通正規表現で画像リンクを走査します
+            for img_m in MD_IMAGE_LINK_RE.finditer(line):
+                # リンク先文字列を収集します
+                placeholder_links.append(img_m.group(1).strip())
         # Markdown表行のみ解析します
         if not line.startswith("|"):
             # 次の行へ進みます
@@ -268,6 +576,10 @@ def load_screen_spec_schema(template_path: Path) -> Optional[Dict[str, Any]]:
         elif current_key == "sub_1.1" and len(cells) >= 2 and cells[0] != "項目":
             # 寸法必須行キーを追加します
             size_keys.append(cells[0])
+    # ファイル末尾まで開いていた追跡セクションの終端を確定します
+    if current_key in section_spans and len(section_spans[current_key]) == 1:
+        # 末尾インデックスを終端として記録します
+        section_spans[current_key].append(len(lines))
     # 必須スキーマ要素が揃っているか検証します
     if (
         len(ch2_headings) < 2
@@ -280,6 +592,30 @@ def load_screen_spec_schema(template_path: Path) -> Optional[Dict[str, Any]]:
     ):
         # 雛形不完全として None を返却します
         return None
+    # 自己検証1: 3.1.1.2 にプレースホルダSVG画像リンクがちょうど1件完全一致で存在すること
+    if placeholder_links != [WIREFRAME_PLACEHOLDER_PATH]:
+        # 雛形画像プレースホルダ異常として None を返却します
+        return None
+    # 自己検証2: 2.1 と 3.1.4 の双方に単一・閉じ済み stateDiagram-v2 ブロックが存在すること
+    for sec_key in ("2.1", "sub_4"):
+        # 対象セクション範囲を取得します
+        span = section_spans.get(sec_key)
+        # 範囲未取得または未確定の場合は不完全とします
+        if not span or len(span) != 2:
+            # None を返却します
+            return None
+        # 共通抽出ヘルパーでMermaidブロックを取得します
+        sec_blocks, sec_err = extract_mermaid_blocks(lines, span[0], span[1])
+        # フェンス異常またはブロック数が1件以外の場合は不完全とします
+        if sec_err or len(sec_blocks) != 1:
+            # None を返却します
+            return None
+        # 先頭非空行が正本ヘッダと完全一致することを確認します
+        first_nonempty = next((ln.strip() for ln in sec_blocks[0] if ln.strip()), "")
+        # 先頭宣言不一致の場合は不完全とします
+        if first_nonempty != STATE_DIAGRAM_HEADER:
+            # None を返却します
+            return None
     # 構築したスキーマ辞書を返却します
     return {
         "ch2_headings": ch2_headings,
@@ -292,7 +628,12 @@ def load_screen_spec_schema(template_path: Path) -> Optional[Dict[str, Any]]:
 
 # @spec FN-DOC-028 INT-DOC-028 validateWireframeSvg
 # ワイヤーフレームSVGリンクのパス安全性・XML/XSS安全性・Q-09・data-component-id集合を検証する関数です
-def validate_wireframe_svg(screen_id: str, svg_link: str, spec_dir: Path) -> Tuple[List[str], Set[str]]:
+def validate_wireframe_svg(
+    screen_id: str,
+    svg_link: str,
+    spec_dir: Path,
+    forbidden_svg_tags: Set[str],
+) -> Tuple[List[str], Set[str]]:
     # エラーリストを初期化します
     errors: List[str] = []
     # 抽出済み部品ID集合を初期化します
@@ -301,8 +642,8 @@ def validate_wireframe_svg(screen_id: str, svg_link: str, spec_dir: Path) -> Tup
     num_match = re.fullmatch(r"SCR-(\d{3,4})", screen_id)
     # 期待ファイル名（小文字ゼロ埋め）を構築します
     expected_name = f"scr-{num_match.group(1)}.svg" if num_match else ""
-    # 期待相対パス文字列を構築します
-    expected_rel = f"./assets/wireframes/{expected_name}"
+    # 期待相対パス文字列を共通定数から構築します
+    expected_rel = f"{WIREFRAME_REL_DIR}/{expected_name}"
     # リンク文字列を前後空白除去して取得します
     clean_link = svg_link.strip()
     # URLエンコードされた親ディレクトリ参照や相対パス逸脱を含めて厳密一致判定します
@@ -317,10 +658,12 @@ def validate_wireframe_svg(screen_id: str, svg_link: str, spec_dir: Path) -> Tup
         )
         # エラーを返却します
         return errors, comp_ids
+    # 基準相対ディレクトリ定数からパスセグメント配列を単一導出します
+    rel_parts = [p for p in WIREFRAME_REL_DIR.split("/") if p not in ("", ".")]
     # 許可基準ディレクトリを実パス解決します
-    base_dir = (spec_dir / "assets" / "wireframes").resolve()
+    base_dir = spec_dir.joinpath(*rel_parts).resolve()
     # 対象SVG候補パスを組み立てます
-    candidate = spec_dir / "assets" / "wireframes" / expected_name
+    candidate = spec_dir.joinpath(*rel_parts, expected_name)
     # 実在確認およびシンボリックリンク脱出検証を行います
     try:
         # 対象SVGを実パス解決します
@@ -359,7 +702,7 @@ def validate_wireframe_svg(screen_id: str, svg_link: str, spec_dir: Path) -> Tup
         errors.append(f"[SCR-SVG-UNSAFE] {screen_id} のSVG '{expected_name}' に禁止されたDTD/ENTITY宣言が含まれています。")
         # エラーを返却します
         return errors, comp_ids
-    # ホスト絶対パス混入（Q-09）を検査します
+    # ホスト絶対パス混入（Q-09）を検査します（他違反との一括報告のため早期リターンしません）
     if PATH_PATTERN.search(raw_text):
         # ホスト絶対パス違反を追加します
         errors.append(f"[SCR-SVG-UNSAFE] {screen_id} のSVG '{expected_name}' にホスト絶対パスが含まれています。")
@@ -382,8 +725,8 @@ def validate_wireframe_svg(screen_id: str, svg_link: str, spec_dir: Path) -> Tup
     for elem in root.iter():
         # 名前空間を剥がした要素ローカル名（小文字）を取得します
         local_tag = elem.tag.rsplit("}", 1)[-1].lower()
-        # 禁止要素を拒否します
-        if local_tag in FORBIDDEN_SVG_TAGS:
+        # 正本規約表から動的読込した禁止要素を拒否します
+        if local_tag in forbidden_svg_tags:
             # 禁止要素エラーを追加します
             errors.append(f"[SCR-SVG-UNSAFE] {screen_id} のSVG '{expected_name}' に禁止要素 '<{local_tag}>' が含まれています。")
         # style要素内の @import や外部 url(...) を拒否します
@@ -452,6 +795,12 @@ def validate_wireframe_svg(screen_id: str, svg_link: str, spec_dir: Path) -> Tup
 # @spec FN-DOC-029 INT-DOC-029 parseStateDiagramEdges
 # Mermaid stateDiagram-v2 ブロックから (遷移元, 遷移先, TRN-NNN) タプル集合を抽出する関数です
 def parse_state_diagram_edges(mermaid_lines: List[str]) -> Tuple[Set[Tuple[str, str, str]], List[str]]:
+    # 先頭の非空行を取得します
+    first_nonempty = next((ln.strip() for ln in mermaid_lines if ln.strip()), "")
+    # 先頭非空行が正本ヘッダと完全一致しない場合は後続行を走査せず早期リターンします
+    if first_nonempty != STATE_DIAGRAM_HEADER:
+        # 宣言不正エラーのみを返却しエッジ構文不正の二次ノイズを抑止します
+        return set(), [f"先頭宣言不正: 必須 '{STATE_DIAGRAM_HEADER}' がありません"]
     # 有効エッジタプル集合を初期化します
     edges: Set[Tuple[str, str, str]] = set()
     # 不正エッジ行の説明リストを初期化します
@@ -518,6 +867,7 @@ def check_screen_specification(
     lines: List[str],
     start: int,
     schema: Dict[str, Any],
+    forbidden_svg_tags: Set[str],
 ) -> Tuple[List[str], Dict[str, Any]]:
     # エラーリストを初期化します
     errors: List[str] = []
@@ -542,10 +892,10 @@ def check_screen_specification(
             # 未記入残存エラーを追加します
             errors.append(f"[TPL-HEADING-MISSING] {rel}:{lineno} 実仕様書に未記入マーカー '【TBD】' が残存しています。")
 
-    # 第2章見出し・2.1 Mermaidブロック・2.2 遷移定義表行を収集します
+    # 第2章見出し・2.1 セクション範囲・2.2 遷移定義表行を収集します
     ch2_found: Set[str] = set()
-    # 2.1 の Mermaid 行を保持します
-    overview_mermaid: List[str] = []
+    # 2.1 セクション範囲（開始, 終了）を保持します
+    ch21_span: List[int] = []
     # 2.2 の表ヘッダとデータ行を保持します
     trn_table_header: Optional[List[str]] = None
     # 2.2 のデータ行（行番号, セル配列）を保持します
@@ -554,37 +904,24 @@ def check_screen_specification(
     screen_spans: List[Tuple[str, str, int, int]] = []
     # 第2章追跡状態を初期化します
     cur_ch2 = ""
-    # フェンス言語状態を初期化します
-    in_mermaid = False
     # 画面見出し位置リストを初期化します
     raw_screen_heads: List[Tuple[str, str, int]] = []
     # 本文を走査して第2章要素と画面見出しを収集します
     for idx in range(start, len(lines)):
-        # フェンス開始・終了行を処理します
-        stripped = lines[idx].strip()
-        # コードフェンス行を判定します
-        if stripped.startswith(("```", "~~~")):
-            # Mermaid ブロックの開始・終了を切り替えます
-            if not in_mermaid and stripped.lower().startswith("```mermaid"):
-                # Mermaid 開始フラグを立てます
-                in_mermaid = True
-            else:
-                # Mermaid 終了フラグを戻します
-                in_mermaid = False
-            # 次の行へ進みます
-            continue
-        # 2.1 Mermaid 内の行を収集します
+        # フェンス内はスキップします
         if flags[idx]:
-            # 第2.1節の Mermaid 行のみ記録します
-            if cur_ch2 == "2.1" and in_mermaid:
-                # 遷移図行を追加します
-                overview_mermaid.append(lines[idx])
             # 次の行へ進みます
             continue
+        # 前後空白を除いた行文字列を取得します
+        stripped = lines[idx].strip()
         # 見出し行を判定します
         head = re.match(r"^(#{1,6}) (.*)$", stripped)
         # 見出し行の場合の処理です
         if head:
+            # 2.1 セクション追跡中なら現在見出し直前で範囲を確定します
+            if cur_ch2 == "2.1" and len(ch21_span) == 1:
+                # 終端行インデックスを記録します
+                ch21_span.append(idx)
             # レベルと本文を取得します
             level = len(head.group(1))
             # 見出し本文を取得します
@@ -595,6 +932,10 @@ def check_screen_specification(
                 ch2_found.add(text)
                 # 追跡セクションを更新します
                 cur_ch2 = text.split(" ", 1)[0]
+                # 2.1 の開始位置を記録します
+                if cur_ch2 == "2.1":
+                    # 開始行インデックスを保持します
+                    ch21_span = [idx + 1]
                 # 次の行へ進みます
                 continue
             # 画面見出し（## 3.x SCR-NNN ...）を検出します
@@ -628,6 +969,10 @@ def check_screen_specification(
             else:
                 # データ行を記録します
                 trn_table_rows.append((idx + 1, cells))
+    # 末尾まで2.1が続いていた場合の終端確定です
+    if cur_ch2 == "2.1" and len(ch21_span) == 1:
+        # ファイル末尾を終端とします
+        ch21_span.append(len(lines))
 
     # 第2章必須見出しの存在を検査します
     for needed_h in schema["ch2_headings"]:
@@ -635,10 +980,27 @@ def check_screen_specification(
         if needed_h not in ch2_found:
             # 必須見出し欠落エラーを追加します
             errors.append(f"[TPL-HEADING-MISSING] {rel}:1 必須見出し '## {needed_h}' がありません。")
-    # 2.1 Mermaidブロック存在を検査します
-    if not overview_mermaid:
-        # 遷移図欠落エラーを追加します
-        errors.append(f"[TPL-HEADING-MISSING] {rel}:1 '## 2.1 画面遷移図' に Mermaid stateDiagram-v2 がありません。")
+    # 2.1 Mermaidブロック抽出結果を初期化します
+    ov_blocks: List[List[str]] = []
+    # 2.1 ブロック構造が正常（比較対象）かどうかのフラグを初期化します
+    ov_valid = False
+    # 2.1 セクションが存在する場合にブロック抽出と4境界検査を行います
+    if len(ch21_span) == 2:
+        # 共通抽出ヘルパーでMermaidブロック一覧と異常フラグを取得します
+        ov_blocks, ov_fence_err = extract_mermaid_blocks(lines, ch21_span[0], ch21_span[1])
+        # 未閉じ・異種フェンス終了または複数ブロック時は比較を抑止します
+        if ov_fence_err:
+            # フェンス不整合エラーを記録します
+            errors.append(f"[SCR-TRN-INVALID] {rel}:1 '## 2.1 画面遷移図' のMermaidフェンスが未閉じまたは異種記号です。")
+        elif len(ov_blocks) >= 2:
+            # 複数ブロックエラーを記録します
+            errors.append(f"[SCR-TRN-INVALID] {rel}:1 '## 2.1 画面遷移図' のMermaidブロックは1件のみ許可されます（現在 {len(ov_blocks)} 件）。")
+        elif len(ov_blocks) == 0:
+            # ブロック0件エラーを記録します
+            errors.append(f"[TPL-HEADING-MISSING] {rel}:1 '## 2.1 画面遷移図' に Mermaid {STATE_DIAGRAM_HEADER} がありません。")
+        else:
+            # 単一ブロックを比較対象として許可します
+            ov_valid = True
     # 2.2 表ヘッダ列名・列順を検査します
     if trn_table_header != schema["table_headers"]["2.2"]:
         # 表ヘッダ不一致エラーを追加します
@@ -660,8 +1022,8 @@ def check_screen_specification(
     all_screens: Set[str] = {scr_id for _, scr_id, _, _ in screen_spans}
     # 画面ごとの定義済み部品ID集合を保持します
     screen_components: Dict[str, Set[str]] = {}
-    # 画面ごとの 3.x.4 遷移図エッジ集合を保持します
-    screen_diagram_edges: Dict[str, Set[Tuple[str, str, str]]] = {}
+    # 画面ごとの 3.x.4 遷移図エッジ集合（比較抑止時は None）を保持します
+    screen_diagram_edges: Dict[str, Optional[Set[Tuple[str, str, str]]]] = {}
 
     # 各画面パートを個別に検証します
     for sec_no, scr_id, s_idx, e_idx in screen_spans:
@@ -679,39 +1041,26 @@ def check_screen_specification(
         comp_ids: Set[str] = set()
         # SVG画像リンク一覧を初期化します
         svg_links: List[str] = []
-        # 当該画面遷移図の Mermaid 行を初期化します
-        scr_mermaid: List[str] = []
+        # 3.x.4 セクション範囲を保持します
+        sub4_span: List[int] = []
         # 現在追跡中の画面内セクションキーを初期化します
         sub_key = "attr"
-        # サブ Mermaid フェンス状態フラグを初期化します
-        sub_in_mermaid = False
         # 画面パート内行を走査します
         for idx in range(s_idx + 1, e_idx):
+            # コードブロック内行はスキップします
+            if flags[idx]:
+                # 次の行へ進みます
+                continue
             # 行文字列を取得します
             stripped = lines[idx].strip()
-            # フェンス開始・終了を処理します
-            if stripped.startswith(("```", "~~~")):
-                # Mermaid 開始・終了を切り替えます
-                if not sub_in_mermaid and stripped.lower().startswith("```mermaid"):
-                    # 開始フラグを立てます
-                    sub_in_mermaid = True
-                else:
-                    # 終了フラグを戻します
-                    sub_in_mermaid = False
-                # 次の行へ進みます
-                continue
-            # コードブロック内行を処理します
-            if flags[idx]:
-                # 3.x.4 画面遷移図の Mermaid 行のみ記録します
-                if sub_key == "sub_4" and sub_in_mermaid:
-                    # 遷移図行を追加します
-                    scr_mermaid.append(lines[idx])
-                # 次の行へ進みます
-                continue
             # サブ見出し行を判定します
             head = re.match(r"^(#{3,6}) (.*)$", stripped)
             # サブ見出しの場合の処理です
             if head:
+                # 3.x.4 追跡中であれば直前で範囲を確定します
+                if sub_key == "sub_4" and len(sub4_span) == 1:
+                    # 終端行インデックスを記録します
+                    sub4_span.append(idx)
                 # レベルと本文を取得します
                 lvl = len(head.group(1))
                 # 見出し本文を取得します
@@ -726,15 +1075,19 @@ def check_screen_specification(
                     sub_found.add((lvl, suffix, title))
                     # 追跡キーを更新します
                     sub_key = f"sub_{suffix}"
+                    # 3.x.4 の開始位置を記録します
+                    if sub_key == "sub_4":
+                        # 開始行インデックスを保持します
+                        sub4_span = [idx + 1]
                 else:
                     # 不明サブ見出しでは追跡キーを解除します
                     sub_key = ""
                 # 次の行へ進みます
                 continue
-            # 3.x.1.2 ワイヤーフレーム節のSVG画像リンクを抽出します
+            # 3.x.1.2 ワイヤーフレーム節のSVG画像リンクを共通正規表現で抽出します
             if sub_key == "sub_1.2":
                 # Markdown画像構文を走査します
-                for img_m in re.finditer(r"!\[[^\]]*\]\(([^)]+)\)", stripped):
+                for img_m in MD_IMAGE_LINK_RE.finditer(stripped):
                     # リンク先文字列を収集します
                     svg_links.append(img_m.group(1).strip())
             # Markdown表行を処理します
@@ -769,6 +1122,10 @@ def check_screen_specification(
             elif sub_key == "sub_3" and state_header is None:
                 # 表示状態表ヘッダを記録します
                 state_header = cells
+        # 画面パート末尾まで3.x.4が続いていた場合の終端確定です
+        if sub_key == "sub_4" and len(sub4_span) == 1:
+            # 画面パート終端を記録します
+            sub4_span.append(e_idx)
 
         # テンプレート定義の全必須サブ見出しを検査します
         for lvl, suffix, title in schema["screen_subheadings"]:
@@ -804,12 +1161,12 @@ def check_screen_specification(
             # 0件または複数リンクはエラーとします
             errors.append(f"[SCR-SVG-MISSING] {rel}:{s_idx + 1} {scr_id} のワイヤーフレーム節にSVG画像リンクがちょうど1件必要です（現在 {len(svg_links)} 件）。")
         else:
-            # SVG検証を実行します
-            svg_errs, svg_comps = validate_wireframe_svg(scr_id, svg_links[0], path.parent)
+            # SVG検証を実行します（正本規約表から動的読込した禁止要素集合を必須引き渡し）
+            svg_errs, svg_comps = validate_wireframe_svg(scr_id, svg_links[0], path.parent, forbidden_svg_tags)
             # 検証エラーを集約します
             errors.extend(svg_errs)
-            # SVG検証に致命的パス/解析失敗がなければ部品ID双方向比較を実施します
-            if not any("[SCR-SVG-MISSING]" in e for e in svg_errs):
+            # SVG致命エラーが先頭コードに1件でもなければ部品ID双方向比較を実施します
+            if not any(e.startswith(SVG_FATAL_ERROR_CODES) for e in svg_errs):
                 # 部品表にあってSVGにないIDを検出します
                 for missing_cid in sorted(comp_ids - svg_comps):
                     # SVG部品ID欠落エラーを追加します
@@ -819,21 +1176,43 @@ def check_screen_specification(
                     # SVG余剰部品IDエラーを追加します
                     errors.append(f"[SCR-SVG-COMP-EXTRA] {rel}:{s_idx + 1} {scr_id} のSVG内 data-component-id '{extra_cid}' が画面部品表にありません。")
 
-        # 3.x.4 画面遷移図の Mermaid フェンスとエッジを検査します
-        if not scr_mermaid:
-            # 遷移図欠落エラーを追加します
-            errors.append(f"[TPL-HEADING-MISSING] {rel}:{s_idx + 1} {scr_id} の '{sec_no}.4 画面遷移図' に Mermaid stateDiagram-v2 がありません。")
-            # 空集合を記録します
-            screen_diagram_edges[scr_id] = set()
+        # 3.x.4 画面遷移図のMermaidフェンスとエッジを4境界で検査します
+        if len(sub4_span) != 2:
+            # 見出し欠落済みの場合は比較を抑止します
+            screen_diagram_edges[scr_id] = None
         else:
-            # 画面別遷移図エッジを解析します
-            scr_edges, bad_lines = parse_state_diagram_edges(scr_mermaid)
-            # 不正エッジ行をエラーへ変換します
-            for bline in bad_lines:
-                # 不正エッジエラーを追加します
-                errors.append(f"[SCR-TRN-INVALID] {rel}:{s_idx + 1} {scr_id} 画面遷移図の {bline}")
-            # 抽出済みエッジを保存します
-            screen_diagram_edges[scr_id] = scr_edges
+            # 共通抽出ヘルパーでMermaidブロック一覧と異常フラグを取得します
+            scr_blocks, scr_fence_err = extract_mermaid_blocks(lines, sub4_span[0], sub4_span[1])
+            # 未閉じ・異種フェンス終了または複数ブロック時は比較を抑止します
+            if scr_fence_err:
+                # フェンス不整合エラーを記録します
+                errors.append(f"[SCR-TRN-INVALID] {rel}:{s_idx + 1} {scr_id} '{sec_no}.4 画面遷移図' のMermaidフェンスが未閉じまたは異種記号です。")
+                # 後続の欠落/余剰連鎖を抑止します
+                screen_diagram_edges[scr_id] = None
+            elif len(scr_blocks) >= 2:
+                # 複数ブロックエラーを記録します
+                errors.append(f"[SCR-TRN-INVALID] {rel}:{s_idx + 1} {scr_id} '{sec_no}.4 画面遷移図' のMermaidブロックは1件のみ許可されます（現在 {len(scr_blocks)} 件）。")
+                # 後続の欠落/余剰連鎖を抑止します
+                screen_diagram_edges[scr_id] = None
+            elif len(scr_blocks) == 0:
+                # ブロック0件エラーを記録します
+                errors.append(f"[TPL-HEADING-MISSING] {rel}:{s_idx + 1} {scr_id} の '{sec_no}.4 画面遷移図' に Mermaid {STATE_DIAGRAM_HEADER} がありません。")
+                # 後続の欠落/余剰連鎖を抑止します
+                screen_diagram_edges[scr_id] = None
+            else:
+                # 画面別遷移図エッジを解析します
+                scr_edges, bad_lines = parse_state_diagram_edges(scr_blocks[0])
+                # 不正エッジ行をエラーへ変換します
+                for bline in bad_lines:
+                    # 不正エッジエラーを追加します
+                    errors.append(f"[SCR-TRN-INVALID] {rel}:{s_idx + 1} {scr_id} 画面遷移図の {bline}")
+                # 先頭宣言不正時は後続の欠落/余剰連鎖を抑止します
+                if any(b.startswith("先頭宣言不正:") for b in bad_lines):
+                    # 比較抑止マーカーを設定します
+                    screen_diagram_edges[scr_id] = None
+                else:
+                    # 抽出済みエッジを保存します
+                    screen_diagram_edges[scr_id] = scr_edges
 
     # 2.2 画面遷移定義の全行をアトミック性・参照整合で検査します
     seen_trns: Set[str] = set()
@@ -887,28 +1266,34 @@ def check_screen_specification(
             dest_screens.add(dst_scr)
 
     # 2.1 全体遷移図と 2.2 遷移定義の方向付きタプル双方向一致を検査します
-    if overview_mermaid:
+    if ov_valid:
         # 2.1 エッジを解析します
-        ov_edges, ov_bad = parse_state_diagram_edges(overview_mermaid)
+        ov_edges, ov_bad = parse_state_diagram_edges(ov_blocks[0])
         # 不正行を報告します
         for bline in ov_bad:
             # 不正エッジエラーを追加します
             errors.append(f"[SCR-TRN-INVALID] {rel}:1 2.1 画面遷移図の {bline}")
-        # 2.2 にあって 2.1 に欠落するエッジを報告します
-        for edge in sorted(expected_edges - ov_edges):
-            # 欠落エラーを追加します
-            errors.append(f"[SCR-TRN-MISSING] {rel}:1 2.1 画面遷移図に遷移エッジ {edge[0]} --> {edge[1]} : {edge[2]} がありません。")
-        # 2.1 にあって 2.2 にない（または方向逆転・誤端点）エッジを報告します
-        for edge in sorted(ov_edges - expected_edges):
-            # 余剰/不一致エラーを追加します
-            errors.append(f"[SCR-TRN-EXTRA] {rel}:1 2.1 画面遷移図に未定義または方向不一致の遷移エッジ {edge[0]} --> {edge[1]} : {edge[2]} があります。")
+        # 先頭宣言不正時は後続の欠落/余剰連鎖を抑止します
+        if not any(b.startswith("先頭宣言不正:") for b in ov_bad):
+            # 2.2 にあって 2.1 に欠落するエッジを報告します
+            for edge in sorted(expected_edges - ov_edges):
+                # 欠落エラーを追加します
+                errors.append(f"[SCR-TRN-MISSING] {rel}:1 2.1 画面遷移図に遷移エッジ {edge[0]} --> {edge[1]} : {edge[2]} がありません。")
+            # 2.1 にあって 2.2 にない（または方向逆転・誤端点）エッジを報告します
+            for edge in sorted(ov_edges - expected_edges):
+                # 余剰/不一致エラーを追加します
+                errors.append(f"[SCR-TRN-EXTRA] {rel}:1 2.1 画面遷移図に未定義または方向不一致の遷移エッジ {edge[0]} --> {edge[1]} : {edge[2]} があります。")
 
     # 各 3.x.4 画面別遷移図と 2.2 定義の双方向一致を検査します
     for _, scr_id, s_idx, _ in screen_spans:
+        # 当該画面の遷移図エッジ集合を取得します（比較抑止時は None）
+        local_actual = screen_diagram_edges.get(scr_id)
+        # フェンス異常・ブロック数異常・先頭宣言不正時は連鎖を抑止します
+        if local_actual is None:
+            # 次の画面へ進みます
+            continue
         # 当該画面が遷移元または遷移先（自己遷移含む）となる期待エッジ集合を抽出します
         local_expected = {e for e in expected_edges if e[0] == scr_id or e[1] == scr_id}
-        # 当該画面の遷移図に記載された実際のエッジ集合を取得します
-        local_actual = screen_diagram_edges.get(scr_id, set())
         # 欠落エッジを検出します
         for edge in sorted(local_expected - local_actual):
             # 欠落エラーを追加します
@@ -954,12 +1339,10 @@ def check_gui_screen_cross_ref(repo_root: Path, screen_info: Dict[str, Any]) -> 
         if scr_id not in spec_screens:
             # 未定義画面エラーを追加します
             errors.append(f"[SCR-TRN-INVALID] gui/index.html の data-screen-id '{scr_id}' が画面仕様書に未定義です。")
-    # JS内の openDrawer("scr-nnn") 呼び出し先が2.2の遷移先に存在するか検査します
-    gui_targets: Set[str] = {m.upper() for m in re.findall(r'openDrawer\(\s*["\'](scr-\d{3,4})["\']\s*\)', js_text, re.IGNORECASE)}
-    # openRawTelemetryDrawer 呼び出しがある場合は SCR-013 を遷移先へ含めます
-    if "openRawTelemetryDrawer(" in js_text:
-        # SCR-013 を追加します
-        gui_targets.add("SCR-013")
+    # コメントおよび非画面ID文字列リテラルを除去して誤検知を防ぎます（HC-86-01案A）
+    clean_js = strip_js_comments(js_text, keep_only_screen_literals=True)
+    # JS内の openDrawer("scr-nnn") 単一経路呼び出し先が2.2の遷移先に存在するか検査します（HC-86-01案A）
+    gui_targets: Set[str] = {m.upper() for m in re.findall(r'openDrawer\(\s*["\'](scr-\d{3,4})["\']\s*\)', clean_js, re.IGNORECASE)}
     # 仕様書2.2に欠落している実GUI遷移先を検出します
     for target_scr in sorted(gui_targets - spec_dests):
         # 遷移欠落エラーを追加します
@@ -1144,12 +1527,34 @@ def check_docs(docs_root: Path, rules_root: Path) -> Tuple[List[str], Dict[str, 
     forbidden = read_rule_table(rules_root / "00_project_charter" / "03_documentation_standard.md", "禁止語リスト")
     # 分類コード台帳を規約図書から読み込みます
     ledger = read_rule_table(rules_root / "00_project_charter" / "04_id_numbering_rules.md", "分類コード台帳")
+    # 静的SVG禁止要素リストを正本規約図書から動的読込します（HC-86-02案A・完全SSOT）
+    raw_svg_tags = read_rule_table(rules_root / "00_project_charter" / "03_documentation_standard.md", "静的SVG禁止要素リスト")
+    # 読込成功時は大文字小文字表記ゆれに備えて全要素を小文字へ正規化します
+    forbidden_svg_tags = {tag.lower() for tag in raw_svg_tags} if raw_svg_tags is not None else None
     # 画面仕様書雛形（TPL-DD-007）からスキーマを読み込みます
     screen_schema = load_screen_spec_schema(rules_root / "templates" / "tpl_07_screen_specification.md")
+    # 欠落または空の規約項目名を収集して診断性を高めます
+    missing_rules: List[str] = []
+    # 禁止語リスト欠落を記録します
+    if forbidden is None:
+        # 欠落項目名を追加します
+        missing_rules.append("03_documentation_standard.md(禁止語リスト)")
+    # 分類コード台帳欠落を記録します
+    if ledger is None:
+        # 欠落項目名を追加します
+        missing_rules.append("04_id_numbering_rules.md(分類コード台帳)")
+    # 静的SVG禁止要素リスト欠落・空表を記録します
+    if not forbidden_svg_tags:
+        # 欠落項目名を追加します
+        missing_rules.append("03_documentation_standard.md(静的SVG禁止要素リスト)")
+    # 画面仕様書雛形スキーマ欠落・自己検証異常を記録します
+    if screen_schema is None:
+        # 欠落項目名を追加します
+        missing_rules.append("tpl_07_screen_specification.md(スキーマ/自己検証)")
     # いずれかが取得できない場合は規約不在エラーとして返します
-    if forbidden is None or ledger is None or screen_schema is None:
-        # 規約不在エラーを返却します
-        return ["[RULE-MISSING] 03_documentation_standard.md / 04_id_numbering_rules.md / tpl_07_screen_specification.md の規約表またはスキーマを読み込めません。"], {"doc_syntax_files": 0}
+    if missing_rules:
+        # 欠落箇所を明示した規約不在エラーを返却します
+        return [f"[RULE-MISSING] 規約表またはスキーマを読み込めません: {', '.join(missing_rules)}"], {"doc_syntax_files": 0}
     # 全図書のファイル名（拡張子なし）から実パスへの索引を作成します
     stems = {p.stem: p for p in sorted(docs_root.rglob("*.md"))}
     # 対象図書の件数を初期化します
@@ -1188,7 +1593,7 @@ def check_docs(docs_root: Path, rules_root: Path) -> Tuple[List[str], Dict[str, 
         # 実画面仕様書 (DOC-DD-007 / detail_design) に対してのみインスタンス検証とGUIクロスチェックを実行します
         if fm.get("id") == "DOC-DD-007" and fm.get("doc_type") == "detail_design":
             # 画面仕様書固有の厳格検証を実行します
-            scr_errors, scr_info = check_screen_specification(path, rel, head_lines, start, screen_schema)
+            scr_errors, scr_info = check_screen_specification(path, rel, head_lines, start, screen_schema, forbidden_svg_tags)
             # 画面仕様書エラーを集約します
             errors.extend(scr_errors)
             # 実GUI実装が存在する場合は乖離クロスチェックを実行します

@@ -470,6 +470,66 @@ class VerifyDocSyntaxTest(unittest.TestCase):
             empty_rules = root / "empty_rules"
             empty_rules.mkdir()
             self.assertEqual(MODULE.main(["--docs-root", str(root / "docs"), "--rules-root", str(empty_rules)]), 2)
+            # AC-1: 規約・tpl_07自己検証のFail-Closed遮断を検証します
+            rules_root = root / "rules_copy"
+            # 規約用プロジェクト憲章ディレクトリを作成します
+            (rules_root / "00_project_charter").mkdir(parents=True)
+            # 規約用テンプレートディレクトリを作成します
+            (rules_root / "templates").mkdir(parents=True)
+            # 実リポジトリの設計図書記述標準を読み込みます
+            std_src = (REPO_ROOT / "docs" / "00_project_charter" / "03_documentation_standard.md").read_text(encoding="utf-8")
+            # 実リポジトリのID附番規則を読み込みます
+            id_src = (REPO_ROOT / "docs" / "00_project_charter" / "04_id_numbering_rules.md").read_text(encoding="utf-8")
+            # 実リポジトリの画面仕様書雛形を読み込みます
+            tpl_src = (REPO_ROOT / "docs" / "templates" / "tpl_07_screen_specification.md").read_text(encoding="utf-8")
+            # ID附番規則をコピーします
+            (rules_root / "00_project_charter" / "04_id_numbering_rules.md").write_text(id_src, encoding="utf-8")
+            # 正常コピーを復元して正常基準仕様書を再生成します
+            self._build_valid_screen_spec(root)
+            # 自己検証異常となるtpl_07改変パターン6種を組み立てます
+            bad_tpl_variants = [
+                # SVGプレースホルダ別パス変更
+                tpl_src.replace("./assets/wireframes/scr-nnn.svg", "./assets/wireframes/other.svg"),
+                # SVGプレースホルダ削除
+                tpl_src.replace("![SCR-NNN ワイヤーフレーム](./assets/wireframes/scr-nnn.svg)", ""),
+                # 2.1 先頭宣言変更
+                tpl_src.replace("stateDiagram-v2", "flowchart TD", 1),
+                # 3.1.4 先頭宣言変更
+                tpl_src.replace("```mermaid\nstateDiagram-v2\n    SCR_NNN", "```mermaid\nflowchart TD\n    SCR_NNN"),
+                # 3.1.4 異種フェンス終了
+                tpl_src.replace("    SCR_MMM --> SCR_NNN : TRN-MMM 【TBD】操作要約\n```", "    SCR_MMM --> SCR_NNN : TRN-MMM 【TBD】操作要約\n~~~"),
+                # 2.1 複数Mermaidブロック混在
+                tpl_src.replace(
+                    "## 2.2 画面遷移定義",
+                    "```mermaid\nstateDiagram-v2\n    SCR_001 --> SCR_002 : TRN-001 x\n```\n\n## 2.2 画面遷移定義",
+                ),
+            ]
+            # 全tpl_07自己検証異常が None かつ [RULE-MISSING] 終了コード2となることを確認します
+            for variant in bad_tpl_variants:
+                # 正常規約文書を復元します
+                (rules_root / "00_project_charter" / "03_documentation_standard.md").write_text(std_src, encoding="utf-8")
+                # 異常テンプレートの出力先パスを取得します
+                tpl_path = rules_root / "templates" / "tpl_07_screen_specification.md"
+                # 異常テンプレートを書き込みます
+                tpl_path.write_text(variant, encoding="utf-8")
+                # スキーマ解析が None を返すことを検証します
+                self.assertIsNone(MODULE.load_screen_spec_schema(tpl_path))
+                # CLIが終了コード2を返すことを検証します
+                self.assertEqual(MODULE.main(["--docs-root", str(root / "docs"), "--rules-root", str(rules_root)]), 2)
+            # 禁止SVG要素表の削除および空表化が [RULE-MISSING] 終了コード2で遮断されることを確認します
+            (rules_root / "templates" / "tpl_07_screen_specification.md").write_text(tpl_src, encoding="utf-8")
+            # 節見出し名を変更した表欠落規約を作成します
+            std_no_svg_table = std_src.replace("## 3.7 静的SVG禁止要素リスト", "## 3.7 旧リスト")
+            # 表欠落規約を書き込みます
+            (rules_root / "00_project_charter" / "03_documentation_standard.md").write_text(std_no_svg_table, encoding="utf-8")
+            # 終了コード2で遮断されることを確認します
+            self.assertEqual(MODULE.main(["--docs-root", str(root / "docs"), "--rules-root", str(rules_root)]), 2)
+            # ヘッダのみの空表規約を作成します
+            std_empty_svg_table = std_src.split("## 3.7 静的SVG禁止要素リスト")[0] + "## 3.7 静的SVG禁止要素リスト\n| 要素名 | 理由 |\n| :--- | :--- |\n\n## 3.8 未確定事項のマーカー\n"
+            # 空表規約を書き込みます
+            (rules_root / "00_project_charter" / "03_documentation_standard.md").write_text(std_empty_svg_table, encoding="utf-8")
+            # 終了コード2で遮断されることを確認します
+            self.assertEqual(MODULE.main(["--docs-root", str(root / "docs"), "--rules-root", str(rules_root)]), 2)
 
     # @test TEST-UT-076 AC-5: SVG安全性（DTD/危険要素/CSS/URI/サイズ/パス脱出）および部品ID双方向検証
     def test_wireframe_svg_security_and_component_sync(self):
@@ -481,17 +541,31 @@ class VerifyDocSyntaxTest(unittest.TestCase):
             spec_path = self._build_valid_screen_spec(root)
             # SVG格納ディレクトリを取得します
             wf_dir = root / "docs" / "03_detail_design" / "assets" / "wireframes"
-            # 各種危険SVGサンプルを検証します
+            # 正本規約表から動的読込した静的SVG禁止要素集合を取得します
+            forbidden_svg_tags = MODULE.read_rule_table(
+                REPO_ROOT / "docs" / "00_project_charter" / "03_documentation_standard.md",
+                "静的SVG禁止要素リスト",
+            )
+            # 9種の禁止要素が正本規約表から正しく読み込まれることを確認します
+            self.assertEqual(
+                forbidden_svg_tags,
+                {"script", "foreignobject", "animate", "animatetransform", "animatemotion", "set", "iframe", "embed", "object"},
+            )
+            # 各種危険SVGサンプルを検証します（set / animateTransform / animateMotion / xlink:href 個別含む）
             unsafe_samples = [
                 '<!DOCTYPE svg [<!ENTITY xxe "bad">]><svg xmlns="http://www.w3.org/2000/svg"><g data-component-id="SCR-001-C01"/></svg>',
                 '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script><g data-component-id="SCR-001-C01"/></svg>',
                 '<svg xmlns="http://www.w3.org/2000/svg"><foreignObject/><g data-component-id="SCR-001-C01"/></svg>',
                 '<svg xmlns="http://www.w3.org/2000/svg"><animate/><g data-component-id="SCR-001-C01"/></svg>',
+                '<svg xmlns="http://www.w3.org/2000/svg"><animateTransform attributeName="transform" type="rotate"/><g data-component-id="SCR-001-C01"/></svg>',
+                '<svg xmlns="http://www.w3.org/2000/svg"><animateMotion path="M0,0 L10,10"/><g data-component-id="SCR-001-C01"/></svg>',
+                '<svg xmlns="http://www.w3.org/2000/svg"><set attributeName="x" to="10"/><g data-component-id="SCR-001-C01"/></svg>',
                 '<svg xmlns="http://www.w3.org/2000/svg"><iframe/><g data-component-id="SCR-001-C01"/></svg>',
                 '<svg xmlns="http://www.w3.org/2000/svg"><embed/><g data-component-id="SCR-001-C01"/></svg>',
                 '<svg xmlns="http://www.w3.org/2000/svg"><object/><g data-component-id="SCR-001-C01"/></svg>',
                 '<svg xmlns="http://www.w3.org/2000/svg" onload="x()"><g data-component-id="SCR-001-C01"/></svg>',
                 '<svg xmlns="http://www.w3.org/2000/svg"><a href="https://example.com"/><g data-component-id="SCR-001-C01"/></svg>',
+                '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><a xlink:href="https://example.com"/><g data-component-id="SCR-001-C01"/></svg>',
                 '<svg xmlns="http://www.w3.org/2000/svg"><style>@import url(https://x);</style><g data-component-id="SCR-001-C01"/></svg>',
                 '<svg xmlns="http://www.w3.org/2000/svg"><rect style="fill:url(https://x)"/><g data-component-id="SCR-001-C01"/></svg>',
                 '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="data:image/png;base64,AA"/><g data-component-id="SCR-001-C01"/></svg>',
@@ -506,29 +580,58 @@ class VerifyDocSyntaxTest(unittest.TestCase):
                 # 1画面目SVGを上書きします
                 (wf_dir / "scr-001.svg").write_text(sample, encoding="utf-8")
                 # 検証を実行します
-                errs, _ = MODULE.validate_wireframe_svg("SCR-001", "./assets/wireframes/scr-001.svg", spec_path.parent)
+                errs, _ = MODULE.validate_wireframe_svg("SCR-001", "./assets/wireframes/scr-001.svg", spec_path.parent, forbidden_svg_tags)
                 # [SCR-SVG-UNSAFE] 検出を確認します
                 self.assertTrue(any("[SCR-SVG-UNSAFE]" in e for e in errs), sample[:60])
             # 0バイトおよび524,289バイト境界を検証します
             (wf_dir / "scr-001.svg").write_bytes(b"")
-            errs_0, _ = MODULE.validate_wireframe_svg("SCR-001", "./assets/wireframes/scr-001.svg", spec_path.parent)
+            # 0バイトSVGを検証します
+            errs_0, _ = MODULE.validate_wireframe_svg("SCR-001", "./assets/wireframes/scr-001.svg", spec_path.parent, forbidden_svg_tags)
+            # [SCR-SVG-UNSAFE] 検出を確認します
             self.assertTrue(any("[SCR-SVG-UNSAFE]" in e for e in errs_0))
+            # 上限超過サイズ（524,289バイト）SVGを書き込みます
             (wf_dir / "scr-001.svg").write_bytes(b"a" * 524289)
-            errs_big, _ = MODULE.validate_wireframe_svg("SCR-001", "./assets/wireframes/scr-001.svg", spec_path.parent)
+            # サイズ上限超過SVGを検証します
+            errs_big, _ = MODULE.validate_wireframe_svg("SCR-001", "./assets/wireframes/scr-001.svg", spec_path.parent, forbidden_svg_tags)
+            # [SCR-SVG-UNSAFE] 検出を確認します
             self.assertTrue(any("[SCR-SVG-UNSAFE]" in e for e in errs_big))
+            # AC-3: XML構文エラー・0バイト・禁止要素(<script>)時に [SCR-SVG-COMP-MISSING] 二次ノイズが0件であることを検証します
+            for noisy_svg in (
+                '<svg xmlns="http://www.w3.org/2000/svg" unclosed',
+                "",
+                '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+            ):
+                # 1画面目SVGを異常SVGへ差し替えます
+                self._build_valid_screen_spec(root, svg_001=noisy_svg)
+                # 全体検証を実行します
+                errs_noisy, _ = MODULE.check_docs(root / "docs", REPO_ROOT / "docs")
+                # [SCR-SVG-UNSAFE] 検出と二次ノイズ0件を確認します
+                self.assertTrue(any(e.startswith("[SCR-SVG-UNSAFE]") for e in errs_noisy), errs_noisy)
+                # 部品不足エラーの二次ノイズが0件であることを確認します
+                self.assertFalse(any("[SCR-SVG-COMP-MISSING]" in e for e in errs_noisy), errs_noisy)
             # パストラバーサル（%2e%2e）・別画面SVGリンクを検証します
-            errs_trav, _ = MODULE.validate_wireframe_svg("SCR-001", "./assets/wireframes/%2e%2e/scr-001.svg", spec_path.parent)
+            errs_trav, _ = MODULE.validate_wireframe_svg("SCR-001", "./assets/wireframes/%2e%2e/scr-001.svg", spec_path.parent, forbidden_svg_tags)
+            # パストラバーサル遮断を確認します
             self.assertTrue(any("[SCR-SVG-MISSING]" in e for e in errs_trav))
-            errs_wrong, _ = MODULE.validate_wireframe_svg("SCR-001", "./assets/wireframes/scr-002.svg", spec_path.parent)
+            # 別画面SVGリンクを検証します
+            errs_wrong, _ = MODULE.validate_wireframe_svg("SCR-001", "./assets/wireframes/scr-002.svg", spec_path.parent, forbidden_svg_tags)
+            # 別画面リンク遮断を確認します
             self.assertTrue(any("[SCR-SVG-MISSING]" in e for e in errs_wrong))
             # シンボリックリンクによる基準ディレクトリ外脱出を検証します
             outside_svg = root / "outside.svg"
+            # 基準ディレクトリ外へダミーSVGを作成します
             outside_svg.write_text('<svg xmlns="http://www.w3.org/2000/svg"><g data-component-id="SCR-001-C01"/></svg>', encoding="utf-8")
+            # 差し替え対象リンクパスを取得します
             link_svg = wf_dir / "scr-001.svg"
+            # 既存SVGを削除します
             link_svg.unlink()
+            # OS権限に応じてシンボリックリンク脱出テストを試行します
             try:
+                # 基準外へのシンボリックリンクを作成します
                 link_svg.symlink_to(outside_svg)
-                errs_sym, _ = MODULE.validate_wireframe_svg("SCR-001", "./assets/wireframes/scr-001.svg", spec_path.parent)
+                # シンボリックリンクSVGを検証します
+                errs_sym, _ = MODULE.validate_wireframe_svg("SCR-001", "./assets/wireframes/scr-001.svg", spec_path.parent, forbidden_svg_tags)
+                # [SCR-SVG-MISSING] 遮断を確認します
                 self.assertTrue(any("[SCR-SVG-MISSING]" in e for e in errs_sym))
             except OSError:
                 pass
@@ -567,14 +670,123 @@ class VerifyDocSyntaxTest(unittest.TestCase):
             self.assertIn("[SCR-TRN-EXTRA]", joined)
             # GUIクロスチェック（正常およびドリフト注入）を検証します
             gui_dir = root / "gui"
+            # 一時guiディレクトリを作成します
             gui_dir.mkdir()
+            # 正常IDと未定義IDを含むHTMLを書き出します
             (gui_dir / "index.html").write_text('<div data-screen-id="SCR-001"></div><div data-screen-id="SCR-099"></div>', encoding="utf-8")
+            # 正常遷移と未定義遷移を含むJSを書き出します
             (gui_dir / "app.js").write_text('openDrawer("scr-002"); openDrawer("scr-099");', encoding="utf-8")
+            # 正常仕様書を再生成します
             self._build_valid_screen_spec(root)
+            # 全体検証を実行します
             errs_gui, _ = MODULE.check_docs(root / "docs", REPO_ROOT / "docs")
+            # エラー一覧を連結します
             joined_gui = "\n".join(errs_gui)
+            # 未定義data-screen-idの検出を確認します
             self.assertIn("[SCR-TRN-INVALID]", joined_gui)
+            # 未記載openDrawer遷移先の検出を確認します
             self.assertIn("[SCR-TRN-MISSING]", joined_gui)
+            # AC-5: 正規表現リテラル内クォート耐性・コメント/文字列除外・openDrawer単一経路を検証します
+            js_non_call = "\n".join([
+                # 正規表現内クォートを含むHTMLエスケープ行です
+                'const esc = s => s.replace(/"/g, "&quot;").replace(/\'/g, "&#39;");',
+                # ダブルスラッシュを含むURL文字列です
+                'const url = "https://example.com";',
+                # 除算演算子を含む数値式です
+                'const ratio = 10 / 2;',
+                # 単一行コメント内の擬似呼び出しです
+                '// openDrawer("scr-013");',
+                # ブロックコメント内の擬似呼び出しです
+                '/* openDrawer("scr-013"); */',
+                # 文字列リテラル内の擬似呼び出しです
+                'const label = "openDrawer(\'scr-013\')";',
+                # 未呼出の旧固有関数定義です
+                'async function openRawTelemetryDrawer(tab) { return tab; }',
+            ])
+            # 非実呼出ケースのJSファイルを書き込みます
+            (gui_dir / "app.js").write_text(js_non_call, encoding="utf-8")
+            # クロスチェックを実行します
+            errs_no_call = MODULE.check_gui_screen_cross_ref(root, {"screens": {"SCR-001", "SCR-099"}, "dest_screens": {"SCR-002"}})
+            # 非実呼出では [SCR-TRN-MISSING] が0件であることを確認します
+            self.assertEqual(errs_no_call, [])
+            # 通常モードのコメント除去を実行します
+            stripped_js = MODULE.strip_js_comments(js_non_call)
+            # 文字列内URLが破壊されないことを確認します
+            self.assertIn('"https://example.com"', stripped_js)
+            # 除算演算子が破壊されないことを確認します
+            self.assertIn("10 / 2", stripped_js)
+            # 実呼出を追加したJSファイルを書き込みます
+            (gui_dir / "app.js").write_text(js_non_call + '\nawait openDrawer("scr-013");\n', encoding="utf-8")
+            # クロスチェックを再実行します
+            errs_with_call = MODULE.check_gui_screen_cross_ref(root, {"screens": {"SCR-001", "SCR-099"}, "dest_screens": {"SCR-002"}})
+            # 検出件数がちょうど1件であることを確認します
+            self.assertEqual(len(errs_with_call), 1)
+            # [SCR-TRN-MISSING] であることを確認します
+            self.assertIn("[SCR-TRN-MISSING]", errs_with_call[0])
+            # SCR-013 が指摘されていることを確認します
+            self.assertIn("SCR-013", errs_with_call[0])
+
+    # @test TEST-UT-076 AC-2: Mermaid4境界（flowchart TD/空/未閉じ・異種/複数）と二次ノイズ抑止
+    def test_mermaid_boundaries_and_noise_suppression(self):
+        # 一時ディレクトリ上で2.1および3.1.4の各境界異常を検証します
+        with tempfile.TemporaryDirectory() as tmp:
+            # 基準パスを取得します
+            root = Path(tmp)
+            # 正常仕様書を構築します
+            spec_path = self._build_valid_screen_spec(root)
+            # 正常本文を控えます
+            orig = spec_path.read_text(encoding="utf-8")
+            # 2.1 の置換対象ブロックを定義します
+            target_21 = "```mermaid\nstateDiagram-v2\n    [*] --> SCR_001\n    SCR_001 --> SCR_002 : TRN-001 遷移\n    SCR_002 --> [*] : TRN-002 終了\n```"
+            # 3.1.4 の置換対象ブロックを定義します
+            target_314 = "```mermaid\nstateDiagram-v2\n    SCR_001 --> SCR_002 : TRN-001 遷移\n```"
+            # 4境界異常パターンを定義します
+            bad_blocks = [
+                # 別記法（flowchart TD）開始
+                "```mermaid\nflowchart TD\n    SCR_001 --> SCR_002\n```",
+                # 空白行のみの空ブロック
+                "```mermaid\n   \n```",
+                # 異種フェンス終了
+                "```mermaid\nstateDiagram-v2\n    SCR_001 --> SCR_002 : TRN-001 遷移\n~~~",
+                # 複数Mermaidブロック混在
+                "```mermaid\nstateDiagram-v2\n    SCR_001 --> SCR_002 : TRN-001 遷移\n```\n```mermaid\nstateDiagram-v2\n    SCR_002 --> [*] : TRN-002 終了\n```",
+            ]
+            # 2.1 と 3.1.4 の双方で全4境界異常が連鎖抑止されることを確認します
+            for target_block in (target_21, target_314):
+                # 各異常パターンを差し替えて実行します
+                for bad_block in bad_blocks:
+                    # 異常ブロックへ差し替えます
+                    spec_path.write_text(orig.replace(target_block, bad_block, 1), encoding="utf-8")
+                    # CLI終了コードが1であることを確認します
+                    self.assertEqual(MODULE.main(["--docs-root", str(root / "docs"), "--rules-root", str(REPO_ROOT / "docs")]), 1)
+                    # エラー詳細を取得します
+                    errs, _ = MODULE.check_docs(root / "docs", REPO_ROOT / "docs")
+                    # 連結文字列を作成します
+                    joined = "\n".join(errs)
+                    # [SCR-TRN-INVALID] 検出を確認します
+                    self.assertIn("[SCR-TRN-INVALID]", joined, bad_block)
+                    # エッジ構文不正の二次ノイズが0件であることを確認します
+                    self.assertNotIn("エッジ構文不正", joined, bad_block)
+                    # [SCR-TRN-MISSING] の二次ノイズが0件であることを確認します
+                    self.assertNotIn("[SCR-TRN-MISSING]", joined, bad_block)
+                    # [SCR-TRN-EXTRA] の二次ノイズが0件であることを確認します
+                    self.assertNotIn("[SCR-TRN-EXTRA]", joined, bad_block)
+            # 真のEOF未閉じMermaidブロックの挙動（二次遷移エラー0件）を検証します
+            eof_unclosed = orig.split("### 3.2.4 画面遷移図")[0] + "### 3.2.4 画面遷移図\n```mermaid\nstateDiagram-v2\n    SCR_001 --> SCR_002 : TRN-001 遷移\n"
+            # EOF未閉じ仕様書を書き込みます
+            spec_path.write_text(eof_unclosed, encoding="utf-8")
+            # 検査を実行します
+            errs_eof, _ = MODULE.check_docs(root / "docs", REPO_ROOT / "docs")
+            # エラー文字列を連結します
+            joined_eof = "\n".join(errs_eof)
+            # [SCR-TRN-INVALID] 検出を確認します
+            self.assertIn("[SCR-TRN-INVALID]", joined_eof)
+            # エッジ構文不正の二次ノイズが0件であることを確認します
+            self.assertNotIn("エッジ構文不正", joined_eof)
+            # [SCR-TRN-MISSING] の二次ノイズが0件であることを確認します
+            self.assertNotIn("[SCR-TRN-MISSING]", joined_eof)
+            # [SCR-TRN-EXTRA] の二次ノイズが0件であることを確認します
+            self.assertNotIn("[SCR-TRN-EXTRA]", joined_eof)
 
     # @test TEST-ST-070 AC-3/AC-4: 実リポジトリ全13画面SVG・遷移定義・実GUIクロスチェック総合合格
     def test_repository_screen_wireframes_complete(self):

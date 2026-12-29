@@ -2,9 +2,9 @@
 id: TPL-GOV-003
 title: 設計図書記述標準（雛形）
 doc_type: template
-version: 1.0.0
+version: 1.1.0
 status: Draft
-date: 2026-11-04
+date: 2026-12-29
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -60,7 +60,12 @@ tags:
 | :--- | :--- |
 | `【TBD】` | 【TBD】 |
 
-## 3.7 未確定事項のマーカー
+## 3.7 静的SVG禁止要素リスト
+| 要素名 | 理由 |
+| :--- | :--- |
+| `【TBD】` | 【TBD】 |
+
+## 3.8 未確定事項のマーカー
 【TBD】
 
 # 4 リンク規約
