@@ -663,7 +663,7 @@ class PublishAndRestackTest(unittest.TestCase):
             # 環境変数トークンと urlopen モックを設定して publish-stack CLI を実行します
             pub_buf = io.StringIO()
             # 環境変数パッチとモックを適用します
-            with mock.patch.dict(os.environ, {"GITHUB_PAT_MARP_SLIDE_MCP": "ghp_clitesttoken999"}), mock.patch(
+            with mock.patch.dict(os.environ, {"GITHUB_PUBLISH_TOKEN": "ghp_clitesttoken999"}), mock.patch(
                 "urllib.request.urlopen", side_effect=cli_urlopen
             ), redirect_stdout(pub_buf):
                 # publish-stack CLIを実行します

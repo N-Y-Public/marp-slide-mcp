@@ -846,8 +846,23 @@ def start_managed_daemon(
             # 状態JSONパス引数を追加します
             cmd_args.extend(["--state-json", str(state_json_path)])
 
-        # 子プロセス用環境変数を複製してUTF-8入出力を強制します
-        sub_env = dict(os.environ)
+        # 子プロセス用環境変数を最小ホワイトリストで構築し不要な秘密情報の継承を遮断します
+        from harness_runtime_ssot import build_minimal_worker_env
+        # デーモン本体が必要とする環境変数のみ許可します（GITHUB_PUBLISH_TOKEN/AUTONOMOUS_GUI_TOKENは常時遮断）
+        sub_env = build_minimal_worker_env(
+            os.environ,
+            extra_allowed_keys=(
+                "GITHUB_DAEMON_TOKEN",
+                "EXPECTED_GITHUB_LOGIN",
+                "EXPECTED_GITHUB_ID",
+                "MARP_HARNESS_STATE_DIR",
+                "MARP_GUI_HOST",
+                "PYTHONIOENCODING",
+                "PYTHONUTF8",
+                "MARP_DAEMON_USE_SYSTEMD",
+            ),
+            allow_daemon_token=True,
+        )
         # Pythonの標準出力エンコーディングをUTF-8固定にします
         sub_env["PYTHONIOENCODING"] = "utf-8"
         # Python UTF-8モードを有効化します

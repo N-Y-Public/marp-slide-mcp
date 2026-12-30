@@ -125,10 +125,16 @@ class TestRawTelemetryCollectorUnit(unittest.TestCase):
                 )
             # 台帳を読み込みます
             audit_res = raw_telemetry_collector.read_raw_command_audit(repo_root=root, limit=10)
-            # ファイル存在と3件ローテーションを確認します
+            # ファイル存在と世代ローテーション（3件上限で.1へ退避し現行はseq=4の1件）を確認します
             self.assertTrue(audit_res["exists"])
-            # 保持件数が3件であることを確認します
-            self.assertEqual(audit_res["total_entries"], 3)
+            # 現行世代の保持件数が1件であることを確認します
+            self.assertEqual(audit_res["total_entries"], 1)
+            # 退避世代（.1）に直前3件が保持されていることを確認します
+            audit_gen1 = root / "docs" / "reports" / "raw_command_audit.jsonl.1"
+            # 世代1ファイル存在確認です
+            self.assertTrue(audit_gen1.is_file())
+            # 世代1の行数確認です
+            self.assertEqual(len(audit_gen1.read_text(encoding="utf-8").splitlines()), 3)
             # 最新レコードが先頭（seq=4）であることを確認します
             self.assertEqual(audit_res["entries"][0]["seq"], 4)
             # 120バイト切り詰め注記が付与されていることを確認します
@@ -136,26 +142,36 @@ class TestRawTelemetryCollectorUnit(unittest.TestCase):
             # ホストパスがマスク済みであることを確認します
             self.assertNotIn("tester", audit_res["entries"][0]["command_raw"])
 
-            # コンソール生出力のチャネル絞込と行数ローテーションを検証します
+            # コンソール生出力のチャネル絞込と世代ローテーションを検証します
             raw_telemetry_collector.append_raw_console_line(root, f"daemon msg {fake_sk}", channel="daemon", max_lines=3)
             # worker行を追加します
             raw_telemetry_collector.append_raw_console_line(root, "worker line 1", channel="worker", max_lines=3)
             # dod行を追加します
             raw_telemetry_collector.append_raw_console_line(root, "dod line 2", channel="dod", max_lines=3)
-            # launcher行を追加して先頭のdaemon行を押し出します
+            # launcher行を追加して3行上限到達により既存3行を.1へ退避します
             raw_telemetry_collector.append_raw_console_line(root, "launcher line 3", channel="launcher", max_lines=3)
             # 全チャネルを読み込みます
             con_all = raw_telemetry_collector.read_raw_console_lines(root, limit=20, channel="all")
-            # 3行保持されていることを確認します
-            self.assertEqual(con_all["total_lines"], 3)
-            # 押し出されたdaemon行が含まれないことを確認します
+            # 現行世代に1行（launcher行）保持されていることを確認します
+            self.assertEqual(con_all["total_lines"], 1)
+            # 退避されたdaemon行が現行世代に含まれないことを確認します
             self.assertNotIn("daemon msg", con_all["raw_text"])
-            # workerチャネルのみで絞り込みできることを確認します
-            con_worker = raw_telemetry_collector.read_raw_console_lines(root, limit=20, channel="worker")
-            # worker行1件のみ取得できることを確認します
-            self.assertEqual(con_worker["total_lines"], 1)
-            # worker本文が含まれることを確認します
-            self.assertIn("worker line 1", con_worker["raw_text"])
+            # 退避世代（.1）に直前3行（worker/dod/daemonマスク済み）が残っていることを確認します
+            con_gen1 = root / "docs" / "reports" / "raw_console_output.log.1"
+            # 世代1ファイル存在確認です
+            self.assertTrue(con_gen1.is_file())
+            # 世代1内容確認です
+            gen1_text = con_gen1.read_text(encoding="utf-8")
+            # worker行の退避確認です
+            self.assertIn("worker line 1", gen1_text)
+            # シークレットマスク確認です
+            self.assertNotIn(fake_sk, gen1_text)
+            # launcherチャネルのみで絞り込みできることを確認します
+            con_launcher = raw_telemetry_collector.read_raw_console_lines(root, limit=20, channel="launcher")
+            # launcher行1件のみ取得できることを確認します
+            self.assertEqual(con_launcher["total_lines"], 1)
+            # launcher本文が含まれることを確認します
+            self.assertIn("launcher line 3", con_launcher["raw_text"])
 
     # @test TEST-UT-023
     # Docker生ステータスプローブの正常検知（特権/docker.sock）と未起動・タイムアウト非偽装を検証します

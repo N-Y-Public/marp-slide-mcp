@@ -221,9 +221,10 @@ class TestLocalStackedBranchUnitConfigAndPrepare(unittest.TestCase):
             # sync_origin_main 既定値を確認します
             self.assertTrue(fb_cfg["daemon"].get("sync_origin_main"))
 
-        # 正常入力（local_stacked + 1 / current_branch + 3 / None / 空文字）が通過することを確認します
+        # 正常入力（local_stacked + 1 / None / 空文字）が通過し、廃止済み current_branch は ERR-VAL-006 拒否されることを確認します
         self.assertEqual(autonomous_daemon.validate_branch_strategy_and_concurrency("local_stacked", 1), "local_stacked")
-        self.assertEqual(autonomous_daemon.validate_branch_strategy_and_concurrency("current_branch", 3), "current_branch")
+        with self.assertRaisesRegex(ValueError, "ERR-VAL-006"):
+            autonomous_daemon.validate_branch_strategy_and_concurrency("current_branch", 3)
         self.assertEqual(autonomous_daemon.validate_branch_strategy_and_concurrency(None, 1), "local_stacked")
         self.assertEqual(autonomous_daemon.validate_branch_strategy_and_concurrency("", 1), "local_stacked")
 
@@ -282,16 +283,15 @@ class TestLocalStackedBranchUnitConfigAndPrepare(unittest.TestCase):
             tmp_git = Path(tmp_git_str)
             # 初期Gitリポジトリを構築します
             _init_temp_git_repo(tmp_git)
-            # 退避戦略 current_branch 指定時は active=False スキップとなることを確認します
-            cur_ctx = autonomous_daemon.prepare_local_stacked_branch(
-                repo_root=tmp_git,
-                state=autonomous_daemon.normalize_daemon_state({}),
-                issue_info={"issue_number": 10, "branch_type": "feat", "compliant_branch_name": "feat/antigravity-2.0/issue-10/test"},
-                branch_strategy="current_branch",
-                verbose=False,
-            )
-            # 非アクティブを確認します
-            self.assertFalse(cur_ctx["active"])
+            # 廃止済み current_branch 指定時は ERR-VAL-006 で拒否されることを確認します
+            with self.assertRaisesRegex(ValueError, "ERR-VAL-006"):
+                autonomous_daemon.prepare_local_stacked_branch(
+                    repo_root=tmp_git,
+                    state=autonomous_daemon.normalize_daemon_state({}),
+                    issue_info={"issue_number": 10, "branch_type": "feat", "compliant_branch_name": "feat/antigravity-2.0/issue-10/test"},
+                    branch_strategy="current_branch",
+                    verbose=False,
+                )
 
             # 作業ツリーへ未コミットファイルを残した状態では ERR-ENV-005 で拒否されることを確認します
             dirty_file = tmp_git / "dirty_probe.txt"

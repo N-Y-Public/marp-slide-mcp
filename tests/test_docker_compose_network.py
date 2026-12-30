@@ -117,14 +117,14 @@ class DockerComposeNetworkPoolTest(unittest.TestCase):
         gui_body = "\n".join(svc_blocks["autonomous-gui"])
         # 127.0.0.1:8787:8787が含まれることを確認します
         self.assertIn("127.0.0.1:8787:8787", gui_body)
-        # appのvolumes・environment・env_file設定が維持されていることを検証します
+        # appのvolumes・environment設定が維持され、env_file一括注入が廃止されていることを検証します（PBI-094）
         app_body = "\n".join(svc_blocks["app"])
         # volumes設定の維持を確認します
         self.assertIn("volumes:", app_body)
         # environment設定の維持を確認します
         self.assertIn("environment:", app_body)
-        # env_file設定の維持を確認します
-        self.assertIn("env_file:", app_body)
+        # env_fileによる一括機密注入が削除されていることを確認します
+        self.assertNotIn("env_file:", app_body)
 
         # dev.ps1およびdev.shの本文を読み込みます
         ps1_text = dev_ps1_path.read_text(encoding="utf-8")

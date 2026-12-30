@@ -1,0 +1,28 @@
+# marp-daemon.service
+# 24H365D自律開発デーモン本体のsystemdユニット雛形（OCI・ローカルWSL2共通）です
+[Unit]
+Description=Marp Slide MCP 24H365D Autonomous Orchestrator Daemon
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=<OPS_USER>
+WorkingDirectory=<REPO_DIR>
+# クラウド常駐機はGITHUB_DAEMON_TOKENのみを配置し、GITHUB_PUBLISH_TOKENは配置しません
+EnvironmentFile=<STATE_DIR>/daemon.env
+Environment=TZ=Asia/Tokyo
+Environment=MARP_HARNESS_STATE_DIR=<STATE_DIR>
+ExecStart=/usr/bin/python3 scripts/autonomous_daemon.py
+# 通常停止(0)は維持し、クラッシュ時と再起動専用コード(42)のみ自動再起動します
+Restart=on-failure
+RestartForceExitStatus=42
+RestartSec=5
+# SIGTERM後の子プロセスグループ停止猶予(15秒)を上回る30秒を設定します
+TimeoutStopSec=30
+# A1 (12GB)での暴走防止用メモリ上限目安です
+MemoryMax=6G
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

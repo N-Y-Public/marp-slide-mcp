@@ -11,6 +11,8 @@ GUIバインド／許可オリジン解決を一元提供する最下層共通�
 
 # 標準ライブラリのJSON解析モジュールを読み込みます
 import json
+# 標準ライブラリの環境変数参照モジュールを読み込みます
+import os
 # 標準ライブラリのパス操作モジュールを読み込みます
 from pathlib import Path
 # 標準ライブラリのPOSIXパス正規化モジュールを読み込みます
@@ -545,6 +547,14 @@ def resolve_active_state_file_path(
     if resolved_path == Path(repo_root).resolve():
         # ルート自身指定をERR-VAL-006で拒否します
         raise ValueError("[ERR-VAL-006] 対象リポジトリの state_file_path にリポジトリルート自身は指定できません。")
+    # 環境変数MARP_HARNESS_STATE_DIRが空文字以外で設定されている場合は外部永続領域直下へ統一写像します（空白のみもERR-VAL-006で拒否）
+    if os.environ.get("MARP_HARNESS_STATE_DIR", "") != "":
+        # 共通ランタイムSSOTの境界検証関数を読み込みます
+        from harness_runtime_ssot import resolve_harness_state_dir
+        # 外部状態ルートを境界検証付きで解決します（不正指定時はERR-VAL-006）
+        ext_state_root = resolve_harness_state_dir(repo_root)
+        # ロック・ハートビート・PIDファイルと親ディレクトリを一致させるため直下へ配置します
+        return ext_state_root / resolved_path.name
     # 検証済みの状態ファイルパスを返却します
     return resolved_path
 
@@ -565,8 +575,18 @@ def resolve_unique_state_file_paths(
     repos_raw = cfg.get("repositories") if isinstance(cfg, dict) else None
     # enabled_onlyフィルタ前に全エントリ（無効含む）の必須性・型・境界・一意性をFail-Fast検証します
     validated_entries = validate_repositories_state_isolation(repos_raw=repos_raw, repo_root=repo_root)
+    # 外部永続状態ルートが指定されている場合は先に検証取得します（空白のみもERR-VAL-006拒否）
+    ext_state_root: Optional[Path] = None
+    # 環境変数設定有無をstrip無しで検査します
+    if os.environ.get("MARP_HARNESS_STATE_DIR", "") != "":
+        # 共通ランタイムSSOTの境界検証関数を読み込みます
+        from harness_runtime_ssot import resolve_harness_state_dir
+        # 外部状態ルートを確定します
+        ext_state_root = resolve_harness_state_dir(repo_root)
     # 順序保持結果リストを初期化します
     resolved_paths: List[Path] = []
+    # 外部領域写像時のベースネーム重複検出集合を初期化します
+    seen_mapped: set = set()
     # 検証済み全リポジトリエントリを走査します
     for entry in validated_entries:
         # enabled_only指定時は無効リポジトリを結果から除外します
@@ -580,6 +600,20 @@ def resolve_unique_state_file_paths(
             default_rel_path=DEFAULT_STATE_FILE_REL,
             allow_default=False,
         )
+        # 外部状態領域指定時は単一親ディレクトリへ写像しファイル名衝突をFail-Closed拒否します
+        if ext_state_root is not None:
+            # 写像先パスを算出します
+            mapped_path = ext_state_root / resolved.name
+            # 比較キーを正規化します
+            mapped_key = str(mapped_path).casefold()
+            # 重複衝突を検知した場合はERR-VAL-006で拒否します
+            if mapped_key in seen_mapped:
+                # 重複衝突エラーを送出します
+                raise ValueError(f"[ERR-VAL-006] MARP_HARNESS_STATE_DIR 配下で状態ファイル名が重複しています: {resolved.name}")
+            # 登録済みキーへ追加します
+            seen_mapped.add(mapped_key)
+            # 写像済みパスへ差し替えます
+            resolved = mapped_path
         # 固有検証済みパスを順序保持で結果リストへ追加します
         resolved_paths.append(resolved)
     # 有効リポジトリ0件時も暗黙フォールバックせずそのまま返却します

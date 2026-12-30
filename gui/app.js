@@ -2513,7 +2513,7 @@ function syncConcurrencyPolicyConstraints() {
       // ロック理由をツールチップで案内します
       concEl.title = "local_stacked 有効時は連番・RTM衝突防止のため 1 固定です";
     } else {
-      // current_branch 戦略または無効リポジトリ時は 1〜10 編集を許可します
+      // 無効リポジトリ時は 1〜10 編集を許可します
       concEl.max = "10";
       // 入力制限を解除します
       concEl.disabled = false;
@@ -2545,12 +2545,9 @@ function syncConcurrencyPolicyConstraints() {
     if (totalEnabledConc > 10) {
       // 上限超過警告を表示します
       noteEl.textContent = `警告: 全有効リポジトリの並行数合計 (${totalEnabledConc}) が PC 物理リソース保護上限 10 を超過しています。保存前に 10 以下へ調整してください。`;
-    } else if (strategy === "local_stacked") {
-      // ローカルスタック時の仕様を案内します
-      noteEl.textContent = "local_stacked 有効時は各有効リポジトリ内で同時処理できるのは 1 Issue までです（異なる有効リポジトリ間は合算最大 10 まで並行可能）。";
     } else {
-      // current_branch 時の仕様を案内します
-      noteEl.textContent = "current_branch 有効時は各有効リポジトリで 1〜10 並行を設定できます（全有効リポジトリ合算で最大 10 まで）。";
+      // ローカルスタック時の仕様を案内します（PBI-094: local_stacked固定）
+      noteEl.textContent = "local_stacked 有効時は各有効リポジトリ内で同時処理できるのは 1 Issue までです（異なる有効リポジトリ間は合算最大 10 まで並行可能）。";
     }
   }
 }
@@ -2707,12 +2704,14 @@ async function refreshOverview() {
 }
 
 // @spec FN-AUT-084 INT-AUT-084 connectSseStream
-// SSE (/api/v1/events) 接続を確立し、切断時はポーリングへ縮退する関数です
+// fetchストリーミング(/api/v1/events)接続をBearer認証ヘッダ付きで確立し、切断時はポーリングへ縮退する関数です
 function connectSseStream() {
-  // 既存SSE接続があれば切断します
-  if (appState.eventSource) {
-    // 既存ストリームを閉じます
-    appState.eventSource.close();
+  // 既存SSE接続があれば中断します
+  if (appState.sseAbortController) {
+    // 既存ストリームを中断します
+    appState.sseAbortController.abort();
+    // 参照をクリアします
+    appState.sseAbortController = null;
   }
   // フォールバックタイマーがあれば停止します
   if (appState.fallbackTimerId) {
@@ -2720,32 +2719,24 @@ function connectSseStream() {
     clearInterval(appState.fallbackTimerId);
     appState.fallbackTimerId = null;
   }
-  // クエリパラメータを組み立てます
+  // クエリパラメータを組み立てます（トークンはクエリ文字列へ含めません）
   const repoParam = encodeURIComponent(appState.selectedRepoId || "ALL");
-  // EventSourceで接続を開始します
-  const es = new EventSource(`/api/v1/events?repo=${repoParam}`);
+  // 中断用コントローラを生成します（未対応環境ではnullで縮退します）
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
   // 状態へ保持します
-  appState.eventSource = es;
-
-  // スナップショット受信時に画面を更新します
-  es.addEventListener("snapshot", (evt) => {
-    // 接続ステータスを稼働中に保ちます
-    document.getElementById("sse-status-text").textContent = "稼働中";
-    // JSONをパースして描画します
-    try {
-      // 受信JSONを解析します
-      const snap = JSON.parse(evt.data);
-      // 画面を更新します
-      renderDashboardOverview(snap);
-    } catch (_err) {
-      // 不正イベントは無視します
-    }
-  });
-
-  // エラー切断時のハンドリングを設定します
-  es.onerror = () => {
+  appState.sseAbortController = controller;
+  // セッションストレージのBearerトークンを共通ヘルパー（autonomous_gui_token）で取得します
+  const bearerToken = getStoredGuiToken();
+  // Authorizationヘッダ辞書を組み立てます
+  const reqHeaders = bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {};
+  // @spec FN-AUT-084 INT-AUT-084 startPollingFallback
+  // 切断時フォールバック起動ヘルパーです
+  const startPollingFallback = () => {
     // ステータス表示を同期待機へ変更します
-    document.getElementById("sse-status-text").textContent = "再接続中";
+    const statusEl = document.getElementById("sse-status-text");
+    if (statusEl) {
+      statusEl.textContent = "再接続中";
+    }
     // ポーリングが未起動であれば5秒間隔で縮退取得を開始します
     if (!appState.fallbackTimerId) {
       // フォールバックポーリングを開始します
@@ -2755,6 +2746,75 @@ function connectSseStream() {
       }, 5000);
     }
   };
+  // fetch非対応環境ではポーリングへ縮退します
+  if (typeof fetch !== "function") {
+    // フォールバック起動です
+    startPollingFallback();
+    // 早期終了です
+    return;
+  }
+  // fetchオプション辞書を組み立てます
+  const fetchOpts = controller ? { headers: reqHeaders, signal: controller.signal } : { headers: reqHeaders };
+  // fetchストリーミングでSSEエンドポイントへ接続します
+  fetch(`/api/v1/events?repo=${repoParam}`, fetchOpts)
+    .then(async (resp) => {
+      // 非200応答時はポーリングへ縮退します
+      if (!resp.ok || !resp.body) {
+        throw new Error(`SSE HTTP ${resp.status}`);
+      }
+      // レスポンスストリームリーダーを取得します
+      const reader = resp.body.getReader();
+      // UTF-8デコーダーを生成します
+      const decoder = new TextDecoder("utf-8");
+      // 受信バッファを初期化します
+      let buffer = "";
+      // ストリーム終端まで継続読込します
+      while (true) {
+        // 次チャンクを読み込みます
+        const { value, done } = await reader.read();
+        // 終端到達時はポーリング縮退に切り替えます
+        if (done) {
+          startPollingFallback();
+          break;
+        }
+        // チャンク文字列をデコードして連結します
+        buffer += decoder.decode(value, { stream: true });
+        // SSEイベント区切り（空行）で分割します
+        const blocks = buffer.split("\n\n");
+        // 未完了の末尾断片を保持します
+        buffer = blocks.pop() || "";
+        // 各完了イベント塊を処理します
+        for (const block of blocks) {
+          // snapshotイベントかつdata行を含む場合に描画更新します
+          if (block.includes("event: snapshot") && block.includes("data:")) {
+            // data行を抽出します
+            const dataLine = block.split("\n").find((l) => l.startsWith("data:"));
+            // 存在する場合のみJSONパースします
+            if (dataLine) {
+              // 接続ステータスを稼働中に保ちます
+              const statusEl = document.getElementById("sse-status-text");
+              if (statusEl) {
+                statusEl.textContent = "稼働中";
+              }
+              try {
+                // 受信JSONを解析します
+                const snap = JSON.parse(dataLine.slice(5).trim());
+                // 画面を更新します
+                renderDashboardOverview(snap);
+              } catch (_err) {
+                // 不正イベントは無視します
+              }
+            }
+          }
+        }
+      }
+    })
+    .catch((err) => {
+      // 意図的中断以外の切断時のみポーリングへ縮退します
+      if (!err || err.name !== "AbortError") {
+        startPollingFallback();
+      }
+    });
 }
 
 // @spec FN-AUT-085 INT-AUT-085 initAutonomousOpsGui

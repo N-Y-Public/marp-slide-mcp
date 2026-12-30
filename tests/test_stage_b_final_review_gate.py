@@ -20,6 +20,7 @@ import tempfile
 from typing import Any, Dict, List
 # 単体テストフレームワークをインポートします
 import unittest
+import unittest.mock
 
 # リポジトリルートパスを算出します
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -90,7 +91,7 @@ def _setup_stage_b_review_repo(
     cfg["multi_agent_gate"]["stage_b_reviewer_role"] = stage_b_reviewer_role
     # DoD外部コマンドを空にしてモックDoDへ委譲します
     cfg["daemon"]["dod_commands"] = []
-    cfg["daemon"]["branch_strategy"] = "current_branch"
+    cfg["daemon"]["branch_strategy"] = "local_stacked"
     # 設定ファイル出力先パスを構築します
     cfg_out_path = tmp_root / "scripts" / "autonomous_config.json"
     # 設定ファイルを一時リポジトリへ書き込みます
@@ -402,6 +403,7 @@ class TestStageBFinalReviewUnit(unittest.TestCase):
 # 24H365Dデーモンの Stage B 最終独立レビュー・差し戻し・隔離・ESCALATE・done/後置・GUI表示結合テストクラスです
 class TestStageBFinalReviewIntegration(unittest.TestCase):
     # AC-3, AC-5, AC-10, AC-11: MUST差し戻し時の再実行と2回目PASS後の done/ 移動・ロール分離・サマリー記録を検証します
+    @unittest.mock.patch("autonomous_daemon.prepare_local_stacked_branch", new=lambda *_a, **_kw: {"active": False, "branch_strategy": "local_stacked", "head_branch": "", "base_branch": "", "base_sha": "", "rollback_branch": "", "rollback_sha": "", "sync_warning": ""})
     def test_stage_b_review_reject_retry_then_pass_and_finalize_done(self) -> None:
         # 一時作業ディレクトリで検証します
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -552,6 +554,7 @@ class TestStageBFinalReviewIntegration(unittest.TestCase):
             self.assertEqual(len(res["state"]["stage_b_review_results"]), 2)
 
     # AC-3, AC-9: 上限超過隔離（STAGE_B_REVIEW_REJECTED_SKIPPED）と cli_missing 即隔離、および GUI 識別表示を検証します
+    @unittest.mock.patch("autonomous_daemon.prepare_local_stacked_branch", new=lambda *_a, **_kw: {"active": False, "branch_strategy": "local_stacked", "head_branch": "", "base_branch": "", "base_sha": "", "rollback_branch": "", "rollback_sha": "", "sync_warning": ""})
     def test_stage_b_review_limit_exceeded_cli_missing_and_gui_status(self) -> None:
         # 1. 上限超過時は STAGE_B_REVIEW_REJECTED_SKIPPED となり PBI が in_progress/ に留まり GUI が「隔離」識別することを検証します
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -702,6 +705,7 @@ class TestStageBFinalReviewIntegration(unittest.TestCase):
             self.assertIn(84, res_cli["state"]["escalated_issues"])
 
     # AC-4, AC-9: HUMAN-CHECK時の STAGE_B_REVIEW_ESCALATED・日報計上・GUI「要判断」・stage_b_review進行表示・互換構成を検証します
+    @unittest.mock.patch("autonomous_daemon.prepare_local_stacked_branch", new=lambda *_a, **_kw: {"active": False, "branch_strategy": "local_stacked", "head_branch": "", "base_branch": "", "base_sha": "", "rollback_branch": "", "rollback_sha": "", "sync_warning": ""})
     def test_stage_b_review_human_check_daily_report_gui_and_legacy_compat(self) -> None:
         # 1. HUMAN-CHECK 発生時の日報セクション2計上と GUI 要判断表示を検証します
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -948,6 +952,7 @@ class TestStageBFinalReviewIntegration(unittest.TestCase):
 # シミュレーション総合実行での stage_b_review（ROLE-QA）と変更全ファイルの Q-09 衛生総合テストクラスです
 class TestStageBFinalReviewSystem(unittest.TestCase):
     # AC-5, AC-7: シミュレーション統合完走と PBI-052 全成果物の Q-09 静的衛生検査を実行します
+    @unittest.mock.patch("autonomous_daemon.prepare_local_stacked_branch", new=lambda *_a, **_kw: {"active": False, "branch_strategy": "local_stacked", "head_branch": "", "base_branch": "", "base_sha": "", "rollback_branch": "", "rollback_sha": "", "sync_warning": ""})
     def test_simulation_e2e_with_stage_b_review_and_q09_hygiene(self) -> None:
         # 1. allow_builtin_fallback=True で review_ai と stage_b_review の双方が別ロールで実行され完走することを検証します
         with tempfile.TemporaryDirectory() as tmp_dir:

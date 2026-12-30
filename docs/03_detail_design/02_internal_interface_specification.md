@@ -2,9 +2,9 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.46.0
+version: 1.47.0
 status: Approved
-date: 2026-12-29
+date: 2026-12-30
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -80,6 +80,7 @@ tags:
 | 1.44.0 | 2026-12-29 | PBI-086 | `INT-DOC-028`/`030` への `forbidden_svg_tags` 必須引数追加、`INT-DOC-031` のコメント除去後 `openDrawer` 単一経路化、および `INT-DOC-032`（`extractMermaidBlocks`）・`INT-DOC-033`（`stripJsComments`）を追加（Approved） |
 | 1.45.0 | 2026-12-29 | PBI-088 | `INT-DOC-034`（`checkHeadingBlankLines`）を追加（Approved） |
 | 1.46.0 | 2026-12-29 | PBI-089 | `INT-DOC-035`〜`038`（`resolvePbiPath`, `findHardcodedLivePbiPaths`, `evaluateStageTerminalState`, `verifyBranchTerminalState`）を追加（Approved） |
+| 1.47.0 | 2026-12-30 | PBI-094 | Linux単一ランタイムSSOT内部I/F（`INT-AUT-232`〜`239`: `scripts/harness_runtime_ssot.py`）を追加（Approved） |
 
 # 2 内部インターフェース
 
@@ -9827,3 +9828,248 @@ tags:
 | :--- | :--- |
 | 比較基底（`main`/`origin/main`）または対象参照が解決不能な場合（`require_terminal=True` または明示 `base_ref` 時） | `ERR-ENV-005` |
 | 不正な `pbi_id` または先頭ハイフン付き参照名 | `ERR-VAL-006` |
+
+## 2.327 INT-AUT-232 resolveHarnessStateDir
+
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 環境変数 `MARP_HARNESS_STATE_DIR` を境界検証付きで解決し、未設定時は `<repo_root>/docs/reports` を返す |
+| 提供元 | `MOD-AUT-001` (`scripts/harness_runtime_ssot.py` / `PRG-AUT-011`) |
+| 利用元 | `MOD-AUT-001`, `MOD-AUT-002` |
+
+### 2.327.1 入力項目
+
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-232-IN01` | repo_root | リポジトリルートディレクトリパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-232-IN02` | env | 参照対象の環境変数マップ（省略時はプロセス環境） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.327.2 出力項目
+
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-232-OUT01` | 解決済み状態ルート | 正規化実パス解決済みの状態ディレクトリ `Path` | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.327.3 例外
+
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 相対パス・`..` 参照・NUL制御文字・空白のみ・非ディレクトリ指定時 | `ERR-VAL-006` |
+
+## 2.328 INT-AUT-233 harnessFileLock
+
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | Linux `fcntl.flock` を用いて `<state_dir>/harness_state.lock` に対する再入可能クロスプロセス排他ロックを取得・解放する |
+| 提供元 | `MOD-AUT-001` (`scripts/harness_runtime_ssot.py` / `PRG-AUT-011`) |
+| 利用元 | `MOD-AUT-001`, `MOD-AUT-002` |
+
+### 2.328.1 入力項目
+
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-233-IN01` | state_dir | 排他ロックファイル配置先の状態ディレクトリ | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-233-IN02` | timeout_seconds | ロック待機上限秒数（既定 `30.0` 秒） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.328.2 出力項目
+
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-233-OUT01` | lock_path | 取得済み単一ロックファイルパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.328.3 例外
+
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 指定タイムアウト秒数以内に排他ロックを取得できない場合 | `ERR-VAL-007` |
+
+## 2.329 INT-AUT-234 buildMinimalWorkerEnv
+
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 定義済み最小ホワイトリストの環境変数のみを残し、GitHubトークン・GUIトークン等の機密環境変数をワーカーおよびDoDサブプロセスから遮断する |
+| 提供元 | `MOD-AUT-001` (`scripts/harness_runtime_ssot.py` / `PRG-AUT-011`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.329.1 入力項目
+
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-234-IN01` | parent_env | 親プロセスの環境変数マップ | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-234-IN02` | extra_allow_keys | プロバイダ明示指定の追加許可キー集合 | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.329.2 出力項目
+
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-234-OUT01` | filtered_env | 機密変数を除去した最小環境辞書 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.329.3 例外
+
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| なし（未許可変数は静かに除外する） | なし |
+
+## 2.330 INT-AUT-235 resolveRoleGithubToken
+
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 役割（`daemon` / `publish`）に応じて対応する環境変数のみを厳格検証し、旧3重フォールバックなしでGitHub認証トークンを返す |
+| 提供元 | `MOD-AUT-001` (`scripts/harness_runtime_ssot.py` / `PRG-AUT-011`) |
+| 利用元 | `MOD-AUT-001`, `MOD-AUT-002` |
+
+### 2.330.1 入力項目
+
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-235-IN01` | role | トークン役割名（`"daemon"` または `"publish"`） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-235-IN02` | env | 参照対象の環境変数マップ（省略時はプロセス環境） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.330.2 出力項目
+
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-235-OUT01` | token | 役割一致で解決された非空トークン文字列 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.330.3 例外
+
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 未知の役割名指定・対応環境変数未設定・旧変数名単体設定時 | `ERR-ENV-005` |
+
+## 2.331 INT-AUT-236 writeDaemonHeartbeat
+
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `<state_dir>/daemon.heartbeat.json` へPID・UTCエポック秒・稼働状態・処理中Issue番号を原子的書き込みする |
+| 提供元 | `MOD-AUT-001` (`scripts/harness_runtime_ssot.py` / `PRG-AUT-011`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.331.1 入力項目
+
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-236-IN01` | state_dir | ハートビート配置先の状態ディレクトリ | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-236-IN02` | state | 稼働状態文字列（`IDLE` / `RUNNING` 等） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-236-IN03` | active_issue | 処理中Issue番号または `None` | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.331.2 出力項目
+
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-236-OUT01` | heartbeat_path | 更新済みハートビートJSONファイルパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.331.3 例外
+
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| ファイル書込・置換失敗時 | `ERR-SYS-999` |
+
+## 2.332 INT-AUT-237 terminateProcessGroup
+
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | 独立セッションで起動した子プロセスのプロセスグループ全体へ `os.killpg` で `SIGTERM` を送信し、猶予経過後に残存があれば `SIGKILL` で確実回収する |
+| 提供元 | `MOD-AUT-001` (`scripts/harness_runtime_ssot.py` / `PRG-AUT-011`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.332.1 入力項目
+
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-237-IN01` | proc | 終了対象の `subprocess.Popen` オブジェクト | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-237-IN02` | grace_seconds | `SIGTERM` 後のグレースフル待機上限秒数（既定 `15.0` 秒） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.332.2 出力項目
+
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-237-OUT01` | exit_code | 回収済み子プロセスの終了コード | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.332.3 例外
+
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 既終了プロセスに対する `ProcessLookupError` は安全に吸収する | なし |
+
+## 2.333 INT-AUT-238 appendRotatingLogLine
+
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | クロスプロセス排他ロック保護下でログへ1行追記し、行数またはバイト上限超過時に最大3世代までローテーションする |
+| 提供元 | `MOD-AUT-001` (`scripts/harness_runtime_ssot.py` / `PRG-AUT-011`) |
+| 利用元 | `MOD-AUT-001`, `MOD-AUT-002` |
+
+### 2.333.1 入力項目
+
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-238-IN01` | state_dir | 排他ロックディレクトリパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-238-IN02` | log_path | 追記対象ログファイルパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-238-IN03` | line | 追記する1行文字列 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-238-IN04` | max_lines | 最大保持行数 | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-238-IN05` | max_bytes | 最大保持バイト数 | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-238-IN06` | max_generations | 最大保持世代数（既定 `3`） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.333.2 出力項目
+
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-238-OUT01` | なし | 追記・必要時の世代ローテーション完了 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.333.3 例外
+
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| ロック待機タイムアウト超過時 | `ERR-VAL-007` |
+
+## 2.334 INT-AUT-239 requestSystemdDaemonStart
+
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-002` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | GUIの起動操作から直接 `Popen` せず、固定引数 `systemctl start marp-daemon`（`shell=False`）で自律開発デーモンを起動する |
+| 提供元 | `MOD-AUT-002` (`scripts/harness_runtime_ssot.py` / `PRG-AUT-011`) |
+| 利用元 | `MOD-AUT-002` |
+
+### 2.334.1 入力項目
+
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-239-IN01` | service_name | 起動対象サービス名（`"marp-daemon"` 固定許可） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-AUT-239-IN02` | runner | テスト差し替え用の実行関数 | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.334.2 出力項目
+
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-239-OUT01` | result_tuple | 終了コードと結合メッセージのタプル | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.334.3 例外
+
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| `"marp-daemon"` 以外のサービス名指定時 | `ERR-VAL-006` |

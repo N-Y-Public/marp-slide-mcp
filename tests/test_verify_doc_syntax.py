@@ -121,7 +121,7 @@ class VerifyDocSyntaxTest(unittest.TestCase):
         # 違反0件であることを検証します
         self.assertEqual(errors, [])
         # 雛形19件、標準2件、正本設計図書16件の計37件が対象であることを検証します
-        self.assertEqual(stats["doc_syntax_files"], 37)
+        self.assertEqual(stats["doc_syntax_files"], 38)
 
     # @test TEST-ST-010 AC-3: 雛形が全19図書分+PBIテンプレートそろい、画面仕様書雛形が必須構造を持つこと
     def test_templates_complete(self):
@@ -876,7 +876,7 @@ class VerifyDocSyntaxTest(unittest.TestCase):
         # 実リポジトリで check_docs を実行します
         errors, stats = MODULE.check_docs(REPO_ROOT / "docs", REPO_ROOT / "docs")
         # 違反0件かつ対象図書37件であることを検証します
-        self.assertEqual((errors, stats["doc_syntax_files"]), ([], 37), errors)
+        self.assertEqual((errors, stats["doc_syntax_files"]), ([], 38), errors)
         # 運用テンプレート12ファイルが実在することも確認します
         op_templates = sorted(
             p.relative_to(REPO_ROOT / "docs").as_posix()

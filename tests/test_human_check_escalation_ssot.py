@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 # 単体テストフレームワークをインポートします
 import unittest
+from unittest import mock
 # 基準JST日時生成用の標準ライブラリをインポートします
 from datetime import datetime, timedelta, timezone
 # ファイルパス操作用の標準ライブラリをインポートします
@@ -401,15 +402,17 @@ class TestGuiReportSsotAndPreviewUnit(unittest.TestCase):
             self.assertEqual(snap_active["kpi_summary"]["pending_decisions_count"], 1)
             self.assertEqual(snap_active["global_signal_level"], "ACTION_REQUIRED")
 
-            # 3. GET /api/v1/reports が POST /reply と同一の6キー契約を返すことを確認します
-            status_code, _ctype, body_bytes, _hdrs = handle_gui_http_request(
-                method="GET",
-                raw_path="/api/v1/reports?type=all",
-                headers={},
-                body_bytes=b"",
-                repo_root=root,
-                state_json_path=state_path,
-            )
+            # 3. GET /api/v1/reports が POST /reply と同一の6キー契約を返すことを確認します（fail-closed認証付き）
+            with mock.patch.dict("os.environ", {"AUTONOMOUS_GUI_TOKEN": "test-gui-token-rep"}, clear=False):
+                # Bearer認証ヘッダ付きでリクエストを実行します
+                status_code, _ctype, body_bytes, _hdrs = handle_gui_http_request(
+                    method="GET",
+                    raw_path="/api/v1/reports?type=all",
+                    headers={"Authorization": "Bearer test-gui-token-rep"},
+                    body_bytes=b"",
+                    repo_root=root,
+                    state_json_path=state_path,
+                )
             # 200 OK を確認します
             self.assertEqual(status_code, 200)
             # 応答JSONを解析します

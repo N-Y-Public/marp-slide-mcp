@@ -20,6 +20,7 @@ import tempfile
 import threading
 # 単体テストフレームワークをインポートします
 import unittest
+import unittest.mock
 # 日時およびタイムゾーン計算モジュールをインポートします
 from datetime import datetime, timedelta, timezone
 # ファイルパス操作モジュールをインポートします
@@ -113,7 +114,7 @@ def _prepare_stage_agents_repo(
             base_cfg["repositories"] = cfg_override["repositories"]
 
     # 設定ファイルを書き出します
-    base_cfg["daemon"]["branch_strategy"] = "current_branch"
+    base_cfg["daemon"]["branch_strategy"] = "local_stacked"
     cfg_path = root / "scripts" / "autonomous_config.json"
     # UTF-8で保存します
     cfg_path.write_text(json.dumps(base_cfg, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -380,6 +381,7 @@ class TestDaemonStartSsotAndIntegratedPreflightUnit(unittest.TestCase):
 # PBI-066: split本番経路 worker_cmd_template 非上書き、legacy_single 互換、repo_id 伝播、環境変数整合、および SCR-012 DOM/JS 単体テストクラスです
 class TestSplitWorkerTemplateDispatchAndScr012UiUnit(unittest.TestCase):
     # split 経路(worker_commands=None)での異種CLI/HTTPディスパッチ、legacy_single互換、複数リポジトリ解決、および環境変数整合を検証します
+    @unittest.mock.patch("autonomous_daemon.prepare_local_stacked_branch", new=lambda *_a, **_kw: {"active": False, "branch_strategy": "local_stacked", "head_branch": "", "base_branch": "", "base_sha": "", "rollback_branch": "", "rollback_sha": "", "sync_warning": ""})
     def test_split_worker_dispatch_without_template_override_and_env_sync(self) -> None:
         # 一時リポジトリを作成します
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -390,7 +392,7 @@ class TestSplitWorkerTemplateDispatchAndScr012UiUnit(unittest.TestCase):
                 root,
                 cfg_override={
                     "daemon": {
-                        "branch_strategy": "current_branch",
+                        "branch_strategy": "local_stacked",
                         "stage_execution_mode": "split",
                     },
                     "multi_agent_gate": {"enable_ai_stage_a_review": True, "enable_ai_stage_b_review": False},
@@ -787,13 +789,17 @@ class TestGuiDaemonStartPreserveStageAgentsIntegration(unittest.TestCase):
                     }
                 ],
             }
+            # fail-closed認証用テストトークンを注入します
+            _tok_patch = mock.patch.dict(os.environ, {"AUTONOMOUS_GUI_TOKEN": "test-gui-tok-prs"}, clear=False)
+            _tok_patch.start()
+            self.addCleanup(_tok_patch.stop)
             # PUT リクエストを実行します
             put_st, _put_ct, _put_body, _put_hdr = autonomous_gui_server.handle_gui_http_request(
                 repo_root=root,
                 state_json_path=state_path,
                 method="PUT",
                 raw_path="/api/v1/config/repositories",
-                headers={"Origin": "http://127.0.0.1:8787"},
+                headers={"Authorization": "Bearer test-gui-tok-prs"},
                 body_bytes=json.dumps(put_payload).encode("utf-8"),
                 fetch_github=False,
             )
@@ -806,7 +812,7 @@ class TestGuiDaemonStartPreserveStageAgentsIntegration(unittest.TestCase):
                 state_json_path=state_path,
                 method="POST",
                 raw_path="/api/v1/daemon/start",
-                headers={"Origin": "http://127.0.0.1:8787"},
+                headers={"Authorization": "Bearer test-gui-tok-prs"},
                 body_bytes=json.dumps({"agent_provider": "antigravity", "simulate_workers": True}).encode("utf-8"),
                 fetch_github=False,
             )
@@ -822,7 +828,7 @@ class TestGuiDaemonStartPreserveStageAgentsIntegration(unittest.TestCase):
                     state_json_path=state_path,
                     method="POST",
                     raw_path="/api/v1/daemon/start",
-                    headers={"Origin": "http://127.0.0.1:8787"},
+                    headers={"Authorization": "Bearer test-gui-tok-prs"},
                     body_bytes=json.dumps({"simulate_workers": True, "fetch_github": False}).encode("utf-8"),
                     fetch_github=False,
                 )
@@ -833,7 +839,10 @@ class TestGuiDaemonStartPreserveStageAgentsIntegration(unittest.TestCase):
             # 4. 工程別プロバイダの CLI 未導入時は [ERR-ENV-004] (returncode=127 / CLI_AGENT_MISSING_SKIPPED) で安全隔離されることを確認します
             # 直前のPUT設定反映と日報自動生成の未コミット衝突を避けるため .gitignore を配置しコミットします
             import subprocess as _sp
-            (root / ".gitignore").write_text("docs/reports/daily/*.md\ndocs/reports/weekly/*.md\ndocs/reports/handoff/\ndocs/reports/daemon_state.json\n", encoding="utf-8")
+            (root / ".gitignore").write_text(
+                "docs/reports/daily/*.md\ndocs/reports/weekly/*.md\ndocs/reports/handoff/\ndocs/reports/daemon_state.json\ndocs/reports/harness_state.lock\ndocs/reports/daemon.heartbeat.json\n",
+                encoding="utf-8",
+            )
             _sp.run(["git", "add", "."], cwd=str(root), check=True, capture_output=True)
             _sp.run(["git", "commit", "-m", "[A-Plan]docs: PUT設定反映"], cwd=str(root), check=True, capture_output=True)
             res_missing_cli = autonomous_daemon.execute_master_daemon_cycle(

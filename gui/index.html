@@ -436,7 +436,6 @@
             <span class="field-label">ブランチ戦略 (`daemon.branch_strategy`)</span>
             <select id="cfg-branch-strategy" class="glass-select">
               <option value="local_stacked">local_stacked（各有効リポジトリ1並行・Stacked PR）</option>
-              <option value="current_branch">current_branch（並行Worktree・合算上限10）</option>
             </select>
           </label>
           <label class="token-row">
@@ -491,8 +490,8 @@
             <span>境界逸脱検知時にワーカーを自動停止・隔離（`ERR-ENV-005`）</span>
           </label>
           <div class="token-row">
-            <label class="field-label" for="cfg-gui-token-input">任意Bearerトークン（設定中の場合のみブラウザ一時セッションへ保持）</label>
-            <input type="password" id="cfg-gui-token-input" class="glass-input" placeholder="AUTONOMOUS_GUI_TOKEN（未設定時は入力不要）" autocomplete="off" />
+            <label class="field-label" for="cfg-gui-token-input">必須Bearerトークン（ブラウザ一時セッションへ保持）</label>
+            <input type="password" id="cfg-gui-token-input" class="glass-input" placeholder="AUTONOMOUS_GUI_TOKEN（必須・未設定時は起動拒否）" autocomplete="off" />
           </div>
           <p id="cfg-server-bind-info" class="mono-sub">Bind: 127.0.0.1:8787 · Origin検証: 有効</p>
         </div>

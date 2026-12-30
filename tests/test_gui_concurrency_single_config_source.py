@@ -148,16 +148,11 @@ class TestConcurrencyPolicyAndValidationUnit(unittest.TestCase):
             autonomous_daemon.validate_branch_strategy_and_concurrency("local_stacked", 1),
             "local_stacked",
         )
-        # current_branch で上限1が許可されることを確認します
-        self.assertEqual(
-            autonomous_daemon.validate_branch_strategy_and_concurrency("current_branch", 1),
-            "current_branch",
-        )
-        # current_branch で上限10が許可されることを確認します
-        self.assertEqual(
-            autonomous_daemon.validate_branch_strategy_and_concurrency("current_branch", 10),
-            "current_branch",
-        )
+        # 廃止済み current_branch は ERR-VAL-006 で拒否され、単体上限検証は validate_max_concurrent_issues で確認します
+        with self.assertRaisesRegex(ValueError, "ERR-VAL-006"):
+            autonomous_daemon.validate_branch_strategy_and_concurrency("current_branch", 1)
+        self.assertEqual(autonomous_daemon.validate_max_concurrent_issues(1), 1)
+        self.assertEqual(autonomous_daemon.validate_max_concurrent_issues(10), 10)
         # local_stacked で並行数2以上が ERR-VAL-006 で拒否されることを確認します
         with self.assertRaises(ValueError) as ctx_ls:
             # 並行数2を渡します
@@ -170,7 +165,7 @@ class TestConcurrencyPolicyAndValidationUnit(unittest.TestCase):
             # 例外送出を検証します
             with self.assertRaises(ValueError) as ctx_b:
                 # 境界外値を渡します
-                autonomous_daemon.validate_branch_strategy_and_concurrency("current_branch", bad_bound)
+                autonomous_daemon.validate_max_concurrent_issues(bad_bound)
             # エラーコードを確認します
             self.assertIn("ERR-VAL-006", str(ctx_b.exception))
 
@@ -179,7 +174,7 @@ class TestConcurrencyPolicyAndValidationUnit(unittest.TestCase):
             # 例外送出を検証します
             with self.assertRaises(ValueError) as ctx_t:
                 # 不正型を渡します
-                autonomous_daemon.validate_branch_strategy_and_concurrency("current_branch", bad_type)
+                autonomous_daemon.validate_max_concurrent_issues(bad_type)
             # エラーコードを確認します
             self.assertIn("ERR-VAL-006", str(ctx_t.exception))
 
@@ -231,28 +226,19 @@ class TestConcurrencyPolicyAndValidationUnit(unittest.TestCase):
         # 合算値が有効リポジトリのみの1であることを確認します
         self.assertEqual((strat_dis, total_dis), ("local_stacked", 1))
 
-        # HC-69-04 案A: current_branch で複数有効リポジトリ合算10は許可され、11は拒否されます
+        # PBI-094: local_stacked 固定で10リポジトリ各1=合算10は許可、current_branch は ERR-VAL-006 拒否です
         strat_10, total_10 = autonomous_daemon.validate_repositories_concurrency_policy(
-            "current_branch",
-            [
-                {"repo_id": "N-Y-Public/repo-a", "enabled": True, "max_concurrent_issues": 6},
-                {"repo_id": "N-Y-Public/repo-b", "enabled": True, "max_concurrent_issues": 4},
-            ],
+            "local_stacked",
+            [{"repo_id": f"N-Y-Public/repo-{i}", "enabled": True, "max_concurrent_issues": 1} for i in range(10)],
         )
-        # 合算10の成功を確認します
-        self.assertEqual((strat_10, total_10), ("current_branch", 10))
-
-        # 合算11超過時は PC 物理リソース保護のため拒否されることを確認します
+        self.assertEqual((strat_10, total_10), ("local_stacked", 10))
         with self.assertRaises(ValueError) as ctx_cap:
-            # 合算11となる配列を渡します
             autonomous_daemon.validate_repositories_concurrency_policy(
                 "current_branch",
                 [
-                    {"repo_id": "N-Y-Public/repo-a", "enabled": True, "max_concurrent_issues": 6},
-                    {"repo_id": "N-Y-Public/repo-b", "enabled": True, "max_concurrent_issues": 5},
+                    {"repo_id": "N-Y-Public/repo-a", "enabled": True, "max_concurrent_issues": 1},
                 ],
             )
-        # エラーコードを確認します
         self.assertIn("ERR-VAL-006", str(ctx_cap.exception))
 
         # local_stacked でも11リポジトリ同時に有効は合算11で拒否されます
@@ -277,14 +263,14 @@ class TestConcurrencyPolicyAndValidationUnit(unittest.TestCase):
                 tmp,
                 {
                     "daemon": {
-                        "branch_strategy": "current_branch",
+                        "branch_strategy": "local_stacked",
                         "poll_interval_seconds": 45,
                     },
                     "repositories": [
                         {
                             "repo_id": "N-Y-Public/marp-slide-mcp",
                             "enabled": True,
-                            "max_concurrent_issues": 4,
+                            "max_concurrent_issues": 1,
                             "active_agent_provider": "antigravity",
                             "model_name": "gemini-4-neon",
                             "thinking_level": "default",
@@ -299,11 +285,11 @@ class TestConcurrencyPolicyAndValidationUnit(unittest.TestCase):
                 {"simulate_workers": True, "fetch_github": False},
             )
             # 正本設定の最大並行数を検証します
-            self.assertEqual(ok_cfg["max_concurrent_issues"], 4)
+            self.assertEqual(ok_cfg["max_concurrent_issues"], 1)
             # 正本設定のポーリング間隔を検証します
             self.assertEqual(ok_cfg["poll_interval_seconds"], 45)
             # 正本設定のブランチ戦略を検証します
-            self.assertEqual(ok_cfg["branch_strategy"], "current_branch")
+            self.assertEqual(ok_cfg["branch_strategy"], "local_stacked")
 
             # 後方互換API経由で11を指定した場合は上限10違反として拒否されます
             with self.assertRaises(ValueError) as ctx_over:
@@ -342,14 +328,14 @@ class TestCliFallbackAndGuiJsDomUnit(unittest.TestCase):
                 tmp,
                 {
                     "daemon": {
-                        "branch_strategy": "current_branch",
+                        "branch_strategy": "local_stacked",
                         "poll_interval_seconds": 75,
                     },
                     "repositories": [
                         {
                             "repo_id": "N-Y-Public/marp-slide-mcp",
                             "enabled": True,
-                            "max_concurrent_issues": 3,
+                            "max_concurrent_issues": 1,
                             "active_agent_provider": "claude-code",
                             "model_name": "sonnet",
                             "thinking_level": "medium",
@@ -394,9 +380,9 @@ class TestCliFallbackAndGuiJsDomUnit(unittest.TestCase):
                     fetch_github_issues=False,
                 )
             # サイクル捕捉値から最大並行数が3であることを確認します
-            self.assertEqual(captured["max_concurrent_issues"], 3)
+            self.assertEqual(captured["max_concurrent_issues"], 1)
             # 戻り値サマリーから最大並行数が3であることを確認します
-            self.assertEqual(orch_res["max_concurrent_issues"], 3)
+            self.assertEqual(orch_res["max_concurrent_issues"], 1)
             # 戻り値サマリーからプロバイダ名がclaude-codeであることを確認します
             self.assertEqual(orch_res["agent_provider"], "claude-code")
 
@@ -414,7 +400,7 @@ class TestCliFallbackAndGuiJsDomUnit(unittest.TestCase):
                 verbose=False,
             )
             # サイクル状態へ正本設定の並行上限3件が反映されたことを確認します
-            self.assertEqual(cycle_out["state"]["max_concurrent_issues"], 3)
+            self.assertEqual(cycle_out["state"]["max_concurrent_issues"], 1)
 
             # autonomous_daemon.main() の引数解析が未指定時 None となることも確認します
             with mock.patch.object(autonomous_daemon, "run_master_orchestrator_daemon", return_value={"cycles": []}) as mock_run:
@@ -790,8 +776,12 @@ class TestGuiConfigApiAndSingleFileSyncIntegration(unittest.TestCase):
             root = _prepare_temp_repo(tmp)
             # 状態JSONパスを定義します
             state_path = root / "docs" / "reports" / "daemon_state.json"
-            # 共通リクエストヘッダを定義します
-            hdrs = {"Host": "127.0.0.1:8787", "Origin": "http://127.0.0.1:8787"}
+            # fail-closed認証用テストトークンを環境へ注入します
+            _p_conc = mock.patch.dict(os.environ, {"AUTONOMOUS_GUI_TOKEN": "test-gui-tok-conc"}, clear=False)
+            _p_conc.start()
+            self.addCleanup(_p_conc.stop)
+            # 共通リクエストヘッダを定義します（非ブラウザCLI相当のためOriginなし＋Bearer付与）
+            hdrs = {"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-conc"}
 
             # 1. GET /api/v1/config が daemon セクションと daemon_running を返却することを確認します
             st_get, _ct, body_get, _rh = autonomous_gui_server.handle_gui_http_request(
@@ -876,12 +866,12 @@ class TestGuiConfigApiAndSingleFileSyncIntegration(unittest.TestCase):
                 headers=hdrs,
                 body_bytes=json.dumps(
                     {
-                        "daemon": {"branch_strategy": "current_branch", "poll_interval_seconds": 60},
+                        "daemon": {"branch_strategy": "local_stacked", "poll_interval_seconds": 60},
                         "repositories": [
                             {
                                 "repo_id": "N-Y-Public/marp-slide-mcp",
                                 "enabled": True,
-                                "max_concurrent_issues": 3,
+                                "max_concurrent_issues": 1,
                                 "active_agent_provider": "claude-code",
                                 "model_name": "sonnet",
                                 "thinking_level": "medium",
@@ -890,7 +880,7 @@ class TestGuiConfigApiAndSingleFileSyncIntegration(unittest.TestCase):
                             {
                                 "repo_id": "N-Y-Public/other-repo",
                                 "enabled": True,
-                                "max_concurrent_issues": 4,
+                                "max_concurrent_issues": 1,
                                 "active_agent_provider": "antigravity",
                                 "state_file_path": "docs/reports/other_repo_state.json",
                             },
@@ -904,17 +894,17 @@ class TestGuiConfigApiAndSingleFileSyncIntegration(unittest.TestCase):
             # 200応答および永続化JSON上のdaemon/repositories同期を検証します
             self.assertEqual(st_cb_ok, 200)
             out_cb = json.loads(body_cb_ok.decode("utf-8"))
-            self.assertEqual(out_cb["daemon"]["branch_strategy"], "current_branch")
+            self.assertEqual(out_cb["daemon"]["branch_strategy"], "local_stacked")
             self.assertEqual(out_cb["daemon"]["poll_interval_seconds"], 60)
-            self.assertEqual(out_cb["total_enabled_concurrency"], 7)
+            self.assertEqual(out_cb["total_enabled_concurrency"], 2)
             saved_disk = json.loads((root / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"))
-            self.assertEqual(saved_disk["daemon"]["branch_strategy"], "current_branch")
+            self.assertEqual(saved_disk["daemon"]["branch_strategy"], "local_stacked")
             self.assertEqual(saved_disk["daemon"]["poll_interval_seconds"], 60)
             self.assertNotIn("max_concurrent_issues", saved_disk["daemon"])
             self.assertNotIn("active_agent_provider", saved_disk["daemon"])
-            self.assertEqual(saved_disk["repositories"][0]["max_concurrent_issues"], 3)
+            self.assertEqual(saved_disk["repositories"][0]["max_concurrent_issues"], 1)
             self.assertEqual(saved_disk["repositories"][0]["active_agent_provider"], "claude-code")
-            self.assertEqual(saved_disk["repositories"][1]["max_concurrent_issues"], 4)
+            self.assertEqual(saved_disk["repositories"][1]["max_concurrent_issues"], 1)
 
             # 5. 各種不正入力（合算11、境界外0/-1/11、bool/float/文字列、不正branch_strategy、不正JSON）が HTTP 400 ERR-VAL-006 となることを確認します
             saved_snapshot = (root / "scripts" / "autonomous_config.json").read_text(encoding="utf-8")
@@ -1008,11 +998,11 @@ class TestGuiConfigApiAndSingleFileSyncIntegration(unittest.TestCase):
                 headers=hdrs,
                 body_bytes=json.dumps(
                     {
-                        "branch_strategy": "current_branch",
+                        "branch_strategy": "local_stacked",
                         "poll_interval_seconds": 60,
                         "repositories": [
-                            {"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 3, "state_file_path": "docs/reports/daemon_state.json"},
-                            {"repo_id": "N-Y-Public/other-repo", "enabled": True, "max_concurrent_issues": 4, "state_file_path": "docs/reports/other_repo_state.json"},
+                            {"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 1, "state_file_path": "docs/reports/daemon_state.json"},
+                            {"repo_id": "N-Y-Public/other-repo", "enabled": True, "max_concurrent_issues": 1, "state_file_path": "docs/reports/other_repo_state.json"},
                         ],
                     }
                 ).encode("utf-8"),
@@ -1023,7 +1013,7 @@ class TestGuiConfigApiAndSingleFileSyncIntegration(unittest.TestCase):
             # 200許可を確認します
             self.assertEqual(st_top_ok, 200)
             # 同期されたdaemon戦略を確認します
-            self.assertEqual(json.loads(body_top_ok.decode("utf-8"))["daemon"]["branch_strategy"], "current_branch")
+            self.assertEqual(json.loads(body_top_ok.decode("utf-8"))["daemon"]["branch_strategy"], "local_stacked")
 
             # 6. 原子的書き込み例外時に未定義エラー受け皿 HTTP 500 ERR-SYS-999 を返すことを確認します
             with mock.patch.object(autonomous_gui_server, "_atomic_write_json", side_effect=OSError("disk full")):
@@ -1034,8 +1024,8 @@ class TestGuiConfigApiAndSingleFileSyncIntegration(unittest.TestCase):
                     headers=hdrs,
                     body_bytes=json.dumps(
                         {
-                            "daemon": {"branch_strategy": "current_branch", "poll_interval_seconds": 60},
-                            "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 3, "state_file_path": "docs/reports/daemon_state.json"}],
+                            "daemon": {"branch_strategy": "local_stacked", "poll_interval_seconds": 60},
+                            "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 1, "state_file_path": "docs/reports/daemon_state.json"}],
                         }
                     ).encode("utf-8"),
                     repo_root=root,
@@ -1059,8 +1049,8 @@ class TestGuiConfigApiAndSingleFileSyncIntegration(unittest.TestCase):
                     headers=hdrs,
                     body_bytes=json.dumps(
                         {
-                            "daemon": {"branch_strategy": "current_branch", "poll_interval_seconds": 50},
-                            "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 3, "state_file_path": "docs/reports/daemon_state.json"}],
+                            "daemon": {"branch_strategy": "local_stacked", "poll_interval_seconds": 50},
+                            "repositories": [{"repo_id": "N-Y-Public/marp-slide-mcp", "enabled": True, "max_concurrent_issues": 1, "state_file_path": "docs/reports/daemon_state.json"}],
                         }
                     ).encode("utf-8"),
                     repo_root=root,
@@ -1116,9 +1106,9 @@ class TestGuiConfigApiAndSingleFileSyncIntegration(unittest.TestCase):
             self.assertEqual(st_start, 200)
             self.assertTrue(popen_calls)
             spawned = popen_calls[0]
-            self.assertEqual(spawned[spawned.index("--max-concurrent-issues") + 1], "3")
+            self.assertEqual(spawned[spawned.index("--max-concurrent-issues") + 1], "1")
             self.assertEqual(spawned[spawned.index("--poll-interval") + 1], "50")
-            self.assertEqual(spawned[spawned.index("--branch-strategy") + 1], "current_branch")
+            self.assertEqual(spawned[spawned.index("--branch-strategy") + 1], "local_stacked")
 
 
 # @test TEST-ST-050
@@ -1172,8 +1162,12 @@ class TestIssue69EndToEndSystemAndQ09Hygiene(unittest.TestCase):
             root = _prepare_temp_repo(tmp)
             # 状態ファイルパスを決定します
             state_path = root / "docs" / "reports" / "daemon_state.json"
+            # fail-closed認証用テストトークンを環境へ注入します
+            _p = mock.patch.dict(os.environ, {"AUTONOMOUS_GUI_TOKEN": "test-gui-tok-e2e"}, clear=False)
+            _p.start()
+            self.addCleanup(_p.stop)
             # リクエストヘッダを準備します
-            hdrs = {"Host": "127.0.0.1:8787", "Origin": "http://127.0.0.1:8787"}
+            hdrs = {"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-e2e"}
 
             # 1. GUI PUT で current_branch かつ並行数2・ポーリング40秒へ更新します
             st_put, _ct, _b, _rh = autonomous_gui_server.handle_gui_http_request(
@@ -1182,12 +1176,12 @@ class TestIssue69EndToEndSystemAndQ09Hygiene(unittest.TestCase):
                 headers=hdrs,
                 body_bytes=json.dumps(
                     {
-                        "daemon": {"branch_strategy": "current_branch", "poll_interval_seconds": 40},
+                        "daemon": {"branch_strategy": "local_stacked", "poll_interval_seconds": 40},
                         "repositories": [
                             {
                                 "repo_id": "N-Y-Public/marp-slide-mcp",
                                 "enabled": True,
-                                "max_concurrent_issues": 2,
+                                "max_concurrent_issues": 1,
                                 "active_agent_provider": "antigravity",
                                 "model_name": "gemini-4-neon",
                                 "thinking_level": "default",
@@ -1209,9 +1203,9 @@ class TestIssue69EndToEndSystemAndQ09Hygiene(unittest.TestCase):
                 {"simulate_workers": True, "fetch_github": False},
             )
             # 検証結果を比較します
-            self.assertEqual(validated["max_concurrent_issues"], 2)
+            self.assertEqual(validated["max_concurrent_issues"], 1)
             self.assertEqual(validated["poll_interval_seconds"], 40)
-            self.assertEqual(validated["branch_strategy"], "current_branch")
+            self.assertEqual(validated["branch_strategy"], "local_stacked")
 
             # 3. 実デーモンCLIを --repo-root 指定・並行数引数省略で1サイクル起動し状態JSONに同期値が記録されることを検証します
             proc = subprocess.run(
@@ -1236,7 +1230,7 @@ class TestIssue69EndToEndSystemAndQ09Hygiene(unittest.TestCase):
             # 状態ファイルを読み込みます
             st_data = json.loads(state_path.read_text(encoding="utf-8"))
             # 保存された並行上限（2件）とサイクル実行回数（1回）を検証します
-            self.assertEqual(st_data["max_concurrent_issues"], 2)
+            self.assertEqual(st_data["max_concurrent_issues"], 1)
             self.assertEqual(st_data["last_cycle_number"], 1)
 
 

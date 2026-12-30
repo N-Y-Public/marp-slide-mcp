@@ -67,6 +67,14 @@ from autonomous_config_ssot import (  # noqa: E402
     resolve_expected_stage_agent,
     validate_autonomous_config_schema,
 )
+# Linuxクロスプロセス排他ロック・世代ローテーション追記SSOTを読み込みます
+from harness_runtime_ssot import (  # noqa: E402
+    MAX_LOG_GENERATIONS,
+    RAW_AUDIT_MAX_BYTES,
+    RAW_CONSOLE_MAX_BYTES,
+    append_rotating_log_line,
+    harness_file_lock,
+)
 
 # 日本標準時（JST: UTC+9）タイムゾーン定数を定義します
 JST = timezone(timedelta(hours=9))
@@ -498,33 +506,31 @@ def append_raw_command_audit(
     # 引数配列をマスク済みリストへ変換します
     masked_argv = [mask_raw_telemetry_text(str(item)) for item in (argv or [])]
 
-    # スレッドロック下で既存行読込・連番採番・ローテーション保存を実行します
-    with _RAW_FILE_LOCK:
-        # 既存JSONL行リストを初期化します
-        existing_records: List[Dict[str, Any]] = []
-        # ファイルが既に存在する場合は既存レコードを読み込みます
+    # クロスプロセス排他ロックとプロセス内スレッドロックの双方で直列化して追記・世代ローテーションを行います
+    with _RAW_FILE_LOCK, harness_file_lock(target_path.parent):
+        # 既存ログが存在する場合は末尾有効行から直前連番を取得します
+        prev_seq = 0
+        # 既存ファイルが存在する場合のみ末尾を走査します
         if target_path.is_file():
-            # UTF-8で安全に読み込みます
+            # UTF-8で安全に行を読み込み直近の有効JSON連番を把握します
             for raw_line in target_path.read_text(encoding="utf-8", errors="replace").splitlines():
-                # 空白行はスキップします
+                # 前後空白を除去します
                 cleaned = raw_line.strip()
-                # 空行を除外します
+                # 空行はスキップします
                 if not cleaned:
                     # 次の行へ進みます
                     continue
-                # JSON行をパースします
+                # JSON行をパースして最大連番を更新します
                 try:
-                    # 辞書型のレコードのみ保持します
+                    # 辞書レコードを解析します
                     parsed = json.loads(cleaned)
-                    # 辞書であることを確認します
+                    # 辞書型かつseqを持つ場合に更新します
                     if isinstance(parsed, dict):
-                        # 既存レコードへ追加します
-                        existing_records.append(parsed)
+                        # 最大連番値を保持します
+                        prev_seq = max(prev_seq, int(parsed.get("seq", 0)))
                 except Exception:
                     # 壊れた行は無視して継続します
                     continue
-        # 最大連番から次の連番を採番します
-        prev_seq = max((int(item.get("seq", 0)) for item in existing_records), default=0)
         # 新規レコード辞書を構築します
         record: Dict[str, Any] = {
             "seq": prev_seq + 1,
@@ -546,14 +552,21 @@ def append_raw_command_audit(
             "stage_key": mask_raw_telemetry_text(str(stage_key or "")),
             "agent_provider": mask_raw_telemetry_text(str(agent_provider or "")),
         }
-        # 新規レコードを末尾へ追加し最大件数以内にローテーションします
-        existing_records.append(record)
-        # 超過分は古いレコードから切り捨てます
-        trimmed_records = existing_records[-keep_limit:]
-        # JSONLテキストへ直列化します
-        serialized = "\n".join(json.dumps(item, ensure_ascii=False) for item in trimmed_records) + "\n"
-        # 原子置換で書き込みます
-        _RawTelemetryFileIO.atomic_write_text(target_path, serialized)
+        # 1行JSONL文字列へ直列化して世代ローテーション付きで追記します（上限500件かつ16MiB・最大3世代）
+        append_rotating_log_line(
+            # ロック対象ディレクトリです
+            state_dir=target_path.parent,
+            # 監査台帳ファイルパスです
+            log_path=target_path,
+            # 追記するJSONL 1行文字列です
+            line=json.dumps(record, ensure_ascii=False),
+            # 最大保持件数（行数）です
+            max_lines=keep_limit,
+            # 最大保持バイト数（16 MiB）です
+            max_bytes=RAW_AUDIT_MAX_BYTES,
+            # 最大保持世代数（3世代）です
+            max_generations=MAX_LOG_GENERATIONS,
+        )
     # 記録したレコード辞書を返却します
     return record
 
@@ -681,22 +694,23 @@ def append_raw_console_line(
     # 最大保持行数を1以上へ正規化します
     keep_limit = max(1, int(max_lines))
 
-    # スレッドロック下で既存行読込・ローテーション保存を実行します
-    with _RAW_FILE_LOCK:
-        # 既存行リストを取得します
-        existing_lines: List[str] = []
-        # 既存ログが存在する場合は行単位で読み込みます
-        if target_path.is_file():
-            # 空行を除いて保持します
-            existing_lines = [
-                ln for ln in target_path.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip()
-            ]
-        # 新規行を追記して最大行数以内に切り詰めます
-        existing_lines.append(formatted_line)
-        # 古い行からローテーションします
-        trimmed_lines = existing_lines[-keep_limit:]
-        # 原子置換で保存します
-        _RawTelemetryFileIO.atomic_write_text(target_path, "\n".join(trimmed_lines) + "\n")
+    # クロスプロセス排他ロックとプロセス内スレッドロックの双方で直列化して追記・世代ローテーションを行います
+    with _RAW_FILE_LOCK, harness_file_lock(target_path.parent):
+        # 1行コンソール出力を世代ローテーション付きで追記します（上限1,000行かつ8MiB・最大3世代）
+        append_rotating_log_line(
+            # ロック対象ディレクトリです
+            state_dir=target_path.parent,
+            # コンソールログファイルパスです
+            log_path=target_path,
+            # 追記する整形済み1行ログです
+            line=formatted_line,
+            # 最大保持行数です
+            max_lines=keep_limit,
+            # 最大保持バイト数（8 MiB）です
+            max_bytes=RAW_CONSOLE_MAX_BYTES,
+            # 最大保持世代数（3世代）です
+            max_generations=MAX_LOG_GENERATIONS,
+        )
     # 整形済み追記行を返却します
     return formatted_line
 

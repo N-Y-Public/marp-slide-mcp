@@ -29,6 +29,7 @@ import threading
 import subprocess
 # Python標準の単体テストフレームワークおよびモック機能をインポートします
 import unittest
+import unittest.mock
 from unittest import mock
 # HTTPクライアントテスト用モジュールをインポートします
 import urllib.error
@@ -110,7 +111,7 @@ def _prepare_temp_repo(tmp_root: Path) -> None:
     cfg_src = REPO_ROOT / "scripts" / "autonomous_config.json"
     # 設定JSONを読み込んで非スタック系テスト向けにcurrent_branchを設定して書き出します
     cfg_data = json.loads(cfg_src.read_text(encoding="utf-8"))
-    cfg_data["daemon"]["branch_strategy"] = "current_branch"
+    cfg_data["daemon"]["branch_strategy"] = "local_stacked"
     (tmp_root / "scripts" / "autonomous_config.json").write_text(json.dumps(cfg_data, ensure_ascii=False, indent=2), encoding="utf-8")
     # テンプレートディレクトリを作成します
     (tmp_root / "docs" / "templates").mkdir(parents=True, exist_ok=True)
@@ -466,6 +467,9 @@ class TestSandboxMonitorAndSnapshotUnit(unittest.TestCase):
 class TestGuiHttpServerAndDaemonIntegration(unittest.TestCase):
     # 実HTTPサーバーを起動してエンドポイント・認証・Origin・トラバーサル・SSEを結合検証します
     def test_gui_http_and_sse_endpoints_end_to_end(self) -> None:
+        _op = mock.patch.dict(os.environ, {"AUTONOMOUS_GUI_TOKEN": "test-gui-tok-ops"}, clear=False)
+        _op.start()
+        self.addCleanup(_op.stop)
         # 一時ワークスペースを作成します
         with tempfile.TemporaryDirectory() as tmp:
             # ルートパスを定義します
@@ -545,7 +549,7 @@ class TestGuiHttpServerAndDaemonIntegration(unittest.TestCase):
                     self.assertEqual(http_err.code, 403)
 
                 # 3. GET /api/v1/overview および GET /api/v1/reports を検証します
-                with urllib.request.urlopen(f"{base_url}/api/v1/overview?repo=ALL", timeout=5) as resp:
+                with urllib.request.urlopen(urllib.request.Request(f"{base_url}/api/v1/overview?repo=ALL", headers={"Authorization": "Bearer test-gui-tok-ops"}), timeout=5) as resp:
                     # JSON応答をパースします
                     ov = json.loads(resp.read().decode("utf-8"))
                     # 期待キーが存在することを確認します
@@ -556,7 +560,7 @@ class TestGuiHttpServerAndDaemonIntegration(unittest.TestCase):
                 bad_req = urllib.request.Request(
                     f"{base_url}/api/v1/reports/DR-20261201-AM/reply",
                     data=json.dumps({"comment_text": "[APPROVE: ASM-001]"}).encode("utf-8"),
-                    headers={"Content-Type": "application/json", "Origin": "https://evil.example.com"},
+                    headers={"Content-Type": "application/json", "Origin": "https://evil.example.com", "Authorization": "Bearer test-gui-tok-ops"},
                     method="POST",
                 )
                 # HTTP 403拒否を確認します
@@ -569,7 +573,7 @@ class TestGuiHttpServerAndDaemonIntegration(unittest.TestCase):
                 ok_req = urllib.request.Request(
                     f"{base_url}/api/v1/reports/DR-20261201-AM/reply",
                     data=json.dumps({"comment_text": "[APPROVE: ASM-001] GUI確認完了"}).encode("utf-8"),
-                    headers={"Content-Type": "application/json", "Origin": base_url},
+                    headers={"Content-Type": "application/json", "Authorization": "Bearer test-gui-tok-ops"},
                     method="POST",
                 )
                 # 200応答および承認反映を確認します
@@ -581,7 +585,7 @@ class TestGuiHttpServerAndDaemonIntegration(unittest.TestCase):
                     self.assertIn("ASM-001", rep_json["reply_payload"]["synced_state"]["approved_ids"])
 
                 # 6. 環境監視一覧取得と手動隔離POSTを検証します
-                with urllib.request.urlopen(f"{base_url}/api/v1/environments", timeout=5) as resp:
+                with urllib.request.urlopen(urllib.request.Request(f"{base_url}/api/v1/environments", headers={"Authorization": "Bearer test-gui-tok-ops"}), timeout=5) as resp:
                     # JSON応答をパースします
                     envs_json = json.loads(resp.read().decode("utf-8"))
                     # セッションが存在することを確認します
@@ -591,7 +595,7 @@ class TestGuiHttpServerAndDaemonIntegration(unittest.TestCase):
                 q_req = urllib.request.Request(
                     f"{base_url}/api/v1/environments/sess-gui-test-31/quarantine",
                     data=json.dumps({"action": "quarantine", "issue_number": 31, "reason": "テスト隔離"}).encode("utf-8"),
-                    headers={"Content-Type": "application/json", "Origin": base_url},
+                    headers={"Content-Type": "application/json", "Authorization": "Bearer test-gui-tok-ops"},
                     method="POST",
                 )
                 # 隔離結果を確認します
@@ -606,12 +610,12 @@ class TestGuiHttpServerAndDaemonIntegration(unittest.TestCase):
                     f"{base_url}/api/v1/config/repositories",
                     data=json.dumps(
                         {
-                            "daemon": {"branch_strategy": "current_branch"},
+                            "daemon": {"branch_strategy": "local_stacked"},
                             "repositories": [
                                 {
                                     "repo_id": "N-Y-Public/marp-slide-mcp",
                                     "enabled": True,
-                                    "max_concurrent_issues": 2,
+                                    "max_concurrent_issues": 1,
                                     "active_agent_provider": "antigravity",
                                     "env_policy": "local-vm",
                                     "state_file_path": "docs/reports/daemon_state.json",
@@ -619,18 +623,18 @@ class TestGuiHttpServerAndDaemonIntegration(unittest.TestCase):
                             ],
                         }
                     ).encode("utf-8"),
-                    headers={"Content-Type": "application/json", "Origin": base_url},
+                    headers={"Content-Type": "application/json", "Authorization": "Bearer test-gui-tok-ops"},
                     method="PUT",
                 )
                 # 更新成功を確認します
                 with urllib.request.urlopen(put_req, timeout=5) as resp:
                     # 200応答を確認します
                     cfg_out = json.loads(resp.read().decode("utf-8"))
-                    self.assertEqual(cfg_out["repositories"][0]["max_concurrent_issues"], 2)
-                    self.assertEqual(cfg_out["daemon"]["branch_strategy"], "current_branch")
+                    self.assertEqual(cfg_out["repositories"][0]["max_concurrent_issues"], 1)
+                    self.assertEqual(cfg_out["daemon"]["branch_strategy"], "local_stacked")
 
                 # 8. SSEストリーム（?once=1）が正しいフレーミングを返すことを検証します
-                with urllib.request.urlopen(f"{base_url}/api/v1/events?once=1", timeout=5) as resp:
+                with urllib.request.urlopen(urllib.request.Request(f"{base_url}/api/v1/events?once=1", headers={"Authorization": "Bearer test-gui-tok-ops"}), timeout=5) as resp:
                     # コンテンツタイプを確認します
                     self.assertIn("text/event-stream", resp.headers.get("Content-Type", ""))
                     # SSEフレームを確認します
@@ -769,7 +773,11 @@ class TestGuiSystemComplianceAndDocs(unittest.TestCase):
 # 工程遷移チェックポイント原子的保存・dod写像・SSEファイル更新検知（Issue #35 / PBI-030）の結合テストクラスです
 class TestRealtimeKanbanProgressAndSseIntegration(unittest.TestCase):
     # AC-5: 工程遷移5ポイントの原子的保存、dod写像（85%）、終了時クリア、およびSSE 1秒検知を検証します
+    @unittest.mock.patch("autonomous_daemon.prepare_local_stacked_branch", new=lambda *_a, **_kw: {"active": False, "branch_strategy": "local_stacked", "head_branch": "", "base_branch": "", "base_sha": "", "rollback_branch": "", "rollback_sha": "", "sync_warning": ""})
     def test_checkpoint_persistence_dod_mapping_and_sse_file_watch(self) -> None:
+        _op = mock.patch.dict(os.environ, {"AUTONOMOUS_GUI_TOKEN": "test-gui-tok-ops"}, clear=False)
+        _op.start()
+        self.addCleanup(_op.stop)
         # 一時ワークスペースを作成して検証します
         with tempfile.TemporaryDirectory() as tmp_dir:
             # 一時ルートパスを取得します
@@ -790,7 +798,7 @@ class TestRealtimeKanbanProgressAndSseIntegration(unittest.TestCase):
                 encoding="utf-8",
             )
             cfg_790 = json.loads((REPO_ROOT / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"))
-            cfg_790["daemon"]["branch_strategy"] = "current_branch"
+            cfg_790["daemon"]["branch_strategy"] = "local_stacked"
             (tmp_root / "scripts" / "autonomous_config.json").write_text(
                 json.dumps(cfg_790, ensure_ascii=False, indent=2),
                 encoding="utf-8",
@@ -1016,7 +1024,7 @@ related_test_ids: ["TEST-IT-011"]
             # サーバークリーンアップを保証します
             try:
                 # 持続SSE接続を開きます
-                with urllib.request.urlopen(f"{base_url}/api/v1/events?repo=ALL", timeout=6) as sse_resp:
+                with urllib.request.urlopen(urllib.request.Request(f"{base_url}/api/v1/events?repo=ALL", headers={"Authorization": "Bearer test-gui-tok-ops"}), timeout=6) as sse_resp:
                     # 1件目のスナップショットデータ行を読み取ります
                     first_data = ""
                     # 最初の snapshot フレームを取得するまで行を読み込みます
@@ -1104,10 +1112,10 @@ class TestHostHybridAndAutoQuarantineUnit(unittest.TestCase):
                 # cloud 環境では cloud がそのまま維持されることを確認します
                 self.assertEqual(_resolve_dod_env_type(root, "cloud", which_fn=lambda _c: "docker"), "cloud")
 
-        # AUTONOMOUS_HOST_HYBRID_BRIDGE=1 時に allow_host_local_mode が True へ昇格することを確認します
+        # execution_mode="host-hybrid" 指定時に allow_host_local_mode が True へ昇格することを確認します（旧ブリッジ変数廃止）
         base_pol = {"require_docker_isolation": True, "allow_host_local_mode": False, "auto_quarantine_on_escape": True}
-        # ブリッジ環境変数有効時を検査します
-        eff_on = _resolve_effective_sandbox_policy(base_pol, env_vars={"AUTONOMOUS_HOST_HYBRID_BRIDGE": "1"})
+        # 明示execution_mode="host-hybrid"時を検査します
+        eff_on = _resolve_effective_sandbox_policy(base_pol, execution_mode="host-hybrid")
         self.assertTrue(eff_on["allow_host_local_mode"])
         # 元辞書が汚染されていないことを確認します
         self.assertFalse(base_pol["allow_host_local_mode"])
@@ -1186,6 +1194,9 @@ class TestHostHybridAndAutoQuarantineUnit(unittest.TestCase):
 class TestHostHybridAndAutoQuarantineIntegration(unittest.TestCase):
     # AUTONOMOUS_HOST_HYBRID_BRIDGE=1 下の正常セッションWARNING判定と真の脱獄検知を検証します
     def test_host_hybrid_active_sessions_no_false_positive_and_real_escape(self) -> None:
+        _op = mock.patch.dict(os.environ, {"AUTONOMOUS_GUI_TOKEN": "test-gui-tok-ops"}, clear=False)
+        _op.start()
+        self.addCleanup(_op.stop)
         # 一時リポジトリでGUIサーバーを起動して検証します
         with tempfile.TemporaryDirectory() as tmp:
             # ワークスペースを初期化します
@@ -1225,7 +1236,7 @@ class TestHostHybridAndAutoQuarantineIntegration(unittest.TestCase):
             )
 
             # AUTONOMOUS_HOST_HYBRID_BRIDGE=1 を設定して検証します
-            with mock.patch.dict(os.environ, {"AUTONOMOUS_HOST_HYBRID_BRIDGE": "1"}, clear=False):
+            with mock.patch("autonomous_gui_server.get_daemon_runtime_status", return_value={"execution_mode": "host-hybrid", "state": "STOPPED", "running": False}):
                 # スナップショットを構築します
                 snap = build_dashboard_snapshot(
                     repo_root=root,
@@ -1256,7 +1267,7 @@ class TestHostHybridAndAutoQuarantineIntegration(unittest.TestCase):
                 base_url = f"http://127.0.0.1:{server.server_address[1]}"
                 try:
                     # 環境APIを呼び出します
-                    with urllib.request.urlopen(f"{base_url}/api/v1/environments", timeout=5) as resp:
+                    with urllib.request.urlopen(urllib.request.Request(f"{base_url}/api/v1/environments", headers={"Authorization": "Bearer test-gui-tok-ops"}), timeout=5) as resp:
                         # レスポンスを検証します
                         env_json = json.loads(resp.read().decode("utf-8"))
                         self.assertEqual(env_json["environments"][0]["health_status"], "WARNING")
@@ -1272,7 +1283,7 @@ class TestHostHybridAndAutoQuarantineIntegration(unittest.TestCase):
             state_obj = json.loads(state_path.read_text(encoding="utf-8"))
             state_obj["active_sessions"][0]["referenced_paths"] = ["../../etc/passwd"]
             state_path.write_text(json.dumps(state_obj, ensure_ascii=False) + "\n", encoding="utf-8")
-            with mock.patch.dict(os.environ, {"AUTONOMOUS_HOST_HYBRID_BRIDGE": "1"}, clear=False):
+            with mock.patch("autonomous_gui_server.get_daemon_runtime_status", return_value={"execution_mode": "host-hybrid", "state": "STOPPED", "running": False}):
                 # 自動隔離が発動し、同一レスポンスでQUARANTINED・escalated_issues移動・sandbox_events記録が完了することを確認します
                 snap_esc = build_dashboard_snapshot(
                     repo_root=root,
@@ -1305,6 +1316,9 @@ class TestHostHybridAndAutoQuarantineIntegration(unittest.TestCase):
 
     # auto_quarantine_on_escape=True(HTTP) と False(非隔離重複抑止監査ログ) の双方を検証します
     def test_auto_quarantine_on_and_off_audit_event_persistence(self) -> None:
+        _op = mock.patch.dict(os.environ, {"AUTONOMOUS_GUI_TOKEN": "test-gui-tok-ops"}, clear=False)
+        _op.start()
+        self.addCleanup(_op.stop)
         # 一時リポジトリで検証します
         with tempfile.TemporaryDirectory() as tmp:
             # ワークスペースを初期化します
@@ -1356,7 +1370,7 @@ class TestHostHybridAndAutoQuarantineIntegration(unittest.TestCase):
             base_url = f"http://127.0.0.1:{server.server_address[1]}"
             try:
                 # 1回目の呼び出しで ESCAPE_DETECTED 監査イベントが1件記録され非隔離維持を確認します
-                with urllib.request.urlopen(f"{base_url}/api/v1/environments", timeout=5) as resp1:
+                with urllib.request.urlopen(urllib.request.Request(f"{base_url}/api/v1/environments", headers={"Authorization": "Bearer test-gui-tok-ops"}), timeout=5) as resp1:
                     body1 = json.loads(resp1.read().decode("utf-8"))
                     self.assertEqual(body1["environments"][0]["health_status"], "ESCAPE_DETECTED")
                     self.assertFalse(body1["environments"][0]["quarantined"])
@@ -1366,7 +1380,7 @@ class TestHostHybridAndAutoQuarantineIntegration(unittest.TestCase):
                     self.assertEqual(body1["audit_events"][0]["action"], "ESCAPE_DETECTED")
 
                 # 2回目の呼び出しでも監査イベントが増えないことを確認します
-                with urllib.request.urlopen(f"{base_url}/api/v1/environments", timeout=5) as resp2:
+                with urllib.request.urlopen(urllib.request.Request(f"{base_url}/api/v1/environments", headers={"Authorization": "Bearer test-gui-tok-ops"}), timeout=5) as resp2:
                     body2 = json.loads(resp2.read().decode("utf-8"))
                     self.assertEqual(len(body2["audit_events"]), 1)
             finally:
@@ -1384,6 +1398,7 @@ class TestHostHybridAndAutoQuarantineIntegration(unittest.TestCase):
 # dodステージのlocal-vm記録・PID記録およびGUIバナー文言整合の総合テストクラスです
 class TestDodEnvTypeAndBannerConsistencySystem(unittest.TestCase):
     # execute_master_daemon_cycleのdodステージでenv_type=local-vmとpidが記録され第2層OKとなることを検証します
+    @unittest.mock.patch("autonomous_daemon.prepare_local_stacked_branch", new=lambda *_a, **_kw: {"active": False, "branch_strategy": "local_stacked", "head_branch": "", "base_branch": "", "base_sha": "", "rollback_branch": "", "rollback_sha": "", "sync_warning": ""})
     def test_dod_stage_records_local_vm_and_pid_with_gui_banner_assets(self) -> None:
         # 一時リポジトリを作成します
         with tempfile.TemporaryDirectory() as tmp:
@@ -1922,6 +1937,9 @@ class TestAtomicWriteRetryAndServerFreshnessUnit(unittest.TestCase):
 class TestGuiHttpModelAndThinkingSelectionIntegration(unittest.TestCase):
     # /api/v1/daemon/status?provider=・/api/v1/config・PUT repositories・POST daemon/start を検証します
     def test_gui_http_model_and_thinking_apis_and_snapshot(self) -> None:
+        _op = mock.patch.dict(os.environ, {"AUTONOMOUS_GUI_TOKEN": "test-gui-tok-ops"}, clear=False)
+        _op.start()
+        self.addCleanup(_op.stop)
         # テスト用の一時リポジトリを準備します
         with tempfile.TemporaryDirectory() as tmp_dir:
             # リポジトリルートを設定します
@@ -1970,7 +1988,7 @@ class TestGuiHttpModelAndThinkingSelectionIntegration(unittest.TestCase):
             st_cfg, _ct_cfg, body_cfg, _hdr_cfg = handle_gui_http_request(
                 method="GET",
                 raw_path="/api/v1/config",
-                headers={"Host": "127.0.0.1:8787"},
+                headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-ops"},
                 body_bytes=b"",
                 repo_root=root,
                 state_json_path=state_path,
@@ -1987,7 +2005,7 @@ class TestGuiHttpModelAndThinkingSelectionIntegration(unittest.TestCase):
             st_p, _ct_p, body_p, _hdr_p = handle_gui_http_request(
                 method="GET",
                 raw_path="/api/v1/daemon/status?provider=claude-code",
-                headers={"Host": "127.0.0.1:8787"},
+                headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-ops"},
                 body_bytes=b"",
                 repo_root=root,
                 state_json_path=state_path,
@@ -2003,7 +2021,7 @@ class TestGuiHttpModelAndThinkingSelectionIntegration(unittest.TestCase):
             st_badp, _ct_badp, body_badp, _hdr_badp = handle_gui_http_request(
                 method="GET",
                 raw_path="/api/v1/daemon/status?provider=bad;rm",
-                headers={"Host": "127.0.0.1:8787"},
+                headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-ops"},
                 body_bytes=b"",
                 repo_root=root,
                 state_json_path=state_path,
@@ -2030,7 +2048,7 @@ class TestGuiHttpModelAndThinkingSelectionIntegration(unittest.TestCase):
             st_put, _ct_put, body_put, _hdr_put = handle_gui_http_request(
                 method="PUT",
                 raw_path="/api/v1/config/repositories",
-                headers={"Host": "127.0.0.1:8787", "Origin": "http://127.0.0.1:8787"},
+                headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-ops"},
                 body_bytes=json.dumps(put_payload).encode("utf-8"),
                 repo_root=root,
                 state_json_path=state_path,
@@ -2064,7 +2082,7 @@ class TestGuiHttpModelAndThinkingSelectionIntegration(unittest.TestCase):
             st_bput, _ct_bput, _body_bput, _hdr_bput = handle_gui_http_request(
                 method="PUT",
                 raw_path="/api/v1/config/repositories",
-                headers={"Host": "127.0.0.1:8787", "Origin": "http://127.0.0.1:8787"},
+                headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-ops"},
                 body_bytes=json.dumps(bad_put).encode("utf-8"),
                 repo_root=root,
                 state_json_path=state_path,
@@ -2075,7 +2093,7 @@ class TestGuiHttpModelAndThinkingSelectionIntegration(unittest.TestCase):
             st_bstart, _ct_bstart, body_bstart, _hdr_bstart = handle_gui_http_request(
                 method="POST",
                 raw_path="/api/v1/daemon/start",
-                headers={"Host": "127.0.0.1:8787", "Origin": "http://127.0.0.1:8787"},
+                headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-ops"},
                 body_bytes=json.dumps(
                     {
                         "agent_provider": "antigravity",
@@ -2190,6 +2208,9 @@ class TestGuiModelAndThinkingUiAndSecuritySystem(unittest.TestCase):
 class TestGuiProcessManagerAndCustomReportDirIntegration(unittest.TestCase):
     # AC-1: autonomous_gui_server の全設定パス解決で脱出・絶対パスが遮断されカスタム相対パスが動作することを検証します
     def test_gui_server_configured_paths_guard_and_custom_paths(self) -> None:
+        _op = mock.patch.dict(os.environ, {"AUTONOMOUS_GUI_TOKEN": "test-gui-tok-ops"}, clear=False)
+        _op.start()
+        self.addCleanup(_op.stop)
         # 一時リポジトリを作成します
         with tempfile.TemporaryDirectory() as tmp_dir:
             # 一時ルートを正規化します
@@ -2265,7 +2286,7 @@ class TestGuiProcessManagerAndCustomReportDirIntegration(unittest.TestCase):
             # APIエンドポイントへのアクセスを実行します
             for api_ep in ("/api/v1/overview", "/api/v1/daemon/status"):
                 # リクエストを実行します
-                st_api, _ct_api, body_api, _hdr_api = handle_gui_http_request("GET", api_ep, {}, b"", tmp_root, fetch_github=False)
+                st_api, _ct_api, body_api, _hdr_api = handle_gui_http_request("GET", api_ep, {"Authorization": "Bearer test-gui-tok-ops"}, b"", tmp_root, fetch_github=False)
                 # HTTP 403を確認します
                 self.assertEqual(st_api, 403)
                 # 構造化エラーJSONを解析します
@@ -2888,6 +2909,9 @@ class TestKanbanDoneLaneGithubClosedIssuesUnit(unittest.TestCase):
 class TestKanbanDoneLaneMultiRepoAndHttpIntegration(unittest.TestCase):
     # AC-5: マルチリポジトリ切替・TTLキャッシュ・HTTP/SSEエンドポイント連携とQ-09非露出を検証します
     def test_multi_repo_ttl_cache_overview_and_sse_integration(self) -> None:
+        _op = mock.patch.dict(os.environ, {"AUTONOMOUS_GUI_TOKEN": "test-gui-tok-ops"}, clear=False)
+        _op.start()
+        self.addCleanup(_op.stop)
         # キャッシュを初期化します
         with _GITHUB_CACHE_LOCK:
             # キャッシュ辞書を空にします
@@ -2969,7 +2993,7 @@ class TestKanbanDoneLaneMultiRepoAndHttpIntegration(unittest.TestCase):
                             st_all, _ct, body_all, _hdr = handle_gui_http_request(
                                 method="GET",
                                 raw_path="/api/v1/overview?repo=ALL",
-                                headers={},
+                                headers={"Authorization": "Bearer test-gui-tok-ops"},
                                 body_bytes=b"",
                                 repo_root=root,
                                 fetch_github=True,
@@ -2985,7 +3009,7 @@ class TestKanbanDoneLaneMultiRepoAndHttpIntegration(unittest.TestCase):
                             st_one, _ct2, body_one, _hdr2 = handle_gui_http_request(
                                 method="GET",
                                 raw_path="/api/v1/overview?repo=N-Y-Public/second-repo",
-                                headers={},
+                                headers={"Authorization": "Bearer test-gui-tok-ops"},
                                 body_bytes=b"",
                                 repo_root=root,
                                 fetch_github=True,
@@ -3030,7 +3054,8 @@ class TestKanbanDoneLaneMultiRepoAndHttpIntegration(unittest.TestCase):
             # 終了時に必ずサーバーを停止します
             try:
                 # /api/v1/overview 応答を検証します
-                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/v1/overview?repo=ALL", timeout=5) as resp_ov:
+                _ov_req = urllib.request.Request(f"http://127.0.0.1:{port}/api/v1/overview?repo=ALL", headers={"Authorization": "Bearer test-gui-tok-ops"})
+                with urllib.request.urlopen(_ov_req, timeout=5) as resp_ov:
                     # レスポンス本文を解析します
                     ov_text = resp_ov.read().decode("utf-8")
                     ov_json = json.loads(ov_text)
@@ -3038,7 +3063,8 @@ class TestKanbanDoneLaneMultiRepoAndHttpIntegration(unittest.TestCase):
                     self.assertEqual(ov_json["issue_cards"][0]["pr_state"], "merged")
                     self.assertNotIn(str(root), ov_text)
                 # /api/v1/events?once=1 SSE応答を検証します
-                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/v1/events?once=1", timeout=5) as resp_sse:
+                _sse_req = urllib.request.Request(f"http://127.0.0.1:{port}/api/v1/events?once=1", headers={"Authorization": "Bearer test-gui-tok-ops"})
+                with urllib.request.urlopen(_sse_req, timeout=5) as resp_sse:
                     # SSEデータ行を抽出します
                     sse_text = resp_sse.read().decode("utf-8")
                     self.assertIn("event: snapshot", sse_text)
@@ -3221,6 +3247,9 @@ class TestGuiConfigDefaultModelResolutionUnit(unittest.TestCase):
 class TestGuiConfigLegacyModelCleanupSystem(unittest.TestCase):
     # GET /api/v1/configの返却値・実ソース非残存・Q-09静的衛生を検証します
     def test_get_config_no_legacy_default_model_and_q09_hygiene(self) -> None:
+        _op = mock.patch.dict(os.environ, {"AUTONOMOUS_GUI_TOKEN": "test-gui-tok-ops"}, clear=False)
+        _op.start()
+        self.addCleanup(_op.stop)
         # 一時ディレクトリでGET /api/v1/configを呼び出します
         with tempfile.TemporaryDirectory() as tmpdir:
             # 一時ルートパスを生成します
@@ -3243,7 +3272,7 @@ class TestGuiConfigLegacyModelCleanupSystem(unittest.TestCase):
                 repo_root=root,
                 method="GET",
                 raw_path="/api/v1/config",
-                headers={"Origin": "http://127.0.0.1:8787"},
+                headers={"Authorization": "Bearer test-gui-tok-ops"},
                 body_bytes=b"",
             )
             # HTTP 200で返却されることを確認します
@@ -3282,6 +3311,9 @@ class TestGuiConfigLegacyModelCleanupSystem(unittest.TestCase):
 class TestQuarantineParentDaemonProtectionIntegration(unittest.TestCase):
     # daemon_in_process・親PID重複・worker_subprocess各パターンで親デーモン非停止および子ワーカー限定停止を検証します
     def test_auto_and_manual_quarantine_protect_parent_daemon_and_validate_pid(self) -> None:
+        _op = mock.patch.dict(os.environ, {"AUTONOMOUS_GUI_TOKEN": "test-gui-tok-ops"}, clear=False)
+        _op.start()
+        self.addCleanup(_op.stop)
         # 待機とシグナル定数確認用モジュールをインポートします
         import signal
         # 一時作業ディレクトリを作成してHTTP隔離ハンドラ・自動隔離関数を結合検証します
@@ -3405,7 +3437,7 @@ class TestQuarantineParentDaemonProtectionIntegration(unittest.TestCase):
                     state_json_path=state_path,
                     method="POST",
                     raw_path="/api/v1/environments/sess-subproc-71/quarantine",
-                    headers={"Origin": "http://127.0.0.1:8787"},
+                    headers={"Authorization": "Bearer test-gui-tok-ops"},
                     body_bytes=json.dumps({"issue_number": 71, "pid": bad_pid}).encode("utf-8"),
                 )
                 # HTTP 400 ERR-VAL-006応答を確認します
@@ -3422,7 +3454,7 @@ class TestQuarantineParentDaemonProtectionIntegration(unittest.TestCase):
                     state_json_path=state_path,
                     method="POST",
                     raw_path="/api/v1/environments/sess-subproc-71/quarantine",
-                    headers={"Origin": "http://127.0.0.1:8787"},
+                    headers={"Authorization": "Bearer test-gui-tok-ops"},
                     body_bytes=json.dumps({"issue_number": 71, "pid": parent_pid}).encode("utf-8"),
                 )
                 # HTTP 200で親デーモン非停止のまま記録されることを確認します
@@ -3443,7 +3475,7 @@ class TestQuarantineParentDaemonProtectionIntegration(unittest.TestCase):
                     state_json_path=state_path,
                     method="POST",
                     raw_path="/api/v1/environments/sess-subproc-71/quarantine",
-                    headers={"Origin": "http://127.0.0.1:8787"},
+                    headers={"Authorization": "Bearer test-gui-tok-ops"},
                     body_bytes=json.dumps({"issue_number": 71}).encode("utf-8"),
                 )
                 # HTTP 200かつワーカーPID66666のみSIGTERM送出されることを確認します
@@ -3603,7 +3635,7 @@ class TestStaleSessionCleanupAndLockReleaseUnit(unittest.TestCase):
         # 2リポジトリ登録済み設定辞書を構築します
         cfg = {
             "daemon": {
-                "branch_strategy": "current_branch",
+                "branch_strategy": "local_stacked",
                 "poll_interval_seconds": 30,
             },
             "gui_server": {
@@ -3921,7 +3953,7 @@ class TestStaleSessionCleanupAndLockReleaseHttpIntegration(unittest.TestCase):
             state_path = root / "docs" / "reports" / "daemon_state.json"
             # GUI設定ファイルを保存します
             cfg = {
-                "daemon": {"branch_strategy": "current_branch", "poll_interval_seconds": 30},
+                "daemon": {"branch_strategy": "local_stacked", "poll_interval_seconds": 30},
                 "gui_server": {
                     "host": "127.0.0.1",
                     "port": 8787,
@@ -4056,6 +4088,9 @@ class TestStaleSessionCleanupAndLockReleaseSystem(unittest.TestCase):
     # @test TEST-ST-068
     # environments/overview集計整合・E2E整理フロー・GUI静的整合・Q-09衛生を検証します
     def test_e2e_stale_visibility_cleanup_and_gui_static_integrity(self) -> None:
+        _op = mock.patch.dict(os.environ, {"AUTONOMOUS_GUI_TOKEN": "test-gui-tok-ops"}, clear=False)
+        _op.start()
+        self.addCleanup(_op.stop)
         # 対象関数をインポートします
         from autonomous_gui_server import handle_gui_http_request
 
@@ -4066,7 +4101,7 @@ class TestStaleSessionCleanupAndLockReleaseSystem(unittest.TestCase):
             (root / "docs" / "reports").mkdir(parents=True, exist_ok=True)
             state_path = root / "docs" / "reports" / "daemon_state.json"
             cfg = {
-                "daemon": {"branch_strategy": "current_branch", "poll_interval_seconds": 30},
+                "daemon": {"branch_strategy": "local_stacked", "poll_interval_seconds": 30},
                 "gui_server": {
                     "host": "127.0.0.1",
                     "port": 8787,
@@ -4111,7 +4146,7 @@ class TestStaleSessionCleanupAndLockReleaseSystem(unittest.TestCase):
             # overview APIでstale_session_count・orphan_lock_count・issue_cards[].is_staleを確認します
             with mock.patch("autonomous_gui_server.is_pid_alive", return_value=False):
                 st, _ct, body, _ex = handle_gui_http_request(
-                    "GET", "/api/v1/overview", {"Host": "127.0.0.1:8787"}, b"", root, state_json_path=state_path, fetch_github=False
+                    "GET", "/api/v1/overview", {"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-ops"}, b"", root, state_json_path=state_path, fetch_github=False
                 )
                 self.assertEqual(st, 200)
                 ov = json.loads(body)

@@ -2,9 +2,9 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.57.0
+version: 1.59.0
 status: Approved
-date: 2026-12-29
+date: 2026-12-30
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -94,6 +94,7 @@ tags:
 | 1.56.0 | 2026-12-29 | PBI-088 | `PRG-DOC-001` に `FN-DOC-034`（`checkHeadingBlankLines`）を追加し、`check_file()`（`FN-DOC-007`）・`check_docs()`（`FN-DOC-001`）へ見出し直後の厳密な空行1行検査（`[HDG-BLANKLINE]`、0行・2行以上禁止、EOF・コードブロック・Frontmatter除外、運用テンプレート `tpl_87`〜`tpl_98` 単独適用）を追記（Approved） |
 | 1.57.0 | 2026-12-29 | PBI-089 | `PRG-DOC-002`（`scripts/validation_rules_ssot.py`）に `FN-DOC-035`〜`038`（`resolvePbiPath`, `findHardcodedLivePbiPaths`, `evaluateStageTerminalState`, `verifyBranchTerminalState`）を追加し、`verify_rtm.py`（`--require-terminal` / `--base-ref` / `--pbi-id` / AST検査）・`autonomous_daemon.py`（`done/` 後方互換廃止・3ディレクトリ横断重複検知・`reviewed_head_sha` トレーラー付き `--allow-empty` コミット・公開前検証）・`autonomous_dev_loop.py`（`verify-terminal`）仕様を更新（Approved） |
 | 1.58.0 | 2026-12-30 | PBI-090 | `FN-SRV-001` をゼロ依存純ESM単一SSOTモジュール `scripts/resolve_browser.js`（＋ `scripts/resolve_browser.d.ts`）によるFail-Closed解決（`CHROME_PATH` → `PUPPETEER_EXECUTABLE_PATH` → 未設定時のみLinux `/usr/bin/chromium`、旧 `.cache/puppeteer/chrome` 走査および `puppeteer.executablePath()` 廃止）へ改訂し、`FN-SRV-014`（遅延評価・`runMarpCliSafe()` 非ゼロ終了コード `[ERR-ENV-004]` 伝播）および `pptx_converter/convert.js` 共通利用仕様を更新（Approved） |
+| 1.59.0 | 2026-12-30 | PBI-094 | Linux単一ランタイムSSOTモジュール `PRG-AUT-011`（`scripts/harness_runtime_ssot.py`、`FN-AUT-232`〜`239`）、例外時`try ... finally`解放（`#54`）、GUI `req_path`統一/`fetch` SSE/終了コード42再起動（`#91`）、および `ops/oci/*.sh`・`ops/systemd/*` 仕様を追加（Approved） |
 
 # 2 プログラム
 
@@ -9788,3 +9789,51 @@ tags:
 - `scripts/autonomous_gui_server.py`（`PRG-AUT-004`）: ① `NITS-2` 是正として API Bearer 認証判定を `raw_path.startswith("/api/")` から URLデコード・正規化後の `req_path.startswith("/api/")` へ統一する。② `POST /api/v1/raw-telemetry/reset` ルートを追加し、不正JSON時は HTTP `400 ERR-VAL-006` を返す。
 - `gui/index.html` / `gui/app.js`（`PRG-AUT-006`）: `SCR-013-C01` へ「生ログ初期化」ボタンおよびインライン確認バー（`#raw-reset-confirm-bar`・対象セレクト・キャンセル・実行）を追加する。
 - 既存テスト3ファイル隔離: `tests/test_autonomous_dev_system.py`（L2699/2712/2725）・`tests/test_autonomous_ops_gui.py`（L1838/1860/1877、`tmp_root` 向け `tmp_sig`/`tmp_digest` 必須算出）・`tests/test_gui_desktop_launcher_and_daemon_control.py`（L317/330/364）を `tempfile.TemporaryDirectory()` へ分離する。
+
+## 2.24 PRG-AUT-011 Linux単一ランタイムSSOTモジュール（scripts/harness_runtime_ssot.py）
+
+| 項目 | 内容 |
+| :--- | :--- |
+| 所属モジュール | `MOD-AUT-001` |
+| 実装ファイル | `scripts/harness_runtime_ssot.py` |
+| 依存方針 | Python 3 標準ライブラリのみ（循環インポート構造的排除） |
+| 関連PBI | `PBI-094`（統合: `#54`, `#91`, `#92`） |
+
+### 2.24.1 FN-AUT-232 resolveHarnessStateDir
+
+- 処理論理: 環境変数 `MARP_HARNESS_STATE_DIR` が非空の場合のみルート外永続ディレクトリを許可する。NUL文字・`..`・非絶対パス・非ディレクトリを `[ERR-VAL-006]` で拒否し、シンボリックリンク解決後の実パスを返す。未設定時は `repo_root/docs/reports` を返す。
+
+### 2.24.2 FN-AUT-233 harnessFileLock
+
+- 処理論理: `<state_dir>/harness_state.lock` に対し Linux `fcntl.flock(LOCK_EX | LOCK_NB)` でポーリング取得するコンテキストマネージャを提供する。既定タイムアウト `30` 秒超過時は `[ERR-VAL-007]` を送出して Fail-Closed 停止し、解放時は `LOCK_UN` および close を必ず実行する。
+
+### 2.24.3 FN-AUT-234 buildMinimalWorkerEnv
+
+- 処理論理: 許可ホワイトリスト（`PATH`, `HOME`, `LANG`, `LC_ALL`, `TZ`, `TERM`, `TMPDIR`, `USER`, `LOGNAME`, `DOCKER_HOST`, `XDG_RUNTIME_DIR` およびプロバイダ明示指定の追加キー集合）に含まれる環境変数のみを抽出し、`GITHUB_DAEMON_TOKEN`・`GITHUB_PUBLISH_TOKEN`・`AUTONOMOUS_GUI_TOKEN` 等の秘密環境変数を構造的に除外する。
+
+### 2.24.4 FN-AUT-235 resolveRoleGithubToken
+
+- 処理論理: `role` が `"daemon"` のときは `GITHUB_DAEMON_TOKEN`、`"publish"` のときは `GITHUB_PUBLISH_TOKEN` のみを厳格参照する。未設定時（旧 `GITHUB_PERSONAL_ACCESS_TOKEN` / `GITHUB_PAT_MARP_SLIDE_MCP` / `GITHUB_TOKEN` 単体指定含む）は `[ERR-ENV-005]` を送出して Fail-Closed 拒否する。
+
+### 2.24.5 FN-AUT-236 writeDaemonHeartbeat
+
+- 処理論理: `<state_dir>/daemon.heartbeat.json` へ `pid`・`updated_at_epoch`・`state`・`active_issue` を一時ファイル＋`os.replace` で原子的書込する（`preflight_check.sh` は `120` 秒超過を異常検知）。
+
+### 2.24.6 FN-AUT-237 terminateProcessGroup
+
+- 処理論理: `start_new_session=True` 起動の子プロセスグループに対し `os.killpg(pgid, SIGTERM)` を送信し、猶予（既定 `15` 秒）経過後に生存残存していれば `os.killpg(pgid, SIGKILL)` を送信する。
+
+### 2.24.7 FN-AUT-238 appendRotatingLogLine
+
+- 処理論理: 排他ロック（`harnessFileLock`）保護下で対象ログへ 1 行追記し、サイズ上限または行数上限（監査: `16 MiB` / `500` 件、コンソール: `8 MiB` / `1,000` 行）超過時に最大 `3` 世代のローテーション（`.1`〜`.3`）を実行する。
+
+### 2.24.8 FN-AUT-239 requestSystemdDaemonStart
+
+- 処理論理: GUI からの停止中デーモン起動要求に対し、直接 `Popen` spawn を行わず、`shell=False` 固定引数 `["systemctl", "start", "marp-daemon"]`（非 root 時は `["sudo", "-n", "systemctl", "start", "marp-daemon"]`）のみを呼び出す。
+
+### 2.24.9 既存プログラム差分（PBI-094）
+
+- `scripts/autonomous_daemon.py`（`PRG-AUT-003`）: `_resolve_github_token()` を `resolve_role_github_token()` へ切替、サブプロセス起動へ `build_minimal_worker_env()`・`start_new_session=True`・`terminate_process_group()` を適用、`execute_master_daemon_cycle()` を `try ... finally` 保護（`#54`）、ポーリング／処理中に `write_daemon_heartbeat()` 実行、再起動シグナル受信時は終了コード `42` でクリーン終了。
+- `scripts/autonomous_gui_server.py`（`PRG-AUT-004`）: `AUTONOMOUS_GUI_TOKEN` 必須化（fail-closed）、`?token=` クエリ認証廃止、SSE L5907 を含む全経路でデコード後 `req_path` 統一（`#91`）、`Host` 暗黙信頼廃止、`SIGTERM` ハンドラ（終了コード `0`）、`POST /api/v1/server/restart`（HTTP `200` 応答後に終了コード `42`）、`POST /api/v1/daemon/start` の `request_systemd_daemon_start()` 固定呼出、`POST /api/v1/stack/publish-bottom` の `GITHUB_PUBLISH_TOKEN` 不在時 HTTP `403 ERR-ENV-005` 拒否。
+- `gui/app.js`（`PRG-AUT-006`）: `EventSource`（`?token=`）を廃止し、`fetch` ストリーミング＋`Authorization: Bearer` ヘッダ受信方式へ置換。
+- `ops/oci/*.sh` / `ops/systemd/*` / `scripts/launch_gui_desktop.ps1` / `docker-compose.yml` / `.github/workflows/ci-multiarch.yml`（item 7）を案A-Unified仕様で整備・更新。

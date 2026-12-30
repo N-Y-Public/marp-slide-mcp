@@ -53,6 +53,14 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 # 検証ルールSSOT共通モジュールからPBI正規表現を読み込みます
 from validation_rules_ssot import PAT_PBI  # noqa: E402
+# シグナル制御モジュール（SIGTERMハンドラ用）を読み込みます
+import signal  # noqa: E402
+# Linux単一ランタイムSSOTモジュールを読み込みます
+from harness_runtime_ssot import (  # noqa: E402
+    RESTART_EXIT_CODE,
+    harness_file_lock,
+    request_systemd_daemon_start,
+)
 
 # 自律開発オーケストレーターの状態正規化・モデルカタログ・GitHub Issue取得関数をインポートします
 from autonomous_daemon import (  # noqa: E402
@@ -74,6 +82,7 @@ from autonomous_daemon import (  # noqa: E402
     resolve_stacked_branch_human_checks,
     restack_upper_stack_branches,
     validate_branch_strategy_and_concurrency,
+    validate_max_concurrent_issues,
     validate_provider_model_and_thinking,
     validate_repositories_concurrency_policy,
     validate_stage_agents_config,
@@ -1242,7 +1251,7 @@ def list_all_reports(
 
 
 # @spec FN-AUT-109 INT-AUT-109 resolveEffectiveSandboxPolicy
-# sandbox_monitorポリシーへAUTONOMOUS_HOST_HYBRID_BRIDGE=1またはhost-hybridモードの実効ホスト許可を統一適用する補助関数です
+# sandbox_monitorポリシーへhost-hybridモードの実効ホスト許可を統一適用する補助関数です（旧AUTONOMOUS_HOST_HYBRID_BRIDGE廃止）
 def _resolve_effective_sandbox_policy(
     sandbox_policy: Dict[str, Any],
     env_vars: Optional[Dict[str, str]] = None,
@@ -1250,14 +1259,14 @@ def _resolve_effective_sandbox_policy(
 ) -> Dict[str, Any]:
     # 元のポリシー辞書を複製して副作用を防ぎます
     eff_policy = dict(sandbox_policy or {})
-    # 検査対象の環境変数マップを決定します
-    vars_map = os.environ if env_vars is None else env_vars
+    # 互換引数参照を明示的に消費します
+    _ = env_vars
     # 明示的なhost-hybrid設定許可フラグ（既定True）を取得します
     allow_hybrid = bool(eff_policy.get("allow_host_hybrid_mode", True))
     # 実行モード文字列を前後空白除去して正規化します
     norm_mode = str(execution_mode or "").strip()
-    # ブリッジ変数有効時または明示許可下のhost-hybrid実行モード時はホストローカル実行を許可扱いにします
-    if str(vars_map.get("AUTONOMOUS_HOST_HYBRID_BRIDGE", "")) == "1" or (norm_mode == "host-hybrid" and allow_hybrid):
+    # 明示許可下のhost-hybrid実行モード時のみホストローカル実行を許可扱いにします
+    if norm_mode == "host-hybrid" and allow_hybrid:
         # 実効ポリシーのホスト許可フラグを有効化します
         eff_policy["allow_host_local_mode"] = True
     # 解決済み実効ポリシー辞書を返却します
@@ -1465,21 +1474,27 @@ def _evaluate_sessions_with_auto_quarantine(
                         # 独立ワーカー子プロセスPIDのみを停止対象として確定します
                         target_pid = int(raw_worker_pid)
 
-                # ワーカー停止・状態隔離・sandbox_events監査ログ永続化を実行します（二重防御でprotected_pidsも渡します）
-                q_res = quarantine_escaped_worker(
-                    session_id=s_id,
-                    issue_number=s_issue,
-                    state=curr_state,
-                    reason=escape_reason,
-                    repo_id=s_repo,
-                    pid=target_pid,
-                    state_json_path=repo_state_path,
-                    now_jst=current_dt,
-                    release=False,
-                    protected_pids=protected_pids,
-                )
-                # 更新後の状態辞書で上書きします
-                curr_state = q_res["state"]
+                # クロスプロセス排他ロック下で最新状態を再読込し、自動隔離のロストアップデートを防止します
+                with harness_file_lock(repo_state_path.parent):
+                    # 既存状態ファイルがある場合は最新内容を取り込みます
+                    if repo_state_path.exists():
+                        # 最新状態を読み込んで同期します
+                        curr_state = _load_state_file(repo_state_path)
+                    # ワーカー停止・状態隔離・sandbox_events監査ログ永続化を実行します（二重防御でprotected_pidsも渡します）
+                    q_res = quarantine_escaped_worker(
+                        session_id=s_id,
+                        issue_number=s_issue,
+                        state=curr_state,
+                        reason=escape_reason,
+                        repo_id=s_repo,
+                        pid=target_pid,
+                        state_json_path=repo_state_path,
+                        now_jst=current_dt,
+                        release=False,
+                        protected_pids=protected_pids,
+                    )
+                    # 更新後の状態辞書で上書きします
+                    curr_state = q_res["state"]
                 # 状態永続化済みフラグを立てます
                 state_mutated = True
                 # 同一レスポンス内の検査結果へ隔離状態を反映します
@@ -1501,45 +1516,51 @@ def _evaluate_sessions_with_auto_quarantine(
                 inspected["quarantined"] = False
                 # マスク済みの検知理由文字列を生成します
                 clean_detail = mask_sensitive_text(escape_reason)
-                # 既存の監査イベント配列を取得します
-                events = [dict(x) for x in curr_state.get("sandbox_events", []) if isinstance(x, dict)]
-                # 同一セッション・同一種別・同一詳細の検知イベントが既記録か判定します
-                already_logged = any(
-                    str(ev.get("session_id", "")) == s_id
-                    and str(ev.get("action", "")) == "ESCAPE_DETECTED"
-                    and str(ev.get("error_code", "")) == "ERR-ENV-005"
-                    and str(ev.get("detail", "")) == clean_detail
-                    for ev in events
-                )
-                # 未記録の場合のみ監査イベントを追記して原子的永続化します
-                if not already_logged:
-                    # JSTタイムスタンプ文字列を生成します
-                    ts_iso = current_dt.isoformat(timespec="seconds")
-                    # 検知のみの監査イベントを構築します
-                    events.append(
-                        {
-                            "timestamp_jst": ts_iso,
-                            "session_id": s_id,
-                            "repo_id": s_repo,
-                            "issue_number": s_issue,
-                            "error_code": "ERR-ENV-005",
-                            "action": "ESCAPE_DETECTED",
-                            "process_note": "auto_quarantine_disabled",
-                            "detail": clean_detail,
-                        }
+                # クロスプロセス排他ロック下で最新状態を再読込し、監査イベント追記のロストアップデートを防止します
+                with harness_file_lock(repo_state_path.parent):
+                    # 既存状態ファイルがある場合は最新内容を取り込みます
+                    if repo_state_path.exists():
+                        # 最新状態を読み込んで同期します
+                        curr_state = _load_state_file(repo_state_path)
+                    # 既存の監査イベント配列を取得します
+                    events = [dict(x) for x in curr_state.get("sandbox_events", []) if isinstance(x, dict)]
+                    # 同一セッション・同一種別・同一詳細の検知イベントが既記録か判定します
+                    already_logged = any(
+                        str(ev.get("session_id", "")) == s_id
+                        and str(ev.get("action", "")) == "ESCAPE_DETECTED"
+                        and str(ev.get("error_code", "")) == "ERR-ENV-005"
+                        and str(ev.get("detail", "")) == clean_detail
+                        for ev in events
                     )
-                    # 上限超過時は最新件数のみ保持します
-                    if len(events) > max_events:
-                        # 末尾max_events件へ切り詰めます
-                        events = events[-max_events:]
-                    # 状態辞書の監査イベント配列を更新します
-                    curr_state["sandbox_events"] = events
-                    # 最終更新JST時刻を更新します
-                    curr_state["last_updated_at_jst"] = ts_iso
-                    # サニタイズ済み状態を原子的に永続化します
-                    _atomic_write_json(repo_state_path, sanitize_payload(curr_state))
-                    # 状態永続化済みフラグを立てます
-                    state_mutated = True
+                    # 未記録の場合のみ監査イベントを追記して原子的永続化します
+                    if not already_logged:
+                        # JSTタイムスタンプ文字列を生成します
+                        ts_iso = current_dt.isoformat(timespec="seconds")
+                        # 検知のみの監査イベントを構築します
+                        events.append(
+                            {
+                                "timestamp_jst": ts_iso,
+                                "session_id": s_id,
+                                "repo_id": s_repo,
+                                "issue_number": s_issue,
+                                "error_code": "ERR-ENV-005",
+                                "action": "ESCAPE_DETECTED",
+                                "process_note": "auto_quarantine_disabled",
+                                "detail": clean_detail,
+                            }
+                        )
+                        # 上限超過時は最新件数のみ保持します
+                        if len(events) > max_events:
+                            # 末尾max_events件へ切り詰めます
+                            events = events[-max_events:]
+                        # 状態辞書の監査イベント配列を更新します
+                        curr_state["sandbox_events"] = events
+                        # 最終更新JST時刻を更新します
+                        curr_state["last_updated_at_jst"] = ts_iso
+                        # サニタイズ済み状態を原子的に永続化します
+                        _atomic_write_json(repo_state_path, sanitize_payload(curr_state))
+                        # 状態永続化済みフラグを立てます
+                        state_mutated = True
 
         # 検査済みセッションオブジェクトを一覧へ追加します
         inspected_list.append(inspected)
@@ -3091,264 +3112,266 @@ def execute_local_stack_gui_action(
         raise RuntimeError("[ERR-VAL-007] 別のローカルスタック操作が進行中です。完了後に再実行してください。")
     # ロック解放を保証して各操作を実行します
     try:
-        # 最新状態ファイルを読み込みます
-        curr_state = _load_state_file(resolved_state_path)
-        # 1. 最下層スタックのローカルSquash公開操作
-        if clean_action == "publish-bottom":
-            # 確認ダイアログ通過フラグ（confirmed: true）を必須検証します
-            if req.get("confirmed") is not True:
-                # 確認フラグ欠落エラーを送出します
-                raise ValueError("[ERR-VAL-006] 最下層スタック公開には confirmed: true の明示確認が必須です。")
-            # スタック配列を取得します
-            local_stack = curr_state.get("local_stack", []) if isinstance(curr_state.get("local_stack"), list) else []
-            # スタックが空の場合は拒否します
-            if not local_stack:
-                # 空スタックエラーを送出します
-                raise ValueError("[ERR-VAL-006] 公開対象のスタックエントリが local_stack[] に存在しません。")
-            # 最下層エントリを取得します
-            bottom = local_stack[0] if isinstance(local_stack[0], dict) else {}
-            # 対象Issue番号がリクエスト指定された場合は最下層との一致を強制検証します
-            req_issue = req.get("issue_number")
-            # 指定がある場合
-            if req_issue is not None:
-                # 真偽値または非整数を拒否します
-                if isinstance(req_issue, bool) or not isinstance(req_issue, int) or req_issue <= 0:
-                    # 不正Issue番号エラーを送出します
-                    raise ValueError("[ERR-VAL-006] issue_number は正の整数で指定してください。")
-                # 最下層以外のIssueが指定された場合はAPI層でも確実に拒否します
-                if int(bottom.get("issue_number", 0)) != req_issue:
-                    # 非最下層公開拒否エラーを送出します
-                    raise ValueError(
-                        f"[ERR-VAL-006] Issue #{req_issue} は最下層スタック（Layer 1: Issue #{bottom.get('issue_number')}）ではないため公開できません。"
-                    )
-            # 対象ブランチ名がリクエスト指定された場合も最下層との一致を検証します
-            req_branch = str(req.get("head_branch") or "").strip()
-            # 指定がある場合
-            if req_branch and str(bottom.get("head_branch") or "").strip() != req_branch:
-                # ブランチ不一致非最下層拒否エラーを送出します
-                raise ValueError("[ERR-VAL-006] 指定された head_branch は最下層スタックと一致しません。")
-            # 公開設定フラグを取得します
-            sync_main = bool(req.get("sync_origin_main", cfg.get("daemon", {}).get("sync_origin_main", True)))
-            # #59公開エンジンを呼び出してSquash公開・完了コメント投稿・自動Restackを実行します
-            pub_res = publish_bottom_stack_branch(
-                repo_root=repo_root,
-                state=curr_state,
-                state_json_path=resolved_state_path,
-                sync_origin_main=sync_main,
-                git_runner=git_runner,
-                urlopen_fn=urlopen_fn,
-                identity_fetcher=identity_fetcher,
-                github_token=github_token,
-                now_jst=now_jst,
-                verbose=False,
-            )
-            # SSE購読者へ状態変化を即時配信します
-            notify_sse_subscribers()
-            # Restack結果を取得します
-            restack_res = pub_res.get("restack_result", {}) if isinstance(pub_res.get("restack_result"), dict) else {}
-            # 結果ステータスを決定します
-            res_status = "CONFLICT" if restack_res.get("status") == "CONFLICT" else "PUBLISHED"
-            # 更新後のGUI用スタック一覧を再構築します
-            updated_stack = build_local_stack_gui_items(repo_root=repo_root, state=curr_state)
-            # 応答辞書をサニタイズ返却します
-            return sanitize_payload(
-                {
-                    "action": "publish-bottom",
-                    "status": res_status,
-                    "issue_number": int(pub_res.get("issue_number", 0) or 0),
-                    "published_sha": str(pub_res.get("published_sha") or ""),
-                    "comment_posted": bool(pub_res.get("comment_posted", False)),
-                    "issue_closed": bool(pub_res.get("issue_closed", False)),
-                    "restack_result": restack_res,
-                    "local_stack": updated_stack,
-                    "stack_head_branch": str(pub_res.get("stack_head_branch") or curr_state.get("stack_head_branch") or ""),
-                    "message": (
-                        f"Issue #{pub_res.get('issue_number')} を main へ公開しました（上位Restack競合検知）。"
-                        if res_status == "CONFLICT"
-                        else f"Issue #{pub_res.get('issue_number')} を main へ Squash 公開しました。"
-                    ),
-                }
-            )
+        # クロスプロセス排他ロックで読込・更新・保存を直列化します
+        with harness_file_lock(resolved_state_path.parent):
+            # 最新状態ファイルを読み込みます
+            curr_state = _load_state_file(resolved_state_path)
+            # 1. 最下層スタックのローカルSquash公開操作
+            if clean_action == "publish-bottom":
+                # 確認ダイアログ通過フラグ（confirmed: true）を必須検証します
+                if req.get("confirmed") is not True:
+                    # 確認フラグ欠落エラーを送出します
+                    raise ValueError("[ERR-VAL-006] 最下層スタック公開には confirmed: true の明示確認が必須です。")
+                # スタック配列を取得します
+                local_stack = curr_state.get("local_stack", []) if isinstance(curr_state.get("local_stack"), list) else []
+                # スタックが空の場合は拒否します
+                if not local_stack:
+                    # 空スタックエラーを送出します
+                    raise ValueError("[ERR-VAL-006] 公開対象のスタックエントリが local_stack[] に存在しません。")
+                # 最下層エントリを取得します
+                bottom = local_stack[0] if isinstance(local_stack[0], dict) else {}
+                # 対象Issue番号がリクエスト指定された場合は最下層との一致を強制検証します
+                req_issue = req.get("issue_number")
+                # 指定がある場合
+                if req_issue is not None:
+                    # 真偽値または非整数を拒否します
+                    if isinstance(req_issue, bool) or not isinstance(req_issue, int) or req_issue <= 0:
+                        # 不正Issue番号エラーを送出します
+                        raise ValueError("[ERR-VAL-006] issue_number は正の整数で指定してください。")
+                    # 最下層以外のIssueが指定された場合はAPI層でも確実に拒否します
+                    if int(bottom.get("issue_number", 0)) != req_issue:
+                        # 非最下層公開拒否エラーを送出します
+                        raise ValueError(
+                            f"[ERR-VAL-006] Issue #{req_issue} は最下層スタック（Layer 1: Issue #{bottom.get('issue_number')}）ではないため公開できません。"
+                        )
+                # 対象ブランチ名がリクエスト指定された場合も最下層との一致を検証します
+                req_branch = str(req.get("head_branch") or "").strip()
+                # 指定がある場合
+                if req_branch and str(bottom.get("head_branch") or "").strip() != req_branch:
+                    # ブランチ不一致非最下層拒否エラーを送出します
+                    raise ValueError("[ERR-VAL-006] 指定された head_branch は最下層スタックと一致しません。")
+                # 公開設定フラグを取得します
+                sync_main = bool(req.get("sync_origin_main", cfg.get("daemon", {}).get("sync_origin_main", True)))
+                # #59公開エンジンを呼び出してSquash公開・完了コメント投稿・自動Restackを実行します
+                pub_res = publish_bottom_stack_branch(
+                    repo_root=repo_root,
+                    state=curr_state,
+                    state_json_path=resolved_state_path,
+                    sync_origin_main=sync_main,
+                    git_runner=git_runner,
+                    urlopen_fn=urlopen_fn,
+                    identity_fetcher=identity_fetcher,
+                    github_token=github_token,
+                    now_jst=now_jst,
+                    verbose=False,
+                )
+                # SSE購読者へ状態変化を即時配信します
+                notify_sse_subscribers()
+                # Restack結果を取得します
+                restack_res = pub_res.get("restack_result", {}) if isinstance(pub_res.get("restack_result"), dict) else {}
+                # 結果ステータスを決定します
+                res_status = "CONFLICT" if restack_res.get("status") == "CONFLICT" else "PUBLISHED"
+                # 更新後のGUI用スタック一覧を再構築します
+                updated_stack = build_local_stack_gui_items(repo_root=repo_root, state=curr_state)
+                # 応答辞書をサニタイズ返却します
+                return sanitize_payload(
+                    {
+                        "action": "publish-bottom",
+                        "status": res_status,
+                        "issue_number": int(pub_res.get("issue_number", 0) or 0),
+                        "published_sha": str(pub_res.get("published_sha") or ""),
+                        "comment_posted": bool(pub_res.get("comment_posted", False)),
+                        "issue_closed": bool(pub_res.get("issue_closed", False)),
+                        "restack_result": restack_res,
+                        "local_stack": updated_stack,
+                        "stack_head_branch": str(pub_res.get("stack_head_branch") or curr_state.get("stack_head_branch") or ""),
+                        "message": (
+                            f"Issue #{pub_res.get('issue_number')} を main へ公開しました（上位Restack競合検知）。"
+                            if res_status == "CONFLICT"
+                            else f"Issue #{pub_res.get('issue_number')} を main へ Squash 公開しました。"
+                        ),
+                    }
+                )
 
-        # 2. HUMAN-CHECK 解消操作
-        if clean_action == "resolve-review":
-            # 対象Issue番号を解決・検証します
-            target_issue = issue_number if issue_number is not None else req.get("issue_number")
-            # 正の整数であることを確認します
-            if isinstance(target_issue, bool) or not isinstance(target_issue, int) or target_issue <= 0:
-                # 不正Issue番号エラーを送出します
-                raise ValueError("[ERR-VAL-006] resolve-review には正の整数 issue_number が必須です。")
-            # 個別HC ID集合を構築します
-            raw_hc_ids = req.get("hc_ids")
-            # 指定がある場合は配列型であることを厳格検証します（非リスト型はサイレント全解消を防止）
-            if raw_hc_ids is not None and not isinstance(raw_hc_ids, list):
-                # 不正型エラーを送出します
-                raise ValueError("[ERR-VAL-006] hc_ids は文字列配列で指定してください。")
-            # 有効なHC ID集合へ正規化します
-            hc_id_set = (
-                {str(x).strip() for x in raw_hc_ids if str(x).strip()}
-                if isinstance(raw_hc_ids, list) and raw_hc_ids
-                else None
-            )
-            # 解消理由ノートを取得します
-            note = mask_sensitive_text(str(req.get("resolution_note") or "GUIの日報ドロワーから確認・承認解消済み")).strip()
-            # 解消関数を実行します（対象不在時はValueError送出）
-            try:
-                # 対象層のHCをresolved_human_checksへ分離遷移させます
-                res_hc = resolve_stacked_branch_human_checks(
+            # 2. HUMAN-CHECK 解消操作
+            if clean_action == "resolve-review":
+                # 対象Issue番号を解決・検証します
+                target_issue = issue_number if issue_number is not None else req.get("issue_number")
+                # 正の整数であることを確認します
+                if isinstance(target_issue, bool) or not isinstance(target_issue, int) or target_issue <= 0:
+                    # 不正Issue番号エラーを送出します
+                    raise ValueError("[ERR-VAL-006] resolve-review には正の整数 issue_number が必須です。")
+                # 個別HC ID集合を構築します
+                raw_hc_ids = req.get("hc_ids")
+                # 指定がある場合は配列型であることを厳格検証します（非リスト型はサイレント全解消を防止）
+                if raw_hc_ids is not None and not isinstance(raw_hc_ids, list):
+                    # 不正型エラーを送出します
+                    raise ValueError("[ERR-VAL-006] hc_ids は文字列配列で指定してください。")
+                # 有効なHC ID集合へ正規化します
+                hc_id_set = (
+                    {str(x).strip() for x in raw_hc_ids if str(x).strip()}
+                    if isinstance(raw_hc_ids, list) and raw_hc_ids
+                    else None
+                )
+                # 解消理由ノートを取得します
+                note = mask_sensitive_text(str(req.get("resolution_note") or "GUIの日報ドロワーから確認・承認解消済み")).strip()
+                # 解消関数を実行します（対象不在時はValueError送出）
+                try:
+                    # 対象層のHCをresolved_human_checksへ分離遷移させます
+                    res_hc = resolve_stacked_branch_human_checks(
+                        state=curr_state,
+                        issue_number=target_issue,
+                        resolution_note=note,
+                        now_jst=now_jst,
+                        hc_ids=hc_id_set,
+                    )
+                except ValueError as exc:
+                    # 対象不在メッセージの場合は404 FileNotFoundErrorへ変換します
+                    if "存在しません" in str(exc):
+                        # リソース不在エラーを送出します
+                        raise FileNotFoundError(f"[ERR-NOT-002] Issue #{target_issue} は local_stack[] に存在しません。") from exc
+                    # その他の検証エラーはそのまま送出します
+                    raise
+                # 解消済み履歴とトップレベル状態・resolved_hc_ids・approved_idsをSSOT正規化で整合させます
+                entry_after_hc = res_hc.get("entry", {}) if isinstance(res_hc.get("entry"), dict) else {}
+                # 状態辞書全体を正規化して重複排除・ソート・pending_escalations整合を保証します
+                curr_state = normalize_daemon_state(curr_state)
+                # 更新状態を原子的保存します
+                _atomic_write_json(resolved_state_path, curr_state)
+                # SSE購読者へ通知します
+                notify_sse_subscribers()
+                # 更新後GUIスタック配列を取得します
+                updated_stack = build_local_stack_gui_items(repo_root=repo_root, state=curr_state)
+                # 遷移後ステータス文字列を取得します
+                new_entry_st = str(res_hc.get("new_entry_status") or entry_after_hc.get("status") or "")
+                # 応答辞書をサニタイズ返却します
+                return sanitize_payload(
+                    {
+                        "action": "resolve-review",
+                        "status": "RESOLVED",
+                        "issue_number": target_issue,
+                        "resolved_count": int(res_hc.get("resolved_count", 0) or 0),
+                        "new_entry_status": new_entry_st,
+                        "local_stack": updated_stack,
+                        "stack_head_branch": str(curr_state.get("stack_head_branch") or ""),
+                        "message": f"Issue #{target_issue} の HUMAN-CHECK を解消しました（状態: {new_entry_st}）。",
+                    }
+                )
+
+            # 3. 差し戻し・破棄（Drop）操作
+            if clean_action == "drop":
+                # 対象Issue番号を解決・検証します
+                target_issue = issue_number if issue_number is not None else req.get("issue_number")
+                # 正の整数であることを確認します
+                if isinstance(target_issue, bool) or not isinstance(target_issue, int) or target_issue <= 0:
+                    # 不正Issue番号エラーを送出します
+                    raise ValueError("[ERR-VAL-006] drop には正の整数 issue_number が必須です。")
+                # 確認ダイアログ通過フラグを必須検証します
+                if req.get("confirmed") is not True:
+                    # 確認フラグ欠落エラーを送出します
+                    raise ValueError("[ERR-VAL-006] 差し戻し・破棄には confirmed: true の明示確認が必須です。")
+                # 対象Issueがlocal_stack[]に存在するか事前確認します
+                local_stack = curr_state.get("local_stack", []) if isinstance(curr_state.get("local_stack"), list) else []
+                # 該当エントリを検索します
+                matched_entry = next(
+                    (x for x in local_stack if isinstance(x, dict) and int(x.get("issue_number", 0) or 0) == target_issue),
+                    None,
+                )
+                # 存在しない場合は404を送出します
+                if matched_entry is None:
+                    # 不在エラーを送出します
+                    raise FileNotFoundError(f"[ERR-NOT-002] Issue #{target_issue} は local_stack[] に存在しません。")
+                # ローカル削除フラグ（既定False: 隔離退避のみ）をブール値で取得します
+                delete_branch = bool(req.get("delete_branch", False))
+                # 差し戻し理由をマスク取得します
+                reason = mask_sensitive_text(str(req.get("reason") or "GUIから差し戻し・隔離")).strip()
+                # Drop・後続再スタック関数を実行します
+                drop_res = drop_and_restack_branch(
+                    repo_root=repo_root,
                     state=curr_state,
                     issue_number=target_issue,
-                    resolution_note=note,
+                    delete_branch=delete_branch,
+                    reason=reason,
+                    state_json_path=None,
+                    git_runner=git_runner,
+                    verbose=False,
                     now_jst=now_jst,
-                    hc_ids=hc_id_set,
                 )
-            except ValueError as exc:
-                # 対象不在メッセージの場合は404 FileNotFoundErrorへ変換します
-                if "存在しません" in str(exc):
-                    # リソース不在エラーを送出します
-                    raise FileNotFoundError(f"[ERR-NOT-002] Issue #{target_issue} は local_stack[] に存在しません。") from exc
-                # その他の検証エラーはそのまま送出します
-                raise
-            # 解消済み履歴とトップレベル状態・resolved_hc_ids・approved_idsをSSOT正規化で整合させます
-            entry_after_hc = res_hc.get("entry", {}) if isinstance(res_hc.get("entry"), dict) else {}
-            # 状態辞書全体を正規化して重複排除・ソート・pending_escalations整合を保証します
-            curr_state = normalize_daemon_state(curr_state)
-            # 更新状態を原子的保存します
-            _atomic_write_json(resolved_state_path, curr_state)
-            # SSE購読者へ通知します
-            notify_sse_subscribers()
-            # 更新後GUIスタック配列を取得します
-            updated_stack = build_local_stack_gui_items(repo_root=repo_root, state=curr_state)
-            # 遷移後ステータス文字列を取得します
-            new_entry_st = str(res_hc.get("new_entry_status") or entry_after_hc.get("status") or "")
-            # 応答辞書をサニタイズ返却します
-            return sanitize_payload(
-                {
-                    "action": "resolve-review",
-                    "status": "RESOLVED",
-                    "issue_number": target_issue,
-                    "resolved_count": int(res_hc.get("resolved_count", 0) or 0),
-                    "new_entry_status": new_entry_st,
-                    "local_stack": updated_stack,
-                    "stack_head_branch": str(curr_state.get("stack_head_branch") or ""),
-                    "message": f"Issue #{target_issue} の HUMAN-CHECK を解消しました（状態: {new_entry_st}）。",
-                }
-            )
+                # 差し戻しマーク指定時はrejected_idsへも記録します
+                if bool(req.get("mark_rejected", False)):
+                    # 対象PBI IDまたはIssue番号トークンを作成します
+                    rej_tok = str(matched_entry.get("pbi_id") or f"#{target_issue}")
+                    # 未登録ならrejected_idsへ追記します
+                    if rej_tok not in curr_state.get("rejected_ids", []):
+                        # 差し戻し配列へ追加します
+                        curr_state.setdefault("rejected_ids", []).append(rej_tok)
+                # 更新状態を原子的保存します
+                _atomic_write_json(resolved_state_path, curr_state)
+                # SSE購読者へ通知します
+                notify_sse_subscribers()
+                # 更新後GUIスタック配列を取得します
+                updated_stack = build_local_stack_gui_items(repo_root=repo_root, state=curr_state)
+                # 応答辞書をサニタイズ返却します
+                return sanitize_payload(
+                    {
+                        "action": "drop",
+                        "status": str(drop_res.get("status") or "DROPPED"),
+                        "issue_number": target_issue,
+                        "deleted_branch": bool(drop_res.get("deleted_branch", False)),
+                        "restack_result": drop_res.get("restack_result", {}),
+                        "local_stack": updated_stack,
+                        "stack_head_branch": str(drop_res.get("stack_head_branch") or curr_state.get("stack_head_branch") or ""),
+                        "message": (
+                            f"Issue #{target_issue} をスタックから除外し、ローカルブランチを削除しました。"
+                            if drop_res.get("deleted_branch")
+                            else f"Issue #{target_issue} をスタックから除外し、隔離退避しました。"
+                        ),
+                    }
+                )
 
-        # 3. 差し戻し・破棄（Drop）操作
-        if clean_action == "drop":
-            # 対象Issue番号を解決・検証します
-            target_issue = issue_number if issue_number is not None else req.get("issue_number")
-            # 正の整数であることを確認します
-            if isinstance(target_issue, bool) or not isinstance(target_issue, int) or target_issue <= 0:
-                # 不正Issue番号エラーを送出します
-                raise ValueError("[ERR-VAL-006] drop には正の整数 issue_number が必須です。")
-            # 確認ダイアログ通過フラグを必須検証します
-            if req.get("confirmed") is not True:
-                # 確認フラグ欠落エラーを送出します
-                raise ValueError("[ERR-VAL-006] 差し戻し・破棄には confirmed: true の明示確認が必須です。")
-            # 対象Issueがlocal_stack[]に存在するか事前確認します
-            local_stack = curr_state.get("local_stack", []) if isinstance(curr_state.get("local_stack"), list) else []
-            # 該当エントリを検索します
-            matched_entry = next(
-                (x for x in local_stack if isinstance(x, dict) and int(x.get("issue_number", 0) or 0) == target_issue),
-                None,
-            )
-            # 存在しない場合は404を送出します
-            if matched_entry is None:
-                # 不在エラーを送出します
-                raise FileNotFoundError(f"[ERR-NOT-002] Issue #{target_issue} は local_stack[] に存在しません。")
-            # ローカル削除フラグ（既定False: 隔離退避のみ）をブール値で取得します
-            delete_branch = bool(req.get("delete_branch", False))
-            # 差し戻し理由をマスク取得します
-            reason = mask_sensitive_text(str(req.get("reason") or "GUIから差し戻し・隔離")).strip()
-            # Drop・後続再スタック関数を実行します
-            drop_res = drop_and_restack_branch(
-                repo_root=repo_root,
-                state=curr_state,
-                issue_number=target_issue,
-                delete_branch=delete_branch,
-                reason=reason,
-                state_json_path=None,
-                git_runner=git_runner,
-                verbose=False,
-                now_jst=now_jst,
-            )
-            # 差し戻しマーク指定時はrejected_idsへも記録します
-            if bool(req.get("mark_rejected", False)):
-                # 対象PBI IDまたはIssue番号トークンを作成します
-                rej_tok = str(matched_entry.get("pbi_id") or f"#{target_issue}")
-                # 未登録ならrejected_idsへ追記します
-                if rej_tok not in curr_state.get("rejected_ids", []):
-                    # 差し戻し配列へ追加します
-                    curr_state.setdefault("rejected_ids", []).append(rej_tok)
-            # 更新状態を原子的保存します
-            _atomic_write_json(resolved_state_path, curr_state)
-            # SSE購読者へ通知します
-            notify_sse_subscribers()
-            # 更新後GUIスタック配列を取得します
-            updated_stack = build_local_stack_gui_items(repo_root=repo_root, state=curr_state)
-            # 応答辞書をサニタイズ返却します
-            return sanitize_payload(
-                {
-                    "action": "drop",
-                    "status": str(drop_res.get("status") or "DROPPED"),
-                    "issue_number": target_issue,
-                    "deleted_branch": bool(drop_res.get("deleted_branch", False)),
-                    "restack_result": drop_res.get("restack_result", {}),
-                    "local_stack": updated_stack,
-                    "stack_head_branch": str(drop_res.get("stack_head_branch") or curr_state.get("stack_head_branch") or ""),
-                    "message": (
-                        f"Issue #{target_issue} をスタックから除外し、ローカルブランチを削除しました。"
-                        if drop_res.get("deleted_branch")
-                        else f"Issue #{target_issue} をスタックから除外し、隔離退避しました。"
-                    ),
-                }
-            )
+            # 4. 手動Restack操作
+            if clean_action == "restack":
+                # 開始インデックスを取得・検証します
+                raw_start = req.get("start_index", 0)
+                # 非負整数であることを確認します
+                if isinstance(raw_start, bool) or not isinstance(raw_start, int) or raw_start < 0:
+                    # 不正インデックスエラーを送出します
+                    raise ValueError("[ERR-VAL-006] start_index は 0 以上の整数で指定してください。")
+                # 手動連鎖Restackを実行します
+                restack_res = restack_upper_stack_branches(
+                    repo_root=repo_root,
+                    state=curr_state,
+                    new_root_base_branch="main",
+                    start_index=raw_start,
+                    state_json_path=resolved_state_path,
+                    git_runner=git_runner,
+                    verbose=False,
+                    now_jst=now_jst,
+                )
+                # SSE購読者へ通知します
+                notify_sse_subscribers()
+                # 更新後GUIスタック配列を取得します
+                updated_stack = build_local_stack_gui_items(repo_root=repo_root, state=curr_state)
+                # 応答辞書をサニタイズ返却します
+                return sanitize_payload(
+                    {
+                        "action": "restack",
+                        "status": str(restack_res.get("status") or "RESTACKED"),
+                        "rebased_branches": restack_res.get("rebased_branches", []),
+                        "conflict_branch": str(restack_res.get("conflict_branch") or ""),
+                        "restack_result": restack_res,
+                        "local_stack": updated_stack,
+                        "stack_head_branch": str(restack_res.get("stack_head_branch") or curr_state.get("stack_head_branch") or ""),
+                        "message": (
+                            f"Restack 中に競合が発生したため中止しました: {restack_res.get('conflict_branch')}"
+                            if restack_res.get("status") == "CONFLICT"
+                            else "ローカルスタックの Restack を完了しました。"
+                        ),
+                    }
+                )
 
-        # 4. 手動Restack操作
-        if clean_action == "restack":
-            # 開始インデックスを取得・検証します
-            raw_start = req.get("start_index", 0)
-            # 非負整数であることを確認します
-            if isinstance(raw_start, bool) or not isinstance(raw_start, int) or raw_start < 0:
-                # 不正インデックスエラーを送出します
-                raise ValueError("[ERR-VAL-006] start_index は 0 以上の整数で指定してください。")
-            # 手動連鎖Restackを実行します
-            restack_res = restack_upper_stack_branches(
-                repo_root=repo_root,
-                state=curr_state,
-                new_root_base_branch="main",
-                start_index=raw_start,
-                state_json_path=resolved_state_path,
-                git_runner=git_runner,
-                verbose=False,
-                now_jst=now_jst,
-            )
-            # SSE購読者へ通知します
-            notify_sse_subscribers()
-            # 更新後GUIスタック配列を取得します
-            updated_stack = build_local_stack_gui_items(repo_root=repo_root, state=curr_state)
-            # 応答辞書をサニタイズ返却します
-            return sanitize_payload(
-                {
-                    "action": "restack",
-                    "status": str(restack_res.get("status") or "RESTACKED"),
-                    "rebased_branches": restack_res.get("rebased_branches", []),
-                    "conflict_branch": str(restack_res.get("conflict_branch") or ""),
-                    "restack_result": restack_res,
-                    "local_stack": updated_stack,
-                    "stack_head_branch": str(restack_res.get("stack_head_branch") or curr_state.get("stack_head_branch") or ""),
-                    "message": (
-                        f"Restack 中に競合が発生したため中止しました: {restack_res.get('conflict_branch')}"
-                        if restack_res.get("status") == "CONFLICT"
-                        else "ローカルスタックの Restack を完了しました。"
-                    ),
-                }
-            )
-
-        # 未定義の操作種別時は入力エラーを送出します
-        raise ValueError(f"[ERR-VAL-006] 未対応のスタック操作種別です: {clean_action}")
+            # 未定義の操作種別時は入力エラーを送出します
+            raise ValueError(f"[ERR-VAL-006] 未対応のスタック操作種別です: {clean_action}")
     finally:
         # 例外有無にかかわらず排他ロックを必ず解放します
         _STACK_ACTION_LOCK.release()
@@ -3556,30 +3579,32 @@ def append_report_reply_and_sync_state(
         cfg=cfg,
         state_json_path=state_json_path,
     )
-    # 既存状態を読み込みます
-    curr_state = _load_state_file(resolved_state_path)
+    # クロスプロセス排他ロック下で読込・更新・原子的保存を実行します
+    with harness_file_lock(resolved_state_path.parent):
+        # 既存状態を読み込みます
+        curr_state = _load_state_file(resolved_state_path)
 
-    # 返答本文に指示ディレクティブタグが含まれるか抽出します
-    directives = DIRECTIVE_TAG_RE.findall(clean_comment)
-    # 指示タグが含まれる場合のみ状態管理配列を更新します
-    if directives:
-        # 既存のフィードバック解析ロジックをレポートファイル名単位のsource_id付きで適用します
-        curr_state = apply_maintainer_feedback(clean_comment, curr_state, source_id=report_path.name)
-        # 再正規化します
-        curr_state = normalize_daemon_state(curr_state)
+        # 返答本文に指示ディレクティブタグが含まれるか抽出します
+        directives = DIRECTIVE_TAG_RE.findall(clean_comment)
+        # 指示タグが含まれる場合のみ状態管理配列を更新します
+        if directives:
+            # 既存のフィードバック解析ロジックをレポートファイル名単位のsource_id付きで適用します
+            curr_state = apply_maintainer_feedback(clean_comment, curr_state, source_id=report_path.name)
+            # 再正規化します
+            curr_state = normalize_daemon_state(curr_state)
 
-    # レポート返答メタデータを report_replies へ記録します
-    curr_state["report_replies"][report_id] = {
-        "reply_status": "replied",
-        "replied_at_jst": ts_iso,
-        "author": mask_sensitive_text(author),
-        "comment_text": clean_comment,
-        "directives": directives,
-    }
-    # 最終更新JST時刻を更新します
-    curr_state["last_updated_at_jst"] = ts_iso
-    # 更新後の状態を原子的に永続化します
-    _atomic_write_json(resolved_state_path, sanitize_payload(curr_state))
+        # レポート返答メタデータを report_replies へ記録します
+        curr_state["report_replies"][report_id] = {
+            "reply_status": "replied",
+            "replied_at_jst": ts_iso,
+            "author": mask_sensitive_text(author),
+            "comment_text": clean_comment,
+            "directives": directives,
+        }
+        # 最終更新JST時刻を更新します
+        curr_state["last_updated_at_jst"] = ts_iso
+        # 更新後の状態を原子的に永続化します
+        _atomic_write_json(resolved_state_path, sanitize_payload(curr_state))
 
     # SSE購読者へ状態変更を即時通知します
     notify_sse_subscribers()
@@ -3748,9 +3773,7 @@ def _update_repositories_config(
         # 並行上限の厳密整数型・範囲（1〜MAX_TOTAL_CONCURRENT_ISSUES）を共通検証関数で検査します
         raw_conc = item.get("max_concurrent_issues", 1) if "max_concurrent_issues" in item else 1
         # 単体要素としての整数・範囲検査を実行します
-        validate_branch_strategy_and_concurrency(branch_strategy="current_branch", max_concurrent_issues=raw_conc)
-        # 検証済み並行上限を整数へ確定します
-        max_conc = int(raw_conc)
+        max_conc = validate_max_concurrent_issues(raw_conc)
         # CLIエージェントプロバイダ名を取得してカタログ存在を検証します
         provider_val = str(item.get("active_agent_provider", "antigravity")).strip() or "antigravity"
         # カタログ未登録プロバイダは拒否します
@@ -4389,232 +4412,234 @@ def cleanup_stale_sessions_from_gui(
         raise RuntimeError("[ERR-VAL-007] 別の状態クリーンアップまたはロック解除操作が進行中です。")
     # ロック解放を確実に保証します
     try:
-        # 使用するPID生存確認関数を決定します
-        checker = pid_alive_fn or is_pid_alive
-        # 基準JST日時を決定します
-        current_dt = now_jst or datetime.now(JST)
-        # ISO8601秒単位のJST時刻文字列を生成します
-        ts_iso = current_dt.isoformat(timespec="seconds")
-        # 現在の状態ファイルを読み込んで正規化します
-        curr_state = _load_state_file(target_state_path)
-        # 保持するセッション一覧を初期化します
-        kept_sessions: List[Dict[str, Any]] = []
-        # 削除したセッション情報一覧を初期化します
-        removed_sessions: List[Dict[str, Any]] = []
-        # 生存担当中Issue集合（自リポジトリ分）を初期化します
-        surviving_alive_issues: Set[int] = set()
-        # 保持された隔離済み/非RUNNINGセッションが紐づくIssue集合を初期化します
-        surviving_inactive_issues: Set[int] = set()
-        # 生存セッション保持件数を初期化します
-        kept_alive_count = 0
-        # 隔離済み/非RUNNING保持件数を初期化します
-        kept_quarantined_count = 0
-        # 既存active_sessionsを1件ずつ走査します
-        for raw_sess in curr_state.get("active_sessions", []):
-            # 辞書型以外はそのまま保持します
-            if not isinstance(raw_sess, dict):
-                # 非辞書要素を保持します
-                kept_sessions.append(raw_sess)
-                # 次の要素へ進みます
-                continue
-            # セッションの複製を作成します
-            sess = dict(raw_sess)
-            # セッションのrepo_id比較キーを正規化します
-            s_repo_key = str(sess.get("repo_id") or "").strip().casefold()
-            # 混入した異repo_idセッションは無変更で保持します
-            if s_repo_key and s_repo_key != target_key:
-                # 異リポジトリセッションを保持します
-                kept_sessions.append(sess)
-                # 次の要素へ進みます
-                continue
-            # Issue番号を安全に正整数抽出します
-            raw_issue = sess.get("issue_number")
-            # Issue番号を初期化します
-            s_issue_no = 0
-            # bool以外の値を整数変換試行します
-            if raw_issue is not None and not isinstance(raw_issue, bool):
-                # 整数変換します
-                try:
-                    # 整数化します
-                    cand_no = int(raw_issue)
-                    # 正整数のみ採用します
-                    s_issue_no = cand_no if cand_no > 0 else 0
-                except (TypeError, ValueError):
-                    # 変換不能時は0とします
-                    s_issue_no = 0
-            # 生存判定用PIDをSSOTヘルパーで解決します
-            liveness_pid = resolve_session_liveness_pid(sess)
-            # PIDのOS生存状態を判定します
-            pid_alive = bool(checker(liveness_pid)) if liveness_pid is not None else False
-            # 隔離済みまたは非RUNNING状態をSSOTヘルパーで判定します
-            is_inactive_or_q = is_session_quarantined_or_inactive(sess)
-            # 生存中非隔離RUNNINGセッションは絶対に保持します
-            if pid_alive and not is_inactive_or_q:
-                # 生存セッションを保持します
-                kept_sessions.append(sess)
-                # 生存保持件数を加算します
-                kept_alive_count += 1
-                # 正整数Issue番号を生存担当集合へ登録します
-                if s_issue_no > 0:
-                    # 生存Issue集合へ追加します
-                    surviving_alive_issues.add(s_issue_no)
-                # 次の要素へ進みます
-                continue
-            # 隔離済み/非RUNNINGセッションでinclude_quarantined=Falseの場合は監査保護のため保持します
-            if is_inactive_or_q and not raw_inc_q:
-                # 隔離/非RUNNINGセッションを保持します
-                kept_sessions.append(sess)
-                # 保持件数を加算します
-                kept_quarantined_count += 1
-                # 正整数Issue番号を保持集合へ登録します
-                if s_issue_no > 0:
-                    # 保持Issue集合へ追加します
-                    surviving_inactive_issues.add(s_issue_no)
-                # 次の要素へ進みます
-                continue
-            # include_quarantined=Trueであっても生存中PIDが紐づくセッションは誤削除防止のため保持します
-            if pid_alive:
-                # 生存PIDを持つセッションを保持します
-                kept_sessions.append(sess)
-                # 保持件数を加算します
-                kept_quarantined_count += 1
-                # 正整数Issue番号を保持集合へ登録します
-                if s_issue_no > 0:
-                    # 保持Issue集合へ追加します
-                    surviving_inactive_issues.add(s_issue_no)
-                # 次の要素へ進みます
-                continue
-            # ここまで到達したセッションは回収対象の終了済み・無効PIDセッションです
-            stale_reason = "invalid_pid" if liveness_pid is None else "pid_not_alive"
-            # 削除記録リストへ詳細を追加します
-            removed_sessions.append(
-                {
-                    "session_id": str(sess.get("session_id", "")),
-                    "issue_number": s_issue_no,
-                    "pid": liveness_pid,
-                    "reason": stale_reason,
-                    "was_quarantined": bool(sess.get("quarantined", False))
-                    or str(sess.get("runtime_state") or "").strip().upper() == "QUARANTINED",
-                }
-            )
+        # クロスプロセス排他ロックで読込・更新・保存を直列化します
+        with harness_file_lock(target_state_path.parent):
+            # 使用するPID生存確認関数を決定します
+            checker = pid_alive_fn or is_pid_alive
+            # 基準JST日時を決定します
+            current_dt = now_jst or datetime.now(JST)
+            # ISO8601秒単位のJST時刻文字列を生成します
+            ts_iso = current_dt.isoformat(timespec="seconds")
+            # 現在の状態ファイルを読み込んで正規化します
+            curr_state = _load_state_file(target_state_path)
+            # 保持するセッション一覧を初期化します
+            kept_sessions: List[Dict[str, Any]] = []
+            # 削除したセッション情報一覧を初期化します
+            removed_sessions: List[Dict[str, Any]] = []
+            # 生存担当中Issue集合（自リポジトリ分）を初期化します
+            surviving_alive_issues: Set[int] = set()
+            # 保持された隔離済み/非RUNNINGセッションが紐づくIssue集合を初期化します
+            surviving_inactive_issues: Set[int] = set()
+            # 生存セッション保持件数を初期化します
+            kept_alive_count = 0
+            # 隔離済み/非RUNNING保持件数を初期化します
+            kept_quarantined_count = 0
+            # 既存active_sessionsを1件ずつ走査します
+            for raw_sess in curr_state.get("active_sessions", []):
+                # 辞書型以外はそのまま保持します
+                if not isinstance(raw_sess, dict):
+                    # 非辞書要素を保持します
+                    kept_sessions.append(raw_sess)
+                    # 次の要素へ進みます
+                    continue
+                # セッションの複製を作成します
+                sess = dict(raw_sess)
+                # セッションのrepo_id比較キーを正規化します
+                s_repo_key = str(sess.get("repo_id") or "").strip().casefold()
+                # 混入した異repo_idセッションは無変更で保持します
+                if s_repo_key and s_repo_key != target_key:
+                    # 異リポジトリセッションを保持します
+                    kept_sessions.append(sess)
+                    # 次の要素へ進みます
+                    continue
+                # Issue番号を安全に正整数抽出します
+                raw_issue = sess.get("issue_number")
+                # Issue番号を初期化します
+                s_issue_no = 0
+                # bool以外の値を整数変換試行します
+                if raw_issue is not None and not isinstance(raw_issue, bool):
+                    # 整数変換します
+                    try:
+                        # 整数化します
+                        cand_no = int(raw_issue)
+                        # 正整数のみ採用します
+                        s_issue_no = cand_no if cand_no > 0 else 0
+                    except (TypeError, ValueError):
+                        # 変換不能時は0とします
+                        s_issue_no = 0
+                # 生存判定用PIDをSSOTヘルパーで解決します
+                liveness_pid = resolve_session_liveness_pid(sess)
+                # PIDのOS生存状態を判定します
+                pid_alive = bool(checker(liveness_pid)) if liveness_pid is not None else False
+                # 隔離済みまたは非RUNNING状態をSSOTヘルパーで判定します
+                is_inactive_or_q = is_session_quarantined_or_inactive(sess)
+                # 生存中非隔離RUNNINGセッションは絶対に保持します
+                if pid_alive and not is_inactive_or_q:
+                    # 生存セッションを保持します
+                    kept_sessions.append(sess)
+                    # 生存保持件数を加算します
+                    kept_alive_count += 1
+                    # 正整数Issue番号を生存担当集合へ登録します
+                    if s_issue_no > 0:
+                        # 生存Issue集合へ追加します
+                        surviving_alive_issues.add(s_issue_no)
+                    # 次の要素へ進みます
+                    continue
+                # 隔離済み/非RUNNINGセッションでinclude_quarantined=Falseの場合は監査保護のため保持します
+                if is_inactive_or_q and not raw_inc_q:
+                    # 隔離/非RUNNINGセッションを保持します
+                    kept_sessions.append(sess)
+                    # 保持件数を加算します
+                    kept_quarantined_count += 1
+                    # 正整数Issue番号を保持集合へ登録します
+                    if s_issue_no > 0:
+                        # 保持Issue集合へ追加します
+                        surviving_inactive_issues.add(s_issue_no)
+                    # 次の要素へ進みます
+                    continue
+                # include_quarantined=Trueであっても生存中PIDが紐づくセッションは誤削除防止のため保持します
+                if pid_alive:
+                    # 生存PIDを持つセッションを保持します
+                    kept_sessions.append(sess)
+                    # 保持件数を加算します
+                    kept_quarantined_count += 1
+                    # 正整数Issue番号を保持集合へ登録します
+                    if s_issue_no > 0:
+                        # 保持Issue集合へ追加します
+                        surviving_inactive_issues.add(s_issue_no)
+                    # 次の要素へ進みます
+                    continue
+                # ここまで到達したセッションは回収対象の終了済み・無効PIDセッションです
+                stale_reason = "invalid_pid" if liveness_pid is None else "pid_not_alive"
+                # 削除記録リストへ詳細を追加します
+                removed_sessions.append(
+                    {
+                        "session_id": str(sess.get("session_id", "")),
+                        "issue_number": s_issue_no,
+                        "pid": liveness_pid,
+                        "reason": stale_reason,
+                        "was_quarantined": bool(sess.get("quarantined", False))
+                        or str(sess.get("runtime_state") or "").strip().upper() == "QUARANTINED",
+                    }
+                )
 
-        # 進行中Issue集合を取得します
-        in_progress_set = {int(x) for x in curr_state.get("in_progress_issues", []) if not isinstance(x, bool) and int(x) > 0}
-        # 完了済み・保留済みIssue集合を取得します
-        done_or_held = {int(x) for x in curr_state.get("completed_issues", []) if not isinstance(x, bool) and int(x) > 0} | {
-            int(x) for x in curr_state.get("escalated_issues", []) if not isinstance(x, bool) and int(x) > 0
-        }
-        # 今回解放したIssue番号リストを初期化します
-        released_issues: List[int] = []
-        # include_orphan_locks=True時のみ孤立ロックを解放します
-        if raw_inc_orphan:
-            # 解放対象となる進行中Issue番号を抽出します
-            to_release = sorted(
-                issue_no
-                for issue_no in in_progress_set
-                if issue_no not in done_or_held
-                and issue_no not in surviving_alive_issues
-                and issue_no not in surviving_inactive_issues
-            )
-            # 抽出結果を進行中集合から除外します
-            for rel_no in to_release:
-                # 進行中集合から削除します
-                in_progress_set.discard(rel_no)
-            # 昇順の解放リストへ格納します
-            released_issues = to_release
+            # 進行中Issue集合を取得します
+            in_progress_set = {int(x) for x in curr_state.get("in_progress_issues", []) if not isinstance(x, bool) and int(x) > 0}
+            # 完了済み・保留済みIssue集合を取得します
+            done_or_held = {int(x) for x in curr_state.get("completed_issues", []) if not isinstance(x, bool) and int(x) > 0} | {
+                int(x) for x in curr_state.get("escalated_issues", []) if not isinstance(x, bool) and int(x) > 0
+            }
+            # 今回解放したIssue番号リストを初期化します
+            released_issues: List[int] = []
+            # include_orphan_locks=True時のみ孤立ロックを解放します
+            if raw_inc_orphan:
+                # 解放対象となる進行中Issue番号を抽出します
+                to_release = sorted(
+                    issue_no
+                    for issue_no in in_progress_set
+                    if issue_no not in done_or_held
+                    and issue_no not in surviving_alive_issues
+                    and issue_no not in surviving_inactive_issues
+                )
+                # 抽出結果を進行中集合から除外します
+                for rel_no in to_release:
+                    # 進行中集合から削除します
+                    in_progress_set.discard(rel_no)
+                # 昇順の解放リストへ格納します
+                released_issues = to_release
 
-        # 回収セッションと解放ロックがともに0件の場合は書込・監査・SSEを行わず冪等に終了します
-        if not removed_sessions and not released_issues:
-            # NO_OP応答を返却します
+            # 回収セッションと解放ロックがともに0件の場合は書込・監査・SSEを行わず冪等に終了します
+            if not removed_sessions and not released_issues:
+                # NO_OP応答を返却します
+                return sanitize_payload(
+                    {
+                        "status": "NO_OP",
+                        "repo_id": target_repo_id,
+                        "removed_sessions": [],
+                        "cleaned_count": 0,
+                        "released_issues": [],
+                        "kept_alive_count": kept_alive_count,
+                        "kept_quarantined_count": kept_quarantined_count,
+                        "updated_at_jst": str(curr_state.get("last_updated_at_jst") or ""),
+                    }
+                )
+
+            # 状態辞書のactive_sessionsとin_progress_issuesを更新します
+            curr_state["active_sessions"] = kept_sessions
+            # 更新後in_progress_issuesを昇順で格納します
+            curr_state["in_progress_issues"] = sorted(in_progress_set)
+            # 最終更新JST時刻を更新します
+            curr_state["last_updated_at_jst"] = ts_iso
+
+            # ポリシー設定から監査イベント保持上限件数を取得します
+            max_events = max(1, int((cfg.get("sandbox_monitor") or {}).get("max_audit_events", 200)))
+            # 既存監査イベント配列を複製します
+            events: List[Dict[str, Any]] = [dict(ev) for ev in curr_state.get("sandbox_events", []) if isinstance(ev, dict)]
+            # 回収した各セッション分の監査イベントを追記します
+            for rec in removed_sessions:
+                # 監査詳細文を組み立てます
+                detail_msg = (
+                    f"GUIから孤立セッションをクリーンアップしました "
+                    f"(pid={rec['pid']}, reason={rec['reason']}, was_quarantined={rec['was_quarantined']})"
+                )
+                # 監査イベント辞書を末尾へ追記します
+                events.append(
+                    {
+                        "timestamp_jst": ts_iso,
+                        "session_id": rec["session_id"],
+                        "repo_id": target_repo_id,
+                        "issue_number": int(rec["issue_number"]),
+                        "error_code": "NONE",
+                        "action": "STALE_SESSION_CLEANED_BY_GUI",
+                        "process_note": rec["reason"],
+                        "detail": mask_sensitive_text(detail_msg),
+                    }
+                )
+            # 解放された孤立ロックのうちセッション削除記録に含まれないIssueも監査記録します
+            removed_issue_nums = {int(r["issue_number"]) for r in removed_sessions}
+            # セッション不在ロックの解放を監査記録します
+            for rel_no in released_issues:
+                # セッション回収に既に記録済みのIssueは重複記録しません
+                if rel_no in removed_issue_nums:
+                    # 次のIssueへ進みます
+                    continue
+                # セッション不在ロック解放の監査イベントを追記します
+                events.append(
+                    {
+                        "timestamp_jst": ts_iso,
+                        "session_id": f"orphan-lock-{rel_no}",
+                        "repo_id": target_repo_id,
+                        "issue_number": rel_no,
+                        "error_code": "NONE",
+                        "action": "STALE_SESSION_CLEANED_BY_GUI",
+                        "process_note": "orphan_in_progress_lock",
+                        "detail": mask_sensitive_text(f"GUIから孤立進行中ロック Issue #{rel_no} を解放しました"),
+                    }
+                )
+            # 保持上限超過時は最新のmax_events件のみ残します
+            if len(events) > max_events:
+                # 末尾側を切り出して保持します
+                events = events[-max_events:]
+            # 更新後監査イベント配列を状態辞書へ格納します
+            curr_state["sandbox_events"] = events
+            # サニタイズ済み状態を原子的に永続化します
+            _atomic_write_json(target_state_path, sanitize_payload(curr_state))
+            # SSE購読者へ状態変化を即時通知します
+            notify_sse_subscribers()
+
+            # 実行結果サマリーをサニタイズして返却します
             return sanitize_payload(
                 {
-                    "status": "NO_OP",
+                    "status": "CLEANED",
                     "repo_id": target_repo_id,
-                    "removed_sessions": [],
-                    "cleaned_count": 0,
-                    "released_issues": [],
+                    "removed_sessions": removed_sessions,
+                    "cleaned_count": len(removed_sessions),
+                    "released_issues": released_issues,
                     "kept_alive_count": kept_alive_count,
                     "kept_quarantined_count": kept_quarantined_count,
-                    "updated_at_jst": str(curr_state.get("last_updated_at_jst") or ""),
+                    "updated_at_jst": ts_iso,
                 }
             )
-
-        # 状態辞書のactive_sessionsとin_progress_issuesを更新します
-        curr_state["active_sessions"] = kept_sessions
-        # 更新後in_progress_issuesを昇順で格納します
-        curr_state["in_progress_issues"] = sorted(in_progress_set)
-        # 最終更新JST時刻を更新します
-        curr_state["last_updated_at_jst"] = ts_iso
-
-        # ポリシー設定から監査イベント保持上限件数を取得します
-        max_events = max(1, int((cfg.get("sandbox_monitor") or {}).get("max_audit_events", 200)))
-        # 既存監査イベント配列を複製します
-        events: List[Dict[str, Any]] = [dict(ev) for ev in curr_state.get("sandbox_events", []) if isinstance(ev, dict)]
-        # 回収した各セッション分の監査イベントを追記します
-        for rec in removed_sessions:
-            # 監査詳細文を組み立てます
-            detail_msg = (
-                f"GUIから孤立セッションをクリーンアップしました "
-                f"(pid={rec['pid']}, reason={rec['reason']}, was_quarantined={rec['was_quarantined']})"
-            )
-            # 監査イベント辞書を末尾へ追記します
-            events.append(
-                {
-                    "timestamp_jst": ts_iso,
-                    "session_id": rec["session_id"],
-                    "repo_id": target_repo_id,
-                    "issue_number": int(rec["issue_number"]),
-                    "error_code": "NONE",
-                    "action": "STALE_SESSION_CLEANED_BY_GUI",
-                    "process_note": rec["reason"],
-                    "detail": mask_sensitive_text(detail_msg),
-                }
-            )
-        # 解放された孤立ロックのうちセッション削除記録に含まれないIssueも監査記録します
-        removed_issue_nums = {int(r["issue_number"]) for r in removed_sessions}
-        # セッション不在ロックの解放を監査記録します
-        for rel_no in released_issues:
-            # セッション回収に既に記録済みのIssueは重複記録しません
-            if rel_no in removed_issue_nums:
-                # 次のIssueへ進みます
-                continue
-            # セッション不在ロック解放の監査イベントを追記します
-            events.append(
-                {
-                    "timestamp_jst": ts_iso,
-                    "session_id": f"orphan-lock-{rel_no}",
-                    "repo_id": target_repo_id,
-                    "issue_number": rel_no,
-                    "error_code": "NONE",
-                    "action": "STALE_SESSION_CLEANED_BY_GUI",
-                    "process_note": "orphan_in_progress_lock",
-                    "detail": mask_sensitive_text(f"GUIから孤立進行中ロック Issue #{rel_no} を解放しました"),
-                }
-            )
-        # 保持上限超過時は最新のmax_events件のみ残します
-        if len(events) > max_events:
-            # 末尾側を切り出して保持します
-            events = events[-max_events:]
-        # 更新後監査イベント配列を状態辞書へ格納します
-        curr_state["sandbox_events"] = events
-        # サニタイズ済み状態を原子的に永続化します
-        _atomic_write_json(target_state_path, sanitize_payload(curr_state))
-        # SSE購読者へ状態変化を即時通知します
-        notify_sse_subscribers()
-
-        # 実行結果サマリーをサニタイズして返却します
-        return sanitize_payload(
-            {
-                "status": "CLEANED",
-                "repo_id": target_repo_id,
-                "removed_sessions": removed_sessions,
-                "cleaned_count": len(removed_sessions),
-                "released_issues": released_issues,
-                "kept_alive_count": kept_alive_count,
-                "kept_quarantined_count": kept_quarantined_count,
-                "updated_at_jst": ts_iso,
-            }
-        )
     finally:
         # 排他ロックを必ず解放します
         _STATE_ACTION_LOCK.release()
@@ -4683,192 +4708,194 @@ def release_in_progress_lock_from_gui(
         raise RuntimeError("[ERR-VAL-007] 別の状態クリーンアップまたはロック解除操作が進行中です。")
     # ロック解放を確実に保証します
     try:
-        # 使用するPID生存確認関数を決定します
-        checker = pid_alive_fn or is_pid_alive
-        # 基準JST日時を決定します
-        current_dt = now_jst or datetime.now(JST)
-        # ISO8601秒単位のJST時刻文字列を生成します
-        ts_iso = current_dt.isoformat(timespec="seconds")
-        # 現在の状態ファイルを読み込んで正規化します
-        curr_state = _load_state_file(target_state_path)
-        # 現在の進行中Issue集合を取得します
-        in_progress_set = {int(x) for x in curr_state.get("in_progress_issues", []) if not isinstance(x, bool) and int(x) > 0}
-        # 対象Issueが進行中集合に含まれるか確認します
-        in_lock = issue_no in in_progress_set
-        # 対象Issueかつ自repo_id（または未設定）の一致セッションを抽出します
-        matched_sessions: List[Dict[str, Any]] = []
-        # 生存中PIDリストを初期化します
-        live_pids: List[int] = []
-        # 全active_sessionsを検査します
-        for raw_s in curr_state.get("active_sessions", []):
-            # 辞書型要素のみを処理します
-            if not isinstance(raw_s, dict):
-                # 次の要素へ進みます
-                continue
-            # セッションのrepo_id比較キーを正規化します
-            s_repo_key = str(raw_s.get("repo_id") or "").strip().casefold()
-            # 異repo_id混入セッションは対象外とします
-            if s_repo_key and s_repo_key != target_key:
-                # 次の要素へ進みます
-                continue
-            # Issue番号が対象と一致するか確認します
-            raw_issue = raw_s.get("issue_number")
-            # boolまたは非整数は除外します
-            if raw_issue is None or isinstance(raw_issue, bool):
-                # 次の要素へ進みます
-                continue
-            # 整数変換を試行します
-            try:
-                # 整数化します
-                s_issue_no = int(raw_issue)
-            except (TypeError, ValueError):
-                # 変換不能時はスキップします
-                continue
-            # 一致する場合のみ収集します
-            if s_issue_no == issue_no:
-                # 一致セッションを記録します
-                matched_sessions.append(raw_s)
-                # 生存判定用PIDを解決します
-                liveness_pid = resolve_session_liveness_pid(raw_s)
-                # 非隔離RUNNINGでなくても生存PIDが紐づくセッションがあればFail-Closedで拒否対象にします
-                if liveness_pid is not None and bool(checker(liveness_pid)):
-                    # 生存PIDリストへ追加します
-                    live_pids.append(liveness_pid)
-        # ロックにも対象セッションにも存在しない場合は404 ERR-NOT-002を送出します
-        if not in_lock and not matched_sessions:
-            # リソース不在エラーを送出します
-            raise FileNotFoundError(f"[ERR-NOT-002] Issue #{issue_no} の進行中ロックまたはセッションは存在しません。")
-        # 生存中PIDが1件でも存在する場合はforce迂回なしで常に409 ERR-VAL-007拒否します（HC-81-02案B）
-        if live_pids:
-            # 重複除去・昇順整列した生存PID配列を作成します
-            sorted_live = sorted(set(live_pids))
-            # 生存PID拒否エラーを送出します
-            raise RuntimeError(
-                f"[ERR-VAL-007] Issue #{issue_no} には生存中のプロセス PID={sorted_live} が紐づいているためロック解除できません。"
-                "先にプロセスを停止または隔離してください。"
-            )
+        # クロスプロセス排他ロックで読込・更新・保存を直列化します
+        with harness_file_lock(target_state_path.parent):
+            # 使用するPID生存確認関数を決定します
+            checker = pid_alive_fn or is_pid_alive
+            # 基準JST日時を決定します
+            current_dt = now_jst or datetime.now(JST)
+            # ISO8601秒単位のJST時刻文字列を生成します
+            ts_iso = current_dt.isoformat(timespec="seconds")
+            # 現在の状態ファイルを読み込んで正規化します
+            curr_state = _load_state_file(target_state_path)
+            # 現在の進行中Issue集合を取得します
+            in_progress_set = {int(x) for x in curr_state.get("in_progress_issues", []) if not isinstance(x, bool) and int(x) > 0}
+            # 対象Issueが進行中集合に含まれるか確認します
+            in_lock = issue_no in in_progress_set
+            # 対象Issueかつ自repo_id（または未設定）の一致セッションを抽出します
+            matched_sessions: List[Dict[str, Any]] = []
+            # 生存中PIDリストを初期化します
+            live_pids: List[int] = []
+            # 全active_sessionsを検査します
+            for raw_s in curr_state.get("active_sessions", []):
+                # 辞書型要素のみを処理します
+                if not isinstance(raw_s, dict):
+                    # 次の要素へ進みます
+                    continue
+                # セッションのrepo_id比較キーを正規化します
+                s_repo_key = str(raw_s.get("repo_id") or "").strip().casefold()
+                # 異repo_id混入セッションは対象外とします
+                if s_repo_key and s_repo_key != target_key:
+                    # 次の要素へ進みます
+                    continue
+                # Issue番号が対象と一致するか確認します
+                raw_issue = raw_s.get("issue_number")
+                # boolまたは非整数は除外します
+                if raw_issue is None or isinstance(raw_issue, bool):
+                    # 次の要素へ進みます
+                    continue
+                # 整数変換を試行します
+                try:
+                    # 整数化します
+                    s_issue_no = int(raw_issue)
+                except (TypeError, ValueError):
+                    # 変換不能時はスキップします
+                    continue
+                # 一致する場合のみ収集します
+                if s_issue_no == issue_no:
+                    # 一致セッションを記録します
+                    matched_sessions.append(raw_s)
+                    # 生存判定用PIDを解決します
+                    liveness_pid = resolve_session_liveness_pid(raw_s)
+                    # 非隔離RUNNINGでなくても生存PIDが紐づくセッションがあればFail-Closedで拒否対象にします
+                    if liveness_pid is not None and bool(checker(liveness_pid)):
+                        # 生存PIDリストへ追加します
+                        live_pids.append(liveness_pid)
+            # ロックにも対象セッションにも存在しない場合は404 ERR-NOT-002を送出します
+            if not in_lock and not matched_sessions:
+                # リソース不在エラーを送出します
+                raise FileNotFoundError(f"[ERR-NOT-002] Issue #{issue_no} の進行中ロックまたはセッションは存在しません。")
+            # 生存中PIDが1件でも存在する場合はforce迂回なしで常に409 ERR-VAL-007拒否します（HC-81-02案B）
+            if live_pids:
+                # 重複除去・昇順整列した生存PID配列を作成します
+                sorted_live = sorted(set(live_pids))
+                # 生存PID拒否エラーを送出します
+                raise RuntimeError(
+                    f"[ERR-VAL-007] Issue #{issue_no} には生存中のプロセス PID={sorted_live} が紐づいているためロック解除できません。"
+                    "先にプロセスを停止または隔離してください。"
+                )
 
-        # 保持セッション配列・削除セッション記録配列・隔離保持件数を初期化します
-        kept_sessions: List[Dict[str, Any]] = []
-        # 削除記録配列を初期化します
-        removed_sessions: List[Dict[str, Any]] = []
-        # 隔離済み/非RUNNING保持件数を初期化します
-        kept_quarantined_count = 0
-        # 全active_sessionsを走査して対象セッションを除去または保持します
-        for raw_s in curr_state.get("active_sessions", []):
-            # 辞書型以外はそのまま保持します
-            if not isinstance(raw_s, dict):
-                # 非辞書要素を保持します
-                kept_sessions.append(raw_s)
-                # 次の要素へ進みます
-                continue
-            # セッションの複製を作成します
-            sess = dict(raw_s)
-            # 対象一致判定フラグです（オブジェクト同一性で異repo_idの同値辞書を誤削除しません）
-            is_target = any(raw_s is m for m in matched_sessions)
-            # 対象外セッションはそのまま保持します
-            if not is_target:
-                # 対象外セッションを保持します
-                kept_sessions.append(sess)
-                # 次の要素へ進みます
-                continue
-            # 隔離済みまたは非RUNNING状態をSSOTヘルパーで判定します
-            is_inactive_or_q = is_session_quarantined_or_inactive(sess)
-            # 隔離済み/非RUNNINGでinclude_quarantined=Falseの場合は監査保護のため保持します
-            if is_inactive_or_q and not raw_inc_q:
-                # 隔離済み/非RUNNINGセッションを保持します
-                kept_sessions.append(sess)
-                # 保持件数を加算します
-                kept_quarantined_count += 1
-                # 次の要素へ進みます
-                continue
-            # 生存判定用PIDを取得します
-            liveness_pid = resolve_session_liveness_pid(sess)
-            # 削除記録へ追加します
-            removed_sessions.append(
-                {
-                    "session_id": str(sess.get("session_id", "")),
-                    "issue_number": issue_no,
-                    "pid": liveness_pid,
-                    "reason": "invalid_pid" if liveness_pid is None else "pid_not_alive",
-                    "was_quarantined": bool(sess.get("quarantined", False))
-                    or str(sess.get("runtime_state") or "").strip().upper() == "QUARANTINED",
-                }
-            )
+            # 保持セッション配列・削除セッション記録配列・隔離保持件数を初期化します
+            kept_sessions: List[Dict[str, Any]] = []
+            # 削除記録配列を初期化します
+            removed_sessions: List[Dict[str, Any]] = []
+            # 隔離済み/非RUNNING保持件数を初期化します
+            kept_quarantined_count = 0
+            # 全active_sessionsを走査して対象セッションを除去または保持します
+            for raw_s in curr_state.get("active_sessions", []):
+                # 辞書型以外はそのまま保持します
+                if not isinstance(raw_s, dict):
+                    # 非辞書要素を保持します
+                    kept_sessions.append(raw_s)
+                    # 次の要素へ進みます
+                    continue
+                # セッションの複製を作成します
+                sess = dict(raw_s)
+                # 対象一致判定フラグです（オブジェクト同一性で異repo_idの同値辞書を誤削除しません）
+                is_target = any(raw_s is m for m in matched_sessions)
+                # 対象外セッションはそのまま保持します
+                if not is_target:
+                    # 対象外セッションを保持します
+                    kept_sessions.append(sess)
+                    # 次の要素へ進みます
+                    continue
+                # 隔離済みまたは非RUNNING状態をSSOTヘルパーで判定します
+                is_inactive_or_q = is_session_quarantined_or_inactive(sess)
+                # 隔離済み/非RUNNINGでinclude_quarantined=Falseの場合は監査保護のため保持します
+                if is_inactive_or_q and not raw_inc_q:
+                    # 隔離済み/非RUNNINGセッションを保持します
+                    kept_sessions.append(sess)
+                    # 保持件数を加算します
+                    kept_quarantined_count += 1
+                    # 次の要素へ進みます
+                    continue
+                # 生存判定用PIDを取得します
+                liveness_pid = resolve_session_liveness_pid(sess)
+                # 削除記録へ追加します
+                removed_sessions.append(
+                    {
+                        "session_id": str(sess.get("session_id", "")),
+                        "issue_number": issue_no,
+                        "pid": liveness_pid,
+                        "reason": "invalid_pid" if liveness_pid is None else "pid_not_alive",
+                        "was_quarantined": bool(sess.get("quarantined", False))
+                        or str(sess.get("runtime_state") or "").strip().upper() == "QUARANTINED",
+                    }
+                )
 
-        # ロック解除もセッション削除も発生しない場合（隔離済み保持のみ）はNO_OP返却します
-        if not in_lock and not removed_sessions:
-            # NO_OP応答を返却します
-            return sanitize_payload(
+            # ロック解除もセッション削除も発生しない場合（隔離済み保持のみ）はNO_OP返却します
+            if not in_lock and not removed_sessions:
+                # NO_OP応答を返却します
+                return sanitize_payload(
+                    {
+                        "status": "NO_OP",
+                        "repo_id": target_repo_id,
+                        "issue_number": issue_no,
+                        "released_lock": False,
+                        "removed_sessions": [],
+                        "removed_session_count": 0,
+                        "kept_quarantined_count": kept_quarantined_count,
+                        "updated_at_jst": str(curr_state.get("last_updated_at_jst") or ""),
+                    }
+                )
+
+            # 進行中集合から対象Issue番号を削除します
+            in_progress_set.discard(issue_no)
+            # 状態辞書のactive_sessionsとin_progress_issuesを更新します
+            curr_state["active_sessions"] = kept_sessions
+            # 更新後in_progress_issuesを昇順で格納します
+            curr_state["in_progress_issues"] = sorted(in_progress_set)
+            # 最終更新JST時刻を更新します
+            curr_state["last_updated_at_jst"] = ts_iso
+
+            # ポリシー設定から監査イベント保持上限件数を取得します
+            max_events = max(1, int((cfg.get("sandbox_monitor") or {}).get("max_audit_events", 200)))
+            # 既存監査イベント配列を複製します
+            events: List[Dict[str, Any]] = [dict(ev) for ev in curr_state.get("sandbox_events", []) if isinstance(ev, dict)]
+            # マスク済み理由文を構築します
+            clean_reason = mask_sensitive_text(reason_text)
+            # 監査詳細文を組み立てます
+            detail_msg = (
+                f"GUIから進行中ロック Issue #{issue_no} を解除しました "
+                f"(released_lock={in_lock}, removed_sessions={len(removed_sessions)}, reason={clean_reason})"
+            )
+            # 監査イベント辞書を追記します
+            events.append(
                 {
-                    "status": "NO_OP",
+                    "timestamp_jst": ts_iso,
+                    "session_id": removed_sessions[0]["session_id"] if removed_sessions else f"lock-{issue_no}",
                     "repo_id": target_repo_id,
                     "issue_number": issue_no,
-                    "released_lock": False,
-                    "removed_sessions": [],
-                    "removed_session_count": 0,
-                    "kept_quarantined_count": kept_quarantined_count,
-                    "updated_at_jst": str(curr_state.get("last_updated_at_jst") or ""),
+                    "error_code": "NONE",
+                    "action": "IN_PROGRESS_LOCK_RELEASED_BY_GUI",
+                    "process_note": "manual_release",
+                    "detail": mask_sensitive_text(detail_msg),
                 }
             )
+            # 保持上限超過時は最新のmax_events件のみ残します
+            if len(events) > max_events:
+                # 末尾側を切り出して保持します
+                events = events[-max_events:]
+            # 更新後監査イベント配列を状態辞書へ格納します
+            curr_state["sandbox_events"] = events
+            # サニタイズ済み状態を原子的に永続化します
+            _atomic_write_json(target_state_path, sanitize_payload(curr_state))
+            # SSE購読者へ状態変化を即時通知します
+            notify_sse_subscribers()
 
-        # 進行中集合から対象Issue番号を削除します
-        in_progress_set.discard(issue_no)
-        # 状態辞書のactive_sessionsとin_progress_issuesを更新します
-        curr_state["active_sessions"] = kept_sessions
-        # 更新後in_progress_issuesを昇順で格納します
-        curr_state["in_progress_issues"] = sorted(in_progress_set)
-        # 最終更新JST時刻を更新します
-        curr_state["last_updated_at_jst"] = ts_iso
-
-        # ポリシー設定から監査イベント保持上限件数を取得します
-        max_events = max(1, int((cfg.get("sandbox_monitor") or {}).get("max_audit_events", 200)))
-        # 既存監査イベント配列を複製します
-        events: List[Dict[str, Any]] = [dict(ev) for ev in curr_state.get("sandbox_events", []) if isinstance(ev, dict)]
-        # マスク済み理由文を構築します
-        clean_reason = mask_sensitive_text(reason_text)
-        # 監査詳細文を組み立てます
-        detail_msg = (
-            f"GUIから進行中ロック Issue #{issue_no} を解除しました "
-            f"(released_lock={in_lock}, removed_sessions={len(removed_sessions)}, reason={clean_reason})"
-        )
-        # 監査イベント辞書を追記します
-        events.append(
-            {
-                "timestamp_jst": ts_iso,
-                "session_id": removed_sessions[0]["session_id"] if removed_sessions else f"lock-{issue_no}",
-                "repo_id": target_repo_id,
-                "issue_number": issue_no,
-                "error_code": "NONE",
-                "action": "IN_PROGRESS_LOCK_RELEASED_BY_GUI",
-                "process_note": "manual_release",
-                "detail": mask_sensitive_text(detail_msg),
-            }
-        )
-        # 保持上限超過時は最新のmax_events件のみ残します
-        if len(events) > max_events:
-            # 末尾側を切り出して保持します
-            events = events[-max_events:]
-        # 更新後監査イベント配列を状態辞書へ格納します
-        curr_state["sandbox_events"] = events
-        # サニタイズ済み状態を原子的に永続化します
-        _atomic_write_json(target_state_path, sanitize_payload(curr_state))
-        # SSE購読者へ状態変化を即時通知します
-        notify_sse_subscribers()
-
-        # 実行結果サマリーをサニタイズして返却します
-        return sanitize_payload(
-            {
-                "status": "RELEASED",
-                "repo_id": target_repo_id,
-                "issue_number": issue_no,
-                "released_lock": in_lock,
-                "removed_sessions": removed_sessions,
-                "removed_session_count": len(removed_sessions),
-                "kept_quarantined_count": kept_quarantined_count,
-                "updated_at_jst": ts_iso,
-            }
-        )
+            # 実行結果サマリーをサニタイズして返却します
+            return sanitize_payload(
+                {
+                    "status": "RELEASED",
+                    "repo_id": target_repo_id,
+                    "issue_number": issue_no,
+                    "released_lock": in_lock,
+                    "removed_sessions": removed_sessions,
+                    "removed_session_count": len(removed_sessions),
+                    "kept_quarantined_count": kept_quarantined_count,
+                    "updated_at_jst": ts_iso,
+                }
+            )
     finally:
         # 排他ロックを必ず解放します
         _STATE_ACTION_LOCK.release()
@@ -4921,12 +4948,19 @@ def handle_gui_http_request(
     # GUI設定辞書を取得します（設定異常時は安全な既定マップで継続）
     gui_cfg = cfg.get("gui_server", {}) if isinstance(cfg.get("gui_server"), dict) else {}
 
-    # 1. 認証トークン検証（AUTONOMOUS_GUI_TOKEN 環境変数が設定されている場合のみ強制）
+    # 1. 認証トークン検証（fail-closed: 未設定時も/api/アクセスを401拒否）
     token_env_name = str(gui_cfg.get("token_env_var", "AUTONOMOUS_GUI_TOKEN"))
     # 環境変数から期待トークン値を取得します
     expected_token = (os.environ.get(token_env_name) or "").strip()
-    # トークンが設定されている場合はURLデコード・正規化後の全APIパスにBearer認証を必須とします（NITS-2是正）
-    if expected_token and req_path.startswith("/api/"):
+    # URLデコード・正規化後の全APIパスでBearerトークン認証を常時必須とします（#91統合）
+    if req_path.startswith("/api/"):
+        # サーバー側トークン自体が未設定の場合はfail-closedで401拒否します
+        if not expected_token:
+            # 認証設定不備エラー（ERR-VAL-006）を返却します
+            return _json_response(
+                401,
+                {"error_code": "ERR-VAL-006", "message": "GUI認証トークンが未設定のためアクセスを拒否しました。"},
+            )
         # Authorizationヘッダを取得します
         auth_val = hdrs.get("authorization", "").strip()
         # Bearerプレフィックスを外してトークン比較を行います
@@ -4942,14 +4976,8 @@ def handle_gui_http_request(
     # 3. 変更系リクエスト（POST / PUT / DELETE）およびスタックAPIに対する Origin / CSRF 検証
     # 変更系メソッドまたはデコード済みローカルスタックAPIパスの場合にOriginまたはReferer検証を実行します
     if upper_method in ("POST", "PUT", "DELETE") or req_path.startswith("/api/v1/stack/"):
-        # 設定済みの許可Originリストを取得します
+        # 設定済みの許可Originリストのみを厳密使用します（Hostヘッダ暗黙信頼を廃止）
         allowed_origins = set(str(x).rstrip("/") for x in gui_cfg.get("allowed_origins", []))
-        # 動的ループバックテストポートにも対応するため現在Hostヘッダのhttpオリジンを許可集合へ追加します
-        host_hdr = hdrs.get("host", "").strip()
-        # ホストヘッダが127.0.0.1またはlocalhostの場合はそのオリジンを許可します
-        if host_hdr.startswith(("127.0.0.1", "localhost")):
-            # 同一オリジンを追加します
-            allowed_origins.add(f"http://{host_hdr}")
         # OriginヘッダまたはRefererヘッダを取得します
         origin_hdr = hdrs.get("origin", "").strip().rstrip("/")
         # Originが空の場合はRefererからスキーム+ホストを抽出します
@@ -5062,7 +5090,17 @@ def handle_gui_http_request(
             except Exception:
                 # 不正JSON時は ERR-VAL-006 を返却します
                 return _json_response(400, {"error_code": "ERR-VAL-006", "message": "起動リクエストJSONの解析に失敗しました。"})
-            # デーモンプロセスを安全に起動します
+            # systemd単一スーパーバイザモード時は直接Popen spawnを行わず固定コマンドのみを呼び出します
+            if os.environ.get("MARP_DAEMON_USE_SYSTEMD", "0").strip() == "1":
+                # CLIと同一手順のsystemctl start marp-daemon固定呼出を実行します
+                rc, msg = request_systemd_daemon_start("marp-daemon")
+                # 成否に応じて200または500JSON応答を返却します
+                if rc == 0:
+                    # 起動要求成功応答を返します
+                    return _json_response(200, {"status": "SYSTEMD_START_REQUESTED", "service": "marp-daemon", "message": msg})
+                # 起動要求失敗応答を返します
+                return _json_response(500, {"error_code": "ERR-ENV-005", "message": f"systemdサービス起動に失敗しました: {msg}"})
+            # 非systemd検証モードでは管理起動ヘルパーを使用します
             started_stat = start_managed_daemon(
                 repo_root=repo_root,
                 raw_params=body_obj,
@@ -5581,6 +5619,15 @@ def handle_gui_http_request(
 
         # POST /api/v1/stack/publish-bottom (EXT-AUT-007)
         if upper_method == "POST" and req_path == "/api/v1/stack/publish-bottom":
+            # クラウド常駐機等のGITHUB_PUBLISH_TOKEN非配置時は403 ERR-ENV-005で明示拒否します
+            eff_pub_token = (github_token if github_token is not None else os.environ.get("GITHUB_PUBLISH_TOKEN", "")).strip()
+            # 公開トークンが存在しない場合は公開処理を実行せず遮断します
+            if not eff_pub_token:
+                # 権限分離エラー（ERR-ENV-005）を返却します
+                return _json_response(
+                    403,
+                    {"error_code": "ERR-ENV-005", "message": "公開専用環境変数 GITHUB_PUBLISH_TOKEN が未設定のため公開操作を拒否しました。"},
+                )
             # JSONリクエストボディをパースします
             try:
                 # UTF-8でJSONパースします
@@ -5597,7 +5644,7 @@ def handle_gui_http_request(
                 git_runner=git_runner,
                 urlopen_fn=urlopen_fn,
                 identity_fetcher=identity_fetcher,
-                github_token=github_token,
+                github_token=eff_pub_token,
                 now_jst=now_jst,
             )
             # 200 JSONレスポンスを返却します
@@ -5682,8 +5729,12 @@ def handle_gui_http_request(
             return _json_response(200, restack_payload)
 
     except RuntimeError as exc:
-        # デーモン二重起動・状態競合（ERR-VAL-007）は409 Conflictで返却します
-        return _json_response(409, {"error_code": "ERR-VAL-007", "message": mask_sensitive_text(str(exc))})
+        # ホスト固有絶対パス等をマスクしたメッセージを取得します
+        msg = mask_sensitive_text(str(exc))
+        # ERR-ENV-005例外はERR-VAL-007へ潰さず本来のエラーコードで返却します
+        err_code = "ERR-ENV-005" if "[ERR-ENV-005]" in msg else "ERR-VAL-007"
+        # 409 Conflictレスポンスを返却します
+        return _json_response(409, {"error_code": err_code, "message": msg})
     except ValueError as exc:
         # 構造化エラーメッセージからホスト固有絶対パス等をマスクします
         msg = mask_sensitive_text(str(exc))
@@ -5812,76 +5863,11 @@ def create_gui_http_server(
             # タイマーを開始します
             timer.start()
 
-    # HTTP応答送信完了後に同一パラメータで新規GUIサーバーを起動して自身を停止するコールバックを定義します
+    # HTTP応答送信完了後に専用終了コード(42)でクリーン終了し、systemd(RestartForceExitStatus=42)へ再起動を委譲します
     def _schedule_server_restart() -> None:
-        # サーバーインスタンス参照を取得します
-        srv = server_holder.get("server")
-        # 実際にリッスン中のアドレスとポートを解決します
-        bound_host, bound_port = srv.server_address[:2] if srv is not None else (host, int(port))
-        # 再起動用環境変数を複製します
-        sub_env = dict(os.environ)
-        # host-hybrid環境では明示ブリッジ変数を引き継ぎます
-        if startup_mode == "host-hybrid":
-            # ホストハイブリッドブリッジ変数を有効化します
-            sub_env["AUTONOMOUS_HOST_HYBRID_BRIDGE"] = "1"
-        # UTF-8入出力環境変数を設定します
-        sub_env["PYTHONIOENCODING"] = "utf-8"
-        # Python UTF-8モードを設定します
-        sub_env["PYTHONUTF8"] = "1"
-        # 新規起動用のGUIサーバーコマンド引数を構築します
-        restart_cmd = [
-            sys.executable,
-            str(resolved_root / "scripts" / "autonomous_gui_server.py"),
-            "--repo-root",
-            str(resolved_root),
-            "--host",
-            str(bound_host),
-            "--port",
-            str(int(bound_port)),
-        ]
-        # 状態ファイルパスが明示されていた場合は引数を引き継ぎます
-        if state_json_path is not None:
-            # 状態ファイルパス引数を追加します
-            restart_cmd.extend(["--state-json", str(state_json_path)])
-        # GitHub自動取得無効化フラグが指定されていた場合は引き継ぎます
-        if not fetch_github:
-            # 無効化オプションを追加します
-            restart_cmd.append("--no-github-fetch")
-        # ソケット解放を待ってから新規GUIサーバーを起動するインラインブートストラップコードを構築します
-        delay_runner = (
-            "import json, subprocess, sys, time; "
-            "time.sleep(0.4); "
-            "cfg = json.loads(sys.argv[1]); "
-            "subprocess.Popen(cfg['cmd'], **cfg['kwargs'])"
-        )
-        # 子プロセス起動オプション辞書を構築します
-        child_kwargs: Dict[str, Any] = {
-            "cwd": str(resolved_root),
-            "stdin": subprocess.DEVNULL,
-            "stdout": subprocess.DEVNULL,
-            "stderr": subprocess.DEVNULL,
-            "shell": False,
-        }
-        # Windows環境では新規プロセスグループかつウィンドウ非表示で起動します
-        if os.name == "nt":
-            # 独立プロセスグループおよび非表示フラグを付与します
-            child_kwargs["creationflags"] = (
-                getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
-                | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
-            )
-        else:
-            # POSIX環境では新セッションへ分離します
-            child_kwargs["start_new_session"] = True
-        # 起動遅延ラッパープロセスをデタッチ起動します
-        launcher_kwargs = dict(child_kwargs)
-        # 引き継ぎ環境変数を設定します
-        launcher_kwargs["env"] = sub_env
-        # 遅延再起動ヘルパープロセスを起動します
-        subprocess.Popen(
-            [sys.executable, "-c", delay_runner, json.dumps({"cmd": restart_cmd, "kwargs": child_kwargs})],
-            **launcher_kwargs,
-        )
-        # 現在の旧プロセスを安全停止します
+        # サーバーメタデータへ再起動専用終了コード42を記録します
+        startup_meta["exit_code"] = RESTART_EXIT_CODE
+        # 現在の旧プロセスを安全停止します（遅延Popen・sudo・自己起動を廃止）
         _schedule_server_shutdown()
 
     # ライフサイクル制御コールバックマップを構築します
@@ -5899,12 +5885,14 @@ def create_gui_http_server(
 
         # 指定メソッドを共通ルーターへ委譲する内部メソッドです
         def _dispatch(self, method: str) -> None:
-            # リクエストURLを解析しSSEストリーム接続か判定します
+            # リクエストURLを解析しデコード正規化後のパスでSSEストリーム接続か判定します（#91統合）
             parsed = urllib.parse.urlparse(self.path)
+            # URLエンコード経路での判定不一致を防ぐためデコード済みパスを算出します
+            req_path_sse = urllib.parse.unquote(parsed.path or "/")
             # クエリパラメータを解析します
             q_map = urllib.parse.parse_qs(parsed.query)
             # SSEエンドポイント（GET /api/v1/events）の場合
-            if method == "GET" and parsed.path == "/api/v1/events":
+            if method == "GET" and req_path_sse == "/api/v1/events":
                 # 設定読込時のSSOT分離・パス境界違反をHTTP 400/403構造化エラーとして安全返却します
                 try:
                     # トークン認証が有効な場合は事前に設定を読み込みます
@@ -5936,32 +5924,30 @@ def create_gui_http_server(
                 token_env = str(cfg["gui_server"].get("token_env_var", "AUTONOMOUS_GUI_TOKEN"))
                 # トークン値を確認します
                 exp_tok = (os.environ.get(token_env) or "").strip()
-                # トークン設定時はヘッダまたはクエリトークンを検査します
-                if exp_tok:
-                    # Authorizationヘッダを取得します
-                    auth_h = str(self.headers.get("Authorization", "")).strip()
-                    # Bearer値を抽出します
-                    prov = auth_h[7:].strip() if auth_h.startswith("Bearer ") else str((q_map.get("token") or [""])[0])
-                    # 定数時間比較で不一致なら401を返却します
-                    if not hmac.compare_digest(prov, exp_tok):
-                        # 401エラーを送信します
-                        st, ct, body, extra = _json_response(401, {"error_code": "ERR-VAL-006", "message": "SSE認証トークンが無効です。"})
-                        # ステータス送信します
-                        self.send_response(st)
-                        # ヘッダ設定します
-                        self.send_header("Content-Type", ct)
-                        # 長さ設定します
-                        self.send_header("Content-Length", str(len(body)))
-                        # セキュリティヘッダ設定します
-                        for hk, hv in extra.items():
-                            # ヘッダを出力します
-                            self.send_header(hk, hv)
-                        # ヘッダ終了します
-                        self.end_headers()
-                        # ボディを書き込みます
-                        self.wfile.write(body)
-                        # 終了します
-                        return
+                # ?token= クエリ認証を廃止しAuthorization: Bearerのみをfail-closedで必須検証します
+                auth_h = str(self.headers.get("Authorization", "")).strip()
+                # Bearer値を抽出します（クエリパラメータは一切参照しません）
+                prov = auth_h[7:].strip() if auth_h.startswith("Bearer ") else ""
+                # トークン未設定または定数時間比較で不一致なら401を返却します
+                if not exp_tok or not hmac.compare_digest(prov, exp_tok):
+                    # 401エラーを送信します
+                    st, ct, body, extra = _json_response(401, {"error_code": "ERR-VAL-006", "message": "SSE認証トークンが無効または未指定です。"})
+                    # ステータス送信します
+                    self.send_response(st)
+                    # ヘッダ設定します
+                    self.send_header("Content-Type", ct)
+                    # 長さ設定します
+                    self.send_header("Content-Length", str(len(body)))
+                    # セキュリティヘッダ設定します
+                    for hk, hv in extra.items():
+                        # ヘッダを出力します
+                        self.send_header(hk, hv)
+                    # ヘッダ終了します
+                    self.end_headers()
+                    # ボディを書き込みます
+                    self.wfile.write(body)
+                    # 終了します
+                    return
 
                 # 対象リポジトリフィルタを取得します
                 repo_filter = str((q_map.get("repo") or ["ALL"])[0])
@@ -6167,6 +6153,29 @@ def serve_gui(
     state_json_path: Optional[Path] = None,
     fetch_github: bool = True,
 ) -> int:
+    # 起動前に認証トークン設定を検査し未設定時はfail-closedで起動拒否します
+    cfg = load_gui_config(repo_root)
+    # トークン環境変数名を取得します
+    token_env = str(cfg["gui_server"].get("token_env_var", "AUTONOMOUS_GUI_TOKEN"))
+    # トークン値を確認します
+    tok_val = (os.environ.get(token_env) or "").strip()
+    # 未設定または空文字の場合は起動を拒否して終了コード1を返します
+    if not tok_val:
+        # fail-closed拒否メッセージを標準エラー出力へ出します
+        print(
+            json.dumps(
+                {
+                    "status": "GUI_SERVER_REFUSED",
+                    "error_code": "ERR-VAL-006",
+                    "message": f"環境変数 {token_env} が未設定のため起動を拒否しました（fail-closed）。",
+                },
+                ensure_ascii=False,
+            ),
+            file=sys.stderr,
+            flush=True,
+        )
+        # 非ゼロ終了コード1を返却します
+        return 1
     # サーバーを起動します
     server = create_gui_http_server(
         repo_root=repo_root,
@@ -6175,14 +6184,19 @@ def serve_gui(
         state_json_path=state_json_path,
         fetch_github=fetch_github,
     )
+    # SIGTERM受信時に別スレッドでグレースフル停止を呼び出すハンドラを登録します
+    def _handle_sigterm(_signum: int, _frame: Any) -> None:
+        # serve_forever()のデッドロックを避けるためデーモンスレッド経由でshutdownを実行します
+        threading.Thread(target=server.shutdown, daemon=True).start()
+    # メインスレッド実行時のみSIGTERMハンドラを登録します
+    try:
+        # SIGTERMハンドラを割り当てます
+        signal.signal(signal.SIGTERM, _handle_sigterm)
+    except ValueError:
+        # サブスレッド実行時は登録をスキップします
+        pass
     # 実際のバインドアドレスとポートを取得します
     bound_host, bound_port = server.server_address[:2]
-    # 設定および認証有効化状態を検査します
-    cfg = load_gui_config(repo_root)
-    # トークン環境変数名を取得します
-    token_env = str(cfg["gui_server"].get("token_env_var", "AUTONOMOUS_GUI_TOKEN"))
-    # トークン設定有無を確認します
-    tok_enabled = bool((os.environ.get(token_env) or "").strip())
     # 登録リポジトリID一覧を文字列化します
     repo_ids = [str(r.get("repo_id", "")) for r in cfg["repositories"]]
     # 起動情報を標準エラーへ出力します
@@ -6191,7 +6205,7 @@ def serve_gui(
             {
                 "status": "GUI_SERVER_STARTED",
                 "url": f"http://{bound_host}:{bound_port}/",
-                "token_auth_enabled": tok_enabled,
+                "token_auth_enabled": True,
                 "repositories": repo_ids,
             },
             ensure_ascii=False,
@@ -6209,8 +6223,10 @@ def serve_gui(
     finally:
         # サーバーソケットを解放します
         server.server_close()
-    # 正常終了コード0を返却します
-    return 0
+    # 再起動要求時は42、通常停止時は0を返却します
+    meta = getattr(server, "server_meta", {})
+    # 終了コードを整数化して返却します
+    return int(meta.get("exit_code", 0)) if isinstance(meta, dict) else 0
 
 
 # @spec FN-AUT-056 INT-AUT-054 autonomousGuiServerMain

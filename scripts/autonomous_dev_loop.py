@@ -2158,13 +2158,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     # 進捗ログ出力を抑制するフラグを追加します
     p_daemon.add_argument("--quiet", action="store_true", help="リアルタイム進捗ログ出力を抑制します")
-    # 工程分割実行モード指定引数を追加します（既定: split、退避: legacy_single）
+    # 工程分割実行モード指定引数を追加します（split固定）
     p_daemon.add_argument(
         "--stage-execution-mode",
         type=str,
-        choices=["split", "legacy_single"],
+        choices=["split"],
         default=None,
-        help="Stage Bの実行方式（split: 工程分割リレー既定 / legacy_single: 単一ワーカー退避）",
+        help="Stage Bの実行方式（split固定、旧legacy_singleは廃止）",
     )
     # 24H365D実行時にStage A後の人間PBI承認待ちゲートを有効化するフラグ引数を追加します
     p_daemon.add_argument(
@@ -2428,59 +2428,63 @@ def main(argv: Optional[List[str]] = None) -> int:
                 repo_root=repo_root,
                 cfg=cfg,
             )
-        # 既存状態ファイルを読み込み正規化します
-        raw_state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.is_file() else {}
-        # 正規化済み状態辞書を構築します
-        curr_state = normalize_daemon_state(raw_state)
-        # 実行中の検証・境界例外を捕捉して終了コード2で通知します
-        try:
-            # 最下層スタック公開コマンドの分岐です
-            if args.command == "publish-stack":
-                # 最下層スタックのSquash公開と上位Restackを実行します
-                cmd_res = publish_bottom_stack_branch(
-                    repo_root=repo_root,
-                    state=curr_state,
-                    state_json_path=state_path,
-                    sync_origin_main=not args.no_sync_origin_main,
-                )
-            # 上位スタック連鎖リベースコマンドの分岐です
-            elif args.command == "restack-stack":
-                # 残存上位スタックの連鎖リベースを実行します
-                cmd_res = restack_upper_stack_branches(
-                    repo_root=repo_root,
-                    state=curr_state,
-                    new_root_base_branch=args.base_branch,
-                    initial_old_base_sha=args.old_base_sha,
-                    state_json_path=state_path,
-                )
-            # 途中ブランチ除外・再スタックコマンドの分岐です
-            elif args.command == "drop-stack-branch":
-                # 指定ブランチの除外隔離（または削除）と後続再スタックを実行します
-                cmd_res = drop_and_restack_branch(
-                    repo_root=repo_root,
-                    state=curr_state,
-                    issue_number=args.issue,
-                    head_branch=args.branch,
-                    delete_branch=args.delete_branch,
-                    reason=args.reason,
-                    state_json_path=state_path,
-                )
-            # needs_review 状態分離解消コマンドの分岐です
-            else:
-                # 未解消HUMAN-CHECKを履歴分離し状態遷移を実行します
-                cmd_res = resolve_stacked_branch_human_checks(
-                    state=curr_state,
-                    issue_number=args.issue,
-                    head_branch=args.branch,
-                    resolution_note=args.note,
-                )
-                # 解消後の状態を状態ファイルへ原子的に保存します
-                _atomic_write_json(state_path, curr_state)
-        except ValueError as stack_exc:
-            # 検証・環境境界エラーを標準エラー出力へ表示します
-            print(str(stack_exc), file=sys.stderr, flush=True)
-            # 検証エラー終了コード2を返却します
-            return 2
+        # クロスプロセス排他ロック下で読込・スタック操作・原子的保存を直列化します
+        from harness_runtime_ssot import harness_file_lock
+        # 状態ファイル親ディレクトリの再入可能ロックを取得します
+        with harness_file_lock(state_path.parent):
+            # 既存状態ファイルを読み込み正規化します
+            raw_state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.is_file() else {}
+            # 正規化済み状態辞書を構築します
+            curr_state = normalize_daemon_state(raw_state)
+            # 実行中の検証・境界例外を捕捉して終了コード2で通知します
+            try:
+                # 最下層スタック公開コマンドの分岐です
+                if args.command == "publish-stack":
+                    # 最下層スタックのSquash公開と上位Restackを実行します
+                    cmd_res = publish_bottom_stack_branch(
+                        repo_root=repo_root,
+                        state=curr_state,
+                        state_json_path=state_path,
+                        sync_origin_main=not args.no_sync_origin_main,
+                    )
+                # 上位スタック連鎖リベースコマンドの分岐です
+                elif args.command == "restack-stack":
+                    # 残存上位スタックの連鎖リベースを実行します
+                    cmd_res = restack_upper_stack_branches(
+                        repo_root=repo_root,
+                        state=curr_state,
+                        new_root_base_branch=args.base_branch,
+                        initial_old_base_sha=args.old_base_sha,
+                        state_json_path=state_path,
+                    )
+                # 途中ブランチ除外・再スタックコマンドの分岐です
+                elif args.command == "drop-stack-branch":
+                    # 指定ブランチの除外隔離（または削除）と後続再スタックを実行します
+                    cmd_res = drop_and_restack_branch(
+                        repo_root=repo_root,
+                        state=curr_state,
+                        issue_number=args.issue,
+                        head_branch=args.branch,
+                        delete_branch=args.delete_branch,
+                        reason=args.reason,
+                        state_json_path=state_path,
+                    )
+                # needs_review 状態分離解消コマンドの分岐です
+                else:
+                    # 未解消HUMAN-CHECKを履歴分離し状態遷移を実行します
+                    cmd_res = resolve_stacked_branch_human_checks(
+                        state=curr_state,
+                        issue_number=args.issue,
+                        head_branch=args.branch,
+                        resolution_note=args.note,
+                    )
+                    # 解消後の状態を状態ファイルへ原子的に保存します
+                    _atomic_write_json(state_path, curr_state)
+            except ValueError as stack_exc:
+                # 検証・環境境界エラーを標準エラー出力へ表示します
+                print(str(stack_exc), file=sys.stderr, flush=True)
+                # 検証エラー終了コード2を返却します
+                return 2
         # 実行結果辞書をJSON形式で標準出力へ表示します
         print(json.dumps(cmd_res, ensure_ascii=False, indent=2))
         # コンフリクト発生時は終了コード1、それ以外は0を返却します

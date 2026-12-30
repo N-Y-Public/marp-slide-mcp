@@ -199,10 +199,9 @@ def stop_gui_server(
         {"confirmed": bool(confirmed), "stop_daemon_first": bool(stop_daemon_first)},
         ensure_ascii=False,
     ).encode("utf-8")
-    # 許可Originヘッダを含むPOSTヘッダ辞書を構築します
+    # 非ブラウザCLI要求のためOriginヘッダを付与せずContent-TypeとBearer認証で送信します
     req_headers: Dict[str, str] = {
         "Content-Type": "application/json; charset=utf-8",
-        "Origin": f"http://{host}:{int(port)}",
     }
     # 認証トークンが環境変数に設定されている場合はBearerヘッダを付与します
     gui_token = (os.environ.get("AUTONOMOUS_GUI_TOKEN") or "").strip()
@@ -486,8 +485,6 @@ def ensure_gui_server_running(
             # Docker Compose の autonomous-gui サービスをバックグラウンド起動します
             cmd_args = ["docker", "compose", "up", "-d", "autonomous-gui"]
         elif mode == "host":
-            # ハイブリッドホスト起動（ASM-006 案1）環境変数を付与します
-            sub_env["AUTONOMOUS_HOST_HYBRID_BRIDGE"] = "1"
             # UTF-8入出力を強制します
             sub_env["PYTHONIOENCODING"] = "utf-8"
             # Python UTF-8モードを有効化します

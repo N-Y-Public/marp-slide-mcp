@@ -1,0 +1,11 @@
+# marp-maintenance.timer
+# 毎週日曜04:00 JSTに保持期限整理と未使用Dockerイメージ削除を実行するsystemdタイマーです
+[Unit]
+Description=Run Marp Harness Retention Maintenance Weekly
+
+[Timer]
+OnCalendar=Sun *-*-* 04:00:00 Asia/Tokyo
+Persistent=true
+
+[Install]
+WantedBy=timers.target

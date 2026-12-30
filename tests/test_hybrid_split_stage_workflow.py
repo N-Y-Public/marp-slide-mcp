@@ -18,6 +18,7 @@ from pathlib import Path
 from unittest import mock
 # ユニットテストモジュールをインポートします
 import unittest
+import unittest.mock
 
 # リポジトリルートパスを算出します
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -107,8 +108,8 @@ def _prepare_test_repo(tmp_root: Path, cfg_override: dict | None = None) -> None
             )
     # 実リポジトリの設定JSONを読み込みます
     cfg = json.loads((REPO_ROOT / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"))
-    # 非スタック系テストでGit初期化後の未コミット汚染検知と衝突しないよう current_branch を既定にします
-    cfg["daemon"]["branch_strategy"] = "current_branch"
+    # 非スタック系テスト互換コメントを更新し、PBI-094で固定された local_stacked を既定にします
+    cfg["daemon"]["branch_strategy"] = "local_stacked"
     # 上書き辞書が渡された場合はマージ適用します
     if cfg_override:
         # トップレベルキーごとにマージします
@@ -207,8 +208,9 @@ class TestStageExecutionModeAndConfigSyncUnit(unittest.TestCase):
         self.assertEqual(autonomous_daemon.validate_stage_execution_mode("   "), "split")
         # 明示 split 指定を検証します
         self.assertEqual(autonomous_daemon.validate_stage_execution_mode("split"), "split")
-        # 明示退避経路 legacy_single 指定を検証します
-        self.assertEqual(autonomous_daemon.validate_stage_execution_mode("legacy_single"), "legacy_single")
+        # 廃止済み legacy_single 指定は ERR-VAL-006 拒否されることを検証します
+        with self.assertRaisesRegex(ValueError, "ERR-VAL-006"):
+            autonomous_daemon.validate_stage_execution_mode("legacy_single")
         # 未許可モード文字列が ERR-VAL-006 ValueError を送出することを検証します
         with self.assertRaises(ValueError) as ctx_invalid:
             # 不正モード値を渡して例外を検証します
@@ -485,6 +487,7 @@ class TestSplitRelayAndB5SelfDebugEscalationIntegration(unittest.TestCase):
             self.assertIn("llama-server", calls_case2[2]["escalated_from"])
 
     # AC-1, HC-67-01, SHOULD-2: ハイブリッド stage_agents 設定での分割リレー完走・中間失敗隔離・legacy_single 退避経路を検証します
+    @unittest.mock.patch("autonomous_daemon.prepare_local_stacked_branch", new=lambda *_a, **_kw: {"active": False, "branch_strategy": "local_stacked", "head_branch": "", "base_branch": "", "base_branch_sha": "", "base_sha": "", "rollback_branch": "", "rollback_sha": "", "sync_warning": ""})
     def test_hybrid_split_relay_and_legacy_single_escape_hatch(self) -> None:
         # 一時ディレクトリでハイブリッド構成を検証します
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -617,21 +620,20 @@ class TestSplitRelayAndB5SelfDebugEscalationIntegration(unittest.TestCase):
                 # パスを返却します
                 return {"returncode": 0, "pbi_path": str(p_in_prog)}
 
-            # legacy_single を明示指定して実行します
-            res_leg = autonomous_daemon.execute_master_daemon_cycle(
-                repo_root=tmp_root,
-                issues=[{"number": 602, "title": "feat: legacy fallback", "state": "open", "labels": ["feature"], "blocked_by": []}],
-                state=res_split["state"],
-                now_jst=datetime(2026, 12, 15, 10, 5, tzinfo=JST),
-                worker_runner=_legacy_worker,
-                dod_checker=lambda _r, _i: (True, "ok"),
-                stage_execution_mode="legacy_single",
-                verbose=False,
-            )
-            # legacy_single で完了することを検証します
-            self.assertEqual(res_leg["status"], "ISSUE_COMPLETED")
-            # stage_b 単一実行であることを確認します
-            self.assertEqual(legacy_stages, ["stage_a", "stage_b"])
+            # 廃止済み legacy_single を明示指定した場合は ERR-VAL-006 で拒否されることを検証します
+            with self.assertRaisesRegex(ValueError, "ERR-VAL-006"):
+                autonomous_daemon.execute_master_daemon_cycle(
+                    repo_root=tmp_root,
+                    issues=[{"number": 602, "title": "feat: legacy fallback", "state": "open", "labels": ["feature"], "blocked_by": []}],
+                    state=res_split["state"],
+                    now_jst=datetime(2026, 12, 15, 10, 5, tzinfo=JST),
+                    worker_runner=_legacy_worker,
+                    dod_checker=lambda _r, _i: (True, "ok"),
+                    stage_execution_mode="legacy_single",
+                    verbose=False,
+                )
+            # 廃止モードでワーカーが一度も起動されないことを確認します
+            self.assertEqual(legacy_stages, [])
 
             # B3-Detail 中間工程失敗時の STAGE_B_SPLIT_FAILED_SKIPPED 隔離を検証します
             def _fail_b3_worker(st_name: str, iss: dict, repo_r: Path, role: str, pbi_p: Path | None) -> dict:
@@ -654,7 +656,7 @@ class TestSplitRelayAndB5SelfDebugEscalationIntegration(unittest.TestCase):
             res_b3_fail = autonomous_daemon.execute_master_daemon_cycle(
                 repo_root=tmp_root,
                 issues=[{"number": 603, "title": "feat: fail intermediate", "state": "open", "labels": ["feature"], "blocked_by": []}],
-                state=res_leg["state"],
+                state=res_split["state"],
                 now_jst=datetime(2026, 12, 15, 10, 10, tzinfo=JST),
                 worker_runner=_fail_b3_worker,
                 dod_checker=lambda _r, _i: (True, "ok"),
@@ -847,6 +849,7 @@ class TestHumanPbiApprovalGatePauseAndResumeSystem(unittest.TestCase):
 # --simulate-workers 全工程リレー E2E と Stage-B-Review 差し戻し再開の総合テストクラスです
 class TestSimulateWorkersE2EAndStageBReworkRoutingSystem(unittest.TestCase):
     # AC-1, AC-6: CLI main(--simulate-workers) の既定 split E2E 完走と 07_b6_review_report 経由 B5-Test 差し戻し再開を検証します
+    @unittest.mock.patch("autonomous_daemon.prepare_local_stacked_branch", new=lambda *_a, **_kw: {"active": False, "branch_strategy": "local_stacked", "head_branch": "", "base_branch": "", "base_sha": "", "rollback_branch": "", "rollback_sha": "", "sync_warning": ""})
     def test_simulate_workers_cli_split_e2e_and_rework_routing(self) -> None:
         # 1. CLI main 経由で --simulate-workers を既定 split モードとして E2E 完走させます
         with tempfile.TemporaryDirectory() as tmp_dir:

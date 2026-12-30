@@ -285,11 +285,11 @@ class TestAutonomousConfigSsotUnit(unittest.TestCase):
             with patch.object(autonomous_daemon, "run_master_orchestrator_daemon", return_value={"status": "OK"}) as mock_run:
                 # 明示指定時の伝播を検証します
                 rc = autonomous_dev_loop.main(
-                    ["run-daemon", "--repo-root", str(root), "--once", "--branch-strategy", "current_branch", "--no-sync-origin-main", "--quiet"]
+                    ["run-daemon", "--repo-root", str(root), "--once", "--branch-strategy", "local_stacked", "--no-sync-origin-main", "--quiet"]
                 )
                 # 正常終了と引数一致を確認します
                 self.assertEqual(rc, 0)
-                self.assertEqual(mock_run.call_args.kwargs["branch_strategy"], "current_branch")
+                self.assertEqual(mock_run.call_args.kwargs["branch_strategy"], "local_stacked")
                 self.assertIs(mock_run.call_args.kwargs["sync_origin_main"], False)
                 # 未指定時はNoneが渡されることを検証します
                 rc2 = autonomous_dev_loop.main(["run-daemon", "--repo-root", str(root), "--once", "--quiet"])
@@ -348,6 +348,9 @@ class TestAutonomousConfigSsotIntegration(unittest.TestCase):
 
     # TEST-IT-045: 2件目リポジトリ更新のSSE検知・横断集計・API重複6キー非存在・2件目稼働中案内を検証します
     def test_multi_repo_sse_snapshot_and_ssot_api_contract(self) -> None:
+        _p1 = patch.dict("os.environ", {"AUTONOMOUS_GUI_TOKEN": "test-gui-tok-ssot"}, clear=False)
+        _p1.start()
+        self.addCleanup(_p1.stop)
         # 一時ルートでマルチリポジトリ動作を検証します
         with tempfile.TemporaryDirectory() as tmp:
             # 一時ルートを構築します
@@ -427,7 +430,7 @@ class TestAutonomousConfigSsotIntegration(unittest.TestCase):
             sc_get, _ct, body_get, _hdr = autonomous_gui_server.handle_gui_http_request(
                 method="GET",
                 raw_path="/api/v1/config",
-                headers={"Host": "127.0.0.1:8787"},
+                headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-ssot"},
                 body_bytes=b"",
                 repo_root=root,
             )
@@ -741,6 +744,9 @@ class TestPerRepoStateIsolationSsot(unittest.TestCase):
     # @test TEST-ST-066
     # PUT /api/v1/config/repositories の生入力検証（400/403/200）と DEPRECATED_DAEMON_KEYS 追従を検証します
     def test_gui_put_config_raw_isolation_and_deprecated_keys_ssot(self) -> None:
+        _p2 = patch.dict("os.environ", {"AUTONOMOUS_GUI_TOKEN": "test-gui-tok-ssot"}, clear=False)
+        _p2.start()
+        self.addCleanup(_p2.stop)
         # 一時ディレクトリでGUI設定更新APIを結合検証します
         with tempfile.TemporaryDirectory() as tmp:
             # ルートパスを正規化します
@@ -758,7 +764,7 @@ class TestPerRepoStateIsolationSsot(unittest.TestCase):
             # 状態ファイルパスを定義します
             state_path = root / "docs" / "reports" / "daemon_state.json"
             # 同一オリジンヘッダを準備します
-            hdrs = {"Host": "127.0.0.1:8787", "Origin": "http://127.0.0.1:8787"}
+            hdrs = {"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-ssot"}
 
             # 1. HTTP 400（重複・欠落・None・非文字列・空・空白・共有衝突）を確認します
             cases_400 = [
@@ -1020,6 +1026,9 @@ class TestPbi079StateIsolationCleanup(unittest.TestCase):
     # @test TEST-ST-067
     # REST/SSE 双方での HTTP 403/400 一致返却と判定キーワード二重定義排除を総合検証します
     def test_rest_and_sse_err_val_006_status_parity_and_ssot_source(self) -> None:
+        _p3 = patch.dict("os.environ", {"AUTONOMOUS_GUI_TOKEN": "test-gui-tok-ssot"}, clear=False)
+        _p3.start()
+        self.addCleanup(_p3.stop)
         # ソースコード上で4キーワードタプル定義が1箇所のみであることを静的検証します
         gui_src = (REPO_ROOT / "scripts" / "autonomous_gui_server.py").read_text(encoding="utf-8")
         # キーワード4種を連結した旧インライン条件が0件であることを確認します
@@ -1042,7 +1051,7 @@ class TestPbi079StateIsolationCleanup(unittest.TestCase):
             # 親ディレクトリを作成します
             cfg_path.parent.mkdir(parents=True, exist_ok=True)
             # 同一オリジンヘッダを準備します
-            hdrs = {"Host": "127.0.0.1:8787", "Origin": "http://127.0.0.1:8787"}
+            hdrs = {"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-ssot"}
             # 期待ステータス対（ルート自身=400, ルート外=403）を検証します
             for bad_state, expected_code in ((".", 400), ("../outside.json", 403)):
                 # 検証対象設定を構築します

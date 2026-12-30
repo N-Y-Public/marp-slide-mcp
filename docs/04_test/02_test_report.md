@@ -2,7 +2,7 @@
 id: DOC-TST-002
 title: テスト成績書
 doc_type: test
-version: 1.58.0
+version: 1.60.0
 status: Approved
 date: 2026-12-30
 author: N-Y-Public
@@ -92,6 +92,7 @@ tags:
 | 1.57.0 | 2026-12-30 | PBI-089 | PBI配置パス動的解決SSOT・AST固定参照禁止・`done/`後方互換廃止・`[B6-RTM]`終端/再審査鮮度ゲート・`restack`時`Stage-B-Review-SHA`再マッピング（`FN/INT-DOC-035`〜`038`）の単体/結合/総合テスト結果（`TRS-UT-078-R01`, `TRS-IT-059-R01`, `TRS-ST-072-R01`）追加 |
 | 1.58.0 | 2026-12-30 | PBI-090 | Linux ARM64対応・apt版Chromium単一SSOT化・5環境変数統一・旧互換廃止・x86_64全8項目検証（`TRS-UT-079-R01`, `TRS-IT-060-R01`, `TRS-ST-073-R01`）追加 |
 | 1.59.0 | 2026-12-30 | PBI-093 | 公式サンプルデッキ21枚TOC分割・Mermaid17ページ目期待値乖離是正および `verify_blank_page_pdf_fix.js` 旧コメント最新化（`TRS-ST-074-R01`）追加 |
+| 1.60.0 | 2026-12-30 | PBI-094 | Oracle Cloud Always Free（Ampere A1）24時間運用基盤・案A-Unified単一スーパーバイザ・排他ロック・資格情報分離・認証厳格化・OCI運用スクリプト（`TRS-UT-080-R01`〜`084-R01`, `TRS-IT-061-R01`〜`064-R01`, `TRS-ST-075-R01`〜`078-R01`）追加 |
 
 # 2 数値サマリー
 
@@ -99,8 +100,8 @@ tags:
 
 | 指標 | 計画値 | 実測値 | 判定 |
 | :--- | :--- | :--- | :--- |
-| 総テストケース数 | 213 | 213 | 合格（PASS） |
-| 合格件数 | 213 | 213 | 合格（PASS） |
+| 総テストケース数 | 226 | 226 | 合格（PASS） |
+| 合格件数 | 226 | 226 | 合格（PASS） |
 | 不合格件数 | 0 | 0 | 合格（PASS） |
 | トレーサビリティ断絶件数 | 0 | 0 | 合格（PASS） |
 
@@ -330,6 +331,19 @@ tags:
 | `TRS-IT-060-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-060]] | 2026-12-30 | PASS | `tests/test_multiarch_browser_config.py` 全5件合格（`Ran 5 tests in 2.438s, OK`）。3設定ファイル5環境変数完全一致・旧 `PUPPETEER_SKIP_CHROMIUM_DOWNLOAD` 0件・旧 `.cache/puppeteer/chrome` / `chrome-linux64` 0件・不要 `import puppeteer` 削除・`build/index.js` 非クラッシュ遅延 `import` (`ASYNC_IMPORT_OK`)・`convert.js` および3つのJS検証テスト無効パス時即時 `[ERR-ENV-004]` 非ゼロ終了を確認 | なし |
 | `TRS-ST-073-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-073]] | 2026-12-30 | PASS | Docker `x86_64` 実測（8項目）: ①ビルド成功、②クリーン `npm ci` 7秒（`<container-home>/.cache/puppeteer` 未作成）、③`npm run build` Exit 0（`scripts/resolve_browser.d.ts` 採用）、④`test:toc-wrap`/`test:cover-overflow`/`test:element-sizing`/`test:path-traversal`（Q-09除外撤廃・110応答確認）/`verify_worktree_mcp.js`/`verify_blank_page_pdf_fix.js`（4/4・21p一致）/`test_section_divider`＋`test_narrative_storyline_skill`（10/10）合格（※`test:pptx-export` は18/20合格・既存 `D01-000001_Marpの使い方.md` 21枚TOC分割と旧19枚/15ページ目期待値乖離が2件・合成Mermaid `AC-014-03-B` 合格・`PBI-093` へ切り出し）、⑤PDF `571K`/PPTX `435K` 生成Exit 0、⑥フル `unittest` `280/281` 合格（`Ran 281 tests in 102.136s`、失敗1件はRTM登録前の `test_verify_rtm_full` のみ）→ `[B6-RTM]` 後 `verify_rtm.py`（`0 traceability breaks, 0 PBI/config syntax errors`, `FN: 324`, `INT: 325`, `Rev CodeFns: 363/363/363`, `Doc Syntax: 37`, `PBIs: 84`, `TEST: 212`）および `test_verify_rtm_full`（`OK`）合格確認済み、⑦`serve-gui`（`GET /healthz`, `/api/v1/daemon/status`, `/api/v1/overview` HTTP `200`）＋隔離 `--simulate-workers --once --no-github-fetch --no-sync-origin-main`（`rc=0`, `iterations=1`）、⑧`github-mcp` マルチアーキマニフェスト確認済み（`linux/amd64`・`linux/arm64`、PAT未設定のため実接続は未実施）。`PBI-091`（Arm64実測）/ `PBI-092`（共有ライブラリ棚卸し）/ `PBI-093`（`verify_pptx_export.js` 既存乖離是正）を `todo/` へ切り出し、`validate-doc` PASS確認済み | なし |
 | `TRS-ST-074-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-074]] | 2026-12-30 | PASS | Docker内 `npm run build` Exit 0、`npm run test:pptx-export` 全20件合格（`AC-014-01-B`: `slides=21`、`AC-014-03-A`: 17ページ目 `shapes=19`、合格 20/20、不合格 0、Exit 0）、`node tests/verify_blank_page_pdf_fix.js` 全4件合格（Case 4: HTMLセクション数 21・PDFページ数 21、Exit 0）。`marp.config.js` の `ITEMS_PER_SLIDE = 12` は非変更維持 | なし |
+| `TRS-UT-080-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-080]] | 2026-12-30 | PASS | `tests/test_oracle_cloud_harness_hardening.py` 合格（`MARP_HARNESS_STATE_DIR` の未設定/正当絶対パス/不正4パターン `[ERR-VAL-006]`/非ディレクトリ拒否、`harness_file_lock` 2プロセス同時排他・`Barrier` 同期PID競合成功1件のみ・Lost Update 0件・ログ欠落0件・世代ローテーション `.1`〜`.3` 上限確認） | なし |
+| `TRS-UT-081-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-081]] | 2026-12-30 | PASS | `tests/test_oracle_cloud_harness_hardening.py` 合格（最小環境ホワイトリストが機密4変数 `GITHUB_DAEMON_TOKEN`/`GITHUB_PUBLISH_TOKEN`/`AUTONOMOUS_GUI_TOKEN`/`TEST_HOST_SECRET` を0件化、役割別2トークンで旧名単体・`daemon`単体での`publish`を `[ERR-ENV-005]` 拒否） | なし |
+| `TRS-UT-082-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-082]] | 2026-12-30 | PASS | `tests/test_oracle_cloud_harness_hardening.py` 合格（`AUTONOMOUS_GUI_TOKEN` 未設定時 `serve_gui` 起動拒否、無認証・`?token=`・URLエンコード `/%61pi/...` と `/api/%761/...` の HTTP `401` 拒否、`publish-bottom` の HTTP `401`/`403 ERR-ENV-005` 拒否、未許可 `Origin` の HTTP `403` 拒否、`/healthz` HTTP `200`、`gui/app.js` の `EventSource` 廃止と `fetch`＋Bearer 確認、`request_systemd_daemon_start` の `shell=False` 固定引数および `RESTART_EXIT_CODE == 42` 確認） | なし |
+| `TRS-UT-083-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-083]] | 2026-12-30 | PASS | `tests/test_oracle_cloud_harness_hardening.py` 合格（`write_daemon_heartbeat` が必須4項目・鮮度30秒以内で出力、`terminate_process_group` が子シェル＋孫 `sleep 60` を残存0件で回収確認） | なし |
+| `TRS-UT-084-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-084]] | 2026-12-30 | PASS | `tests/test_oracle_cloud_harness_hardening.py` 合格（`ops/oci/backup_state.sh`/`restore_state.sh` 正常系＋異常系6種 Fail-Closed 検証。開発コンテナ `x86_64` に `age` 未同梱のためキー一致検証スタブ `age` をPATH注入してE2E確認し、実 `age` バイナリ導入は `bootstrap_ubuntu_arm64.sh` と `#102` 完了後PoC実機検証で実施） | なし |
+| `TRS-IT-061-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-061]] | 2026-12-30 | PASS | `tests/test_oracle_cloud_harness_hardening.py` 合格（2プロセス並行排他・PID同時取得1件のみ・タイムアウト `[ERR-VAL-007]` Fail-Closed・`execute_master_daemon_cycle()` 例外送出時の `try ... finally` 解放で `in_progress_issues`/`active_sessions` 残留0件確認［`#54`/`#92` 統合充足］） | なし |
+| `TRS-IT-062-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-062]] | 2026-12-30 | PASS | `tests/test_oracle_cloud_harness_hardening.py` 合格（`docker-compose.yml` の `TZ=Asia/Tokyo`・`logging` 上限・`github-mcp` 写像・`app` トークン非注入・`autonomous-gui` の `profiles: ["local-gui"]`/`healthcheck`、および `.github/workflows/ci-multiarch.yml` item 7 の一時トークン＋Bearer送信確認） | なし |
+| `TRS-IT-063-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-063]] | 2026-12-30 | PASS | `tests/test_oracle_cloud_harness_hardening.py` および既存GUI結合テスト全件合格（`MARP_DAEMON_USE_SYSTEMD=1` 時の `POST /api/v1/daemon/start` が `request_systemd_daemon_start("marp-daemon")` へ委譲、`gui_desktop_launcher.py` の合成 `Origin` 撤去後の停止結合、`launch_gui_desktop.ps1` のSSOTポート解決・UTF-8 BOM確認［`#91` 統合充足］） | なし |
+| `TRS-IT-064-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-064]] | 2026-12-30 | PASS | `tests/test_oracle_cloud_harness_hardening.py` 合格（`preflight_check.sh --format json` スキーマおよび終了コード `0`/`1`/`2`、`bash -n ops/oci/*.sh` エラー0件、`ops/systemd/marp-daemon.service` と `marp-gui.service` の `RestartForceExitStatus=42` と `MARP_DAEMON_USE_SYSTEMD=1` 確認） | なし |
+| `TRS-ST-075-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-075]] | 2026-12-30 | PASS | `REV-PBI-094-STAGE-B-001` 是正後のDocker内全 `unittest` 実行で **`296` 件中 `296` 件合格（`Ran 296 tests in 232.986s, OK`、失敗 `0`・エラー `0`）** および `verify_rtm.py` **`PASS`（`error_count: 0`, `code_functions: 377/377`）** を確認済み。2プロセス排他・例外解放・世代ローテーション・`MARP_HARNESS_STATE_DIR` 写像・GUI RMW排他ロックを確認 | なし |
+| `TRS-ST-076-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-076]] | 2026-12-30 | PASS | 役割別2トークン分離・`_resolve_github_token` 旧名単体拒否・最小環境ホワイトリスト（`daemon_process_manager.py` の `extra_allowed_keys` 修正含む）・`docker-compose.yml` の `env_file:` 全廃・CI item 7 確認済み、`test_publish_and_restack.py` を `GITHUB_PUBLISH_TOKEN` 追従し全件合格確認 | なし |
+| `TRS-ST-077-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-077]] | 2026-12-30 | PASS | 全GUI関連テスト9ファイルが fail-closed Bearer 認証・廃止モード（`legacy_single`/`current_branch`/`AUTONOMOUS_HOST_HYBRID_BRIDGE`）撤去追従後に全件合格。`gui/app.js` の `getStoredGuiToken()` 統一、実 `ThreadingHTTPServer` 経由の `/api/v1/events?token=` HTTP `401` と `Authorization: Bearer` HTTP `200 text/event-stream` 応答、および `daemon.main()` の終了コード `42`/`0` を実測確認 | なし |
+| `TRS-ST-078-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-078]] | 2026-12-30 | PASS | Docker内 `npm run build` Exit `0`、`bash -n ops/oci/*.sh` Exit `0`、`node --check gui/app.js` Exit `0`、`verify_doc_syntax.py` 対象 `38` ファイル違反 `0` 件、`DOC-GOV-005` 必須 `11` 領域網羅・禁止曖昧語 `0` 件・OCID/ホスト絶対パス `0` 件、`test_oracle_cloud_harness_hardening.py` **`15/15` 合格**（外部複製フック実行/失敗停止・`staged.patch`/`untracked_files.tar.gz` 同梱・別ディレクトリSHA検証含む。実機 `arm64` PoC `6` 項目および WSL2 `.exe` interop 停止伝播実測は `#102` 完了後に別途実施） | なし |
 
 # 4 不具合記録
 

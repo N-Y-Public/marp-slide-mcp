@@ -9,6 +9,7 @@ import re
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from typing import Any, Dict, List
 
 # リポジトリルートパスを算出します
@@ -220,7 +221,7 @@ def _prepare_minimal_review_repo(
     cfg["multi_agent_gate"]["enable_ai_stage_b_review"] = enable_stage_b_review
     cfg["multi_agent_gate"]["max_stage_a_retry"] = 2
     cfg["daemon"]["dod_commands"] = []
-    cfg["daemon"]["branch_strategy"] = "current_branch"
+    cfg["daemon"]["branch_strategy"] = "local_stacked"
     (tmp_root / "scripts" / "autonomous_config.json").write_text(
         json.dumps(cfg, ensure_ascii=False, indent=2),
         encoding="utf-8",
@@ -309,6 +310,7 @@ PBI計画を作成し独立審査を経て実装まで完了する。
 # 24H365Dデーモンの Stage A→B 独立AIレビュー連携・フィードバック再試行・CLI不在中断・HUMAN-CHECK日報計上結合テストクラスです
 class TestIndependentAiReviewIntegration(unittest.TestCase):
     # AC-5: MUST差し戻し時の review_feedback 引継と2回目PASSでの完了・worker_history記録を検証します
+    @unittest.mock.patch("autonomous_daemon.prepare_local_stacked_branch", new=lambda *_a, **_kw: {"active": False, "branch_strategy": "local_stacked", "head_branch": "", "base_branch": "", "base_sha": "", "rollback_branch": "", "rollback_sha": "", "sync_warning": ""})
     def test_review_ai_retry_with_feedback_and_pass(self) -> None:
         # 一時作業ディレクトリを作成します
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -449,6 +451,7 @@ class TestIndependentAiReviewIntegration(unittest.TestCase):
             self.assertTrue(all(item.get("agent_role") == "ROLE-ARCH" and item.get("session_destroyed") is True for item in review_entries))
 
     # AC-5: cli_missing / exit 127 でリトライせず CLI_AGENT_MISSING_SKIPPED へ隔離され、非ゼロ終了コードは ERR-VAL-008 リトライ対象となることを検証します
+    @unittest.mock.patch("autonomous_daemon.prepare_local_stacked_branch", new=lambda *_a, **_kw: {"active": False, "branch_strategy": "local_stacked", "head_branch": "", "base_branch": "", "base_sha": "", "rollback_branch": "", "rollback_sha": "", "sync_warning": ""})
     def test_review_ai_cli_missing_and_nonzero_exit(self) -> None:
         # 1. cli_missing=True / returncode=127 の即中断を検証します
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -518,6 +521,7 @@ class TestIndependentAiReviewIntegration(unittest.TestCase):
             self.assertEqual(stage_a_attempts, 2)
 
     # AC-6: HUMAN-CHECK 指摘時に ESCALATE 遷移・human_check_items 保存・日報セクション2計上・不在状態フォールバックを検証します
+    @unittest.mock.patch("autonomous_daemon.prepare_local_stacked_branch", new=lambda *_a, **_kw: {"active": False, "branch_strategy": "local_stacked", "head_branch": "", "base_branch": "", "base_sha": "", "rollback_branch": "", "rollback_sha": "", "sync_warning": ""})
     def test_review_ai_human_check_escalates_and_renders_daily_report(self) -> None:
         # 一時作業ディレクトリを作成します
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -598,6 +602,7 @@ class TestIndependentAiReviewIntegration(unittest.TestCase):
 # 独立AIレビュー併用シミュレーション総合実行とPBI-051変更全ファイルQ-09衛生検証テストクラスです
 class TestIndependentReviewEndToEndAndHygieneSystem(unittest.TestCase):
     # AC-1〜AC-7: シミュレーションモードでの review_ai 統合動作および全成果物のQ-09静的走査を検証します
+    @unittest.mock.patch("autonomous_daemon.prepare_local_stacked_branch", new=lambda *_a, **_kw: {"active": False, "branch_strategy": "local_stacked", "head_branch": "", "base_branch": "", "base_sha": "", "rollback_branch": "", "rollback_sha": "", "sync_warning": ""})
     def test_end_to_end_simulation_review_ai_and_q09_hygiene(self) -> None:
         # 1. シミュレーションモードでデーモンを実行し、review_ai ステップを含む全サイクルが完走することを検証します
         with tempfile.TemporaryDirectory() as tmp_dir:

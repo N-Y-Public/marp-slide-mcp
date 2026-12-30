@@ -1,0 +1,29 @@
+# marp-gui.service
+# 24H365D運用監視GUIサーバーのsystemdユニット雛形（OCI・ローカルWSL2共通）です
+[Unit]
+Description=Marp Slide MCP 24H365D Autonomous Ops GUI Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=<OPS_USER>
+WorkingDirectory=<REPO_DIR>
+# AUTONOMOUS_GUI_TOKEN必須・GITHUB_PUBLISH_TOKEN非設定（HC-101-06案A）
+EnvironmentFile=<STATE_DIR>/gui.env
+Environment=TZ=Asia/Tokyo
+Environment=MARP_HARNESS_STATE_DIR=<STATE_DIR>
+Environment=MARP_DAEMON_USE_SYSTEMD=1
+# 既定は127.0.0.1（OCIでTailscale限定公開する場合はtailscale0のIPへ明示設定）
+ExecStart=/usr/bin/python3 scripts/autonomous_dev_loop.py serve-gui --host ${MARP_GUI_HOST} --port 8787
+# 通常停止(0)は維持し、クラッシュ時とGUI再起動ボタン要求コード(42)のみ自動再起動します
+Restart=on-failure
+RestartForceExitStatus=42
+RestartSec=3
+TimeoutStopSec=15
+MemoryMax=1G
+# 最小権限sudoers経由のsystemctl start marp-daemonを利用するためNoNewPrivilegesは設定要件に合わせて運用確認
+NoNewPrivileges=false
+
+[Install]
+WantedBy=multi-user.target

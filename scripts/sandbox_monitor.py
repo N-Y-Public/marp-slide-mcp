@@ -42,6 +42,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 # 既存の事前アカウント検証ゲート関数をインポートします
 from autonomous_dev_loop import verify_github_identity_gate  # noqa: E402
+# Linux単一ランタイムSSOTのクロスプロセス排他ロックをインポートします
+from harness_runtime_ssot import harness_file_lock  # noqa: E402
 # 責務分離型SSOT設定検証・解決ヘルパーをインポートします
 from autonomous_config_ssot import (  # noqa: E402
     DEFAULT_STATE_FILE_REL,
@@ -203,63 +205,67 @@ def _atomic_write_json(
     target_path.parent.mkdir(parents=True, exist_ok=True)
     # JSON文字列をUTF-8で整形生成します
     serialized = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
-    # 同一ディレクトリ内に一時ファイルを作成して書き込みます
-    fd, tmp_name = tempfile.mkstemp(prefix=".tmp_", suffix=".json", dir=str(target_path.parent))
-    # 一時ファイルPathオブジェクトを生成します
-    tmp_path = Path(tmp_name)
     # 使用するスリープ関数と置換関数を決定します
     sleeper = sleep_fn or time.sleep
     # 一時ファイル置換用の実行関数を決定します
     replacer = replace_fn or os.replace
     # リトライ上限回数を0以上に正規化します
     retries = max(0, int(max_retries))
-    # ファイル記述子を確実に閉じてアトミック置換を実行します
-    try:
-        # OSファイル記述子をテキストストリームへ変換して書き込みます
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            # 整形済みJSONテキストを書き込みます
-            handle.write(serialized)
-            # バッファ内容をOSへフラッシュします
-            handle.flush()
-        # Windowsの一時的な共有・アクセス競合に対して指数バックオフで置換を再試行します
-        for attempt in range(retries + 1):
-            # アトミックファイル置換を実行します
-            try:
-                # 一時ファイルを対象ファイルへ原子的に置換します
-                replacer(str(tmp_path), str(target_path))
-                # 置換に成功したため直ちに処理を完了します
-                return
-            except OSError as exc:
-                # WindowsのWinError 5/32およびPOSIXのEACCES/EBUSYを一時ロック競合として判定します
-                win_err = getattr(exc, "winerror", None)
-                # errno属性を取得します
-                err_no = getattr(exc, "errno", None)
-                # リトライ対象のロック競合エラーか判定します
-                is_lock_conflict = (
-                    isinstance(exc, PermissionError)
-                    or win_err in (5, 32)
-                    or err_no in (errno.EACCES, errno.EBUSY)
-                )
-                # 対象外エラーまたは最終試行到達時は再試行せず例外を再送出します
-                if not is_lock_conflict or attempt >= retries:
-                    # 元の例外をそのまま送出します
-                    raise
-                # 上限0.5秒の指数バックオフ待機秒数を算出します
-                delay = min(float(base_delay_sec) * (2 ** attempt), 0.5)
-                # 競合解消まで短時間待機します
-                sleeper(delay)
-    except Exception:
-        # 例外発生時は残存一時ファイルを安全に削除してから再送出します
-        if tmp_path.exists():
-            # 削除自体の失敗で元の例外を隠蔽しないよう保護します
-            try:
-                # 一時ファイルを安全に除去します
-                tmp_path.unlink(missing_ok=True)
-            except OSError:
-                # 一時ファイル削除エラー時は無音で後続処理へ進みます
-                pass
-        # 例外を呼び出し元へ通知します
-        raise
+    # クロスプロセス排他ロック取得後に一時ファイル作成・fsync・原子的置換を実行します（タイムアウト時FDリーク防止）
+    with harness_file_lock(target_path.parent):
+        # 同一ディレクトリ内に一時ファイルを作成して書き込みます
+        fd, tmp_name = tempfile.mkstemp(prefix=".tmp_", suffix=".json", dir=str(target_path.parent))
+        # 一時ファイルPathオブジェクトを生成します
+        tmp_path = Path(tmp_name)
+        # ファイル記述子を確実に閉じてアトミック置換を実行します
+        try:
+            # OSファイル記述子をテキストストリームへ変換して書き込みます
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                # 整形済みJSONテキストを書き込みます
+                handle.write(serialized)
+                # バッファ内容をOSへフラッシュします
+                handle.flush()
+                # ディスクへの永続化を強制します
+                os.fsync(handle.fileno())
+            # Windowsの一時的な共有・アクセス競合に対して指数バックオフで置換を再試行します
+            for attempt in range(retries + 1):
+                # アトミックファイル置換を実行します
+                try:
+                    # 一時ファイルを対象ファイルへ原子的に置換します
+                    replacer(str(tmp_path), str(target_path))
+                    # 置換に成功したため直ちに処理を完了します
+                    return
+                except OSError as exc:
+                    # WindowsのWinError 5/32およびPOSIXのEACCES/EBUSYを一時ロック競合として判定します
+                    win_err = getattr(exc, "winerror", None)
+                    # errno属性を取得します
+                    err_no = getattr(exc, "errno", None)
+                    # リトライ対象のロック競合エラーか判定します
+                    is_lock_conflict = (
+                        isinstance(exc, PermissionError)
+                        or win_err in (5, 32)
+                        or err_no in (errno.EACCES, errno.EBUSY)
+                    )
+                    # 対象外エラーまたは最終試行到達時は再試行せず例外を再送出します
+                    if not is_lock_conflict or attempt >= retries:
+                        # 元の例外をそのまま送出します
+                        raise
+                    # 上限0.5秒の指数バックオフ待機秒数を算出します
+                    delay = min(float(base_delay_sec) * (2 ** attempt), 0.5)
+                    # 競合解消まで短時間待機します
+                    sleeper(delay)
+        except Exception:
+            # 例外発生時は残存一時ファイルを安全に削除してから再送出します
+            if tmp_path.exists():
+                # 削除自体の失敗で元の例外を隠蔽しないよう保護します
+                try:
+                    # 一時ファイルを安全に除去します
+                    tmp_path.unlink(missing_ok=True)
+                except OSError:
+                    # 一時ファイル削除エラー時は無音で後続処理へ進みます
+                    pass
+            # 例外を呼び出し元へ通知します
+            raise
 
 
 # @spec FN-AUT-011 INT-AUT-006 inspectWorkerEnvironment
@@ -717,10 +723,12 @@ def quarantine_escaped_worker(
     # 最終更新JST時刻を記録します
     curr_state["last_updated_at_jst"] = ts_iso
 
-    # 保存先状態JSONファイルパスが指定されている場合は原子的に永続化します
+    # 保存先状態JSONファイルパスが指定されている場合は排他ロック下で原子的に永続化します
     if state_json_path is not None:
-        # 状態辞書をサニタイズしてファイル保存します
-        _atomic_write_json(state_json_path, sanitize_payload(curr_state))
+        # クロスプロセス排他ロックで競合書き込みを防止します
+        with harness_file_lock(state_json_path.parent):
+            # 状態辞書をサニタイズしてファイル保存します
+            _atomic_write_json(state_json_path, sanitize_payload(curr_state))
 
     # 隔離・解除処理結果辞書を返却します
     return {
@@ -894,87 +902,89 @@ def acquire_daemon_pid_lock(
     alive_checker = pid_alive_fn or is_pid_alive
     # ロックファイルパスをPathへ正規化します
     target_lock_path = Path(lock_path)
-    # 既存のロックファイルを検証付きで読み込みます
-    existing = read_daemon_pid_lock(target_lock_path)
+    # TOCTOU防止のためread→生存確認→削除/上書きを単一flock保護下で実行します
+    with harness_file_lock(target_lock_path.parent):
+        # 既存のロックファイルを検証付きで読み込みます
+        existing = read_daemon_pid_lock(target_lock_path)
 
-    # 引き継ぎ可能なメタデータ初期値を準備します
-    resolved_managed_by_gui = bool(managed_by_gui)
-    # 起動オプション辞書を複製して初期化します
-    resolved_options: Dict[str, Any] = dict(options or {})
-    # 停止要求タイムスタンプを初期化します
-    resolved_stop_requested = ""
-    # 開始時刻タイムスタンプを初期化します
-    resolved_started_at = str(started_at_jst or "")
-    # 実行モード文字列を初期化します
-    resolved_execution_mode = str(execution_mode or "dry-run")
+        # 引き継ぎ可能なメタデータ初期値を準備します
+        resolved_managed_by_gui = bool(managed_by_gui)
+        # 起動オプション辞書を複製して初期化します
+        resolved_options: Dict[str, Any] = dict(options or {})
+        # 停止要求タイムスタンプを初期化します
+        resolved_stop_requested = ""
+        # 開始時刻タイムスタンプを初期化します
+        resolved_started_at = str(started_at_jst or "")
+        # 実行モード文字列を初期化します
+        resolved_execution_mode = str(execution_mode or "dry-run")
 
-    # 既存ロックが存在する場合の競合判定および清掃・メタデータ継承を実行します
-    if existing is not None:
-        # 既存ロックに記録されているPIDを取得します
-        existing_pid = int(existing["pid"])
-        # 別プロセスがロックを保有している場合は生存確認で重複起動可否を判定します
-        if existing_pid != target_pid:
-            # 既存プロセスがOS上で生存していれば重複起動として拒否します
-            if alive_checker(existing_pid):
-                # 既存ロックファイルを破壊せずERR-VAL-007で停止させます
-                raise RuntimeError(
-                    f"[ERR-VAL-007] 既に別プロセスのデーモン（PID={existing_pid}）が稼働中のため重複起動できません。"
-                )
-            # 既存プロセスが死滅している場合は古いロックファイルを削除して回収します
-            try:
-                # 残骸のdaemon.pid.jsonが存在すれば削除します
-                if target_lock_path.exists():
-                    # ロックファイルを削除します
-                    target_lock_path.unlink()
-                # 古い停止シグナルファイルも指定されていれば併せて削除します
-                if stop_signal_path is not None and Path(stop_signal_path).exists():
-                    # 停止シグナルファイルを削除します
-                    Path(stop_signal_path).unlink()
-            except OSError:
-                # 回収時の削除失敗は後続の原子的上書きに委ねて継続します
-                pass
-        # 自己PIDと一致する場合はGUI事前登録済みメタデータを継承して続行します
-        else:
-            # GUI管理フラグが既にTrueであれば維持します
-            if bool(existing.get("managed_by_gui")):
-                # GUI管理フラグを継承します
-                resolved_managed_by_gui = True
-            # GUIが先に記録したオプションがあればCLI既定値とマージして保持します
-            existing_options = existing.get("options")
-            # 既存オプション辞書が有効な場合は既存値を優先して統合します
-            if isinstance(existing_options, dict) and existing_options:
-                # 今回の既定オプションへGUI登録済みオプションを上書きマージします
-                merged_options = dict(resolved_options)
-                # 既存オプション値で更新します
-                merged_options.update(existing_options)
-                # 統合結果を確定します
-                resolved_options = merged_options
-            # 停止要求タイムスタンプが記録済みであれば継承します
-            resolved_stop_requested = str(existing.get("stop_requested_at_jst") or "")
-            # 開始時刻が未指定かつ既存開始時刻がある場合は継承します
-            if not resolved_started_at and existing.get("started_at_jst"):
-                # 既存開始時刻を継承します
-                resolved_started_at = str(existing["started_at_jst"])
+        # 既存ロックが存在する場合の競合判定および清掃・メタデータ継承を実行します
+        if existing is not None:
+            # 既存ロックに記録されているPIDを取得します
+            existing_pid = int(existing["pid"])
+            # 別プロセスがロックを保有している場合は生存確認で重複起動可否を判定します
+            if existing_pid != target_pid:
+                # 既存プロセスがOS上で生存していれば重複起動として拒否します
+                if alive_checker(existing_pid):
+                    # 既存ロックファイルを破壊せずERR-VAL-007で停止させます
+                    raise RuntimeError(
+                        f"[ERR-VAL-007] 既に別プロセスのデーモン（PID={existing_pid}）が稼働中のため重複起動できません。"
+                    )
+                # 既存プロセスが死滅している場合は古いロックファイルを削除して回収します
+                try:
+                    # 残骸のdaemon.pid.jsonが存在すれば削除します
+                    if target_lock_path.exists():
+                        # ロックファイルを削除します
+                        target_lock_path.unlink()
+                    # 古い停止シグナルファイルも指定されていれば併せて削除します
+                    if stop_signal_path is not None and Path(stop_signal_path).exists():
+                        # 停止シグナルファイルを削除します
+                        Path(stop_signal_path).unlink()
+                except OSError:
+                    # 回収時の削除失敗は後続の原子的上書きに委ねて継続します
+                    pass
+            # 自己PIDと一致する場合はGUI事前登録済みメタデータを継承して続行します
+            else:
+                # GUI管理フラグが既にTrueであれば維持します
+                if bool(existing.get("managed_by_gui")):
+                    # GUI管理フラグを継承します
+                    resolved_managed_by_gui = True
+                # GUIが先に記録したオプションがあればCLI既定値とマージして保持します
+                existing_options = existing.get("options")
+                # 既存オプション辞書が有効な場合は既存値を優先して統合します
+                if isinstance(existing_options, dict) and existing_options:
+                    # 今回の既定オプションへGUI登録済みオプションを上書きマージします
+                    merged_options = dict(resolved_options)
+                    # 既存オプション値で更新します
+                    merged_options.update(existing_options)
+                    # 統合結果を確定します
+                    resolved_options = merged_options
+                # 停止要求タイムスタンプが記録済みであれば継承します
+                resolved_stop_requested = str(existing.get("stop_requested_at_jst") or "")
+                # 開始時刻が未指定かつ既存開始時刻がある場合は継承します
+                if not resolved_started_at and existing.get("started_at_jst"):
+                    # 既存開始時刻を継承します
+                    resolved_started_at = str(existing["started_at_jst"])
 
-    # 原子的書込するdaemon.pid.jsonペイロード辞書を構築します
-    payload: Dict[str, Any] = {
-        # デーモン自身のプロセスIDです
-        "pid": target_pid,
-        # JST開始日時タイムスタンプです
-        "started_at_jst": resolved_started_at or datetime.now(JST).isoformat(timespec="seconds"),
-        # GUIサーバー経由起動かCLI直接起動かを示すフラグです
-        "managed_by_gui": resolved_managed_by_gui,
-        # 実行モード（dry-run / apply）です
-        "execution_mode": resolved_execution_mode,
-        # 起動オプション辞書です
-        "options": resolved_options,
-        # 停止要求受付時刻です
-        "stop_requested_at_jst": resolved_stop_requested,
-    }
-    # 一時ファイル経由の原子的書込でdaemon.pid.jsonを永続化します
-    _atomic_write_json(target_lock_path, payload)
-    # 書き込んだロック辞書を返却します
-    return payload
+        # 原子的書込するdaemon.pid.jsonペイロード辞書を構築します
+        payload: Dict[str, Any] = {
+            # デーモン自身のプロセスIDです
+            "pid": target_pid,
+            # JST開始日時タイムスタンプです
+            "started_at_jst": resolved_started_at or datetime.now(JST).isoformat(timespec="seconds"),
+            # GUIサーバー経由起動かCLI直接起動かを示すフラグです
+            "managed_by_gui": resolved_managed_by_gui,
+            # 実行モード（dry-run / apply）です
+            "execution_mode": resolved_execution_mode,
+            # 起動オプション辞書です
+            "options": resolved_options,
+            # 停止要求受付時刻です
+            "stop_requested_at_jst": resolved_stop_requested,
+        }
+        # 一時ファイル経由の原子的書込でdaemon.pid.jsonを永続化します
+        _atomic_write_json(target_lock_path, payload)
+        # 書き込んだロック辞書を返却します
+        return payload
 
 
 # @spec FN-AUT-188 INT-AUT-188 releaseDaemonPidLock

@@ -2,9 +2,9 @@
 id: DOC-BD-001
 title: システム方式設計書
 doc_type: basic_design
-version: 1.16.0
+version: 1.18.0
 status: Approved
-date: 2026-12-22
+date: 2026-12-30
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -52,6 +52,7 @@ tags:
 | 1.15.0 | 2026-12-19 | PBI-063 | 唯一の変更口設定ファイル更新一本化およびGUI/デーモン間2段階並行数制約方式（ADR-016）の追加（Approved） |
 | 1.16.0 | 2026-12-22 | PBI-074 | ID採番・Q-09衛生・禁止語動的読込・PBI/AC検証・完了レジューム判定のハイブリッドSSOTモジュール統合方式（ADR-017）の追加（Approved） |
 | 1.17.0 | 2026-12-30 | PBI-090 | Linux ARM64対応・apt版Chromium単一SSOT化・旧互換パス廃止・マルチアーキCI方式（ADR-018）の追加（Approved） |
+| 1.18.0 | 2026-12-30 | PBI-094 | Oracle Cloud Always Free（Ampere A1）24時間運用基盤・案A-Unified単一スーパーバイザ・状態外出し・最小環境ホワイトリスト・`age`暗号化バックアップ・終了コード42再起動方式（ADR-019）の追加（Approved） |
 
 # 2 システム構成
 
@@ -365,3 +366,15 @@ flowchart TB
 | 判断 | 後方互換性よりも自律開発ハーネスの堅牢性とシンプルさを優先し、以下を採用する（`HC-100-01` 案B・`HC-100-02` 案1・`HC-100-03` 案1・`HC-100-04` 案2確定）。（1）ブラウザ実行基盤を Debian bookworm 公式のマルチアーキテクチャ `chromium`（`/usr/bin/chromium`）に一本化し、`.devcontainer/Dockerfile`・`docker-compose.yml`・`.devcontainer/devcontainer.json` の 3 ファイルで 5 環境変数（`CHROME_PATH=/usr/bin/chromium`, `CHROME_NO_SANDBOX=1`, `PUPPETEER_SKIP_DOWNLOAD=true`, `PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium`, `PUPPETEER_ARGS=--no-sandbox --disable-setuid-sandbox`）を完全一致させる。（2）非推奨 `PUPPETEER_SKIP_CHROMIUM_DOWNLOAD`・`.cache/puppeteer/chrome` 固定走査・`puppeteer.executablePath()` フォールバックを完全廃止し、ゼロ依存純 ESM の単一 SSOT モジュール `scripts/resolve_browser.js`（＋ `scripts/resolve_browser.d.ts`）を本番 2 箇所およびテスト 3 件で共有する。（3）解決規則は `CHROME_PATH` → `PUPPETEER_EXECUTABLE_PATH`（明示指定無効時は次順位非フォールバック即時 `[ERR-ENV-004]` Fail-Closed）→ 両者未設定時のみ Linux `/usr/bin/chromium` → 未検出時 `[ERR-ENV-004]` とし、`src/index.ts` ではモジュール読込時非クラッシュの遅延評価と `runMarpCliSafe()` 終了コード伝播を徹底する。（4）`@marp-team/marp-cli@3.4.0` の推移的依存 `puppeteer-core@21.4.1` は `npx marp` 実行時に `CHROME_PATH` を参照する別経路であるため、呼び出し時に `CHROME_PATH` を同一解決パスへ揃える。（5）ベースイメージ 2 件（`mcr.microsoft.com/devcontainers/javascript-node:1-22-bookworm`, `ghcr.io/github/github-mcp-server:latest`）が `linux/amd64`・`linux/arm64` 両対応であることを確認済みとし、単一アーキテクチャ固定を禁止する。（6）継続的検出のため `.github/workflows/ci-multiarch.yml`（`ubuntu-latest` + `ubuntu-24.04-arm`）を新設し、手動再検証チェックリストも併設する。（7）`x86_64` 実測環境では Linux ARM64 区分を「動く見込みだが未検証」と明記し、ARM64 実測 8 項目は `PBI-091` へ切り出す |
 | 代替案 | 案A（Puppeteer `25.11.0+` へメジャー更新し Chrome for Testing ダウンロードを維持）は、コンテナ内に 2 種類のブラウザを残し、`npm ci` の外部 CDN 取得（数百 MB）とメジャー更新破壊リスクを伴うため却下。非 Linux ホストのみ `puppeteer.executablePath()` を残す案、QEMU エミュレーション常駐案、および Arm64 で Puppeteer テストをスキップする案も堅牢性・シンプルさ・品質ゲート維持に反するため却下 |
 | 影響 | ブラウザバイナリ二重管理と外部 CDN 取得障害が根絶され、Marp CLI と Puppeteer が同一バイナリで動作する。`src/index.ts` の旧コンテナキャッシュ固定文字列削除により `tests/verify_mcp_path_traversal.js` の Q-09 除外規定も撤廃できる。`Dockerfile` 個別共有ライブラリの将来 Debian リリース向け棚卸しは `PBI-092` へ切り出す |
+
+## 3.19 ADR-019 案A-Unified単一スーパーバイザ・状態外出し・最小環境ホワイトリスト・age暗号化バックアップ方式
+
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `REQ-FNC-013` `REQ-FNC-014` `REQ-NFR-001` `REQ-NFR-005` `REQ-NFR-006` `REQ-NFR-009` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 背景 | 24H365D自律開発ハーネスを Oracle Cloud Always Free（東京 `ap-tokyo-1`・Ampere A1 2 OCPU / 12 GB・Ubuntu 24.04 aarch64）へ常駐移行するにあたり、環境変数3重分裂、ワーカーへの全環境継承、OS排他ロック欠落、例外時ロック残留（`#54`）、GUI認証 fail-open / SSE `?token=` クエリ露出（`#91`）、GUI直接 `Popen` spawn と遅延自己再起動の二重ライフサイクル、およびバックアップ欠如が重大リスクであった |
+| 判断 | 後方互換性よりも堅牢性とシンプルさを優先し、以下を採用する（`HC-101-01`〜`06` 確定）。（1）**案A-Unified:** ローカル Windows 開発（WSL2 Ubuntu + `systemd`）と OCI 本番（Ubuntu 24.04 aarch64 + `systemd`）を同一構成へ統一し、`legacy_single`・`current_branch`・`AUTONOMOUS_HOST_HYBRID_BRIDGE=1`・旧トークン3重フォールバック・Windows専用ロック分岐・GUI直接 `Popen` spawn・遅延自己再起動を廃止する。GUI サーバー（`marp-gui.service`）停止=`0`・再起動=`42`、デーモン（`marp-daemon.service`）再起動=`42` を `systemd` `RestartForceExitStatus=42` で実現し、停止中デーモン起動ボタンは最小権限 `systemctl start marp-daemon`（`shell=False` 固定引数）へ統一する。Windows 開発時は WSL2 から Windows 側 `.exe` CLI を設定 `worker_commands` 経由で呼び出す。（2）**資格情報分離:** ホスト側環境変数を `GITHUB_DAEMON_TOKEN` と `GITHUB_PUBLISH_TOKEN` の 2 種に統一し（クラウド常駐機は `GITHUB_PUBLISH_TOKEN` 非配置）、外部契約上必須の `github-mcp` 境界のみ `GITHUB_PERSONAL_ACCESS_TOKEN=${GITHUB_DAEMON_TOKEN:-}` を写像、`app` は非注入、ワーカー／DoD サブプロセスは最小ホワイトリスト環境変数のみ継承する。（3）**単一ロック・状態外出し・例外解放:** `MARP_HARNESS_STATE_DIR` 明示時のみルート外永続領域を許可し（設定側 `state_file_path` 相対限定検証と分離）、Linux `fcntl.flock` / `flock(1)` が共有する `<state_dir>/harness_state.lock`（タイムアウト `30` 秒、超過時 `[ERR-VAL-007]`）で全状態・PID・生ログ・バックアップ静止点を排他化し、生ログをサイズ上限・3世代ローテーションへ整理、`execute_master_daemon_cycle()` を `try ... finally` 保護する。（4）**GUI fail-closed:** `AUTONOMOUS_GUI_TOKEN` 必須化、`?token=` 廃止（`fetch` ストリーミング＋Bearer SSE）、全経路デコード後 `req_path` 統一、`Host` 暗黙信頼廃止、変更系厳密 `Origin` 照合を強制する。（5）**停止安全・バックアップ・Compose 分界:** ワーカー／DoD は `start_new_session=True` ＋ `SIGTERM` 時 `os.killpg`（猶予 `15` 秒後 `SIGKILL`）、`<state_dir>/daemon.heartbeat.json` 定期更新、バックアップは `age` 公開鍵暗号化（復号秘密鍵オフサーバー）＋SHA-256＋`git bundle`、`docker-compose.yml` の `autonomous-gui` は `profiles: ["local-gui"]` へ分離する。（6）**OCI 方針:** 東京 `ap-tokyo-1`、初期 Free Tier のみ、14 日待機しても A1 作成不可時は compartment quota（A1 2 OCPU / 12 GB、ブロックストレージ 200 GB）先行設定の上で PAYG 無料枠運用とする |
+| 代替案 | Windows/Linux 二重実装・GUI 内 spawn 継続・`gpg` 共通鍵自動化・クラウドへの `GITHUB_PUBLISH_TOKEN` 配置・意図的負荷生成による idle 回避はいずれも複雑化・侵害被害拡大・規約適合リスクのため却下 |
+| 影響 | 二重管理・権限漏えい・状態競合・例外時ロック残留・停止時孤児プロセスを構造的に排除し、ローカル WSL2 がそのまま OCI の予行演習環境となる。先行 `#104`（`PBI-093`）完了後に Stage B を実装し、arm64 PoC・本番切替は `#102`（`PBI-091`）完了を必須ゲートとする |

@@ -1,0 +1,13 @@
+# marp-maintenance.service
+# 古いhandoff(14日)・pr_drafts(30日)・未使用Dockerイメージを整理するoneshotサービスです
+[Unit]
+Description=Marp Slide MCP Harness Retention Maintenance
+
+[Service]
+Type=oneshot
+User=<OPS_USER>
+WorkingDirectory=<REPO_DIR>
+Environment=TZ=Asia/Tokyo
+Environment=MARP_HARNESS_STATE_DIR=<STATE_DIR>
+ExecStart=/usr/bin/bash -euo pipefail -c 'if [ -d "$MARP_HARNESS_STATE_DIR/handoff" ]; then find "$MARP_HARNESS_STATE_DIR/handoff" -mindepth 1 -maxdepth 1 -mtime +14 -exec rm -rf -- {} +; fi; if [ -d "$MARP_HARNESS_STATE_DIR/pr_drafts" ]; then find "$MARP_HARNESS_STATE_DIR/pr_drafts" -type f -mtime +30 -delete; fi; docker image prune -f --filter "until=168h"'
+NoNewPrivileges=true

@@ -21,6 +21,7 @@ import sys
 import tempfile
 # 単体テストフレームワークをインポートします
 import unittest
+from unittest import mock
 # ファイルパス操作用クラスをインポートします
 from pathlib import Path
 # 型ヒント用コレクションをインポートします
@@ -472,6 +473,10 @@ class TestStatelessWorkerPerStageExecutionIntegration(unittest.TestCase):
 class TestGuiPerStageConfigApiAndFrontend(unittest.TestCase):
     # TEST-UT-033 / TEST-IT-029: GET/PUT /api/v1/config* の検証保存・後方互換・HTTP 400拒否と Node.js UI描画を検証します
     def test_gui_config_api_per_stage_persistence_and_frontend_ui(self) -> None:
+        # fail-closed認証用テストトークンを注入します
+        _tok_p = mock.patch.dict(os.environ, {"AUTONOMOUS_GUI_TOKEN": "test-gui-tok-ps"}, clear=False)
+        _tok_p.start()
+        self.addCleanup(_tok_p.stop)
         # 一時作業ディレクトリを作成して GUI API をテストします
         with tempfile.TemporaryDirectory() as tmp_dir:
             # 一時ルートパスを作成します
@@ -500,7 +505,7 @@ class TestGuiPerStageConfigApiAndFrontend(unittest.TestCase):
             st_get, _ct, body_get, _hdr = handle_gui_http_request(
                 method="GET",
                 raw_path="/api/v1/config",
-                headers={"Host": "127.0.0.1:8787"},
+                headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-ps"},
                 body_bytes=b"",
                 repo_root=root,
                 state_json_path=state_path,
@@ -538,7 +543,7 @@ class TestGuiPerStageConfigApiAndFrontend(unittest.TestCase):
             st_leg, _ct_l, _body_l, _hdr_l = handle_gui_http_request(
                 method="PUT",
                 raw_path="/api/v1/config/repositories",
-                headers={"Host": "127.0.0.1:8787", "Origin": "http://127.0.0.1:8787"},
+                headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-ps"},
                 body_bytes=json.dumps(legacy_put).encode("utf-8"),
                 repo_root=root,
                 state_json_path=state_path,
@@ -561,14 +566,14 @@ class TestGuiPerStageConfigApiAndFrontend(unittest.TestCase):
             }
             # B5-Test を pi に変更します
             preset_payload["B5-Test"]["agent_provider"] = "pi"
-            # 保存用ペイロードを構築します（HC-69-03 案A: current_branch 指定下で並行数2を検証します）
+            # 保存用ペイロードを構築します（PBI-094: local_stacked 固定・有効リポジトリ並行数1）
             put_body = {
-                "daemon": {"branch_strategy": "current_branch"},
+                "daemon": {"branch_strategy": "local_stacked"},
                 "repositories": [
                     {
                         "repo_id": "N-Y-Public/marp-slide-mcp",
                         "enabled": True,
-                        "max_concurrent_issues": 2,
+                        "max_concurrent_issues": 1,
                         "active_agent_provider": "antigravity",
                         "model_name": "gemini-4-neon",
                         "thinking_level": "medium",
@@ -582,7 +587,7 @@ class TestGuiPerStageConfigApiAndFrontend(unittest.TestCase):
             st_put, _ct_p, body_put, _hdr_p = handle_gui_http_request(
                 method="PUT",
                 raw_path="/api/v1/config/repositories",
-                headers={"Host": "127.0.0.1:8787", "Origin": "http://127.0.0.1:8787"},
+                headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-ps"},
                 body_bytes=json.dumps(put_body).encode("utf-8"),
                 repo_root=root,
                 state_json_path=state_path,
@@ -602,7 +607,7 @@ class TestGuiPerStageConfigApiAndFrontend(unittest.TestCase):
             st_re, _ct_r, body_re, _hdr_r = handle_gui_http_request(
                 method="GET",
                 raw_path="/api/v1/config",
-                headers={"Host": "127.0.0.1:8787"},
+                headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-ps"},
                 body_bytes=b"",
                 repo_root=root,
                 state_json_path=state_path,
@@ -637,7 +642,7 @@ class TestGuiPerStageConfigApiAndFrontend(unittest.TestCase):
             st_bad, _ct_b, body_bad, _hdr_b = handle_gui_http_request(
                 method="PUT",
                 raw_path="/api/v1/config/repositories",
-                headers={"Host": "127.0.0.1:8787", "Origin": "http://127.0.0.1:8787"},
+                headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-ps"},
                 body_bytes=json.dumps(bad_put).encode("utf-8"),
                 repo_root=root,
                 state_json_path=state_path,

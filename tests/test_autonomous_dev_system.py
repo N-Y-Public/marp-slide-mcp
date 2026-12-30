@@ -34,6 +34,7 @@ import sys
 import tempfile
 # Python標準の単体テストフレームワークをインポートします
 import unittest
+import unittest.mock
 # テスト用モック・パッチ機能をインポートします
 from unittest import mock
 # パッチ関数をインポートします
@@ -640,6 +641,7 @@ class TestMasterOrchestratorDaemonUnit(unittest.TestCase):
 # 常駐マスターオーケストレーターデーモンによる複数Issue連続消化・PR生成・取扱説明書スライドPDF整合の総合テストクラスです
 class TestMasterOrchestratorDaemonSystem(unittest.TestCase):
     # AC-3 & AC-5: 複数Issueのノンストップ連続消化、日報フィードバック反映、PR生成、および取扱説明書PDF出力の検証メソッドです
+    @unittest.mock.patch("autonomous_daemon.prepare_local_stacked_branch", new=lambda *_a, **_kw: {"active": False, "branch_strategy": "local_stacked", "head_branch": "", "base_branch": "", "base_sha": "", "rollback_branch": "", "rollback_sha": "", "sync_warning": ""})
     def test_continuous_multi_issue_daemon_loop_and_manual_pdf(self) -> None:
         # 一時ディレクトリを作成して複数Issue連続消化を検証します
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -665,7 +667,7 @@ class TestMasterOrchestratorDaemonSystem(unittest.TestCase):
             )
             # 設定ファイルをコピーします（非スタック系テスト向けにcurrent_branch）
             cfg_658 = json.loads((REPO_ROOT / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"))
-            cfg_658["daemon"]["branch_strategy"] = "current_branch"
+            cfg_658["daemon"]["branch_strategy"] = "local_stacked"
             (tmp_root / "scripts" / "autonomous_config.json").write_text(
                 json.dumps(cfg_658, ensure_ascii=False, indent=2),
                 encoding="utf-8",
@@ -1242,6 +1244,7 @@ related_test_ids: ["TEST-UT-009"]
 # カスタムCLIワーカーコマンドの実プロセス配線・PBI自動探索・DoD検証コマンド順次実行の総合テストクラスです
 class TestEndToEndWorkerWiringAndDodSystem(unittest.TestCase):
     # AC-1 & AC-3: 外部CLIワーカーサブプロセスによるPBI生成・Stage B実行・DoD検証コマンド実行の一気通貫テストです
+    @unittest.mock.patch("autonomous_daemon.prepare_local_stacked_branch", new=lambda *_a, **_kw: {"active": False, "branch_strategy": "local_stacked", "head_branch": "", "base_branch": "", "base_sha": "", "rollback_branch": "", "rollback_sha": "", "sync_warning": ""})
     def test_real_subprocess_worker_commands_and_dod_commands_wiring(self) -> None:
         # 一時ディレクトリを作成して検証します
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -1375,7 +1378,7 @@ elif stage in ("stage_b2_arch", "stage_b3_detail", "stage_b4_impl", "stage_b6_rt
             cfg.setdefault("multi_agent_gate", {})["enable_ai_stage_a_review"] = False
             cfg["multi_agent_gate"]["enable_ai_stage_b_review"] = False
             # Stage B で生成された stage_b_executed.txt の存在を検証する DoD コマンド（実測stdout出力付き）を設定します
-            cfg["daemon"]["branch_strategy"] = "current_branch"
+            cfg["daemon"]["branch_strategy"] = "local_stacked"
             cfg["daemon"]["dod_commands"] = [
                 f'"{py_exe}" -c "import pathlib, sys; print(\'npm run build ok\'); sys.exit(0 if pathlib.Path(\'stage_b_executed.txt\').is_file() else 1)"'
             ]
@@ -1390,28 +1393,31 @@ elif stage in ("stage_b2_arch", "stage_b3_detail", "stage_b4_impl", "stage_b6_rt
             from _handoff_test_support import ensure_test_git_repo
             ensure_test_git_repo(tmp_root)
             # 本テストはワーカー/DoD配線検証のため legacy_single 退避経路を使用します
-            cfg["daemon"]["stage_execution_mode"] = "legacy_single"
+            cfg["daemon"]["stage_execution_mode"] = "split"
             (tmp_root / "scripts" / "autonomous_config.json").write_text(
                 json.dumps(cfg, ensure_ascii=False, indent=2),
                 encoding="utf-8",
             )
 
-            # 本番モード（allow_builtin_fallback=False, worker_runner=None）でデーモンを1サイクル実行します
-            summary = run_master_orchestrator_daemon(
-                repo_root=tmp_root,
-                issues=[
-                    {
-                        "number": 77,
-                        "title": "fix: verify real worker and dod command wiring",
-                        "state": "open",
-                        "labels": ["bug"],
-                        "blocked_by": [],
-                    }
-                ],
-                max_iterations=1,
-                allow_builtin_fallback=False,
-                verbose=False,
-            )
+            # 本番モード（allow_builtin_fallback=False, worker_runner=None）でsplitモード1サイクルを実行します
+            from _handoff_test_support import explicit_simulated_split_metrics
+            import autonomous_daemon as _ad_mod
+            with explicit_simulated_split_metrics(_ad_mod, total_tests=1, passed=True):
+                summary = run_master_orchestrator_daemon(
+                    repo_root=tmp_root,
+                    issues=[
+                        {
+                            "number": 77,
+                            "title": "fix: verify real worker and dod command wiring",
+                            "state": "open",
+                            "labels": ["bug"],
+                            "blocked_by": [],
+                        }
+                    ],
+                    max_iterations=1,
+                    allow_builtin_fallback=False,
+                    verbose=False,
+                )
             # Issue #77 が完了していることを確認します
             self.assertEqual(summary["completed_issues"], [77])
             # Stage B のサブプロセスが実際に実行されてマーカーファイルが生成されたことを確認します
@@ -1697,6 +1703,7 @@ related_issue_numbers: [35]
 # 既存PBI衝突時の誤レジューム防止・本番モード空完了遮断・実リポジトリ全PBI整備（Issue #35 / PBI-030）の総合テストクラスです
 class TestPbiCollisionEmptyCompletionPreventionSystem(unittest.TestCase):
     # AC-2 & AC-3 & AC-4: 衝突回避・空完了遮断・全PBIのrelated_issue_numbers完備を検証します
+    @unittest.mock.patch("autonomous_daemon.prepare_local_stacked_branch", new=lambda *_a, **_kw: {"active": False, "branch_strategy": "local_stacked", "head_branch": "", "base_branch": "", "base_sha": "", "rollback_branch": "", "rollback_sha": "", "sync_warning": ""})
     def test_collision_avoidance_empty_completion_block_and_repo_pbis(self) -> None:
         # 1. 実リポジトリ配下の全PBI（PBI-001〜PBI-030）とテンプレートに related_issue_numbers と > 関連 GitHub Issue: 引用ブロックが定義されていることを確認します
         tpl_pbi_text = (REPO_ROOT / "docs" / "templates" / "tpl_98_pbi_template.md").read_text(encoding="utf-8")
@@ -1834,9 +1841,9 @@ related_test_ids: []
             # 旧構成テストのため独立AIレビュー併用およびローカルスタック分岐を無効化して空完了遮断を検証します
             cfg.setdefault("multi_agent_gate", {})["enable_ai_stage_a_review"] = False
             cfg["multi_agent_gate"]["enable_ai_stage_b_review"] = False
-            cfg.setdefault("daemon", {})["branch_strategy"] = "current_branch"
+            cfg.setdefault("daemon", {})["branch_strategy"] = "local_stacked"
             # 空完了遮断の直接検証のため legacy_single 退避経路を使用します
-            cfg["daemon"]["stage_execution_mode"] = "legacy_single"
+            cfg["daemon"]["stage_execution_mode"] = "split"
             cfg["daemon"]["dod_commands"] = [f'"{py_exe}" -c "import sys; sys.exit(0)"']
             (tmp_root / "scripts" / "autonomous_config.json").write_text(
                 json.dumps(cfg, ensure_ascii=False, indent=2),
@@ -1857,7 +1864,7 @@ related_test_ids: []
             self.assertEqual(summary["completed_issues"], [])
             self.assertEqual(summary["escalated_issues"], [24])
             self.assertEqual(summary["generated_prs"], [])
-            self.assertEqual(summary["cycle_logs"][0]["status"], "DOD_FAILED_SKIPPED")
+            self.assertEqual(summary["cycle_logs"][0]["status"], "STAGE_B_SPLIT_FAILED_SKIPPED")
             # PBI-024 と衝突せず PBI-030 として生成されたことを確認します
             self.assertTrue((tmp_root / "docs" / "backlog" / "todo" / "PBI-030_issue_24.md").is_file())
 
@@ -3012,6 +3019,7 @@ class TestSafePathResolutionAndRelativeRepoRootUnit(unittest.TestCase):
             self.assertFalse((tmp_root.parent / "outside_weekly_out").exists())
 
     # AC-5: execute_master_daemon_cycle へ相対 repo_root を渡した場合の is_relative_to / relative_to 正規化を検証します
+    @unittest.mock.patch("autonomous_daemon.prepare_local_stacked_branch", new=lambda *_a, **_kw: {"active": False, "branch_strategy": "local_stacked", "head_branch": "", "base_branch": "", "base_sha": "", "rollback_branch": "", "rollback_sha": "", "sync_warning": ""})
     def test_execute_master_daemon_cycle_with_relative_repo_root(self) -> None:
         # 一時リポジトリを作成します
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -3030,7 +3038,7 @@ class TestSafePathResolutionAndRelativeRepoRootUnit(unittest.TestCase):
                 (tmp_root / rel_d).mkdir(parents=True, exist_ok=True)
             # 設定ファイルとテンプレートを複製します（非スタック系テスト向けにcurrent_branch）
             cfg_2972 = json.loads((REPO_ROOT / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"))
-            cfg_2972["daemon"]["branch_strategy"] = "current_branch"
+            cfg_2972["daemon"]["branch_strategy"] = "local_stacked"
             (tmp_root / "scripts" / "autonomous_config.json").write_text(
                 json.dumps(cfg_2972, ensure_ascii=False, indent=2),
                 encoding="utf-8",
@@ -3728,17 +3736,19 @@ class TestStaleDaemonSessionRecoverySystem(unittest.TestCase):
             # スナップショットJSONにホスト絶対パスが露出していないことを確認します
             self.assertNotIn(str(tmp_root), json.dumps(snapshot, ensure_ascii=False))
 
-            # GET /api/v1/environments 経由でSTALE_SESSION_RECOVERED監査イベントが取得できることを確認します
-            status_code, _content_type, resp_body, _resp_headers = handle_gui_http_request(
-                method="GET",
-                raw_path="/api/v1/environments",
-                headers={},
-                body_bytes=b"",
-                repo_root=tmp_root,
-                state_json_path=state_path,
-                fetch_github=False,
-                now_jst=datetime(2026, 12, 9, 11, 1, tzinfo=JST),
-            )
+            # GET /api/v1/environments 経由でSTALE_SESSION_RECOVERED監査イベントが取得できることを確認します（fail-closed認証付き）
+            with mock.patch.dict(os.environ, {"AUTONOMOUS_GUI_TOKEN": "test-gui-token-env"}, clear=False):
+                # Bearer認証ヘッダ付きでリクエストを実行します
+                status_code, _content_type, resp_body, _resp_headers = handle_gui_http_request(
+                    method="GET",
+                    raw_path="/api/v1/environments",
+                    headers={"Authorization": "Bearer test-gui-token-env"},
+                    body_bytes=b"",
+                    repo_root=tmp_root,
+                    state_json_path=state_path,
+                    fetch_github=False,
+                    now_jst=datetime(2026, 12, 9, 11, 1, tzinfo=JST),
+                )
             # HTTP 200応答を確認します
             self.assertEqual(status_code, 200)
             # レスポンスJSONをパースします
@@ -4532,6 +4542,7 @@ class TestReconcileClosedInProgressIssuesUnit(unittest.TestCase):
 # run_master_orchestrator_daemonにおける外部クローズ突合自動解放・次Issue着手・非解放条件の結合テストクラスです
 class TestClosedIssueReconcileIntegration(unittest.TestCase):
     # AC-4・AC-5: 正常突合での同一サイクル次Issue進行および全非解放ガード条件を結合検証します
+    @unittest.mock.patch("autonomous_daemon.prepare_local_stacked_branch", new=lambda *_a, **_kw: {"active": False, "branch_strategy": "local_stacked", "head_branch": "", "base_branch": "", "base_sha": "", "rollback_branch": "", "rollback_sha": "", "sync_warning": ""})
     def test_daemon_reconciles_closed_issue_and_guards_failures(self) -> None:
         # 最小リポジトリ雛形を作成する内部補助関数です
         def _init_repo(root: Path) -> Path:
@@ -4568,7 +4579,7 @@ class TestClosedIssueReconcileIntegration(unittest.TestCase):
                     fetch_github_issues=True,
                     allow_builtin_fallback=True,
                     dod_checker=lambda _r, _i: (True, "ok", _sample_dod_ads()),
-                    branch_strategy="current_branch",
+                    branch_strategy="local_stacked",
                     verbose=True,
                 )
             # Issue 52が完了ステータスとなったことを確認します

@@ -403,6 +403,9 @@ class TestDaemonControlHttpApiIntegration(unittest.TestCase):
 
     # /healthz と /api/v1/daemon/{status,start,stop} の全正常系・異常系を検証します
     def test_daemon_control_http_endpoints_end_to_end(self) -> None:
+        _gtp2 = mock.patch.dict(os.environ, {"AUTONOMOUS_GUI_TOKEN": "test-gui-tok-dc"}, clear=False)
+        _gtp2.start()
+        self.addCleanup(_gtp2.stop)
         # 一時ワークスペースを構築してテストします
         with tempfile.TemporaryDirectory() as tmp:
             # ワークスペースを初期化します
@@ -433,7 +436,7 @@ class TestDaemonControlHttpApiIntegration(unittest.TestCase):
                 self.assertTrue(check_gui_server_health(host="127.0.0.1", port=bound_port))
 
                 # 2. GET /api/v1/daemon/status が初期状態STOPPEDを返すことを確認します
-                with urllib.request.urlopen(f"{base_url}/api/v1/daemon/status", timeout=5) as resp:
+                with urllib.request.urlopen(urllib.request.Request(f"{base_url}/api/v1/daemon/status", headers={"Authorization": "Bearer test-gui-tok-dc"}), timeout=5) as resp:
                     # JSONを解析します
                     st_init = json.loads(resp.read().decode("utf-8"))
                     self.assertFalse(st_init["running"])
@@ -444,7 +447,7 @@ class TestDaemonControlHttpApiIntegration(unittest.TestCase):
                 bad_origin_req = urllib.request.Request(
                     f"{base_url}/api/v1/daemon/start",
                     data=b"{}",
-                    headers={"Content-Type": "application/json", "Origin": "https://evil.example.com"},
+                    headers={"Content-Type": "application/json", "Origin": "https://evil.example.com", "Authorization": "Bearer test-gui-tok-dc"},
                     method="POST",
                 )
                 with self.assertRaises(urllib.error.HTTPError) as err_403:
@@ -455,7 +458,7 @@ class TestDaemonControlHttpApiIntegration(unittest.TestCase):
                 bad_param_req = urllib.request.Request(
                     f"{base_url}/api/v1/daemon/start",
                     data=json.dumps({"agent_provider": "antigravity; echo pwn"}).encode("utf-8"),
-                    headers={"Content-Type": "application/json", "Origin": base_url},
+                    headers={"Content-Type": "application/json", "Authorization": "Bearer test-gui-tok-dc"},
                     method="POST",
                 )
                 with self.assertRaises(urllib.error.HTTPError) as err_400:
@@ -473,7 +476,7 @@ class TestDaemonControlHttpApiIntegration(unittest.TestCase):
                             "fetch_github": False,
                         }
                     ).encode("utf-8"),
-                    headers={"Content-Type": "application/json", "Origin": base_url},
+                    headers={"Content-Type": "application/json", "Authorization": "Bearer test-gui-tok-dc"},
                     method="POST",
                 )
                 with urllib.request.urlopen(start_req, timeout=5) as resp:
@@ -488,7 +491,7 @@ class TestDaemonControlHttpApiIntegration(unittest.TestCase):
                 dup_req = urllib.request.Request(
                     f"{base_url}/api/v1/daemon/start",
                     data=b"{}",
-                    headers={"Content-Type": "application/json", "Origin": base_url},
+                    headers={"Content-Type": "application/json", "Authorization": "Bearer test-gui-tok-dc"},
                     method="POST",
                 )
                 with self.assertRaises(urllib.error.HTTPError) as err_409:
@@ -498,7 +501,7 @@ class TestDaemonControlHttpApiIntegration(unittest.TestCase):
                 # 少し待機して標準出力ログがリングバッファへ収集されることを確認します
                 time.sleep(0.6)
                 # status取得でマスク済みログが含まれることを確認します
-                with urllib.request.urlopen(f"{base_url}/api/v1/daemon/status", timeout=5) as resp:
+                with urllib.request.urlopen(urllib.request.Request(f"{base_url}/api/v1/daemon/status", headers={"Authorization": "Bearer test-gui-tok-dc"}), timeout=5) as resp:
                     mid_stat = json.loads(resp.read().decode("utf-8"))
                     self.assertGreaterEqual(len(mid_stat["recent_logs"]), 1)
 
@@ -506,7 +509,7 @@ class TestDaemonControlHttpApiIntegration(unittest.TestCase):
                 stop_req = urllib.request.Request(
                     f"{base_url}/api/v1/daemon/stop",
                     data=json.dumps({"force": False, "confirmed": False}).encode("utf-8"),
-                    headers={"Content-Type": "application/json", "Origin": base_url},
+                    headers={"Content-Type": "application/json", "Authorization": "Bearer test-gui-tok-dc"},
                     method="POST",
                 )
                 with urllib.request.urlopen(stop_req, timeout=5) as resp:
@@ -516,7 +519,7 @@ class TestDaemonControlHttpApiIntegration(unittest.TestCase):
                 stopped_ok = False
                 for _ in range(25):
                     # 状態を再確認します
-                    with urllib.request.urlopen(f"{base_url}/api/v1/daemon/status", timeout=5) as resp:
+                    with urllib.request.urlopen(urllib.request.Request(f"{base_url}/api/v1/daemon/status", headers={"Authorization": "Bearer test-gui-tok-dc"}), timeout=5) as resp:
                         curr_stat = json.loads(resp.read().decode("utf-8"))
                         if not curr_stat["running"] and curr_stat["state"] == "STOPPED":
                             # 停止完了を記録してループを抜けます
@@ -628,12 +631,14 @@ class TestDesktopLauncherAndDaemonControlSystem(unittest.TestCase):
         # launch_gui_desktop.ps1呼び出し有無を確認します
         self.assertIn("launch_gui_desktop.ps1", vbs_text)
 
-        # PS1ランチャーにUTF-8強制設定とWindowsAppsスタブ除外のPython解決が含まれることを検証します
-        launch_ps1_body = (REPO_ROOT / "scripts" / "launch_gui_desktop.ps1").read_text(encoding="utf-8")
-        # PYTHONUTF8設定の存在を確認します
-        self.assertIn("PYTHONUTF8", launch_ps1_body)
-        # WindowsAppsスタブ除外ロジックの存在を確認します
-        self.assertIn("WindowsApps", launch_ps1_body)
+        # PS1極薄ランチャー（案A-Unified）がPythonを起動せずSSOTポートと/healthzのみ参照することを検証します
+        launch_ps1_body = (REPO_ROOT / "scripts" / "launch_gui_desktop.ps1").read_text(encoding="utf-8-sig")
+        # 単一設定SSOT参照の存在を確認します
+        self.assertIn("autonomous_config.json", launch_ps1_body)
+        # /healthz疎通確認の存在を確認します
+        self.assertIn("/healthz", launch_ps1_body)
+        # 裏プロセス起動（gui_desktop_launcher.py）が撤去済みであることを確認します
+        self.assertNotIn("gui_desktop_launcher.py", launch_ps1_body)
 
         # 運用取扱説明書スライドへ反映されていることを確認します
         manual_text = (
@@ -745,7 +750,6 @@ class TestGuiServerLifecycleAndHostHybridIntegration(unittest.TestCase):
                             headers={
                                 "Content-Type": "application/json",
                                 "Authorization": "Bearer test-gui-token-47",
-                                "Origin": base_url,
                             },
                             method="POST",
                         )
@@ -880,8 +884,11 @@ class TestGuiServerControlUiAndScriptsSystem(unittest.TestCase):
             # gui-stop と gui-restart が定義されていることを確認します
             self.assertIn("gui-stop", dev_text)
             self.assertIn("gui-restart", dev_text)
-        # PowerShellランチャーの-Restartスイッチを確認します
-        self.assertIn("$Restart", (REPO_ROOT / "scripts" / "launch_gui_desktop.ps1").read_text(encoding="utf-8"))
+        # PowerShell極薄ランチャー（案A-Unified）の接続先URL引数・/healthz確認・--app起動を確認します
+        thin_ps1 = (REPO_ROOT / "scripts" / "launch_gui_desktop.ps1").read_text(encoding="utf-8")
+        self.assertIn("$Url", thin_ps1)
+        self.assertIn("/healthz", thin_ps1)
+        self.assertIn("--app=", thin_ps1)
         # BashランチャーのEXTRA_FLAGS引き継ぎを確認します
         self.assertIn("EXTRA_FLAGS", (REPO_ROOT / "scripts" / "launch_gui_desktop.sh").read_text(encoding="utf-8"))
 
@@ -1064,6 +1071,9 @@ class TestDaemonProcessManagerModelAndThinkingIntegration(unittest.TestCase):
 class TestCliDaemonSsotVisibilityAndLockIntegration(unittest.TestCase):
     # CLI起動中にGUIがRUNNING/managed_by_gui=Falseを認識し、GUI起動要求を409 ERR-VAL-007で拒否し、終了後に解放されることを検証します
     def test_cli_daemon_registers_ssot_lock_visible_to_gui_blocks_duplicate_and_releases(self) -> None:
+        _gtp1 = mock.patch.dict(os.environ, {"AUTONOMOUS_GUI_TOKEN": "test-gui-tok-dl"}, clear=False)
+        _gtp1.start()
+        self.addCleanup(_gtp1.stop)
         # テンプレート複製用標準ライブラリと日時タイムゾーンライブラリをインポートします
         import shutil
         from datetime import datetime, timedelta, timezone
@@ -1158,7 +1168,7 @@ class TestCliDaemonSsotVisibilityAndLockIntegration(unittest.TestCase):
                     state_json_path=state_path,
                     method="GET",
                     raw_path="/api/v1/daemon/status",
-                    headers={"Origin": "http://127.0.0.1:8787"},
+                    headers={"Authorization": "Bearer test-gui-tok-dl"},
                     body_bytes=b"",
                 )
                 # HTTP 200およびRUNNING・managed_by_gui=Falseを検証します
@@ -1177,7 +1187,7 @@ class TestCliDaemonSsotVisibilityAndLockIntegration(unittest.TestCase):
                     state_json_path=state_path,
                     method="POST",
                     raw_path="/api/v1/daemon/start",
-                    headers={"Origin": "http://127.0.0.1:8787"},
+                    headers={"Authorization": "Bearer test-gui-tok-dl"},
                     body_bytes=json.dumps({"simulate_workers": True, "fetch_github": False}).encode("utf-8"),
                 )
                 # HTTP 409およびERR-VAL-007を検証します

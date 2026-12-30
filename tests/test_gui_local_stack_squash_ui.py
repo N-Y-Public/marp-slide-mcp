@@ -204,6 +204,9 @@ class TestGuiLocalStackSquashUi(unittest.TestCase):
     # @test TEST-UT-046
     # 非汚染プレビュー分離・先頭ハイフン参照防止・Diff上限/マスク/非Gitフォールバック・排他ロック・エラー伝播を検証します
     def test_unit_non_polluting_preview_git_ref_guard_diff_limits_and_error_mapping(self) -> None:
+        _gtp = mock.patch.dict(os.environ, {"AUTONOMOUS_GUI_TOKEN": "test-gui-tok-stk"}, clear=False)
+        _gtp.start()
+        self.addCleanup(_gtp.stop)
         # 一時作業ディレクトリを作成します
         with tempfile.TemporaryDirectory() as tmp_str:
             # パスオブジェクトへ変換します
@@ -390,7 +393,7 @@ class TestGuiLocalStackSquashUi(unittest.TestCase):
                 st_code, _ct, body_bytes, _hdrs = autonomous_gui_server.handle_gui_http_request(
                     method="POST",
                     raw_path="/api/v1/stack/restack",
-                    headers={"Host": "127.0.0.1:8787"},
+                    headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-stk"},
                     body_bytes=b"{}",
                     repo_root=tmp_root,
                     state_json_path=state_path,
@@ -403,22 +406,24 @@ class TestGuiLocalStackSquashUi(unittest.TestCase):
                 # 必ずロックを解放します
                 autonomous_gui_server._STACK_ACTION_LOCK.release()
 
-            # 事前アカウント検証失敗時は[ERR-ENV-005]がHTTP 409 ERR-ENV-005として伝播することを検証します
-            st_env, _ct2, body_env, _hdrs2 = autonomous_gui_server.handle_gui_http_request(
-                method="POST",
-                raw_path="/api/v1/stack/publish-bottom",
-                headers={"Host": "127.0.0.1:8787"},
-                body_bytes=json.dumps({"confirmed": True, "issue_number": 101}).encode("utf-8"),
-                repo_root=tmp_root,
-                state_json_path=state_path,
-            )
-            # .git不在のため[ERR-ENV-005]が409 ERR-ENV-005として伝播することを確認します
-            self.assertEqual(st_env, 409)
+            # 事前公開トークン未設定時は[ERR-ENV-005]がHTTP 403 ERR-ENV-005として拒否されることを検証します
+            with mock.patch.dict(os.environ, {"GITHUB_PUBLISH_TOKEN": ""}, clear=False):
+                # 公開リクエストを実行します
+                st_env, _ct2, body_env, _hdrs2 = autonomous_gui_server.handle_gui_http_request(
+                    method="POST",
+                    raw_path="/api/v1/stack/publish-bottom",
+                    headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-stk"},
+                    body_bytes=json.dumps({"confirmed": True, "issue_number": 101}).encode("utf-8"),
+                    repo_root=tmp_root,
+                    state_json_path=state_path,
+                )
+            # GITHUB_PUBLISH_TOKEN未設定のため403 ERR-ENV-005として拒否されることを確認します
+            self.assertEqual(st_env, 403)
             # エラーコードがERR-ENV-005であることを確認します
             self.assertEqual(json.loads(body_env.decode("utf-8"))["error_code"], "ERR-ENV-005")
 
             # [ERR-VAL-005] 送出時はHTTP 400 ERR-VAL-005として伝播することを検証します
-            with mock.patch.object(
+            with mock.patch.dict(os.environ, {"GITHUB_PUBLISH_TOKEN": "mock-tok"}, clear=False), mock.patch.object(
                 autonomous_gui_server,
                 "publish_bottom_stack_branch",
                 side_effect=ValueError("[ERR-VAL-005] 事前整合検証失敗"),
@@ -427,7 +432,7 @@ class TestGuiLocalStackSquashUi(unittest.TestCase):
                 st_val5, _ct3, body_val5, _hdrs3 = autonomous_gui_server.handle_gui_http_request(
                     method="POST",
                     raw_path="/api/v1/stack/publish-bottom",
-                    headers={"Host": "127.0.0.1:8787"},
+                    headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-stk"},
                     body_bytes=json.dumps({"confirmed": True, "issue_number": 101}).encode("utf-8"),
                     repo_root=tmp_root,
                     state_json_path=state_path,
@@ -441,7 +446,7 @@ class TestGuiLocalStackSquashUi(unittest.TestCase):
             st_enc, _ct4, _b4, _h4 = autonomous_gui_server.handle_gui_http_request(
                 method="GET",
                 raw_path="/api/v1/%73tack/101/diff",
-                headers={"Host": "127.0.0.1:8787", "Origin": "https://evil.example"},
+                headers={"Host": "127.0.0.1:8787", "Origin": "https://evil.example", "Authorization": "Bearer test-gui-tok-stk"},
                 body_bytes=b"",
                 repo_root=tmp_root,
                 state_json_path=state_path,
@@ -453,7 +458,7 @@ class TestGuiLocalStackSquashUi(unittest.TestCase):
             st_bad_hc, _ct5, body_bad_hc, _h5 = autonomous_gui_server.handle_gui_http_request(
                 method="POST",
                 raw_path="/api/v1/stack/101/resolve-review",
-                headers={"Host": "127.0.0.1:8787"},
+                headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-stk"},
                 body_bytes=json.dumps({"hc_ids": "HC-BAD-STR"}).encode("utf-8"),
                 repo_root=tmp_root,
                 state_json_path=state_path,
@@ -582,7 +587,7 @@ class TestGuiLocalStackSquashUi(unittest.TestCase):
                 c401, _, _, _ = autonomous_gui_server.handle_gui_http_request(
                     method="GET",
                     raw_path="/api/v1/stack/101/diff",
-                    headers={"Host": "127.0.0.1:8787"},
+                    headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-stk"},
                     body_bytes=b"",
                     repo_root=repo_dir,
                     state_json_path=state_path,
@@ -661,6 +666,9 @@ class TestGuiLocalStackSquashUi(unittest.TestCase):
     # @test TEST-IT-039
     # resolve-review -> publish-bottom -> 自動Restack -> drop -> restack のAPI連携とSSE通知を検証します
     def test_integration_stack_actions_publish_resolve_drop_restack(self) -> None:
+        _gtp = mock.patch.dict(os.environ, {"AUTONOMOUS_GUI_TOKEN": "test-gui-tok-stk"}, clear=False)
+        _gtp.start()
+        self.addCleanup(_gtp.stop)
         # 一時作業ディレクトリを作成します
         with tempfile.TemporaryDirectory() as tmp_str:
             # originリモート付きリポジトリを初期化します
@@ -814,7 +822,7 @@ class TestGuiLocalStackSquashUi(unittest.TestCase):
             c_no_conf, _, _, _ = autonomous_gui_server.handle_gui_http_request(
                 method="POST",
                 raw_path="/api/v1/stack/publish-bottom",
-                headers={"Host": "127.0.0.1:8787"},
+                headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-stk"},
                 body_bytes=json.dumps({"issue_number": 101}).encode("utf-8"),
                 repo_root=repo_dir,
                 state_json_path=state_path,
@@ -828,7 +836,7 @@ class TestGuiLocalStackSquashUi(unittest.TestCase):
             c_conflict, _, _, _ = autonomous_gui_server.handle_gui_http_request(
                 method="POST",
                 raw_path="/api/v1/stack/publish-bottom",
-                headers={"Host": "127.0.0.1:8787"},
+                headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-stk"},
                 body_bytes=json.dumps({"confirmed": True, "issue_number": 101}).encode("utf-8"),
                 repo_root=repo_dir,
                 state_json_path=state_path,
@@ -848,7 +856,7 @@ class TestGuiLocalStackSquashUi(unittest.TestCase):
             c_needs, _, _, _ = autonomous_gui_server.handle_gui_http_request(
                 method="POST",
                 raw_path="/api/v1/stack/publish-bottom",
-                headers={"Host": "127.0.0.1:8787"},
+                headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-stk"},
                 body_bytes=json.dumps({"confirmed": True, "issue_number": 101}).encode("utf-8"),
                 repo_root=repo_dir,
                 state_json_path=state_path,
@@ -865,7 +873,7 @@ class TestGuiLocalStackSquashUi(unittest.TestCase):
             c_upper, _, _, _ = autonomous_gui_server.handle_gui_http_request(
                 method="POST",
                 raw_path="/api/v1/stack/publish-bottom",
-                headers={"Host": "127.0.0.1:8787"},
+                headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-stk"},
                 body_bytes=json.dumps({"confirmed": True, "issue_number": 102}).encode("utf-8"),
                 repo_root=repo_dir,
                 state_json_path=state_path,
@@ -880,7 +888,7 @@ class TestGuiLocalStackSquashUi(unittest.TestCase):
             c_part, _, b_part, _ = autonomous_gui_server.handle_gui_http_request(
                 method="POST",
                 raw_path="/api/v1/stack/101/resolve-review",
-                headers={"Host": "127.0.0.1:8787"},
+                headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-stk"},
                 body_bytes=json.dumps({"hc_ids": ["HC-101-01"], "resolution_note": "1件目のみ確認"}).encode("utf-8"),
                 repo_root=repo_dir,
                 state_json_path=state_path,
@@ -898,7 +906,7 @@ class TestGuiLocalStackSquashUi(unittest.TestCase):
             c_res, _, b_res, _ = autonomous_gui_server.handle_gui_http_request(
                 method="POST",
                 raw_path="/api/v1/stack/101/resolve-review",
-                headers={"Host": "127.0.0.1:8787"},
+                headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-stk"},
                 body_bytes=json.dumps({"resolution_note": "GUI確認完了"}).encode("utf-8"),
                 repo_root=repo_dir,
                 state_json_path=state_path,
@@ -916,7 +924,7 @@ class TestGuiLocalStackSquashUi(unittest.TestCase):
             c_bad_id, _, b_bad_id, _ = autonomous_gui_server.handle_gui_http_request(
                 method="POST",
                 raw_path="/api/v1/stack/publish-bottom",
-                headers={"Host": "127.0.0.1:8787"},
+                headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-stk"},
                 body_bytes=json.dumps({"confirmed": True, "issue_number": 101}).encode("utf-8"),
                 repo_root=repo_dir,
                 state_json_path=state_path,
@@ -937,7 +945,7 @@ class TestGuiLocalStackSquashUi(unittest.TestCase):
             c_pub, _, b_pub, _ = autonomous_gui_server.handle_gui_http_request(
                 method="POST",
                 raw_path="/api/v1/stack/publish-bottom",
-                headers={"Host": "127.0.0.1:8787"},
+                headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-stk"},
                 body_bytes=json.dumps({"confirmed": True, "issue_number": 101}).encode("utf-8"),
                 repo_root=repo_dir,
                 state_json_path=state_path,
@@ -966,7 +974,7 @@ class TestGuiLocalStackSquashUi(unittest.TestCase):
             c_drop, _, b_drop, _ = autonomous_gui_server.handle_gui_http_request(
                 method="POST",
                 raw_path="/api/v1/stack/102/drop",
-                headers={"Host": "127.0.0.1:8787"},
+                headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-stk"},
                 body_bytes=json.dumps({"confirmed": True, "reason": "仕様再検討", "mark_rejected": True}).encode("utf-8"),
                 repo_root=repo_dir,
                 state_json_path=state_path,
@@ -992,7 +1000,7 @@ class TestGuiLocalStackSquashUi(unittest.TestCase):
             c_rs, _, b_rs, _ = autonomous_gui_server.handle_gui_http_request(
                 method="POST",
                 raw_path="/api/v1/stack/restack",
-                headers={"Host": "127.0.0.1:8787"},
+                headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-stk"},
                 body_bytes=json.dumps({"start_index": 0}).encode("utf-8"),
                 repo_root=repo_dir,
                 state_json_path=state_path,
@@ -1034,7 +1042,7 @@ class TestGuiLocalStackSquashUi(unittest.TestCase):
             c_del, _, b_del, _ = autonomous_gui_server.handle_gui_http_request(
                 method="POST",
                 raw_path="/api/v1/stack/104/drop",
-                headers={"Host": "127.0.0.1:8787"},
+                headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-stk"},
                 body_bytes=json.dumps({"confirmed": True, "delete_branch": True, "reason": "明示削除検証"}).encode("utf-8"),
                 repo_root=repo_dir,
                 state_json_path=state_path,
@@ -1060,7 +1068,7 @@ class TestGuiLocalStackSquashUi(unittest.TestCase):
             c_conf, _, b_conf, _ = autonomous_gui_server.handle_gui_http_request(
                 method="POST",
                 raw_path="/api/v1/stack/restack",
-                headers={"Host": "127.0.0.1:8787"},
+                headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-stk"},
                 body_bytes=json.dumps({"start_index": 0}).encode("utf-8"),
                 repo_root=repo_dir,
                 state_json_path=state_path,
@@ -1430,6 +1438,9 @@ vm.runInNewContext(code, ctx);
     # @test TEST-ST-051
     # 実Git＋NodeDOM一気通貫（overview→SCR-008-C08→diff→SCR-009-C07→resolve-review→publish-bottom→Layer1昇格）E2Eを検証します
     def test_system_e2e_kanban_drawer_publish_flow(self) -> None:
+        _gtp = mock.patch.dict(os.environ, {"AUTONOMOUS_GUI_TOKEN": "test-gui-tok-stk"}, clear=False)
+        _gtp.start()
+        self.addCleanup(_gtp.stop)
         # 一時作業ディレクトリを作成します
         with tempfile.TemporaryDirectory() as tmp_str:
             # bare origin付き一時Gitリポジトリを作成します
@@ -1513,7 +1524,7 @@ vm.runInNewContext(code, ctx);
             _, _, ov_body, _ = autonomous_gui_server.handle_gui_http_request(
                 method="GET",
                 raw_path="/api/v1/overview",
-                headers={"Host": "127.0.0.1:8787"},
+                headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-stk"},
                 body_bytes=b"",
                 repo_root=repo_dir,
                 state_json_path=state_path,
@@ -1527,7 +1538,7 @@ vm.runInNewContext(code, ctx);
             c_d, _, b_d, _ = autonomous_gui_server.handle_gui_http_request(
                 method="GET",
                 raw_path="/api/v1/stack/201/diff",
-                headers={"Host": "127.0.0.1:8787"},
+                headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-stk"},
                 body_bytes=b"",
                 repo_root=repo_dir,
                 state_json_path=state_path,
@@ -1545,7 +1556,7 @@ vm.runInNewContext(code, ctx);
             c_r, _, _, _ = autonomous_gui_server.handle_gui_http_request(
                 method="POST",
                 raw_path="/api/v1/stack/201/resolve-review",
-                headers={"Host": "127.0.0.1:8787"},
+                headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-stk"},
                 body_bytes=json.dumps({"resolution_note": "E2E承認"}).encode("utf-8"),
                 repo_root=repo_dir,
                 state_json_path=state_path,
@@ -1556,7 +1567,7 @@ vm.runInNewContext(code, ctx);
             c_p, _, b_p, _ = autonomous_gui_server.handle_gui_http_request(
                 method="POST",
                 raw_path="/api/v1/stack/publish-bottom",
-                headers={"Host": "127.0.0.1:8787"},
+                headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-stk"},
                 body_bytes=json.dumps({"confirmed": True, "issue_number": 201}).encode("utf-8"),
                 repo_root=repo_dir,
                 state_json_path=state_path,
@@ -1570,7 +1581,7 @@ vm.runInNewContext(code, ctx);
             _, _, ov2_body, _ = autonomous_gui_server.handle_gui_http_request(
                 method="GET",
                 raw_path="/api/v1/overview",
-                headers={"Host": "127.0.0.1:8787"},
+                headers={"Host": "127.0.0.1:8787", "Authorization": "Bearer test-gui-tok-stk"},
                 body_bytes=b"",
                 repo_root=repo_dir,
                 state_json_path=state_path,
