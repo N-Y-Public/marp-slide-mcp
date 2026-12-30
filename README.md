@@ -16,6 +16,27 @@ Markdown から洗練されたビジネス標準デザインのプレゼンテ�
 
 ---
 
+## 対応プラットフォーム
+
+Docker コンテナ（Debian bookworm + Node.js 22 LTS + apt 版 Chromium 単一 SSOT）を標準実行基盤としています。
+
+| プラットフォーム | ステータス | 備考 |
+| :--- | :--- | :--- |
+| **Linux x86_64** | **検証済み** | Docker 内ビルド・`npm ci`・検証テスト・PDF/PPTX 生成・GUI/simulate を実測確認済み（`PBI-090`） |
+| **Linux ARM64 (aarch64)** | **動く見込みだが未検証** | ベースイメージ（`javascript-node:1-22-bookworm`, `github-mcp-server:latest`）の `linux/arm64` マニフェスト確認および単一ブラウザ SSOT 化済み。全 8 項目の実機／CI 実測・昇格は `PBI-091` で追跡 |
+| **Windows + Docker** | **動く見込みだが未検証** | `dev.ps1`・Docker Desktop 環境向け手順を同梱 |
+| **macOS Apple Silicon + Docker** | **動く見込みだが未検証** | `dev.sh`・`linux/arm64` ネイティブコンテナ構成を想定 |
+| **ホスト直実行（非 Docker・ブラウザ未指定）** | **非対応** | `CHROME_PATH` または `PUPPETEER_EXECUTABLE_PATH` の明示指定が必須（未指定・無効時は `[ERR-ENV-004]` で停止） |
+
+> [!IMPORTANT]
+> **マルチアーキテクチャ運用と管理外ツールについて**
+> - **ベースイメージ**: `mcr.microsoft.com/devcontainers/javascript-node:1-22-bookworm` および `ghcr.io/github/github-mcp-server:latest` は `linux/amd64`・`linux/arm64` 両対応タグを維持し、単一アーキテクチャ固定を禁止します。
+> - **`node_modules/` の持ち込み禁止**: 異なる CPU アーキテクチャ間で `node_modules/` や取得済みブラウザを流用せず、環境ごとにクリーンな `npm ci` を実行してください。
+> - **外部エージェント CLI の管理境界**: `agy`・`claude`・`gh`・`ollama` などのエージェント CLI ツールは本リポジトリの管理外です。Arm 環境へ導入する際は、① 公式 Linux ARM64 バイナリ配布の有無、② ヘッドレス／常駐環境での認証セッション維持可否を個別に確認してください。
+> - **緊急退避手段**: QEMU / `docker run --platform linux/amd64` によるエミュレーション実行は速度低下が大きいため標準方式とせず、緊急時の退避手段としてのみ位置づけます。
+
+---
+
 ## ディレクトリ構成
 
 ```
@@ -138,14 +159,19 @@ pip install python-pptx
 npm run build
 ```
 
+> [!WARNING]
+> **異なる CPU アーキテクチャ間での `node_modules/` 持ち込み禁止**  
+> `x86_64` 環境で生成した `node_modules/` やダウンロード済みブラウザを `ARM64` 環境へ持ち込まないでください（その逆も同様です）。環境やコンテナアーキテクチャごとにクリーンな状態から `npm ci` を実行してください。
+
 > [!NOTE]
-> **Chrome パスの手動指定（必要な場合のみ）**  
-> Chrome が標準以外のパスにインストールされている環境では、環境変数 `CHROME_PATH` または `PUPPETEER_EXECUTABLE_PATH` に Chrome の実行ファイル絶対パスを指定してください：
+> **Chrome / Chromium パスの指定（単一ブラウザ SSOT 契約）**  
+> Docker コンテナ内では Debian apt 版 Chromium（`/usr/bin/chromium`）を Marp CLI と Puppeteer の双方で共通利用します（`PUPPETEER_SKIP_DOWNLOAD=true`・`PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium`・`CHROME_PATH=/usr/bin/chromium`）。  
+> ホスト直実行や非標準パス環境では、環境変数 `CHROME_PATH` または `PUPPETEER_EXECUTABLE_PATH` に実行ファイル絶対パスを明示指定してください（無効なパスを指定した場合は暗黙フォールバックせず `[ERR-ENV-004]` で即時停止します）：
 > ```bash
 > # Windows (PowerShell) の例:
 > $env:CHROME_PATH = "C:\Program Files\Google\Chrome\Application\chrome.exe"
 > # Linux / macOS の例:
-> export CHROME_PATH="/usr/bin/google-chrome"
+> export CHROME_PATH="/usr/bin/chromium"
 > ```
 
 ##### ③ ローカル環境でのビルド実行

@@ -567,6 +567,7 @@ def verify_code_trace_tags(repo_root: Path, defined_sets: Dict[str, Set[str]]) -
         "marp.config.js",
         "pptx_converter/**/*.js",
         "scripts/**/*.py",
+        "scripts/**/*.js",
         "gui/**/*.js",
         ".agents/skills/ipa-traceability-validator/scripts/*.py",
     ]

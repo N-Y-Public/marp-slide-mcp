@@ -91,6 +91,7 @@ tags:
 | 1.54.0 | 2026-12-29 | PBI-086 | 画面仕様書構文検査器の完全SSOT化（`03_documentation_standard.md` 静的SVG禁止要素9種表のFail-Closed動的読込）、テンプレート自己検証、遷移図宣言・フェンス境界検証と二次ノイズ抑止、SVG致命エラー時の部品ID比較抑止、JS字句走査後の `openDrawer` 一本化要件（`REQ-NFR-007` 差分、`HC-86-01`/`HC-86-02` 案A確定）の追加（Approved） |
 | 1.55.0 | 2026-12-29 | PBI-088 | 全対象設計図書・図書雛形（`doc_standard:` 保有37件）および運用テンプレート（`tpl_87`〜`tpl_98` の12件）におけるMarkdown見出し直後の厳密な空行1行必須化（0行・2行以上禁止、EOF・コードブロック・Frontmatter除外）と `[HDG-BLANKLINE]` 自動検査要件（`REQ-NFR-007` 差分、`HC-088-01` 案A-2・`HC-088-02` 案B確定）の追加（Approved） |
 | 1.56.0 | 2026-12-29 | PBI-089 | PBI配置パス動的解決SSOT化・固定参照AST禁止、`done/` 事前受理/無言 `None`/冪等レジューム後方互換廃止、`[B6-RTM]` 終端・`Stage-B-Review-SHA` トレーラー・差し戻し再審査ゲートおよび本番 `local_stacked` 時レビュー無効化拒否要件（`REQ-FNC-009-AC12`、`HC-89-01`〜`03` 全案A確定、`SHOULD-4` Issue #98 切り出し）の追加（Approved） |
+| 1.57.0 | 2026-12-30 | PBI-090 | Linux ARM64（aarch64）対応・apt版Chromium単一SSOT化・非推奨環境変数および旧キャッシュ固定走査廃止・明示指定無効時即時 `[ERR-ENV-004]` Fail-Closed・遅延評価・環境別 `npm ci` 制約要件（`REQ-NFR-001`, `REQ-NFR-006`, `REQ-CON-001` 差分、`HC-100-01` 案B・`HC-100-02` 案1・`HC-100-03` 案1・`HC-100-04` 案2確定）の追加（Approved） |
 
 # 2 業務要件
 
@@ -539,8 +540,8 @@ tags:
 | 状態 | Approved |
 | 後継ID | なし |
 | 大分類 | 可用性 |
-| 要求レベル | Chromium探索4段階フォールバック、非対話Marp実行ハング防止（`--no-stdin`）、デーモン異常終了後の終了済みPID孤立セッション・`in_progress_issues`自動回収によるデッドロック防止、およびCLI/GUI共通の単一PIDロックSSOTによる二重起動防止と自動/手動隔離時の親デーモン本体誤殺完全防止 |
-| 検証基準 | `CHROME_PATH` 未指定状態でのビルド成功、死亡PID残留状態ファイルからの自動回収・次Issue遷移テスト合格、ならびにCLI起動二重起動拒否・自動隔離時親デーモン生存確認テスト合格 |
+| 要求レベル | 単一ブラウザSSOT解決（`CHROME_PATH` → `PUPPETEER_EXECUTABLE_PATH` → 両者未設定時のみLinux `/usr/bin/chromium`、明示指定無効時は即時 `[ERR-ENV-004]` Fail-Closed、旧キャッシュ走査および `puppeteer.executablePath()` 廃止、モジュール読込時は非クラッシュの遅延評価）、非対話Marp実行ハング防止（`--no-stdin`）および終了コード伝播、デーモン異常終了後の終了済みPID孤立セッション・`in_progress_issues`自動回収によるデッドロック防止、およびCLI/GUI共通の単一PIDロックSSOTによる二重起動防止と自動/手動隔離時の親デーモン本体誤殺完全防止 |
+| 検証基準 | `CHROME_PATH` / `PUPPETEER_EXECUTABLE_PATH` 未指定のLinuxコンテナ内でのビルド・検証成功、明示非実在パス指定時の即時 `[ERR-ENV-004]` 失敗、死亡PID残留状態ファイルからの自動回収・次Issue遷移テスト合格、ならびにCLI起動二重起動拒否・自動隔離時親デーモン生存確認テスト合格 |
 
 ## 4.2 REQ-NFR-002 性能・拡張性
 
@@ -594,8 +595,8 @@ tags:
 | 状態 | Approved |
 | 後継ID | なし |
 | 大分類 | システム環境 |
-| 要求レベル | Docker Dev Container上でOS非依存かつAdobe Acrobat Reader互換を維持し、複数Git Worktree併用時も全サービス組み込み `bridge` ネットワーク（`network_mode: bridge`）統一と未使用Compose既定ネットワーク整理補助（`prune-networks`）によりDocker既定アドレスプール枯渇を防止する |
-| 検証基準 | コンテナ内ビルドおよびフォント埋め込み検証 |
+| 要求レベル | Docker Dev Container上でOS非依存・マルチアーキテクチャ（`linux/amd64` 検証済み、`linux/arm64` は `PBI-091` 実測待ちの「動く見込みだが未検証」）かつAdobe Acrobat Reader互換を維持する。ベースイメージはマルチアーキテクチャ対応タグを維持し単一アーキテクチャ固定を禁止する。ブラウザ実行基盤は apt 版 Chromium 単一SSOT（5環境変数: `CHROME_PATH`, `CHROME_NO_SANDBOX`, `PUPPETEER_SKIP_DOWNLOAD=true`, `PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium`, `PUPPETEER_ARGS`）で統一し、複数Git Worktree併用時も全サービス組み込み `bridge` ネットワーク（`network_mode: bridge`）統一と未使用Compose既定ネットワーク整理補助（`prune-networks`）によりDocker既定アドレスプール枯渇を防止する |
+| 検証基準 | コンテナ内ビルド、5環境変数一致・単一ブラウザSSOT検査、マルチアーキテクチャイメージマニフェスト確認、およびフォント埋め込み検証 |
 
 ## 4.7 REQ-NFR-007 設計図書の記述一貫性・追跡性
 
@@ -639,7 +640,7 @@ tags:
 | 上位ID | なし |
 | 状態 | Approved |
 | 後継ID | なし |
-| 内容 | 開発環境におけるインストール、ビルド、テストはDockerコンテナ内で実行する |
+| 内容 | 開発環境におけるインストール、ビルド、テストはDockerコンテナ内で実行する。異なるCPUアーキテクチャ（`x86_64` / `arm64`）間で `node_modules/` や取得済みブラウザを持ち込まず、環境ごとに `npm ci` を再実行する。ベースイメージはマルチアーキテクチャ対応タグを維持し、外部エージェントCLI（`agy`・`claude`・`gh`・`ollama`）は本リポジトリの管理外とする |
 
 ## 5.2 REQ-CON-002 ライセンス制約
 

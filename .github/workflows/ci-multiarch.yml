@@ -1,0 +1,98 @@
+name: Multi-Arch CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify (${{ matrix.label }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: linux-amd64
+            runner: ubuntu-latest
+            expected_platform: linux/amd64
+          - label: linux-arm64
+            runner: ubuntu-24.04-arm
+            expected_platform: linux/arm64
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show host architecture
+        run: uname -m && docker --version && docker compose version
+
+      - name: Check multi-arch base image manifests
+        run: |
+          docker buildx imagetools inspect mcr.microsoft.com/devcontainers/javascript-node:1-22-bookworm | grep -F "${{ matrix.expected_platform }}"
+          docker buildx imagetools inspect ghcr.io/github/github-mcp-server:latest | grep -F "${{ matrix.expected_platform }}"
+
+      - name: Build Docker app image (item 1)
+        run: docker compose build app
+
+      - name: Clean npm ci inside Docker (item 2)
+        run: |
+          rm -rf node_modules
+          docker compose run --rm app npm ci
+
+      - name: Build TypeScript inside Docker (item 3)
+        run: docker compose run --rm app npm run build
+
+      - name: Run verification tests inside Docker (item 4)
+        run: |
+          docker compose run --rm app npm run test:toc-wrap
+          docker compose run --rm app npm run test:cover-overflow
+          docker compose run --rm app npm run test:element-sizing
+          docker compose run --rm app npm run test:pptx-export
+          docker compose run --rm app npm run test:path-traversal
+          docker compose run --rm app node tests/verify_worktree_mcp.js
+          docker compose run --rm app node tests/verify_blank_page_pdf_fix.js
+
+      - name: Generate PDF and PPTX inside Docker (item 5)
+        run: |
+          docker compose run --rm app npm run build:pdf
+          docker compose run --rm app npm run build:pptx
+
+      - name: Run RTM and Python unit tests inside Docker (item 6)
+        run: |
+          docker compose run --rm app python3 .agents/skills/ipa-traceability-validator/scripts/verify_rtm.py
+          docker compose run --rm app python3 -m unittest discover -s tests -p "test_*.py"
+
+      - name: Smoke test Ops GUI and daemon simulate mode (item 7)
+        run: |
+          docker compose run --rm app python3 -c '
+          import json, subprocess, sys, time, urllib.request
+          proc = subprocess.Popen([sys.executable, "scripts/autonomous_dev_loop.py", "serve-gui", "--host", "127.0.0.1", "--port", "8787"])
+          try:
+              for _ in range(30):
+                  try:
+                      with urllib.request.urlopen("http://127.0.0.1:8787/healthz", timeout=2) as r:
+                          assert r.status == 200
+                      break
+                  except Exception:
+                      time.sleep(0.5)
+              else:
+                  raise RuntimeError("GUI healthz did not return 200")
+              for ep in ("/api/v1/daemon/status", "/api/v1/overview"):
+                  with urllib.request.urlopen(f"http://127.0.0.1:8787{ep}", timeout=5) as r:
+                      assert r.status == 200, f"{ep} returned {r.status}"
+                      json.loads(r.read().decode("utf-8"))
+              print("GUI endpoints OK")
+          finally:
+              proc.terminate()
+              proc.wait(timeout=10)
+          '
+          docker compose run --rm app python3 scripts/autonomous_daemon.py --simulate-workers --once --no-github-fetch --no-sync-origin-main
+
+      - name: Verify github-mcp image pull for architecture (item 8)
+        run: docker compose pull github-mcp

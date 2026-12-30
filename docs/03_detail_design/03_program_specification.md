@@ -93,6 +93,7 @@ tags:
 | 1.55.0 | 2026-12-29 | PBI-086 | `PRG-DOC-001` の `FN-DOC-027`〜`031` を完全SSOT化（禁止SVG要素動的読込・テンプレート自己検証・遷移図4境界検証と連鎖抑止・SVG致命エラー時二次ノイズ抑止・コメント除去後 `openDrawer` 一本化）し、`FN-DOC-032`（`extractMermaidBlocks`）・`FN-DOC-033`（`stripJsComments`）を追加（Approved） |
 | 1.56.0 | 2026-12-29 | PBI-088 | `PRG-DOC-001` に `FN-DOC-034`（`checkHeadingBlankLines`）を追加し、`check_file()`（`FN-DOC-007`）・`check_docs()`（`FN-DOC-001`）へ見出し直後の厳密な空行1行検査（`[HDG-BLANKLINE]`、0行・2行以上禁止、EOF・コードブロック・Frontmatter除外、運用テンプレート `tpl_87`〜`tpl_98` 単独適用）を追記（Approved） |
 | 1.57.0 | 2026-12-29 | PBI-089 | `PRG-DOC-002`（`scripts/validation_rules_ssot.py`）に `FN-DOC-035`〜`038`（`resolvePbiPath`, `findHardcodedLivePbiPaths`, `evaluateStageTerminalState`, `verifyBranchTerminalState`）を追加し、`verify_rtm.py`（`--require-terminal` / `--base-ref` / `--pbi-id` / AST検査）・`autonomous_daemon.py`（`done/` 後方互換廃止・3ディレクトリ横断重複検知・`reviewed_head_sha` トレーラー付き `--allow-empty` コミット・公開前検証）・`autonomous_dev_loop.py`（`verify-terminal`）仕様を更新（Approved） |
+| 1.58.0 | 2026-12-30 | PBI-090 | `FN-SRV-001` をゼロ依存純ESM単一SSOTモジュール `scripts/resolve_browser.js`（＋ `scripts/resolve_browser.d.ts`）によるFail-Closed解決（`CHROME_PATH` → `PUPPETEER_EXECUTABLE_PATH` → 未設定時のみLinux `/usr/bin/chromium`、旧 `.cache/puppeteer/chrome` 走査および `puppeteer.executablePath()` 廃止）へ改訂し、`FN-SRV-014`（遅延評価・`runMarpCliSafe()` 非ゼロ終了コード `[ERR-ENV-004]` 伝播）および `pptx_converter/convert.js` 共通利用仕様を更新（Approved） |
 
 # 2 プログラム
 
@@ -128,17 +129,17 @@ tags:
 
 #### 2.1.1.3 処理論理
 
-1. 環境変数 `CHROME_PATH` が設定されているか確認する。設定されている場合はその値を採用する。
-2. Puppeteerの `puppeteer.executablePath()` が指す実行ファイルが存在するか確認する。
-3. Linux環境のPuppeteerキャッシュ（ユーザーディレクトリ配下の `.cache/puppeteer/chrome`）を走査する。
-4. システム標準パス（`/usr/bin/chromium` または `/usr/bin/google-chrome`）の存在を確認する。
-5. 検出できたパスを返却する。未検出の場合は未設定のまま終了する。
+1. 単一SSOTモジュール `scripts/resolve_browser.js`（ゼロ依存純ESM、`scripts/resolve_browser.d.ts` 経由で型安全参照）の `resolveChromiumPath()` を呼び出す。
+2. 環境変数 `CHROME_PATH` が非空（トリム後）の場合、通常ファイルとして実在しかつ実行可能権限（非Windows環境は `fs.constants.X_OK`）を満たすか検証する。無効であれば次順位へフォールバックせず即時 `[ERR-ENV-004]` 例外を送出する（Fail-Closed）。
+3. `CHROME_PATH` が未設定で環境変数 `PUPPETEER_EXECUTABLE_PATH` が非空（トリム後）の場合、同一検証を行い、無効であれば即時 `[ERR-ENV-004]` 例外を送出する（Fail-Closed）。
+4. 両環境変数が未設定の場合のみ、Linux 環境（`process.platform === "linux"`）で標準パス（`/usr/bin/chromium`）を同一検証する。旧 `.cache/puppeteer/chrome` 固定走査および `puppeteer.executablePath()` フォールバックは実行しない。
+5. 検出できた絶対パスを返却する。未検出の場合は即時 `[ERR-ENV-004]` 例外を送出する。
 
 #### 2.1.1.4 異常系
 
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
-| 実行バイナリ未検出 | `ERR-ENV-004` | 未解決状態で終了し実行時エラーとする |
+| 明示指定パス無効（非実在・非ファイル・実行不可）または未設定時の標準バイナリ未検出 | `ERR-ENV-004` | 次順位へフォールバックせず `[ERR-ENV-004]` を含む例外を即時送出する（Fail-Closed） |
 
 ### 2.1.2 FN-SRV-002 generateSlideDeck
 
@@ -576,14 +577,15 @@ tags:
 
 #### 2.1.14.3 処理論理
 
-1. 入力パラメータ（`mdFilepath`, `htmlFilepath`, `pdfFilepath`）を受け取り、Marp CLI による公式高精度 PDF/HTML 出力関数です。
-2. 処理結果を内部インターフェース [[02_internal_interface_specification#2.26 INT-SRV-006 renderMarkdownToHtmlAndPdf|INT-SRV-006]] の仕様に沿って呼び出し元へ返却する。
+1. 実行時遅延評価として `resolveChromiumPath()`（`scripts/resolve_browser.js`）を呼び出し、解決済みパスを `process.env.CHROME_PATH` へ設定する（モジュール読込時には強制送出しない）。
+2. 入力パラメータ（`mdFilepath`, `htmlFilepath`, `pdfFilepath`）を用いて PDF/HTML 生成の各 `runMarpCliSafe()` を実行し、戻り値終了コードが非ゼロの場合は `[ERR-ENV-004]` を含む例外を送出する（`export_to_pdf` の catch 節は `[ERR-ENV-004]` を保持して返却する）。
+3. 処理結果を内部インターフェース [[02_internal_interface_specification#2.26 INT-SRV-006 renderMarkdownToHtmlAndPdf|INT-SRV-006]] の仕様に沿って呼び出し元へ返却する。
 
 #### 2.1.14.4 異常系
 
 | 条件 | エラーコード | 動作 |
 | :--- | :--- | :--- |
-| HTMLまたはPDF描画失敗時 | `ERR-ENV-004` | 例外送出または異常ステータス返却により呼び出し元へ通知する |
+| ブラウザ解決失敗、HTMLまたはPDF描画失敗（非ゼロ終了コード）時 | `ERR-ENV-004` | `[ERR-ENV-004]` を含む例外送出により呼び出し元へ通知する |
 
 ### 2.1.15 FN-SRV-015 renderMarkdownToPptx
 

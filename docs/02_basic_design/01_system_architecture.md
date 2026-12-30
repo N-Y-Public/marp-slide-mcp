@@ -51,6 +51,7 @@ tags:
 | 1.14.0 | 2026-12-17 | PBI-061 | オーナー専用最下層スタックローカルSquashマージ＆`main`公開・拡充完了コメント自動投稿・上位自動Restack方式（ADR-015）の追加（Approved） |
 | 1.15.0 | 2026-12-19 | PBI-063 | 唯一の変更口設定ファイル更新一本化およびGUI/デーモン間2段階並行数制約方式（ADR-016）の追加（Approved） |
 | 1.16.0 | 2026-12-22 | PBI-074 | ID採番・Q-09衛生・禁止語動的読込・PBI/AC検証・完了レジューム判定のハイブリッドSSOTモジュール統合方式（ADR-017）の追加（Approved） |
+| 1.17.0 | 2026-12-30 | PBI-090 | Linux ARM64対応・apt版Chromium単一SSOT化・旧互換パス廃止・マルチアーキCI方式（ADR-018）の追加（Approved） |
 
 # 2 システム構成
 
@@ -141,11 +142,11 @@ flowchart TB
 
 | 項目 | 内容 |
 | :--- | :--- |
-| コンテナOS | Debian GNU/Linux 12 (bookworm) |
+| コンテナOS | Debian GNU/Linux 12 (bookworm)（`linux/amd64` 検証済み / `linux/arm64` 動く見込みだが未検証・`PBI-091` 追跡） |
 | ランタイム | Node.js 22 LTS, Python 3.11 |
-| ブラウザ | Chromium (headless) |
+| ブラウザ | Debian apt版 Chromium (`/usr/bin/chromium`、単一SSOT、`PUPPETEER_SKIP_DOWNLOAD=true`) |
 | フォント | `fonts-ipafont-gothic`, `fonts-noto-cjk` |
-| 開発統制 | Docker Compose Sandbox |
+| 開発統制 | Docker Compose Sandbox（マルチアーキテクチャタグ維持必須） |
 
 # 3 方式判断記録
 
@@ -352,3 +353,15 @@ flowchart TB
 | 判断 | `autonomous_config_ssot.py` と同型の最下層共通モジュール `scripts/validation_rules_ssot.py`（Python標準ライブラリのみ依存・循環インポート構造的排除）を新設し、正本ルール図書（`03_documentation_standard.md` §3.6「禁止語リスト」・`04_id_numbering_rules.md` §4.1「分類コード台帳」）を動的読込（取得不能時は `[RULE-MISSING]` Fail-Closed）するハイブリッドSSOT方式を採用する。ホストパスは共通ルート接頭辞から検出用（`HOST_PATH_PATTERN`）と全体消費マスク用（`HOST_PATH_MASK_RE`）を責務分離導出し、`.githooks/pre-commit` は `python3`→`python`（両不在時は終了コード1でFail-Closed）経由で同モジュールCLIへ委譲する。旧互換定義・経過措置分岐は後方互換より堅牢性・単純さを優先して完全撤廃し、過去完了PBI（`PBI-002`〜`PBI-049`）へも解説章を付与する |
 | 代替案 | 各スクリプト内に正規表現コピーを残したままテストで一致監視する案（Issue #78 の根本原因である分散・再乖離リスクを残すため却下）、および `.githooks/pre-commit` に Bash `grep -E` パターンを重複維持する案（Windows/Unix境界差が再発するため却下） |
 | 影響 | 全検査工程とコミットフックが単一の正本基準で一貫動作し、今後のルール変更時も1箇所更新で全工程へ反映できる |
+
+## 3.18 ADR-018 マルチアーキテクチャ単一ブラウザSSOT化および旧互換パス廃止方式
+
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `REQ-NFR-001` `REQ-NFR-006` `REQ-CON-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 背景 | Puppeteer `24.43.1` は `25.11.0` 未満のため、Linux ARM64 環境で `PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=false`（非推奨環境変数名）のまま取得すると x86-64 版 Chrome をダウンロードし実行不能になる。さらに `src/index.ts` と `pptx_converter/convert.js` に x86-64 固定の `.cache/puppeteer/chrome` / `chrome-linux64` 走査が重複しており、検証テスト 3 件（`verify_toc_wrap.js`, `verify_cover_title_overflow.js`, `verify_element_sizing.js`）も `executablePath` 未指定で起動していた |
+| 判断 | 後方互換性よりも自律開発ハーネスの堅牢性とシンプルさを優先し、以下を採用する（`HC-100-01` 案B・`HC-100-02` 案1・`HC-100-03` 案1・`HC-100-04` 案2確定）。（1）ブラウザ実行基盤を Debian bookworm 公式のマルチアーキテクチャ `chromium`（`/usr/bin/chromium`）に一本化し、`.devcontainer/Dockerfile`・`docker-compose.yml`・`.devcontainer/devcontainer.json` の 3 ファイルで 5 環境変数（`CHROME_PATH=/usr/bin/chromium`, `CHROME_NO_SANDBOX=1`, `PUPPETEER_SKIP_DOWNLOAD=true`, `PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium`, `PUPPETEER_ARGS=--no-sandbox --disable-setuid-sandbox`）を完全一致させる。（2）非推奨 `PUPPETEER_SKIP_CHROMIUM_DOWNLOAD`・`.cache/puppeteer/chrome` 固定走査・`puppeteer.executablePath()` フォールバックを完全廃止し、ゼロ依存純 ESM の単一 SSOT モジュール `scripts/resolve_browser.js`（＋ `scripts/resolve_browser.d.ts`）を本番 2 箇所およびテスト 3 件で共有する。（3）解決規則は `CHROME_PATH` → `PUPPETEER_EXECUTABLE_PATH`（明示指定無効時は次順位非フォールバック即時 `[ERR-ENV-004]` Fail-Closed）→ 両者未設定時のみ Linux `/usr/bin/chromium` → 未検出時 `[ERR-ENV-004]` とし、`src/index.ts` ではモジュール読込時非クラッシュの遅延評価と `runMarpCliSafe()` 終了コード伝播を徹底する。（4）`@marp-team/marp-cli@3.4.0` の推移的依存 `puppeteer-core@21.4.1` は `npx marp` 実行時に `CHROME_PATH` を参照する別経路であるため、呼び出し時に `CHROME_PATH` を同一解決パスへ揃える。（5）ベースイメージ 2 件（`mcr.microsoft.com/devcontainers/javascript-node:1-22-bookworm`, `ghcr.io/github/github-mcp-server:latest`）が `linux/amd64`・`linux/arm64` 両対応であることを確認済みとし、単一アーキテクチャ固定を禁止する。（6）継続的検出のため `.github/workflows/ci-multiarch.yml`（`ubuntu-latest` + `ubuntu-24.04-arm`）を新設し、手動再検証チェックリストも併設する。（7）`x86_64` 実測環境では Linux ARM64 区分を「動く見込みだが未検証」と明記し、ARM64 実測 8 項目は `PBI-091` へ切り出す |
+| 代替案 | 案A（Puppeteer `25.11.0+` へメジャー更新し Chrome for Testing ダウンロードを維持）は、コンテナ内に 2 種類のブラウザを残し、`npm ci` の外部 CDN 取得（数百 MB）とメジャー更新破壊リスクを伴うため却下。非 Linux ホストのみ `puppeteer.executablePath()` を残す案、QEMU エミュレーション常駐案、および Arm64 で Puppeteer テストをスキップする案も堅牢性・シンプルさ・品質ゲート維持に反するため却下 |
+| 影響 | ブラウザバイナリ二重管理と外部 CDN 取得障害が根絶され、Marp CLI と Puppeteer が同一バイナリで動作する。`src/index.ts` の旧コンテナキャッシュ固定文字列削除により `tests/verify_mcp_path_traversal.js` の Q-09 除外規定も撤廃できる。`Dockerfile` 個別共有ライブラリの将来 Debian リリース向け棚卸しは `PBI-092` へ切り出す |

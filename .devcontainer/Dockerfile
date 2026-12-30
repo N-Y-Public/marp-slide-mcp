@@ -1,3 +1,4 @@
+# linux/amd64 および linux/arm64 両対応タグを維持し、単一アーキテクチャ固定を禁止します
 FROM mcr.microsoft.com/devcontainers/javascript-node:1-22-bookworm
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -68,12 +69,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
-# 環境変数設定
+# ベースイメージは linux/amd64 および linux/arm64 両対応タグを維持し、単一アーキテクチャ固定を禁止します
+# 環境変数設定（docker-compose.yml / devcontainer.json と5項目完全一致・単一ブラウザSSOT）
 ENV LANG=ja_JP.UTF-8 \
     LC_ALL=ja_JP.UTF-8 \
     CHROME_PATH=/usr/bin/chromium \
     CHROME_NO_SANDBOX=1 \
-    PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=false \
+    PUPPETEER_SKIP_DOWNLOAD=true \
+    PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium \
     PUPPETEER_ARGS="--no-sandbox --disable-setuid-sandbox"
 
 # 一般ユーザーに切り替え

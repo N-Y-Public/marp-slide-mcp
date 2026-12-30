@@ -66,19 +66,16 @@ tags:
    処理の内容だけでなく理由を記載する。
 3. **記述例**:
 ```typescript
-// 実行可能ブラウザパスを取得します
-const pPath = puppeteer.executablePath();
-// パスが実際に存在するか確認します
-if (fsSync.existsSync(pPath)) {
-  // 環境変数 CHROME_PATH に設定します
-  process.env.CHROME_PATH = pPath;
-}
+// 単一SSOTモジュール経由でChromium実行バイナリパスを解決します
+const chromePath = resolveChromiumPath();
+// 解決済みパスをMarp CLI向け環境変数へ設定します
+process.env.CHROME_PATH = chromePath;
 ```
 
 ## 2.3 エラー処理
 
 1. 外部からの入力データはバリデーションを行い、不正値に対してはエラーメッセージを返却する。
-2. 環境差分に対して多重のフォールバック機構を設ける。
+2. 実行環境・ブラウザパス等の明示指定値が無効な場合は暗黙フォールバックせず即時 Fail-Closed で失敗させ、未指定時のみ単一の標準解決契約（`scripts/resolve_browser.js` 等）を適用する。
 3. `try-catch` 節において、意図的な握りつぶしを除き、エラー内容を記録する。
 
 # 3 言語別規約

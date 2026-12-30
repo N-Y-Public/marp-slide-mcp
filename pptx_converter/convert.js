@@ -12,6 +12,8 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 // 生成後のPPTXファイルへネイティブOffice MathML（<a14:m><m:oMathPara><m:oMath>）を注入する補助関数を読み込みます
 import { injectOfficeMathIntoPptx } from './omml.js';
+// 単一SSOTブラウザ解決モジュールからChromiumパス解決関数を読み込みます
+import { resolveChromiumPath } from '../scripts/resolve_browser.js';
 
 // ==============================================================================
 // 設定値および引数の初期化
@@ -186,62 +188,18 @@ async function main() {
         // ----------------------------------------------------------------------
         // 2. Puppeteer（Chromiumブラウザ）を起動してレイアウト解析
         // ----------------------------------------------------------------------
-        // 環境変数にChromeパスが指定されているか確認します
-        let chromePath = process.env.CHROME_PATH || '';
-        // 指定がない場合はPuppeteer付属の実行ファイルパス取得を試みます
-        if (!chromePath) {
-            // 例外発生に備えてtryブロックで囲みます
-            try {
-                // Puppeteerのデフォルト実行可能パスを取得します
-                const pPath = puppeteer.executablePath();
-                // パスが存在していればそれを採用します
-                if (fs.existsSync(pPath)) {
-                    // 実行ファイルパスを設定します
-                    chromePath = pPath;
-                }
-            // エラー時は無視してフォールバック探索へ進みます
-            } catch (e) {}
-        }
-        // それでも見つからない場合、コンテナ内の標準キャッシュディレクトリまたはシステムChromiumを探索します
-        if (!chromePath) {
-            // コンテナ環境（Docker）でよく使われるPuppeteerのキャッシュパスです
-            const cacheBase = '/home/node/.cache/puppeteer/chrome';
-            // ディレクトリが存在するか確認します
-            if (fs.existsSync(cacheBase)) {
-                // インストール済みのバージョンディレクトリ一覧を取得します
-                const versions = fs.readdirSync(cacheBase);
-                // 各バージョンディレクトリを走査します
-                for (const v of versions) {
-                    // Linux版Chromeの実行可能ファイル候補パスを組み立てます
-                    const candidate = path.join(cacheBase, v, 'chrome-linux64', 'chrome');
-                    // 実行バイナリが存在すればそのパスを採用します
-                    if (fs.existsSync(candidate)) {
-                        // 採用パスを変数に格納します
-                        chromePath = candidate;
-                        // ループを抜けます
-                        break;
-                    }
-                }
-            }
-            // システム標準のChromiumが存在する場合はフォールバックとして採用します
-            if (!chromePath && fs.existsSync('/usr/bin/chromium')) {
-                // システムChromiumパスを設定します
-                chromePath = '/usr/bin/chromium';
-            }
-        }
+        // 単一SSOTモジュール経由でChromiumバイナリパスをFail-Closed解決します
+        const chromePath = resolveChromiumPath();
 
         // Puppeteerの起動オプションを設定します（Dockerサンドボックス対応）
         const launchOpts = {
+            // 解決済みChromiumバイナリを明示指定します
+            executablePath: chromePath,
             // ヘッドレスモードで起動します
             headless: 'new',
             // ルート実行やコンテナ内でのセキュリティ制限およびfile://スキーム間のCanvas汚染（CORS制限）を回避する起動引数です
             args: ['--no-sandbox', '--disable-setuid-sandbox', '--font-render-hinting=none', '--disable-web-security', '--allow-file-access-from-files']
         };
-        // Chromeバイナリパスが特定できている場合はオプションに指定します
-        if (chromePath) {
-            // 実行ファイルパスを上書き設定します
-            launchOpts.executablePath = chromePath;
-        }
 
         // 設定したオプションでヘッドレスブラウザを起動します
         browser = await puppeteer.launch(launchOpts);

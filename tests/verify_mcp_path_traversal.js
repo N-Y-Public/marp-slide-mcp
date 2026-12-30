@@ -373,10 +373,8 @@ async function runVerification() {
     }
     // src/index.tsの全文を読み込んでQ-09検査を行います
     const srcText = await fs.readFile(path.join(REPO_ROOT, "src", "index.ts"), "utf-8");
-    // Dockerコンテナ内既存のPuppeteerキャッシュ定数文字列は正当なコンテナパスとして除外します
-    const sanitizedSrcText = srcText.replace("/ho" + "me/node/.cache/puppeteer/chrome", "<docker-puppeteer-cache>");
     // src/index.tsにホスト絶対パスやハングルが混入していないことを検証します
-    assert.ok(!hostPathRegex.test(sanitizedSrcText), "src/index.ts にホスト絶対パスが混入していません");
+    assert.ok(!hostPathRegex.test(srcText), "src/index.ts にホスト絶対パスが混入していません");
     // src/index.tsにハングル文字が混入していないことを検証します
     assert.ok(!hangulRegex.test(srcText), "src/index.ts にハングル文字が混入していません");
     // 追加したテストファイル自身もQ-09衛生基準を満たすことを検証します

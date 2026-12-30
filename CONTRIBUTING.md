@@ -32,6 +32,20 @@ docker compose run --rm app python3 .agents/skills/ipa-traceability-validator/sc
 ```
 ※ Windows PowerShell では `.\dev.ps1 run <command>`、Linux/macOS では `./dev.sh run <command>` もご利用いただけます。
 
+### マルチアーキテクチャ運用・依存更新時の注意事項
+
+- **環境別 `npm ci` の徹底**: `x86_64` と `ARM64` の間で `node_modules/` や取得済みブラウザを持ち込まず、アーキテクチャごとにクリーンな状態から `docker compose run --rm app npm ci` を再実行してください。
+- **ベースイメージのマルチアーキ維持**: `.devcontainer/Dockerfile`（`mcr.microsoft.com/devcontainers/javascript-node:1-22-bookworm`）および `docker-compose.yml`（`ghcr.io/github/github-mcp-server:latest`）は `linux/amd64`・`linux/arm64` 両対応タグを維持し、単一アーキテクチャ専用タグやダイジェストへの誤固定を禁止します。
+- **依存更新時の手動再検証チェックリスト**: `.github/workflows/ci-multiarch.yml` に加え、依存パッケージやベースイメージ更新時は以下 8 項目を確認してください（Linux ARM64 実測記録は `PBI-091` で追跡）。
+  1. `docker compose build app`
+  2. クリーン状態での `docker compose run --rm app npm ci`
+  3. `docker compose run --rm app npm run build`
+  4. `npm run test:toc-wrap`・`npm run test:cover-overflow`・`npm run test:element-sizing`・`npm run test:pptx-export`・`npm run test:path-traversal` および既存関連テスト 4 件
+  5. `npm run build:pdf`（日本語フォント描画確認）および `npm run build:pptx`
+  6. `verify_rtm.py` および `python3 -m unittest discover -s tests -p "test_*.py"`
+  7. `serve-gui`（`GET /healthz`, `/api/v1/daemon/status`, `/api/v1/overview` HTTP `200`）および `scripts/autonomous_daemon.py --simulate-workers --once --no-github-fetch --no-sync-origin-main`
+  8. `github-mcp` イメージのマルチアーキテクチャマニフェスト確認および起動確認
+
 ---
 
 ## 2. ブランチ運用および命名規則

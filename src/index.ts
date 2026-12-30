@@ -18,8 +18,8 @@ import { execFile } from "child_process";
 import { promisify } from "util";
 // Marp Coreライブラリ（Markdownからスライドを生成するエンジン）をインポートします
 import { Marp } from "@marp-team/marp-core";
-// ヘッドレスブラウザ制御用のPuppeteerをインポートします
-import puppeteer from "puppeteer";
+// 単一SSOTブラウザ解決モジュールからパス解決関数をインポートします
+import { resolveChromiumPath } from "../scripts/resolve_browser.js";
 // Marpのカスタムエンジン設定をインポートします
 // @ts-ignore
 import marpConfig from "../marp.config.js";
@@ -28,58 +28,6 @@ import marpConfig from "../marp.config.js";
 if (!process.env.CHROME_NO_SANDBOX) {
   // 環境変数 CHROME_NO_SANDBOX を 1 に設定します
   process.env.CHROME_NO_SANDBOX = "1";
-}
-
-// @spec FN-SRV-001 INT-SRV-011 resolveChromiumPath
-// CHROME_PATH が未設定の場合は Puppeteer のブラウザパスまたはシステム Chromium を自動補完します
-if (!process.env.CHROME_PATH) {
-  // Puppeteer 内蔵のブラウザパス取得を試みます
-  try {
-    // 実行可能ブラウザパスを取得します
-    const pPath = puppeteer.executablePath();
-    // 同期ファイルシステムモジュールをインポートします
-    const fsSync = await import("fs");
-    // パスが存在するか確認します
-    if (fsSync.existsSync(pPath)) {
-      // 環境変数 CHROME_PATH に設定します
-      process.env.CHROME_PATH = pPath;
-    }
-  // 例外時は握りつぶして次の候補を探索します
-  } catch (e) {}
-
-  // 未設定の場合、Linux 環境（Docker Dev Container等）の Chromium パスを探索します
-  if (!process.env.CHROME_PATH) {
-    // キャッシュディレクトリの走査を試みます
-    try {
-      // 同期ファイルシステムモジュールをインポートします
-      const fsSync = await import("fs");
-      // Puppeteer のキャッシュベースディレクトリパスです
-      const cacheBase = "/home/node/.cache/puppeteer/chrome";
-      // ディレクトリが存在する場合
-      if (fsSync.existsSync(cacheBase)) {
-        // 保存されているバージョン一覧を取得します
-        const versions = fsSync.readdirSync(cacheBase);
-        // 各バージョンディレクトリを走査します
-        for (const v of versions) {
-          // Chrome 実行バイナリのパス候補を構築します
-          const candidate = path.join(cacheBase, v, "chrome-linux64", "chrome");
-          // 候補ファイルが存在する場合
-          if (fsSync.existsSync(candidate)) {
-            // 環境変数 CHROME_PATH に設定します
-            process.env.CHROME_PATH = candidate;
-            // 探索ループを終了します
-            break;
-          }
-        }
-      }
-      // システム標準の Chromium パスが存在する場合はそれをフォールバックとして採用します
-      if (!process.env.CHROME_PATH && process.platform === "linux" && fsSync.existsSync("/usr/bin/chromium")) {
-        // 環境変数 CHROME_PATH に設定します
-        process.env.CHROME_PATH = "/usr/bin/chromium";
-      }
-    // 探索失敗時は例外をキャッチします
-    } catch (e) {}
-  }
 }
 
 // 現在の実行ファイルパスを取得します
@@ -781,13 +729,17 @@ async function runMarpCliSafe(args: string[]): Promise<number> {
 // @spec FN-SRV-014 INT-SRV-006 renderMarkdownToHtmlAndPdf
 // Marp CLI による公式高精度 PDF/HTML 出力関数です
 async function renderMarkdownToHtmlAndPdf(mdFilepath: string, htmlFilepath: string, pdfFilepath: string) {
+  // 実行時遅延評価でChromiumバイナリパスを単一SSOT解決します（無効時・未検出時は即時ERR-ENV-004）
+  const resolvedChromePath = resolveChromiumPath();
+  // Marp CLI（推移的依存puppeteer-core含む）が同一バイナリを参照するようCHROME_PATHへ反映します
+  process.env.CHROME_PATH = resolvedChromePath;
   // marp.config.js の絶対パスを解決します
   const configPath = path.join(ROOT_DIR, "marp.config.js");
   // business-slide-theme.css の絶対パスを解決します
   const themePath = path.join(ROOT_DIR, "themes", "business-slide-theme.css");
 
-  // 1. PDF出力 (Marp CLI を安全に実行)
-  await runMarpCliSafe([
+  // 1. PDF出力 (Marp CLI を安全に実行し終了コードを受け取ります)
+  const pdfExitCode = await runMarpCliSafe([
     // 入力Markdownファイルパス
     mdFilepath,
     // カスタム設定ファイル引数
@@ -805,9 +757,14 @@ async function renderMarkdownToHtmlAndPdf(mdFilepath: string, htmlFilepath: stri
     // 非対話実行時の標準入力待機を防止するオプションです
     "--no-stdin",
   ]);
+  // PDF変換が非ゼロ終了コードで失敗した場合はERR-ENV-004付きで例外送出します
+  if (pdfExitCode !== 0) {
+    // 原因コードと終了コードを含むエラーを送出します
+    throw new Error(`[ERR-ENV-004] Marp CLI PDF変換が終了コード ${pdfExitCode} で失敗しました。`);
+  }
 
-  // 2. HTML出力 (Marp CLI を安全に実行)
-  await runMarpCliSafe([
+  // 2. HTML出力 (Marp CLI を安全に実行し終了コードを受け取ります)
+  const htmlExitCode = await runMarpCliSafe([
     // 入力Markdownファイルパス
     mdFilepath,
     // カスタム設定ファイル引数
@@ -823,6 +780,11 @@ async function renderMarkdownToHtmlAndPdf(mdFilepath: string, htmlFilepath: stri
     // 非対話実行時の標準入力待機を防止するオプションです
     "--no-stdin",
   ]);
+  // HTML変換が非ゼロ終了コードで失敗した場合はERR-ENV-004付きで例外送出します
+  if (htmlExitCode !== 0) {
+    // 原因コードと終了コードを含むエラーを送出します
+    throw new Error(`[ERR-ENV-004] Marp CLI HTML変換が終了コード ${htmlExitCode} で失敗しました。`);
+  }
 }
 
 // execFileをPromise化した非同期実行関数を定義します

@@ -7,6 +7,8 @@ import path from 'path';
 import puppeteer from 'puppeteer';
 // 子プロセス同期実行モジュールをインポートします
 import { execSync } from 'child_process';
+// 単一SSOTブラウザ解決モジュールからChromiumパス解決関数をインポートします
+import { resolveChromiumPath } from '../scripts/resolve_browser.js';
 
 // テスト用のMarkdown一時ファイルパスを定義します
 const TEST_MD_PATH = path.resolve('test_toc_long_title_temp.md');
@@ -102,6 +104,10 @@ size: 16:9
 
 // テスト検証を実行する非同期メイン関数を定義します
 async function runTest() {
+  // 単一SSOTモジュール経由でChromium実行バイナリパスをFail-Closed解決します
+  const chromePath = resolveChromiumPath();
+  // 子プロセスMarp CLI（puppeteer-core）が同一バイナリを参照するよう環境変数へ反映します
+  process.env.CHROME_PATH = chromePath;
   // テスト開始ログを出力します
   console.log('=== 目次（TOC）長文タイトル折り返し検証テスト開始 ===');
   
@@ -136,6 +142,8 @@ async function runTest() {
 
   // Puppeteerブラウザを起動します
   const browser = await puppeteer.launch({
+    // 解決済みChromium実行バイナリパスを明示指定します
+    executablePath: chromePath,
     // ヘッドレスモードで実行します
     headless: true,
     // コンテナ環境用の起動引数を指定します

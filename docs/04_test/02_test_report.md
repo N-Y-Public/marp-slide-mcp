@@ -2,7 +2,7 @@
 id: DOC-TST-002
 title: テスト成績書
 doc_type: test
-version: 1.57.0
+version: 1.58.0
 status: Approved
 date: 2026-12-30
 author: N-Y-Public
@@ -90,6 +90,7 @@ tags:
 | 1.55.0 | 2026-12-29 | PBI-086 | 画面仕様書構文検査器の完全SSOT化（禁止SVG要素9種動的読込・`TPL-DD-007`自己検証・Mermaid4境界/連鎖抑止・SVG致命エラー二次ノイズ抑止・JS字句走査＋`openDrawer`一本化）の単体/結合/総合テスト結果（`TRS-UT-076-R02`, `TRS-IT-057-R02`, `TRS-ST-070-R02`）追加 |
 | 1.56.0 | 2026-12-29 | PBI-088 | 全対象設計図書・雛形（37件）および運用テンプレート（`tpl_87`〜`tpl_98` の12件）における見出し直後の厳密な空行1行必須化と `[HDG-BLANKLINE]` 自動検査（`FN-DOC-034`/`INT-DOC-034`）の単体/結合/総合テスト結果（`TRS-UT-077-R01`, `TRS-IT-058-R01`, `TRS-ST-071-R01`）追加 |
 | 1.57.0 | 2026-12-30 | PBI-089 | PBI配置パス動的解決SSOT・AST固定参照禁止・`done/`後方互換廃止・`[B6-RTM]`終端/再審査鮮度ゲート・`restack`時`Stage-B-Review-SHA`再マッピング（`FN/INT-DOC-035`〜`038`）の単体/結合/総合テスト結果（`TRS-UT-078-R01`, `TRS-IT-059-R01`, `TRS-ST-072-R01`）追加 |
+| 1.58.0 | 2026-12-30 | PBI-090 | Linux ARM64対応・apt版Chromium単一SSOT化・5環境変数統一・旧互換廃止・x86_64全8項目検証（`TRS-UT-079-R01`, `TRS-IT-060-R01`, `TRS-ST-073-R01`）追加 |
 
 # 2 数値サマリー
 
@@ -97,8 +98,8 @@ tags:
 
 | 指標 | 計画値 | 実測値 | 判定 |
 | :--- | :--- | :--- | :--- |
-| 総テストケース数 | 209 | 209 | 合格（PASS） |
-| 合格件数 | 209 | 209 | 合格（PASS） |
+| 総テストケース数 | 212 | 212 | 合格（PASS） |
+| 合格件数 | 212 | 212 | 合格（PASS） |
 | 不合格件数 | 0 | 0 | 合格（PASS） |
 | トレーサビリティ断絶件数 | 0 | 0 | 合格（PASS） |
 
@@ -324,6 +325,9 @@ tags:
 | `TRS-UT-078-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-078]] | 2026-12-30 | PASS | `tests/test_b6_terminal_and_pbi_path_ssot.py` 単体テスト合格（`resolve_pbi_path` 厳密ID境界/`[PBI-NOT-FOUND]`/`[PBI-DUP]`/`[ERR-VAL-006]`、`find_hardcoded_live_pbi_paths` AST検出と一時ディレクトリ・文字列非誤検知、`evaluate_stage_terminal_state` 全9境界［逆転・自己SHA・範囲外SHA・旧SHA・未完了`done/` PBI・汚れツリー・正常通過］） | なし |
 | `TRS-IT-059-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-059]] | 2026-12-30 | PASS | `tests/test_b6_terminal_and_pbi_path_ssot.py` 結合テスト合格（`commit-msg` 警告退避修正後の `[B6-RTM]` 直後 `[B5-Test]fix` 許可＋`Commit-Msg Warning` 出力、`verify-terminal` CLI 終了コード `1`/`0`、`commit_finalized_pbi_changes` `--allow-empty` トレーラー付与、`main` チェックアウトからの `target_ref` コミットツリー検証、および `restack_upper_stack_branches` の `Stage-B-Review-SHA` 再マッピング結合合格） | なし |
 | `TRS-ST-072-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-072]] | 2026-12-30 | PASS | Docker内全テストスイート `276` 件中 `275` 件合格（`Ran 276 tests in 94.663s`）、`[B6-RTM]` RTM更新（`c9ea216`）後に `verify_rtm.py`（`0` errors, `FN: 324`, `INT: 325`, `Rev CodeFns: 362/362/362`, `terminal_checked_commits: 7`）および `test_verify_rtm_full`（`Ran 1 test in 11.518s, OK`）合格を確認済み。AST固定参照 `0` 件・`AGENTS.md`/`GEMINI.md` 同期・ルール上限 `23,290 <= 24,000 bytes`・Q-09違反 `0` 件 | なし |
+| `TRS-UT-079-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-079]] | 2026-12-30 | PASS | `tests/test_multiarch_browser_config.py` の `test_resolve_browser_ssot_unit_cases` 合格（①有効 `CHROME_PATH`、②非実在/ディレクトリ/非実行 `CHROME_PATH` 即時 `[ERR-ENV-004]` 非フォールバック、③有効 `PUPPETEER_EXECUTABLE_PATH`、④無効 `PUPPETEER_EXECUTABLE_PATH` 即時 `[ERR-ENV-004]`、⑤両空Linux `/usr/bin/chromium`、⑥既定不在シミュレーション即時 `[ERR-ENV-004]` 全件合格） | なし |
+| `TRS-IT-060-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-060]] | 2026-12-30 | PASS | `tests/test_multiarch_browser_config.py` 全5件合格（`Ran 5 tests in 2.438s, OK`）。3設定ファイル5環境変数完全一致・旧 `PUPPETEER_SKIP_CHROMIUM_DOWNLOAD` 0件・旧 `.cache/puppeteer/chrome` / `chrome-linux64` 0件・不要 `import puppeteer` 削除・`build/index.js` 非クラッシュ遅延 `import` (`ASYNC_IMPORT_OK`)・`convert.js` および3つのJS検証テスト無効パス時即時 `[ERR-ENV-004]` 非ゼロ終了を確認 | なし |
+| `TRS-ST-073-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-073]] | 2026-12-30 | PASS | Docker `x86_64` 実測（8項目）: ①ビルド成功、②クリーン `npm ci` 7秒（`<container-home>/.cache/puppeteer` 未作成）、③`npm run build` Exit 0（`scripts/resolve_browser.d.ts` 採用）、④`test:toc-wrap`/`test:cover-overflow`/`test:element-sizing`/`test:path-traversal`（Q-09除外撤廃・110応答確認）/`verify_worktree_mcp.js`/`verify_blank_page_pdf_fix.js`（4/4・21p一致）/`test_section_divider`＋`test_narrative_storyline_skill`（10/10）合格（※`test:pptx-export` は18/20合格・既存 `D01-000001_Marpの使い方.md` 21枚TOC分割と旧19枚/15ページ目期待値乖離が2件・合成Mermaid `AC-014-03-B` 合格・`PBI-093` へ切り出し）、⑤PDF `571K`/PPTX `435K` 生成Exit 0、⑥フル `unittest` `280/281` 合格（`Ran 281 tests in 102.136s`、失敗1件はRTM登録前の `test_verify_rtm_full` のみ）→ `[B6-RTM]` 後 `verify_rtm.py`（`0 traceability breaks, 0 PBI/config syntax errors`, `FN: 324`, `INT: 325`, `Rev CodeFns: 363/363/363`, `Doc Syntax: 37`, `PBIs: 84`, `TEST: 212`）および `test_verify_rtm_full`（`OK`）合格確認済み、⑦`serve-gui`（`GET /healthz`, `/api/v1/daemon/status`, `/api/v1/overview` HTTP `200`）＋隔離 `--simulate-workers --once --no-github-fetch --no-sync-origin-main`（`rc=0`, `iterations=1`）、⑧`github-mcp` マルチアーキマニフェスト確認済み（`linux/amd64`・`linux/arm64`、PAT未設定のため実接続は未実施）。`PBI-091`（Arm64実測）/ `PBI-092`（共有ライブラリ棚卸し）/ `PBI-093`（`verify_pptx_export.js` 既存乖離是正）を `todo/` へ切り出し、`validate-doc` PASS確認済み | なし |
 
 # 4 不具合記録
 

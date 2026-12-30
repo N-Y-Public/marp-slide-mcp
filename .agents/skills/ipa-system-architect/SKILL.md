@@ -70,7 +70,7 @@ flowchart TD
 ### Phase 2: システム方式設計（構成図・基盤環境・セキュリティ境界）
 1. `@[docs/templates/tpl_01_system_architecture.md](../../../docs/templates/tpl_01_system_architecture.md)` に従い、以下を設計・記述する：
    - **システム全体構成図（Mermaid `flowchart` / `sequenceDiagram`）**: コンポーネント間の呼び出し方向、プロトコル（Stdio JSON-RPC、CLI、Puppeteer IPC）、データの流れを明記する。
-   - **基盤環境・コンテナ構成**: Docker Dev Container（Node.js 22 LTS、Chromium、Noto CJKフォント）における稼働条件、環境変数（`CHROME_PATH`, `PUPPETEER_ARGS` 等）、障害時のフォールバック方式（多段階ブラウザ探索等）。
+   - **基盤環境・コンテナ構成**: Docker Dev Container（Node.js 22 LTS、Chromium、Noto CJKフォント）における稼働条件、環境変数（`CHROME_PATH`, `PUPPETEER_SKIP_DOWNLOAD`, `PUPPETEER_EXECUTABLE_PATH`, `PUPPETEER_ARGS` 等）、単一ブラウザSSOT・Fail-Closed解決方式。
    - **信頼境界とセキュリティ設計**: 外部入力（MCPクライアントからのJSONペイロード、ファイルパス指定）のバリデーション境界、ローカルファイルアクセス制限、PII・絶対パス遮断方式。
 
 ### Phase 3: 外部I/F設計とエラー空間の閉鎖（最重要）
