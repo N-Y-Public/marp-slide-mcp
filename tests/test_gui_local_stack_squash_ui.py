@@ -674,12 +674,15 @@ class TestGuiLocalStackSquashUi(unittest.TestCase):
             subprocess.run(["git", "checkout", "-b", b1], cwd=str(repo_dir), check=True, capture_output=True)
             # ファイルを追加します
             (repo_dir / "layer1.txt").write_text("layer1\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=str(repo_dir), check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", "[B4-Impl]feat: 層1実装"], cwd=str(repo_dir), check=True, capture_output=True)
+            b1_rev = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(repo_dir), check=True, capture_output=True, text=True).stdout.strip()
             # PBIを配置します
             _write_sample_pbi(repo_dir / "docs" / "backlog" / "done" / "PBI-101_layer_one.md", "PBI-101", 101, "層1機能")
             # コミットします
             subprocess.run(["git", "add", "."], cwd=str(repo_dir), check=True, capture_output=True)
             # コミット実行します
-            subprocess.run(["git", "commit", "-m", "[B6-RTM]docs: 層1完了"], cwd=str(repo_dir), check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", f"[B6-RTM]docs: 層1完了\n\nStage-B-Review-SHA: {b1_rev}"], cwd=str(repo_dir), check=True, capture_output=True)
             # Layer 1 SHAを取得します
             b1_sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(repo_dir), check=True, capture_output=True, text=True).stdout.strip()
 
@@ -689,10 +692,14 @@ class TestGuiLocalStackSquashUi(unittest.TestCase):
             subprocess.run(["git", "checkout", "-b", b2], cwd=str(repo_dir), check=True, capture_output=True)
             # ファイルを追加します
             (repo_dir / "layer2.txt").write_text("layer2\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=str(repo_dir), check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", "[B4-Impl]feat: 層2実装"], cwd=str(repo_dir), check=True, capture_output=True)
+            b2_rev = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(repo_dir), check=True, capture_output=True, text=True).stdout.strip()
+            _write_sample_pbi(repo_dir / "docs" / "backlog" / "done" / "PBI-102_layer_two.md", "PBI-102", 102, "層2機能")
             # コミットします
             subprocess.run(["git", "add", "."], cwd=str(repo_dir), check=True, capture_output=True)
             # コミット実行します
-            subprocess.run(["git", "commit", "-m", "[B6-RTM]docs: 層2完了"], cwd=str(repo_dir), check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", f"[B6-RTM]docs: 層2完了\n\nStage-B-Review-SHA: {b2_rev}"], cwd=str(repo_dir), check=True, capture_output=True)
             # Layer 2 SHAを取得します
             b2_sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(repo_dir), check=True, capture_output=True, text=True).stdout.strip()
 
@@ -702,10 +709,14 @@ class TestGuiLocalStackSquashUi(unittest.TestCase):
             subprocess.run(["git", "checkout", "-b", b3], cwd=str(repo_dir), check=True, capture_output=True)
             # ファイルを追加します
             (repo_dir / "layer3.txt").write_text("layer3\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=str(repo_dir), check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", "[B4-Impl]feat: 層3実装"], cwd=str(repo_dir), check=True, capture_output=True)
+            b3_rev = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(repo_dir), check=True, capture_output=True, text=True).stdout.strip()
+            _write_sample_pbi(repo_dir / "docs" / "backlog" / "done" / "PBI-103_layer_three.md", "PBI-103", 103, "層3機能")
             # コミットします
             subprocess.run(["git", "add", "."], cwd=str(repo_dir), check=True, capture_output=True)
             # コミット実行します
-            subprocess.run(["git", "commit", "-m", "[B6-RTM]docs: 層3完了"], cwd=str(repo_dir), check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", f"[B6-RTM]docs: 層3完了\n\nStage-B-Review-SHA: {b3_rev}"], cwd=str(repo_dir), check=True, capture_output=True)
             # Layer 3 SHAを取得します
             b3_sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(repo_dir), check=True, capture_output=True, text=True).stdout.strip()
 
@@ -1429,12 +1440,14 @@ vm.runInNewContext(code, ctx);
             subprocess.run(["git", "checkout", "-b", b1], cwd=str(repo_dir), check=True, capture_output=True)
             # 変更ファイルを追加します
             (repo_dir / "e2e1.txt").write_text("e2e layer 1\n", encoding="utf-8")
-            # PBIを配置します
-            _write_sample_pbi(repo_dir / "docs" / "backlog" / "done" / "PBI-201_e2e.md", "PBI-201", 201, "E2E第1層")
-            # コミットします
-            subprocess.run(["git", "add", "."], cwd=str(repo_dir), check=True, capture_output=True)
-            # コミット実行します
+            # 実装コミットを作成します
+            subprocess.run(["git", "add", "e2e1.txt"], cwd=str(repo_dir), check=True, capture_output=True)
             subprocess.run(["git", "commit", "-m", "[B4-Impl]feat: E2E層1"], cwd=str(repo_dir), check=True, capture_output=True)
+            b1_b4_sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(repo_dir), check=True, capture_output=True, text=True).stdout.strip()
+            # PBIを配置して再審査SHA付き[B6-RTM]終端コミットを作成します
+            _write_sample_pbi(repo_dir / "docs" / "backlog" / "done" / "PBI-201_e2e.md", "PBI-201", 201, "E2E第1層")
+            subprocess.run(["git", "add", "docs/backlog/done/PBI-201_e2e.md"], cwd=str(repo_dir), check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", f"[B6-RTM]docs: E2E層1完了\n\nStage-B-Review-SHA: {b1_b4_sha}"], cwd=str(repo_dir), check=True, capture_output=True)
             # Layer 1 SHAを取得します
             b1_sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(repo_dir), check=True, capture_output=True, text=True).stdout.strip()
             # main SHAを取得します
@@ -1446,12 +1459,14 @@ vm.runInNewContext(code, ctx);
             subprocess.run(["git", "checkout", "-b", b2], cwd=str(repo_dir), check=True, capture_output=True)
             # 変更ファイルを追加します
             (repo_dir / "e2e2.txt").write_text("e2e layer 2\n", encoding="utf-8")
-            # PBIを配置します
-            _write_sample_pbi(repo_dir / "docs" / "backlog" / "done" / "PBI-202_e2e.md", "PBI-202", 202, "E2E第2層")
-            # コミットします
-            subprocess.run(["git", "add", "."], cwd=str(repo_dir), check=True, capture_output=True)
-            # コミット実行します
+            # 実装コミットを作成します
+            subprocess.run(["git", "add", "e2e2.txt"], cwd=str(repo_dir), check=True, capture_output=True)
             subprocess.run(["git", "commit", "-m", "[B4-Impl]feat: E2E層2"], cwd=str(repo_dir), check=True, capture_output=True)
+            b2_b4_sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(repo_dir), check=True, capture_output=True, text=True).stdout.strip()
+            # PBIを配置して再審査SHA付き[B6-RTM]終端コミットを作成します
+            _write_sample_pbi(repo_dir / "docs" / "backlog" / "done" / "PBI-202_e2e.md", "PBI-202", 202, "E2E第2層")
+            subprocess.run(["git", "add", "docs/backlog/done/PBI-202_e2e.md"], cwd=str(repo_dir), check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", f"[B6-RTM]docs: E2E層2完了\n\nStage-B-Review-SHA: {b2_b4_sha}"], cwd=str(repo_dir), check=True, capture_output=True)
             # Layer 2 SHAを取得します
             b2_sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(repo_dir), check=True, capture_output=True, text=True).stdout.strip()
 

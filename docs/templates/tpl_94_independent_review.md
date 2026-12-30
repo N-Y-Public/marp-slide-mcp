@@ -60,7 +60,7 @@ reviewed_at_jst: "{{REVIEWED_AT_JST}}"
 | **3** | **実装・コーディング規約準拠** | `02_coding_standards.md`（全行直上平易コメント規則・`@spec`/`@test` タグ・型安全性）が遵守されているか | {{SB_EVIDENCE_3}} | {{SB_JUDGMENT_3}} |
 | **4** | **境界値・エラー空間閉鎖・回帰影響** | 7大テスト観点（正常/境界/準正常/異常受け皿/環境/セキュリティ/回帰）が網羅され既存機能が破壊されていないか | {{SB_EVIDENCE_4}} | {{SB_JUDGMENT_4}} |
 | **5** | **セキュリティ・PII・絶対パス非混入** | ソース・設計書・テスト証跡・コミットに個人実名・秘密鍵・ホスト固有絶対パス・ハングル文字が0件か（Q-09） | {{SB_EVIDENCE_5}} | {{SB_JUDGMENT_5}} |
-| **6** | **DoD実測エビデンス完全性** | `npm run build`、`unittest`、`verify_rtm.py` がすべて終了コード `0` で実測記録されているか | {{SB_EVIDENCE_6}} | {{SB_JUDGMENT_6}} |
+| **6** | **DoD実測エビデンス完全性** | `npm run build`、`unittest`、`verify_rtm.py` がすべて終了コード `0` で実測記録され、`[TEST-HARDCODED-PBI-PATH]` / 工程逆転 / 未再審査がないか（`PASS` 後は審査対象 40 桁 SHA を `Stage-B-Review-SHA` へ記録し `--require-terminal` を通過すること） | {{SB_EVIDENCE_6}} | {{SB_JUDGMENT_6}} |
 | **7** | **`SHOULD`/`NITS` 仕分け・未決事項ゼロ確認** | `SHOULD` が「今回対応」または「バックログ切り出し」で処理済みであり、未解決の `HUMAN-CHECK`/`ASM-NNN` が0件か | {{SB_EVIDENCE_7}} | {{SB_JUDGMENT_7}} |
 
 ---

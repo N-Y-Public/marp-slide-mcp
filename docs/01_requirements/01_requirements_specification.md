@@ -2,7 +2,7 @@
 id: DOC-REQ-001
 title: 要件定義書
 doc_type: requirements
-version: 1.55.0
+version: 1.56.0
 status: Approved
 date: 2026-12-29
 author: N-Y-Public
@@ -90,6 +90,7 @@ tags:
 | 1.53.0 | 2026-12-29 | PBI-085 | 画面仕様書の静的SVGワイヤーフレーム・画面別直接遷移図・テンプレート駆動双方向検査・実GUIドリフト防止クロスチェック要件（`REQ-NFR-007` 差分、`HC-085-01`〜`03` 全案A確定）の追加（Approved） |
 | 1.54.0 | 2026-12-29 | PBI-086 | 画面仕様書構文検査器の完全SSOT化（`03_documentation_standard.md` 静的SVG禁止要素9種表のFail-Closed動的読込）、テンプレート自己検証、遷移図宣言・フェンス境界検証と二次ノイズ抑止、SVG致命エラー時の部品ID比較抑止、JS字句走査後の `openDrawer` 一本化要件（`REQ-NFR-007` 差分、`HC-86-01`/`HC-86-02` 案A確定）の追加（Approved） |
 | 1.55.0 | 2026-12-29 | PBI-088 | 全対象設計図書・図書雛形（`doc_standard:` 保有37件）および運用テンプレート（`tpl_87`〜`tpl_98` の12件）におけるMarkdown見出し直後の厳密な空行1行必須化（0行・2行以上禁止、EOF・コードブロック・Frontmatter除外）と `[HDG-BLANKLINE]` 自動検査要件（`REQ-NFR-007` 差分、`HC-088-01` 案A-2・`HC-088-02` 案B確定）の追加（Approved） |
+| 1.56.0 | 2026-12-29 | PBI-089 | PBI配置パス動的解決SSOT化・固定参照AST禁止、`done/` 事前受理/無言 `None`/冪等レジューム後方互換廃止、`[B6-RTM]` 終端・`Stage-B-Review-SHA` トレーラー・差し戻し再審査ゲートおよび本番 `local_stacked` 時レビュー無効化拒否要件（`REQ-FNC-009-AC12`、`HC-89-01`〜`03` 全案A確定、`SHOULD-4` Issue #98 切り出し）の追加（Approved） |
 
 # 2 業務要件
 
@@ -307,6 +308,7 @@ tags:
 | `REQ-FNC-009-AC09` | `.agents/rules/ipa-process-gate.md`、`.agents/skills/ipa-pbi-orchestrator/SKILL.md`、`.agents/skills/ipa-qa-engineer/SKILL.md`、`IPA_FRAMEWORK_SETUP.md`、`AGENTS.md`、`GEMINI.md`、`docs/templates/tpl_94_independent_review.md` | Stage B 最終独立レビュー規定（独立セッション必須起動・7観点・4区分・判定制御・`done/` 移動の後置）を検査 | `[B6-RTM]` コミット後かつ PBI の `done/` 移動前に、別コンテキストの独立セッション（手動時 `invoke_subagent`、デーモン時 ステートレスCLIワーカー）を Stage B 最終審査ロールとして必須起動し、7観点・4区分（`MUST` 1件以上で完了拒否・追加コミットで是正し最大2回再審査、`HUMAN-CHECK` は完了報告明示、`SHOULD` は今回対応または切り出し明記）で審査し、`PASS` 後に初めて `done/` 移動と `detach` を行う旨が新旧併存なく統一記載され、`ipa-process-gate.md` が24,000バイト以下、`AGENTS.md` と `GEMINI.md` が完全一致であること |
 | `REQ-FNC-009-AC10` | `.agents/rules/ipa-process-gate.md`、`AGENTS.md`、`GEMINI.md`、`IPA_FRAMEWORK_SETUP.md`、および `.agents/skills/ipa-*/SKILL.md` | Stage B のV字モデル設計図書・テスト仕様書同時編集規定を検査 | `[B1-Req]` で要件定義書と総合テスト仕様（`TEST-ST-*`）、`[B2-Arch]` で方式設計書と結合テスト仕様（`TEST-IT-*`）、`[B3-Detail]` で詳細設計書と単体テスト仕様（`TEST-UT-*`）を同時編集し、`[B5-Test]` でテスト実装・実行・成績書更新を行い、設計図書・対応テスト仕様書の双方に変更不要な場合のみ `chore: N/A {理由}` 空コミットとする旨が矛盾なく統一記載され、`AGENTS.md` と `GEMINI.md` が完全一致かつ `ipa-process-gate.md` が24,000バイト以下であること |
 | `REQ-FNC-009-AC11` | `.agents/rules/ipa-process-gate.md`、`AGENTS.md`、`GEMINI.md`、`IPA_FRAMEWORK_SETUP.md`、`.agents/skills/ipa-*/SKILL.md`、`.gitignore`、および `docs/templates/tpl_87_handoff_*.md`〜`tpl_93_handoff_*.md` | 工程別独立エージェント実行仕様、7種の成果報告・作業依頼書テンプレート、およびハンドオフ文書配置・非汚染運用ルールを検査 | Stage A（`A-Plan`/PBI独立レビュー）および Stage B（`B1-Req`〜`B6-RTM`/最終独立レビュー）を工程別独立セッションで引き継ぎ実行できるプロトコルがガバナンス文書・スキルへ統一記載され、`docs/templates/` 配下の全7種テンプレート（`tpl_87`〜`tpl_93`、最終独立レビュー `REJECT` 時差し戻し依頼書含む）に前工程証跡・局所化入力ファイル一覧・完了条件・制約事項が完備され、`docs/reports/handoff/PBI-xxx/` への配置と `.gitignore` によるリポジトリ非汚染が規定・設定され、`AGENTS.md` と `GEMINI.md` が完全一致かつ `ipa-process-gate.md` が24,000バイト以下であること |
+| `REQ-FNC-009-AC12` | `scripts/validation_rules_ssot.py`、`.agents/skills/ipa-traceability-validator/scripts/verify_rtm.py`、`scripts/autonomous_dev_loop.py`、`scripts/autonomous_daemon.py`、`.githooks/commit-msg`、および統制文書群 | PBIパス解決・固定参照AST検査・`done/` 事前受理/無言 `None`/冪等レジューム廃止・`[B6-RTM]` 終端/`Stage-B-Review-SHA` トレーラー・差し戻し再審査・公開前検査・`local_stacked` 本番レビュー無効化拒否を実行 | ① PBI探索は厳密ID正規表現一致（重複時は `[PBI-DUP]`、0件 `[PBI-NOT-FOUND]`、不正ID `[ERR-VAL-006]`）に統一され、実リポジトリ固定参照は `[TEST-HARDCODED-PBI-PATH]` で遮断されること。② `verify_stage_b_completion()`・`finalize_pbi_to_done()`・`execute_stateless_worker_stage()` は `in_progress/` + `status: "testing"` のみ受理し旧 `done/` バイパスを拒否すること。③ `[B6-RTM]`/`done/` 後の前工程コミット残存（`[STAGE-NOT-TERMINATED]`）および未再審査・不正 `Stage-B-Review-SHA`（`latest_pre_b6_idx <= idx(review_sha) < final_b6_idx` 外）・`target_ref` 内 `done/` PBI未完了（`[STAGE-DONE-PBI-INVALID]`）が完了・デタッチ・公開前に機械拒否され、正規差し戻し手順（`[B5-Test]fix` → build/`unittest` → 回復 `[B6-RTM]` → `verify_rtm.py` → `ROLE-QA` 再審査 → トレーラー付き最終 `[B6-RTM]` → `--require-terminal`）のみ通過すること。④ 本番 `local_stacked` の `enable_ai_stage_b_review: false` は `[ERR-VAL-006]` で拒否され、`AGENTS.md` と `GEMINI.md` が完全一致かつ `ipa-process-gate.md` が `24,000 bytes` 以下であること |
 
 ## 3.10 REQ-FNC-010 設計図書記述規約・構文検査機能
 

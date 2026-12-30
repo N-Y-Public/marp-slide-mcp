@@ -13,14 +13,18 @@ ID採番規則、Q-09衛生・機密検出および全体消費マスク、正�
 # ---------------------------------------------------------------------------
 # コマンドライン引数解析モジュールを読み込みます
 import argparse
+# テストコード固定パス静的検査用の構文木モジュールを読み込みます
+import ast
 # 正規表現マッチングモジュールを読み込みます
 import re
+# Git履歴・ツリー検査用のサブプロセス実行モジュールを読み込みます
+import subprocess
 # 標準入出力および終了コード制御モジュールを読み込みます
 import sys
 # オブジェクト指向パス操作モジュールを読み込みます
 from pathlib import Path
 # 型アノテーション定義を読み込みます
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 # ---------------------------------------------------------------------------
 # ID採番規則 SSOT 定数（04_id_numbering_rules.md §2.1 / §3.1 / §4.1 準拠）
@@ -683,6 +687,723 @@ def validate_pbi_content(
 # ---------------------------------------------------------------------------
 # .githooks/pre-commit 委譲 CLI エントリポイント
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# PBI配置パス動的解決・固定参照静的禁止・[B6-RTM]終端/再審査鮮度ゲート (PBI-089)
+# ---------------------------------------------------------------------------
+# PBI識別子（3〜4桁）に完全一致する正規表現を定義します
+PBI_ID_STRICT_RE: re.Pattern[str] = re.compile(r"^PBI-\d{3,4}$")
+# バックログ状態ディレクトリの探索順序を定義します
+PBI_LIFECYCLE_DIRS: Tuple[str, ...] = ("done", "in_progress", "todo")
+# テストコード内の固定PBI配置パスリテラルを検出する正規表現を定義します
+HARDCODED_PBI_PATH_RE: re.Pattern[str] = re.compile(
+    r"(?:^|[\\/])docs[\\/]backlog[\\/](?:todo|in_progress|done)[\\/]PBI-\d+"
+)
+# コミット件名先頭の7区分タイミング記号を抽出する正規表現を定義します
+STAGE_TAG_RE: re.Pattern[str] = re.compile(
+    r"^\[(A-Plan|B1-Req|B2-Arch|B3-Detail|B4-Impl|B5-Test|B6-RTM)\]"
+)
+# 前工程タグ集合（B6-RTM以外の6区分）を定義します
+PRE_B6_TAGS: Set[str] = {"A-Plan", "B1-Req", "B2-Arch", "B3-Detail", "B4-Impl", "B5-Test"}
+# 最終[B6-RTM]コミット本文の独立レビューSHAトレーラーを抽出する正規表現を定義します
+STAGE_REVIEW_SHA_TRAILER_RE: re.Pattern[str] = re.compile(
+    r"^Stage-B-Review-SHA:\s*([0-9a-fA-F]{40})\s*$",
+    re.MULTILINE,
+)
+# done/ 配下のPBIファイルパスを判定する正規表現を定義します
+DONE_PBI_REL_PATH_RE: re.Pattern[str] = re.compile(
+    r"^docs/backlog/done/PBI-\d{3,4}(?:_.*)?\.md$"
+)
+# 既定の実行時レポート除外ディレクトリ一覧を定義します
+DEFAULT_EXCLUDED_RUNTIME_REPORT_DIRS: Tuple[str, ...] = (
+    "docs/reports/daily",
+    "docs/reports/weekly",
+)
+# 40桁小文字hexコミットSHAを検証する正規表現を定義します
+HEX_SHA40_RE: re.Pattern[str] = re.compile(r"^[0-9a-f]{40}$")
+
+
+# @spec FN-DOC-035 INT-DOC-035 _compile_pbi_filename_re
+# 対象PBI IDに厳密一致するファイル名正規表現を生成する内部補助関数です
+def _compile_pbi_filename_re(pbi_id: str) -> re.Pattern[str]:
+    # 識別子形式を厳格検証します
+    if not isinstance(pbi_id, str) or not PBI_ID_STRICT_RE.match(pbi_id.strip()):
+        # 不正なPBI ID形式エラーを送出します
+        raise ValueError(f"[ERR-VAL-006] 不正な pbi_id 形式です（期待: ^PBI-\\d{{3,4}}$）: {pbi_id!r}")
+    # 正規化したPBI IDを取得します
+    clean_id = pbi_id.strip()
+    # PBI-001 と PBI-0010 の前方一致衝突を防ぐ完全一致正規表現を返却します
+    return re.compile(rf"^{re.escape(clean_id)}(?:_.*)?\.md$")
+
+
+# @spec FN-DOC-035 INT-DOC-035 resolvePbiPath
+# docs/backlog/{done,in_progress,todo} から対象PBIを一意に解決するSSOT関数です
+def resolve_pbi_path(repo_root: Path, pbi_id: str) -> Path:
+    # 厳密ファイル名正規表現を取得します（不正IDは ERR-VAL-006 を送出します）
+    name_re = _compile_pbi_filename_re(pbi_id)
+    # 空白除去済みのPBI IDを保持します
+    clean_id = pbi_id.strip()
+    # バックログルートディレクトリを構築します
+    backlog_root = repo_root / "docs" / "backlog"
+    # 全3ディレクトリから一致候補を収集します（早期returnせず横断で重複を検知します）
+    matches: List[Path] = []
+    # done / in_progress / todo を順に走査します
+    for sub_name in PBI_LIFECYCLE_DIRS:
+        # 状態サブディレクトリパスを構築します
+        sub_dir = backlog_root / sub_name
+        # ディレクトリが存在しない場合は読み飛ばします
+        if not sub_dir.is_dir():
+            # 次のディレクトリへ進みます
+            continue
+        # 配下のMarkdownファイルをソート順で走査します
+        for cand in sorted(sub_dir.glob("PBI-*.md")):
+            # 厳密ID一致するファイルのみ候補へ追加します
+            if name_re.match(cand.name):
+                # 一致パスをリストへ記録します
+                matches.append(cand)
+    # 1件も存在しない場合は不在エラーを送出します
+    if not matches:
+        # 不在例外を明示コード付きで送出します
+        raise FileNotFoundError(f"[PBI-NOT-FOUND] 対象 PBI が見つかりません: {clean_id}")
+    # 複数件存在する場合はFail-Closedで重複エラーを送出します
+    if len(matches) >= 2:
+        # 表示用の相対POSIXパス一覧を組み立てます
+        dup_list = ", ".join(m.relative_to(repo_root).as_posix() for m in matches)
+        # 重複例外を送出します
+        raise ValueError(f"[PBI-DUP] 対象 PBI {clean_id} が複数箇所に重複存在します: {dup_list}")
+    # 一意に特定できたPBIパスを返却します
+    return matches[0]
+
+
+# @spec FN-DOC-036 INT-DOC-036 _extract_div_path_parts
+# BinOp(/) 連結式からリポジトリルート基準フラグと文字列連結表現を取り出す内部補助関数です
+def _extract_div_path_parts(node: ast.AST) -> Tuple[Optional[str], List[ast.AST]]:
+    # 連結要素リストを初期化します
+    parts: List[ast.AST] = []
+    # 現在ノードを代入します
+    cur: ast.AST = node
+    # 左結合の除算（Path / ...）を辿ります
+    while isinstance(cur, ast.BinOp) and isinstance(cur.op, ast.Div):
+        # 右辺要素を蓄積します
+        parts.append(cur.right)
+        # 左辺へ辿ります
+        cur = cur.left
+    # 要素順を左→右へ反転します
+    parts.reverse()
+    # 基底が単純変数名の場合はその変数名を返却します
+    if isinstance(cur, ast.Name):
+        # 基底名と要素リストを返却します
+        return cur.id, parts
+    # Path(__file__) 起算のルート解決式も検出対象として識別します
+    if isinstance(cur, ast.Call) and isinstance(cur.func, ast.Attribute) and cur.func.attr == "resolve":
+        # 擬似基底名として __FILE_ROOT__ を返却します
+        return "__FILE_ROOT__", parts
+    # その他（一時ディレクトリ式等）は基底なしとします
+    return None, parts
+
+
+# @spec FN-DOC-036 INT-DOC-036 _collect_string_constants
+# ASTノード内の文字列定数一覧を再帰抽出する内部補助関数です
+def _collect_string_constants(node: ast.AST) -> List[str]:
+    # 抽出文字列リストを初期化します
+    values: List[str] = []
+    # 文字列定数の場合はそのまま追加します
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        # 定数文字列を記録します
+        values.append(node.value)
+    # 三項演算子の両分岐を辿ります
+    elif isinstance(node, ast.IfExp):
+        # 真側分岐を収集します
+        values.extend(_collect_string_constants(node.body))
+        # 偽側分岐を収集します
+        values.extend(_collect_string_constants(node.orelse))
+    # タプルまたはリスト要素を辿ります
+    elif isinstance(node, (ast.Tuple, ast.List)):
+        # 各要素を走査します
+        for elt in node.elts:
+            # 再帰的に収集します
+            values.extend(_collect_string_constants(elt))
+    # 収集した文字列一覧を返却します
+    return values
+
+
+# @spec FN-DOC-036 INT-DOC-036 findHardcodedLivePbiPaths
+# tests/*.py をAST静的走査して実リポジトリPBIの固定配置パス参照を検出するSSOT関数です
+def find_hardcoded_live_pbi_paths(repo_root: Path) -> List[str]:
+    # 検出違反一覧を初期化します
+    violations: List[str] = []
+    # テストディレクトリのパスを構築します
+    tests_dir = repo_root / "tests"
+    # testsディレクトリ不在時は違反なしとして返却します
+    if not tests_dir.is_dir():
+        # 空リストを返却します
+        return violations
+    # 実リポジトリルートを表す変数名集合を定義します
+    live_root_names: Set[str] = {"REPO_ROOT", "PROJECT_ROOT", "ROOT_DIR", "__FILE_ROOT__"}
+    # tests配下のPythonテストファイルをソート順で走査します
+    for test_file in sorted(tests_dir.glob("*.py")):
+        # 表示用相対POSIXパスを取得します
+        rel_path = test_file.relative_to(repo_root).as_posix()
+        # UTF-8でソース全文を読み込みます
+        source_text = test_file.read_text(encoding="utf-8")
+        # 構文木へ解析します
+        try:
+            # AST解析を実行します
+            tree = ast.parse(source_text, filename=rel_path)
+        except SyntaxError as syn_exc:
+            # 構文エラーも明確な違反として記録します
+            violations.append(f"[TEST-HARDCODED-PBI-PATH] {rel_path}:{syn_exc.lineno or 1} AST解析エラー: {syn_exc.msg}")
+            # 次ファイルへ進みます
+            continue
+        # 同一行の重複報告を防ぐ集合を初期化します
+        flagged_lines: Set[int] = set()
+        # 代入文・for文の固定パス変数束縛を収集します
+        var_hardcoded: Dict[str, Tuple[int, str]] = {}
+        # まず単純代入とループ変数で固定PBI配置パスを含む変数を収集します
+        for node in ast.walk(tree):
+            # 代入文（例: pbi_rel = "docs/backlog/done/PBI-055.md"）を検査します
+            if isinstance(node, ast.Assign):
+                # 右辺内の固定PBIパスリテラルを探します
+                hit_vals = [v for v in _collect_string_constants(node.value) if HARDCODED_PBI_PATH_RE.search(v)]
+                # 該当リテラルがある場合のみ左辺変数へ記録します
+                if hit_vals:
+                    # 各代入先を走査します
+                    for tgt in node.targets:
+                        # 単純変数名の場合のみ記録します
+                        if isinstance(tgt, ast.Name):
+                            # 変数名と検出行・値を記憶します
+                            var_hardcoded[tgt.id] = (node.lineno, hit_vals[0])
+            # for文（例: for rel_path in ("docs/backlog/in_progress/PBI-060.md",):）を検査します
+            elif isinstance(node, ast.For) and isinstance(node.target, ast.Name):
+                # iterable内の固定PBIパスリテラルを探します
+                hit_vals = [v for v in _collect_string_constants(node.iter) if HARDCODED_PBI_PATH_RE.search(v)]
+                # 該当リテラルがある場合のみループ変数へ記録します
+                if hit_vals:
+                    # ループ変数と検出行・値を記憶します
+                    var_hardcoded[node.target.id] = (node.lineno, hit_vals[0])
+        # REPO_ROOT / ... の全連結式を検査します
+        for node in ast.walk(tree):
+            # 除算演算子のみを起点に検査します
+            if not (isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div)):
+                # 除算以外はスキップします
+                continue
+            # 基底変数名と連結要素を取得します
+            base_name, parts = _extract_div_path_parts(node)
+            # 実リポジトリルート基準でない連結（tmp_root 等）はスキップします
+            if base_name not in live_root_names:
+                # 対象外のためスキップします
+                continue
+            # 連結リテラルを / で結合したパス文字列を構築します
+            lit_segs: List[str] = []
+            # 全連結要素を走査します
+            for part in parts:
+                # 文字列定数なら連結要素へ追加します
+                if isinstance(part, ast.Constant) and isinstance(part.value, str):
+                    # 文字列セグメントを追加します
+                    lit_segs.append(part.value)
+                # 固定PBIパスが代入された変数参照の場合も検出します
+                elif isinstance(part, ast.Name) and part.id in var_hardcoded:
+                    # 変数経由の検出行と値を取得します
+                    ref_line, ref_val = var_hardcoded[part.id]
+                    # 同一行の重複報告を防止します
+                    if ref_line not in flagged_lines:
+                        # 違反行として記録します
+                        flagged_lines.add(ref_line)
+                        # 違反メッセージを追加します
+                        violations.append(
+                            f"[TEST-HARDCODED-PBI-PATH] {rel_path}:{ref_line} 実リポジトリ PBI 配置パスを固定参照しています ({ref_val})。resolve_pbi_path() を使用してください。"
+                        )
+            # リテラル連結結果を結合します
+            joined_lit = "/".join(seg.strip("/") for seg in lit_segs if seg.strip("/"))
+            # 固定PBI配置パスに一致する場合は違反として報告します
+            if HARDCODED_PBI_PATH_RE.search(joined_lit) and node.lineno not in flagged_lines:
+                # 違反行として記録します
+                flagged_lines.add(node.lineno)
+                # 違反メッセージを追加します
+                violations.append(
+                    f"[TEST-HARDCODED-PBI-PATH] {rel_path}:{node.lineno} 実リポジトリ PBI 配置パスを固定参照しています ({joined_lit})。resolve_pbi_path() を使用してください。"
+                )
+    # 検出した全違反メッセージを返却します
+    return violations
+
+
+# @spec FN-DOC-037 INT-DOC-037 _extract_stage_b_review_sha
+# コミット本文テキストから Stage-B-Review-SHA トレーラーの40桁hex値を抽出する内部補助関数です
+def _extract_stage_b_review_sha(body_text: str) -> str:
+    # トレーラー行の全一致を取得します
+    found = STAGE_REVIEW_SHA_TRAILER_RE.findall(body_text or "")
+    # 複数指定がある場合は最新（末尾）行を採用し小文字化します
+    return found[-1].lower() if found else ""
+
+
+# @spec FN-DOC-037 INT-DOC-037 evaluateStageTerminalState
+# コミット列と対象PBI状態から[B6-RTM]終端・工程逆転・再審査鮮度を純粋判定するSSOT関数です
+def evaluate_stage_terminal_state(
+    commits: List[Dict[str, Any]],
+    require_terminal: bool = False,
+    target_pbi_files: Optional[List[Dict[str, str]]] = None,
+    active_pbi_id: Optional[str] = None,
+    worktree_dirty_lines: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    # 違反メッセージ一覧を初期化します
+    violations: List[str] = []
+    # 1. 作業ツリークリーン検査（呼び出し側で除外済み行リストが渡された場合）
+    dirty_list = [ln for ln in (worktree_dirty_lines or []) if str(ln).strip()]
+    # 非除外の未コミット変更が残っている場合は不合格とします
+    if dirty_list:
+        # 作業ツリー汚れ違反を追加します
+        violations.append(
+            f"[STAGE-WORKTREE-DIRTY] 作業ツリーに未コミット変更が {len(dirty_list)} 件残存しています。"
+        )
+    # 2. コミット列からタグ・位置インデックス・逆転有無を走査します
+    sha_to_idx: Dict[str, int] = {}
+    # 各コミットのタグ名リストを初期化します
+    tags: List[Optional[str]] = []
+    # [B6-RTM]またはdone/移動コミットの存在フラグを初期化します
+    has_b6_or_done = False
+    # 最初の[B6-RTM]またはdone/移動コミット位置を初期化します
+    first_b6_or_done_idx: Optional[int] = None
+    # 最新の前工程（A-Plan〜B5-Test）コミット位置を初期化します
+    latest_pre_b6_idx: Optional[int] = None
+    # 最新の[B6-RTM]コミット位置を初期化します
+    latest_b6_idx: Optional[int] = None
+    # 逆転（B6/done後に前工程コミット出現）フラグを初期化します
+    has_reversal = False
+    # 入力コミット列を最古→最新で走査します
+    for idx, cm in enumerate(commits):
+        # フルSHAを小文字正規化します
+        cm_sha = str(cm.get("sha") or "").strip().lower()
+        # 有効SHAを位置マップへ登録します
+        if cm_sha:
+            # 位置インデックスを記憶します
+            sha_to_idx[cm_sha] = idx
+        # 件名1行目を取得します
+        subject = str(cm.get("subject") or "").strip()
+        # マージ・リバートコミットはタグ判定から除外します
+        if subject.startswith("Merge ") or subject.startswith("Revert "):
+            # 除外マーカーNoneを記録します
+            tags.append(None)
+            # 次のコミットへ進みます
+            continue
+        # 7区分タグの一致を確認します
+        m_tag = STAGE_TAG_RE.match(subject)
+        # タグ名を取り出します
+        tag = m_tag.group(1) if m_tag else None
+        # タグ一覧へ追加します
+        tags.append(tag)
+        # 変更パス一覧を取得します
+        changed_paths = [str(p).replace("\\", "/").lstrip("./") for p in (cm.get("changed_paths") or [])]
+        # done/ 配下PBIファイルの変更・移動を含むか判定します
+        touches_done_pbi = any(DONE_PBI_REL_PATH_RE.match(p) for p in changed_paths)
+        # 前工程タグが出現した場合の位置と逆転有無を記録します
+        if tag in PRE_B6_TAGS:
+            # 最新前工程インデックスを更新します
+            latest_pre_b6_idx = idx
+            # 既に[B6-RTM]またはdone/移動が存在すれば工程逆転フラグを立てます
+            if first_b6_or_done_idx is not None:
+                # 逆転発生を記録します
+                has_reversal = True
+        # [B6-RTM]またはdone/移動コミットを検出した場合
+        if tag == "B6-RTM" or touches_done_pbi:
+            # 存在フラグを有効化します
+            has_b6_or_done = True
+            # 初回位置を保持します
+            if first_b6_or_done_idx is None:
+                # 初回インデックスを設定します
+                first_b6_or_done_idx = idx
+        # [B6-RTM]タグ位置を更新します
+        if tag == "B6-RTM":
+            # 最新[B6-RTM]位置を記憶します
+            latest_b6_idx = idx
+    # 先端コミット情報を取り出します
+    head_sha = str(commits[-1].get("sha") or "").strip().lower() if commits else ""
+    # 先端コミット件名を取り出します
+    head_subject = str(commits[-1].get("subject") or "").strip() if commits else ""
+    # 先端コミットタグを取り出します
+    head_tag = tags[-1] if tags else None
+    # 最終[B6-RTM]コミットのトレーラーSHAを保持する変数を初期化します
+    reviewed_sha = ""
+    # 3. コミット空判定（require_terminal=True のみ厳格拒否）
+    if not commits:
+        # 厳格終端モード時は空差分を拒否します
+        if require_terminal:
+            # 空コミット列違反を追加します
+            violations.append("[STAGE-EMPTY] base_ref..target_ref にコミットが存在しません。")
+    else:
+        # 4. 終端タグ判定（require_terminal=True または B6/done 出現済みの場合）
+        if require_terminal and head_tag != "B6-RTM":
+            # 最終コミット非[B6-RTM]違反を追加します
+            violations.append(
+                f"[STAGE-NOT-TERMINATED] 完了終端コミットは [B6-RTM] である必要があります（現在先端: {head_subject}）。"
+            )
+        elif (not require_terminal) and has_b6_or_done and head_tag is not None and head_tag != "B6-RTM":
+            # B6/done 後の前工程放置を通常モードでも即座に検出します
+            violations.append(
+                f"[STAGE-NOT-TERMINATED] [B6-RTM] または done/ 移動後に非 [B6-RTM] コミットが先端にあります（現在先端: {head_subject}）。回復 [B6-RTM] → ROLE-QA再審査 → トレーラー付き最終 [B6-RTM] を実施してください。"
+            )
+        elif (not require_terminal) and has_b6_or_done and head_tag is None and not (
+            head_subject.startswith("Merge ") or head_subject.startswith("Revert ")
+        ):
+            # 無タグコミットが B6/done 後に積まれた場合も検出します
+            violations.append(
+                f"[STAGE-NOT-TERMINATED] [B6-RTM] または done/ 移動後に無タグコミットが先端にあります（現在先端: {head_subject}）。"
+            )
+        # 5. require_terminal=True 時の Stage-B-Review-SHA トレーラー厳格鮮度検証
+        if require_terminal and head_tag == "B6-RTM" and latest_b6_idx == len(commits) - 1:
+            # 最終[B6-RTM]コミットからトレーラーSHAを抽出します
+            reviewed_sha = str(commits[latest_b6_idx].get("review_sha") or "").strip().lower()
+            # 欠落または40桁hex不正時のエラーコードを逆転有無で決定します
+            if not HEX_SHA40_RE.match(reviewed_sha):
+                # 逆転あり時は未再審査エラーとします
+                err_code = "STAGE-REVERSAL-UNREVIEWED" if has_reversal else "STAGE-REVIEW-SHA-MISSING"
+                # 違反メッセージを追加します
+                violations.append(
+                    f"[{err_code}] 最終 [B6-RTM] コミットに有効な 40 桁 hex の Stage-B-Review-SHA トレーラーがありません。"
+                )
+            else:
+                # 対象コミット範囲内でのインデックスを照合します
+                rev_idx = sha_to_idx.get(reviewed_sha)
+                # 範囲外（別ブランチ・shallow欠落・存在しないSHA）の場合は拒否します
+                if rev_idx is None:
+                    # 範囲外違反を追加します
+                    violations.append(
+                        f"[STAGE-REVIEW-SHA-MISSING] Stage-B-Review-SHA ({reviewed_sha[:12]}) が base_ref..target_ref 内に存在しません。"
+                    )
+                # 自己参照または未来位置の場合は拒否します
+                elif rev_idx >= latest_b6_idx:
+                    # 上限違反（自己SHA参照不可）を追加します
+                    violations.append(
+                        f"[STAGE-REVIEW-SHA-MISSING] Stage-B-Review-SHA ({reviewed_sha[:12]}) は最終 [B6-RTM] より前のコミットを指す必要があります。"
+                    )
+                # 最新の前工程修正コミットより古い場合は再審査漏れとして拒否します
+                elif latest_pre_b6_idx is not None and rev_idx < latest_pre_b6_idx:
+                    # 逆転あり時は未再審査エラーとします
+                    err_code = "STAGE-REVERSAL-UNREVIEWED" if has_reversal else "STAGE-REVIEW-SHA-MISSING"
+                    # 再審査漏れ違反を追加します
+                    violations.append(
+                        f"[{err_code}] Stage-B-Review-SHA ({reviewed_sha[:12]}) が最新の前工程修正コミットより古いため、最新修正に対する再審査が必要です。"
+                    )
+    # 6. require_terminal=True かつ active_pbi_id 指定時の target_ref 内 done/ PBI 完了整合検査
+    if require_terminal and active_pbi_id:
+        # PBI識別子の書式を検証します
+        _compile_pbi_filename_re(active_pbi_id)
+        # 提供された対象PBIファイル群を取得します
+        pbi_entries = list(target_pbi_files or [])
+        # done/ 配下の該当PBI一覧を抽出します
+        done_entries = [e for e in pbi_entries if e.get("dir_name") == "done"]
+        # 他ディレクトリ（todo/in_progress）の該当PBI一覧を抽出します
+        other_entries = [e for e in pbi_entries if e.get("dir_name") != "done"]
+        # done/ に一意存在しない場合または他ディレクトリに重複残存する場合は不合格とします
+        if len(done_entries) != 1 or other_entries:
+            # 配置不整合違反を追加します
+            violations.append(
+                f"[STAGE-DONE-PBI-INVALID] 対象 PBI {active_pbi_id} が target_ref の docs/backlog/done/ に一意に存在しません（done={len(done_entries)}件, 他={len(other_entries)}件）。"
+            )
+        else:
+            # done/ PBI本文を取得します
+            done_body = str(done_entries[0].get("content") or "")
+            # SSOT完了判定（Frontmatter status == done かつ全AC [xX]）を実行します
+            is_ok, detail = evaluate_pbi_ac_completion(done_body, expected_statuses={"done"})
+            # 未完了の場合は不合格とします
+            if not is_ok:
+                # 完了要件未達違反を追加します
+                violations.append(
+                    f"[STAGE-DONE-PBI-INVALID] 対象 PBI {active_pbi_id} が完了条件を満たしていません（status={detail.get('status')!r}, checked={detail.get('checked_count')}, unchecked={detail.get('unchecked_count')}）。"
+                )
+    # 総合判定文字列を決定します
+    decision = "PASS" if not violations else "FAIL"
+    # 判定結果辞書を返却します
+    return {
+        # 合否結果です
+        "decision": decision,
+        # 検出した違反一覧です
+        "violations": violations,
+        # 先端コミットSHAです
+        "head_sha": head_sha,
+        # 有効トレーラーSHAです
+        "reviewed_sha": reviewed_sha,
+        # B6-RTMまたはdone/出現フラグです
+        "has_b6_or_done": has_b6_or_done,
+        # 工程逆転検出フラグです
+        "has_reversal": has_reversal,
+        # 検査コミット件数です
+        "commit_count": len(commits),
+    }
+
+
+# @spec FN-DOC-038 INT-DOC-038 _run_terminal_git_cmd
+# 既定または注入git_runnerでGitコマンドを実行し辞書形式で返す内部補助関数です
+def _run_terminal_git_cmd(
+    repo_root: Path,
+    args: List[str],
+    git_runner: Optional[Callable[[Path, List[str]], Any]] = None,
+) -> Dict[str, Any]:
+    # DI注入されたgit_runnerがある場合はそれを呼び出します
+    if git_runner is not None:
+        # モックまたはカスタムランナーを実行します
+        raw = git_runner(repo_root, args)
+        # 辞書形式返却をそのまま正規化します
+        if isinstance(raw, dict):
+            # 標準化された結果辞書を返却します
+            return {
+                "returncode": int(raw.get("returncode", 0)),
+                "stdout": str(raw.get("stdout") or ""),
+                "stderr": str(raw.get("stderr") or ""),
+            }
+        # CompletedProcess形式を辞書化します
+        return {
+            "returncode": int(getattr(raw, "returncode", 0)),
+            "stdout": str(getattr(raw, "stdout", "") or ""),
+            "stderr": str(getattr(raw, "stderr", "") or ""),
+        }
+    # 実gitサブプロセスをshell=Falseで安全実行します
+    proc = subprocess.run(
+        ["git", *args],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    # 結果を辞書形式で返却します
+    return {"returncode": int(proc.returncode), "stdout": proc.stdout or "", "stderr": proc.stderr or ""}
+
+
+# @spec FN-DOC-038 INT-DOC-038 _filter_dirty_porcelain
+# git status --porcelain 出力から除外レポートディレクトリ以外の変更行を抽出する内部補助関数です
+def _filter_dirty_porcelain(porcelain_stdout: str, excluded_dirs: Tuple[str, ...]) -> List[str]:
+    # 非除外変更行リストを初期化します
+    dirty_lines: List[str] = []
+    # 各ステータス行を検査します
+    for raw_line in porcelain_stdout.splitlines():
+        # 空行をスキップします
+        if not raw_line.strip():
+            # 次行へ進みます
+            continue
+        # 先頭XY+空白を除いたパス表現を取得します
+        path_part = raw_line[3:].strip() if len(raw_line) >= 3 else raw_line.strip()
+        # リネーム行は変更先パスを採用します
+        if " -> " in path_part:
+            # 右辺パスを取り出します
+            path_part = path_part.split(" -> ")[-1].strip()
+        # POSIX形式へ正規化します
+        norm_path = path_part.strip('"').replace("\\", "/").lstrip("./").rstrip("/")
+        # 除外レポートディレクトリ配下ならスキップします
+        if any(norm_path == ex or norm_path.startswith(f"{ex}/") for ex in excluded_dirs):
+            # 除外対象として読み飛ばします
+            continue
+        # 実作業変更行として追加します
+        dirty_lines.append(raw_line)
+    # 非除外変更行リストを返却します
+    return dirty_lines
+
+
+# @spec FN-DOC-038 INT-DOC-038 verifyBranchTerminalState
+# Git履歴およびtarget_refコミットツリーを読み取って終端・再審査鮮度ゲートを実行するSSOTアダプタです
+def verify_branch_terminal_state(
+    repo_root: Path,
+    base_ref: Optional[str] = None,
+    target_ref: str = "HEAD",
+    require_terminal: bool = False,
+    require_clean: bool = False,
+    pbi_id: Optional[str] = None,
+    excluded_report_dirs: Optional[Tuple[str, ...]] = None,
+    git_runner: Optional[Callable[[Path, List[str]], Any]] = None,
+) -> Dict[str, Any]:
+    # 対象参照の文字列を正規化します
+    clean_target = (target_ref or "HEAD").strip()
+    # 先頭ハイフン付き参照名（Gitオプション注入）を拒否します
+    if not clean_target or clean_target.startswith("-"):
+        # 不正参照名エラーを送出します
+        raise ValueError(f"[ERR-VAL-006] 不正な target_ref です: {target_ref!r}")
+    # 明示指定のbase_refも同様に先頭ハイフンを拒否します
+    explicit_base = base_ref is not None and str(base_ref).strip() != ""
+    # 正規化したbase_ref文字列を保持します
+    clean_base = str(base_ref).strip() if explicit_base else ""
+    # 明示base_refの先頭ハイフンを拒否します
+    if explicit_base and clean_base.startswith("-"):
+        # 不正参照名エラーを送出します
+        raise ValueError(f"[ERR-VAL-006] 不正な base_ref です: {base_ref!r}")
+    # pbi_id指定時は厳密形式検証を先行実施します
+    name_re = _compile_pbi_filename_re(pbi_id) if pbi_id else None
+    # target_refの実在を確認します
+    t_chk = _run_terminal_git_cmd(repo_root, ["rev-parse", "--verify", f"{clean_target}^{{commit}}"], git_runner=git_runner)
+    # 対象参照が解決不能な場合は環境エラーを送出します
+    if t_chk["returncode"] != 0:
+        # 参照不在エラーを送出します
+        raise ValueError(f"[ERR-ENV-005] target_ref '{clean_target}' を解決できません: {t_chk['stderr'].strip()}")
+    # base_refを解決します（未指定時は main → origin/main の順）
+    resolved_base = ""
+    # 明示base_ref指定時はそのまま検証します
+    if explicit_base:
+        # 明示base_refの存在を検証します
+        b_chk = _run_terminal_git_cmd(repo_root, ["rev-parse", "--verify", f"{clean_base}^{{commit}}"], git_runner=git_runner)
+        # 存在しない場合はFail-Closedで拒否します
+        if b_chk["returncode"] != 0:
+            # 基底不在エラーを送出します
+            raise ValueError(f"[ERR-ENV-005] base_ref '{clean_base}' を解決できません: {b_chk['stderr'].strip()}")
+        # 解決済みbase_refを設定します
+        resolved_base = clean_base
+    else:
+        # 自動候補（main → origin/main）を順に確認します
+        for cand_base in ("main", "origin/main"):
+            # 候補参照の実在を検証します
+            b_chk = _run_terminal_git_cmd(repo_root, ["rev-parse", "--verify", f"{cand_base}^{{commit}}"], git_runner=git_runner)
+            # 見つかったら採用します
+            if b_chk["returncode"] == 0:
+                # 解決済みbase_refを設定します
+                resolved_base = cand_base
+                # ループを抜けます
+                break
+        # 双方不在時の挙動をrequire_terminalで分岐します
+        if not resolved_base:
+            # 厳格終端モードではFail-Closedで環境エラーを送出します
+            if require_terminal:
+                # 基底不在エラーを送出します
+                raise ValueError("[ERR-ENV-005] 比較基底参照（main / origin/main）が解決できません。")
+            # 通常モードでは検査対象外としてスキップ通過します
+            return {
+                "decision": "PASS",
+                "skipped": True,
+                "base_ref": "",
+                "target_ref": clean_target,
+                "commit_count": 0,
+                "violations": [],
+                "head_sha": t_chk["stdout"].strip().lower(),
+                "reviewed_sha": "",
+                "has_b6_or_done": False,
+                "has_reversal": False,
+            }
+    # base_ref..target_ref の全コミット情報を一意区切り文字付きで取得します
+    rec_sep = "\x1e"
+    # フィールド区切り文字を定義します
+    fld_sep = "\x1f"
+    # git log フォーマット文字列を構築します
+    log_fmt = f"{rec_sep}%H{fld_sep}%s{fld_sep}%b{fld_sep}"
+    # 最古→最新順でコミット履歴と変更パスを取得します
+    log_res = _run_terminal_git_cmd(
+        repo_root,
+        ["log", "--reverse", f"--format={log_fmt}", "--name-only", f"{resolved_base}..{clean_target}"],
+        git_runner=git_runner,
+    )
+    # git log失敗時はFail-Closedで環境エラーを送出します
+    if log_res["returncode"] != 0:
+        # 履歴取得エラーを送出します
+        raise ValueError(
+            f"[ERR-ENV-005] git log '{resolved_base}..{clean_target}' に失敗しました: {log_res['stderr'].strip()}"
+        )
+    # 取得文字列からコミット辞書リストを復元します
+    commits: List[Dict[str, Any]] = []
+    # レコード区切りで分割します
+    for raw_rec in (log_res["stdout"] or "").split(rec_sep):
+        # 空要素をスキップします
+        if not raw_rec.strip():
+            # 次のレコードへ進みます
+            continue
+        # フィールド区切りで4要素に分割します
+        f_parts = raw_rec.split(fld_sep, 3)
+        # 最低限SHAと件名がなければスキップします
+        if len(f_parts) < 2:
+            # 次のレコードへ進みます
+            continue
+        # コミットSHAを小文字化します
+        cm_sha = f_parts[0].strip().lower()
+        # 件名1行目を取得します
+        cm_subj = f_parts[1].strip()
+        # 本文テキストを取得します
+        cm_body = f_parts[2] if len(f_parts) >= 3 else ""
+        # 変更パス一覧を行分割して抽出します
+        cm_paths = [ln.strip() for ln in (f_parts[3] if len(f_parts) >= 4 else "").splitlines() if ln.strip()]
+        # 構造化コミット辞書を追記します
+        commits.append(
+            {
+                "sha": cm_sha,
+                "subject": cm_subj,
+                "changed_paths": cm_paths,
+                "review_sha": _extract_stage_b_review_sha(cm_body),
+            }
+        )
+    # 通常モードかつ差分0件（main上など）の場合は対象外としてスキップ通過します
+    if (not require_terminal) and (not require_clean) and not commits:
+        # スキップ合格結果を返却します
+        return {
+            "decision": "PASS",
+            "skipped": True,
+            "base_ref": resolved_base,
+            "target_ref": clean_target,
+            "commit_count": 0,
+            "violations": [],
+            "head_sha": t_chk["stdout"].strip().lower(),
+            "reviewed_sha": "",
+            "has_b6_or_done": False,
+            "has_reversal": False,
+        }
+    # require_clean指定時は除外ディレクトリ適用後の作業ツリー汚れ行を収集します
+    dirty_lines: List[str] = []
+    # 作業ツリー検査フラグが真の場合のみ実行します
+    if require_clean:
+        # 未追跡ファイル含む作業ツリー状態を取得します
+        st_res = _run_terminal_git_cmd(repo_root, ["status", "--porcelain", "-uall"], git_runner=git_runner)
+        # 状態取得失敗時は環境エラーを送出します
+        if st_res["returncode"] != 0:
+            # 状態取得エラーを送出します
+            raise ValueError(f"[ERR-ENV-005] git status に失敗しました: {st_res['stderr'].strip()}")
+        # 適用する除外レポートディレクトリ群を決定します
+        eff_excluded = excluded_report_dirs if excluded_report_dirs is not None else DEFAULT_EXCLUDED_RUNTIME_REPORT_DIRS
+        # 非除外変更行のみ抽出します
+        dirty_lines = _filter_dirty_porcelain(st_res["stdout"], eff_excluded)
+    # require_terminal=True かつ pbi_id 指定時は target_ref コミットツリーから対象PBI群を取得します
+    target_pbi_files: Optional[List[Dict[str, str]]] = None
+    # 作業ツリーではなく必ずコミットツリーを参照します（main上公開審査での偽不在を防止）
+    if require_terminal and name_re is not None:
+        # 対象PBI一覧を初期化します
+        target_pbi_files = []
+        # target_ref 配下の docs/backlog/ 全ファイル名を列挙します
+        ls_res = _run_terminal_git_cmd(
+            repo_root,
+            ["ls-tree", "-r", "--name-only", clean_target, "--", "docs/backlog/"],
+            git_runner=git_runner,
+        )
+        # 列挙成功時のみ各ファイルを検査します
+        if ls_res["returncode"] == 0:
+            # 各相対パスを走査します
+            for rel_p in (ls_res["stdout"] or "").splitlines():
+                # POSIX正規化します
+                norm_p = rel_p.strip().replace("\\", "/")
+                # 3段構成（docs/backlog/{sub}/{name}）か確認します
+                segs = norm_p.split("/")
+                # 対象階層かつ厳密PBI名一致のもののみ内容を取得します
+                if len(segs) == 4 and segs[2] in PBI_LIFECYCLE_DIRS and name_re.match(segs[3]):
+                    # コミットツリーから本文を読み出します
+                    show_res = _run_terminal_git_cmd(
+                        repo_root,
+                        ["show", f"{clean_target}:{norm_p}"],
+                        git_runner=git_runner,
+                    )
+                    # 取得成功時のみエントリへ追加します
+                    if show_res["returncode"] == 0:
+                        # 対象PBI情報を記録します
+                        target_pbi_files.append(
+                            {"path": norm_p, "dir_name": segs[2], "content": show_res["stdout"]}
+                        )
+    # 純粋判定関数へ委譲して結果を取得します
+    verdict = evaluate_stage_terminal_state(
+        commits=commits,
+        require_terminal=require_terminal,
+        target_pbi_files=target_pbi_files,
+        active_pbi_id=pbi_id.strip() if pbi_id else None,
+        worktree_dirty_lines=dirty_lines if require_clean else None,
+    )
+    # 参照・スキップ情報を付与して返却します
+    verdict["skipped"] = False
+    # 解決済みbase_refを記録します
+    verdict["base_ref"] = resolved_base
+    # 検証対象target_refを記録します
+    verdict["target_ref"] = clean_target
+    # 最終結果を返却します
+    return verdict
+
+
 # @spec FN-DOC-026 INT-DOC-026 validationRulesSsotMain
 # 標準入力の unified diff 追加行に対してQ-09違反検査を実行するCLI関数です
 def main(argv: Optional[List[str]] = None) -> int:

@@ -100,16 +100,15 @@ class StageAHumanGateTest(unittest.TestCase):
             ],
         )
 
-        # PBI-025のファイルパスが存在することを確認します（過去資産の所在検証）
-        pbi_025_candidates = list((REPO_ROOT / "docs" / "backlog").glob("**/PBI-025_*.md"))
-        # PBI-025が1件存在することを検証します
-        self.assertEqual(len(pbi_025_candidates), 1, f"Expected single PBI-025 file, found: {pbi_025_candidates}")
+        # PBI-025 および PBI-050 を SSOT ヘルパーで一意に解決します
+        from validation_rules_ssot import resolve_pbi_path
+        pbi_025_path = resolve_pbi_path(REPO_ROOT, "PBI-025")
+        # PBI-025が実在することを検証します
+        self.assertTrue(pbi_025_path.is_file())
         # 新形式（## 0. 解説付き）準拠PBIであるPBI-050のファイルパスを解決します
-        pbi_candidates = list((REPO_ROOT / "docs" / "backlog").glob("**/PBI-050_*.md"))
-        # PBI-050が1件存在することを検証します
-        self.assertEqual(len(pbi_candidates), 1, f"Expected single PBI-050 file, found: {pbi_candidates}")
-        # ゲート検証対象PBIパスを取得します
-        pbi_path = pbi_candidates[0]
+        pbi_path = resolve_pbi_path(REPO_ROOT, "PBI-050")
+        # PBI-050が実在することを検証します
+        self.assertTrue(pbi_path.is_file())
 
         # 同一エージェントIDによる自己承認がERR-VAL-005でREJECTされることを検証します
         self.assert_res = autonomous_dev_loop.evaluate_stage_a_to_b_gate(

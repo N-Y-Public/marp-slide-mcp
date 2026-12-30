@@ -185,10 +185,10 @@ flowchart LR
    ```
 4. **Stage B 最終独立レビューゲート（`[B6-RTM]` 完了後・`done/` 移動および `detach` 直前）**:
    実装セッションからコンテキストを分離した独立セッション（手動時は `invoke_subagent`、24H365D時は新規ステートレスCLIワーカー `stage_b_review`）を Stage B 最終審査ロール（既定 `ROLE-QA`。Stage A→B の `ROLE-ARCH` とは別ロール設定）として必須起動し、`docs/templates/tpl_94_independent_review.md` の Stage B 最終レビュー7観点・4区分基準（確認根拠表必須・一言通過禁止）で審査する（審査手順・共通解析契約は Stage A→B と共通化し、観点数・ロールのみを分離）：
-   - **`MUST` ≥1件時**: 完了を拒否（`REJECT`）し、`tpl_93_handoff_b6_review_report.md` 準拠の完了報告書（`docs/reports/handoff/PBI-xxx/07_b6_review_report.md`：差し戻し先工程・是正必須事項・対象ファイル・再審査残回数）を出力した上で、修正担当エージェントへ引き継ぐ。`git commit --amend` を使わず追加の是正コミット（`[B4-Impl]`/`[B5-Test]`/`[B6-RTM]`）と DoD・`verify_rtm.py` 再実行の上で独立セッションによる再審査へ差し戻す（再審査上限 `max_stage_b_review_retry` = 2回。超過時は未解決 `MUST` を完了報告へ明示し人間へ引き渡す／24H365D時は `STAGE_B_REVIEW_REJECTED_SKIPPED` 隔離）。
+   - **`MUST` ≥1件時**: 完了を拒否（`REJECT`）し、`tpl_93_handoff_b6_review_report.md` 準拠の完了報告書（`docs/reports/handoff/PBI-xxx/07_b6_review_report.md`：差し戻し先工程・是正必須事項・対象ファイル・再審査残回数）を出力した上で、修正担当エージェントへ引き継ぐ。`git commit --amend` を使わず追加の是正コミット（`[B4-Impl]`/`[B5-Test]` 等）→ build/`unittest` → 回復 `[B6-RTM]`（トレーラーなし）→ `verify_rtm.py`（既定モード）→ `ROLE-QA` 再審査（`<S_new>`）→ `Stage-B-Review-SHA: <S_new>` 付き最終 `[B6-RTM]`（差分0件時は `--allow-empty`）の手順で是正する（再審査上限 `max_stage_b_review_retry` = 2回。超過時は未解決 `MUST` を完了報告へ明示し人間へ引き渡す／24H365D時は `STAGE_B_REVIEW_REJECTED_SKIPPED` 隔離）。
    - **`HUMAN-CHECK` 存在時**: 手動開発では完了報告へ4点セット（①論点 ②選択肢 ③AI推奨案と理由 ④未決定時の影響）を明示して人間の判断を仰ぎ（`done/` 移動は保留または指示に従う）、24H365Dでは `STAGE_B_REVIEW_ESCALATED` として `human_check_items` 登録・日報セクション2へ自動計上する。
    - **`SHOULD` 存在時**: 「今回修正」または「新規PBI（`docs/backlog/todo/`）/ Issue へのバックログ切り出し」を必ず明記し放置を禁止する。
-   - **`PASS` 時**: 初めて PBI の `status` を `"done"` に変更して `docs/backlog/done/` へ移動し、完了確定コミット（`[B6-RTM]docs: ...`）および `verify_rtm.py` Exit Code `0` 確認の後に `git checkout --detach` で Worktree をデタッチし、`.agents/rules/ipa-process-gate.md` 第6章の「工程ゲート判定フォーマット」に従って完了レポートをユーザーへ出力する。
+   - **`PASS` 時**: 審査対象コミットの 40 桁 SHA（`<S_review>`）を記録し、初めて PBI の `status` を `"done"` に変更して `docs/backlog/done/` へ移動し、本文に `Stage-B-Review-SHA: <S_review>` トレーラーを含む最終確定コミット（`[B6-RTM]docs: ...`、差分0件時は `--allow-empty`）を作成する。続いて `verify_rtm.py --require-terminal --pbi-id PBI-xxx`（または `autonomous_dev_loop.py verify-terminal --require-clean --pbi-id PBI-xxx`）の Exit Code `0` を確認した後にのみ `git checkout --detach` で Worktree をデタッチし、完了レポートをユーザーへ出力する。
 
 ---
 

@@ -258,15 +258,23 @@ def _create_stacked_branch(
         check=True,
         capture_output=True,
     )
+    # 直前の[B4-Impl]コミットSHAを取得してStage-B-Review-SHAトレーラーへ記録します
+    b4_sha = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=str(work_dir),
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
     # 仕上げの2つ目のコミット（done/PBI含む）を作成します
     target_file.write_text(file_content + "\n", encoding="utf-8")
     # 完了済みPBIを配置します
     _write_done_pbi(work_dir / "docs" / "backlog" / "done" / f"{pbi_id}_task.md", pbi_id, issue_num, f"Task {issue_num}")
     # 変更をステージングします
     subprocess.run(["git", "add", "."], cwd=str(work_dir), check=True, capture_output=True)
-    # 2つ目の7区分コミットを作成します
+    # 2つ目の7区分コミット（Stage-B-Review-SHAトレーラー付き）を作成します
     subprocess.run(
-        ["git", "commit", *commit_flags, "-m", f"[B6-RTM]docs: {pbi_id} を完了確定"],
+        ["git", "commit", *commit_flags, "-m", f"[B6-RTM]docs: {pbi_id} を完了確定\n\nStage-B-Review-SHA: {b4_sha}"],
         cwd=str(work_dir),
         check=True,
         capture_output=True,

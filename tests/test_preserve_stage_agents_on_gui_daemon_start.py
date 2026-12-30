@@ -868,12 +868,9 @@ class TestIssue72EndToEndAndSecuritySystem(unittest.TestCase):
                 "python3 .agents/skills/ipa-traceability-validator/scripts/verify_rtm.py",
             ],
         )
-        # PBI-066 の所在パス（done または in_progress）を特定します
-        pbi_rel = (
-            "docs/backlog/done/PBI-066_preserve_stage_agents_on_gui_daemon_start.md"
-            if (REPO_ROOT / "docs/backlog/done/PBI-066_preserve_stage_agents_on_gui_daemon_start.md").exists()
-            else "docs/backlog/in_progress/PBI-066_preserve_stage_agents_on_gui_daemon_start.md"
-        )
+        # PBI-066 の所在パスを SSOT ヘルパーで動的に解決します
+        from validation_rules_ssot import resolve_pbi_path
+        pbi_rel = resolve_pbi_path(REPO_ROOT, "PBI-066").relative_to(REPO_ROOT).as_posix()
         # ホスト絶対パス検出用正規表現を定義します
         host_path_re = re.compile(r"(?:/Us" + r"ers/|/ho" + r"me/[A-Za-z]|[A-Za-z]:\\Users\\)")
         # ハングル文字検出用正規表現を定義します

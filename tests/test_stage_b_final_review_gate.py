@@ -381,10 +381,12 @@ class TestStageBFinalReviewUnit(unittest.TestCase):
             # 移動先ファイル内の status が done に更新されていることを確認します
             self.assertIn('status: "done"', moved.read_text(encoding="utf-8"))
 
-            # done/ に存在する状態に対して再度完了検証を実行します
+            # done/ に既に存在する状態に対して再度完了検証を実行します（旧後方互換廃止により拒否）
             ok_done, msg_done = autonomous_daemon.verify_stage_b_completion(tmp_root, "PBI-081", 81)
-            # 後方互換として引き続き受理されることを確認します
-            self.assertTrue(ok_done, msg_done)
+            # done/ 事前配置は ERR-VAL-005 で拒否されることを確認します
+            self.assertFalse(ok_done, msg_done)
+            # エラーコード ERR-VAL-005 を確認します
+            self.assertIn("ERR-VAL-005", msg_done)
 
             # in_progress/ に同名PBIを再作成します
             _write_pbi_markdown(in_prog, "PBI-081", 81, status="testing", ac_done=True)
@@ -915,12 +917,14 @@ class TestStageBFinalReviewIntegration(unittest.TestCase):
                     _write_pbi_markdown(p, "PBI-086", 86, status="todo", ac_done=False)
                     # Stage A 結果を返します
                     return {"session_id": "sa-86", "stage": stage_name, "agent_role": agent_role, "returncode": 0, "pbi_path": str(p), "session_destroyed": True}
-                # done/ パスを構築します
-                done_p = repo_root / "docs" / "backlog" / "done" / "PBI-086_issue_86.md"
-                # 従来どおり done 状態で書き出します
-                _write_pbi_markdown(done_p, "PBI-086", 86, status="done", ac_done=True)
+                # in_progress/ パスを構築します（独立審査PASS後にデーモンがdone/へ移動する正規経路）
+                in_prog_p = repo_root / "docs" / "backlog" / "in_progress" / "PBI-086_issue_86.md"
+                # 審査待ち完了候補状態で書き出します
+                _write_pbi_markdown(in_prog_p, "PBI-086", 86, status="testing", ac_done=True)
+                # 旧todoファイルを削除します
+                (repo_root / "docs" / "backlog" / "todo" / "PBI-086_issue_86.md").unlink(missing_ok=True)
                 # Stage B 結果を返します
-                return {"session_id": "sb-86", "stage": stage_name, "agent_role": agent_role, "returncode": 0, "pbi_path": str(done_p), "build_metrics": {"build_exit_code": 0, "build_error_count": 0}, "session_destroyed": True}
+                return {"session_id": "sb-86", "stage": stage_name, "agent_role": agent_role, "returncode": 0, "pbi_path": str(in_prog_p), "build_metrics": {"build_exit_code": 0, "build_error_count": 0}, "session_destroyed": True}
 
             # ai_review_runner を渡さずに1サイクルを実行します
             res_leg = autonomous_daemon.execute_master_daemon_cycle(

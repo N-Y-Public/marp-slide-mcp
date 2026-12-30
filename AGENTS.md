@@ -188,7 +188,7 @@ Antigravity 2.0 はタスクごとに独立した Git Worktree を作成して�
    - コミットはエージェント側のホスト環境（Worktree）から行い、コンテナ内と二重にコミットを作らない。
 
 2. **Stage B 最終独立レビューと Worktree ブランチ排他ロックの解放 (最重要)**:
-   - Git の仕様により「1つのブランチは同時に2つ以上の Worktree でチェックアウトできない」ため、Stage A 停止中は Worktree をデタッチせず維持する。Stage B では `[B6-RTM]` コミット完了後・`done/` 移動および `detach` 直前に、実装セッションと分離した独立セッション（`invoke_subagent` / 既定 `ROLE-QA`、Stage A→B の `ROLE-ARCH` とは別ロール設定）で `tpl_94_independent_review.md` の Stage B 7観点・4区分レビューを必須実施し、`MUST` ≥1件なら完了拒否し追加コミットで是正・再審査（最大 `max_stage_b_review_retry`=2回）、`HUMAN-CHECK` は完了報告明示、`SHOULD` は今回修正または切り出し明記、`PASS` 後に初めて PBI を `docs/backlog/done/` へ移動し確定コミット後に **必ず自身の Worktree の HEAD をデタッチ（`git checkout --detach`）すること**。
+   - Git の仕様により「1つのブランチは同時に2つ以上の Worktree でチェックアウトできない」ため、Stage A 停止中は Worktree をデタッチせず維持する。Stage B では `[B6-RTM]` コミット完了後・`done/` 移動および `detach` 直前に、実装セッションと分離した独立セッション（`invoke_subagent` / 既定 `ROLE-QA`、Stage A→B の `ROLE-ARCH` とは別ロール設定）で `tpl_94_independent_review.md` の Stage B 7観点・4区分レビューを必須実施し、`MUST` ≥1件なら完了拒否し追加コミットで是正・再審査（最大 `max_stage_b_review_retry`=2回）、`HUMAN-CHECK` は完了報告明示、`SHOULD` は今回修正または切り出し明記、`PASS` 後に初めて PBI を `docs/backlog/done/` へ移動し、審査対象 40 桁 SHA を本文トレーラー `Stage-B-Review-SHA: <40-hex>` として含めた最終 `[B6-RTM]` コミットと `verify_rtm.py --require-terminal --pbi-id PBI-xxx` 合格の後に **必ず自身の Worktree の HEAD をデタッチ（`git checkout --detach`）すること**。
    - これにより、ユーザーが Antigravity IDE（メインリポジトリ / DevContainer）側で即座に作業ブランチ（`git checkout <branch>`）をチェックアウトして成果物を確認・検証できるようになる。
    - デタッチ後もコミットやブランチ実体は完全に保持され、一切のデータ損失は発生しない。
 

@@ -50,7 +50,9 @@ from validation_rules_ssot import (  # noqa: E402
     PAT_TAG_TEST,
     PAT_TEST,
     PBI_DIR_ALLOWED_STATUSES,
+    find_hardcoded_live_pbi_paths,
     validate_pbi_content,
+    verify_branch_terminal_state,
 )
 
 
@@ -1030,6 +1032,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--test-file", type=Path, help="カスタム検証用のテスト仕様ファイルパス")
     # カスタム検査用のRTMファイルパス引数を追加します
     parser.add_argument("--rtm-file", type=Path, help="カスタム検証用のRTMファイルパス")
+    # 完了・デタッチ直前用の厳格終端検証フラグを追加します
+    parser.add_argument("--require-terminal", action="store_true", help="[B6-RTM]終端・Stage-B-Review-SHA鮮度・作業ツリークリーン・done/PBI完了状態を厳格検証します")
+    # 終端検証用の比較基底参照引数を追加します
+    parser.add_argument("--base-ref", type=str, default=None, help="終端検証の比較基底参照（省略時 main → origin/main）")
+    # 終端検証用の対象PBI識別子引数を追加します
+    parser.add_argument("--pbi-id", type=str, default=None, help="終端検証で target_ref 内 done/ 完了整合を確認するPBI ID")
 
     # 引数を解析します
     args = parser.parse_args(argv)
@@ -1080,7 +1088,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         # 統計辞書へ追加します
         summary_stats["pbi_count"] = pbi_count
 
-    # all または code モードの場合にソースコード追跡タグ検査を実行します
+    # all または code モードの場合にソースコード追跡タグ検査およびテスト固定PBIパスAST検査を実行します
     if args.mode in ("all", "code"):
         # コード追跡タグ検証を呼び出します
         tag_errors, tag_stats = verify_code_trace_tags(repo_root, defined_sets)
@@ -1088,6 +1096,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         all_errors.extend(tag_errors)
         # 統計辞書へ追加します
         summary_stats.update(tag_stats)
+        # テストコード内の実リポジトリ固定PBI配置パス参照をAST検査します
+        pbi_path_errs = find_hardcoded_live_pbi_paths(repo_root)
+        # 検出エラーを集約します
+        all_errors.extend(pbi_path_errs)
+        # 検出件数を統計へ記録します
+        summary_stats["test_hardcoded_pbi_errors"] = len(pbi_path_errs)
 
     # all または docs モードの場合に設計図書の記述構文検査を実行します
     if args.mode in ("all", "docs"):
@@ -1098,7 +1112,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         # 統計辞書へ追加します
         summary_stats.update(s_stats)
 
-    # all モードの場合に Antigravity 2.0 構成ファイルの構文検査を実行します
+    # all モードの場合に Antigravity 2.0 構成ファイルの構文検査および終端ゲート検査を実行します
     if args.mode == "all":
         # スキル・ルール・MCP設定検査を呼び出します
         a_errors, checked_files = verify_antigravity_configs(repo_root)
@@ -1112,6 +1126,40 @@ def main(argv: Optional[List[str]] = None) -> int:
         all_errors.extend(e_errors)
         # 検査済み解説章対象ファイル数を統計へ記録します
         summary_stats["explanation_checked_files"] = exp_checked
+        # Gitリポジトリ配下または厳格終端指定時にブランチ終端・再審査鮮度ゲートを実行します
+        if (repo_root / ".git").exists() or args.require_terminal:
+            # 除外レポートディレクトリをSSOTから安全解決します
+            excluded_dirs: Optional[Tuple[str, ...]] = None
+            # 設定ベースの除外ディレクトリ取得を試行します
+            try:
+                # 既存SSOTヘルパーを遅延読み込みします
+                from autonomous_daemon import _get_excluded_runtime_report_dirs
+                # 除外レポートディレクトリ一覧を取得します
+                excluded_dirs = _get_excluded_runtime_report_dirs(repo_root)
+            except Exception:
+                # 取得失敗時はSSOT既定値へ委譲します
+                excluded_dirs = None
+            # 終端・再審査鮮度検証を実行します
+            try:
+                # SSOTアダプタを呼び出します
+                term_res = verify_branch_terminal_state(
+                    repo_root=repo_root,
+                    base_ref=args.base_ref,
+                    target_ref="HEAD",
+                    require_terminal=bool(args.require_terminal),
+                    require_clean=bool(args.require_terminal),
+                    pbi_id=args.pbi_id,
+                    excluded_report_dirs=excluded_dirs,
+                )
+                # 終端違反をエラーリストへ追加します
+                all_errors.extend(term_res.get("violations", []))
+                # 検査コミット件数を統計へ記録します
+                summary_stats["terminal_checked_commits"] = int(term_res.get("commit_count", 0))
+            except ValueError as term_exc:
+                # [ERR-ENV-005] / [ERR-VAL-006] も verify_rtm.py 契約に従い終了コード1のエラーとして記録します
+                all_errors.append(str(term_exc))
+                # 失敗時も統計キーを出力します
+                summary_stats["terminal_checked_commits"] = 0
 
     # 合否ステータス文字列を決定します
     status_str = "PASS" if not all_errors else "FAIL"

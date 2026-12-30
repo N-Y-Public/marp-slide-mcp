@@ -182,12 +182,11 @@ class TestAutonomousDevOrchestratorUnit(unittest.TestCase):
 
     # AC-1: Stage A→B移行ゲートにおける同一エージェント自己承認の拒否と別エージェント審査の検証メソッドです
     def test_stage_a_to_b_multi_agent_gate_enforcement(self) -> None:
-        # 新形式（## 0. 解説付き）準拠のPBI-050ファイルのパスを取得します
-        pbi_candidates = list((REPO_ROOT / "docs" / "backlog").glob("**/PBI-050_*.md"))
-        # PBI-050が1件存在することを検証します
-        self.assertEqual(len(pbi_candidates), 1, f"Expected single PBI-050 file, found: {pbi_candidates}")
-        # 対象PBIパスを取得します
-        pbi_path = pbi_candidates[0]
+        # 新形式（## 0. 解説付き）準拠のPBI-050ファイルのパスを SSOT ヘルパーで解決します
+        from validation_rules_ssot import resolve_pbi_path
+        pbi_path = resolve_pbi_path(REPO_ROOT, "PBI-050")
+        # PBI-050が実在することを検証します
+        self.assertTrue(pbi_path.is_file())
 
         # 1. 同一エージェントIDによる自己承認を試みた場合（必ずREJECTになること）
         self_review = evaluate_stage_a_to_b_gate(
@@ -1113,10 +1112,10 @@ related_test_ids: ["TEST-UT-009"]
             # パスが Issue #26 用と一致することを確認します
             self.assertEqual(matched_26, pbi_issue_26)
 
-            # 2. 既に done/ 配下に全AC完了済みのPBIがある場合、subprocess.run を呼ばず Stage A/B が冪等レジュームされることを確認します
+            # 2. 既に done/ 配下に全AC完了済みのPBIがある場合、Stage Aは冪等レジュームされるが Stage B は旧後方互換廃止により done/ レジュームされないことを確認します
             failing_cmd = f'"{sys.executable}" -c "import sys; sys.exit(9)"'
-            # subprocess.run をモック化して再実行されないことを検証します
-            with patch("autonomous_daemon.subprocess.run") as mock_run:
+            # Stage A は subprocess.run を呼ばずレジュームされることを確認します
+            with patch("autonomous_daemon.subprocess.run") as mock_run_a:
                 # Stage A を本番モードで実行します
                 res_a = execute_stateless_worker_stage(
                     stage_name="stage_a",
@@ -1127,25 +1126,25 @@ related_test_ids: ["TEST-UT-009"]
                     worker_cmd_template=failing_cmd,
                     allow_builtin_fallback=False,
                 )
-                # Stage B を本番モードで実行します
-                res_b = execute_stateless_worker_stage(
-                    stage_name="stage_b",
-                    issue_info={"issue_number": 23, "title": "Narrative storyline skill"},
-                    repo_root=tmp_root,
-                    agent_role="ROLE-DEV",
-                    pbi_path=pbi_issue_23,
-                    pbi_id="PBI-023",
-                    worker_cmd_template=failing_cmd,
-                    allow_builtin_fallback=False,
-                )
-                # サブプロセスが1回も起動されていないことを確認します
-                mock_run.assert_not_called()
+                # Stage A はサブプロセスが1回も起動されていないことを確認します
+                mock_run_a.assert_not_called()
             # Stage A が終了コード0でレジューム完了していることを確認します
             self.assertEqual(res_a["returncode"], 0)
             # Stage A の対象PBIが正しく解決されていることを確認します
             self.assertEqual(Path(res_a["pbi_path"]), pbi_issue_23)
-            # Stage B が終了コード0でレジューム完了していることを確認します
-            self.assertEqual(res_b["returncode"], 0)
+            # Stage B は旧 done/ レジューム廃止のため失敗コマンドがそのまま実行され resumed にならないことを確認します
+            res_b = execute_stateless_worker_stage(
+                stage_name="stage_b",
+                issue_info={"issue_number": 23, "title": "Narrative storyline skill"},
+                repo_root=tmp_root,
+                agent_role="ROLE-DEV",
+                pbi_path=pbi_issue_23,
+                pbi_id="PBI-023",
+                worker_cmd_template=failing_cmd,
+                allow_builtin_fallback=False,
+            )
+            self.assertFalse(res_b.get("resumed"))
+            self.assertEqual(res_b["returncode"], 9)
 
     # AC-1 & AC-3: DoD検証コマンドのDockerルーティング、Pythonパス置換、およびUTF-8 BOM状態ファイル読み込みの検証メソッドです
     def test_dod_docker_routing_and_bom_state_loading(self) -> None:
@@ -1343,12 +1342,12 @@ elif stage in ("stage_b5_test", "stage_b"):
     in_prog_pbi = repo / "docs" / "backlog" / "in_progress" / f"{pbi_id}_wired_task.md"
     todo_pbi = repo / "docs" / "backlog" / "todo" / f"{pbi_id}_wired_task.md"
     src_pbi = in_prog_pbi if in_prog_pbi.is_file() else todo_pbi
-    dst_pbi = repo / "docs" / "backlog" / "done" / f"{pbi_id}_wired_task.md"
-    dst_pbi.parent.mkdir(parents=True, exist_ok=True)
+    in_prog_pbi.parent.mkdir(parents=True, exist_ok=True)
     if src_pbi.is_file():
-        updated = src_pbi.read_text(encoding="utf-8").replace('status: "todo"', 'status: "done"').replace('status: "designing"', 'status: "done"').replace("- [ ] **AC-1:**", "- [x] **AC-1:**")
-        dst_pbi.write_text(updated, encoding="utf-8")
-        src_pbi.unlink()
+        updated = src_pbi.read_text(encoding="utf-8").replace('status: "todo"', 'status: "testing"').replace('status: "designing"', 'status: "testing"').replace("- [ ] **AC-1:**", "- [x] **AC-1:**")
+        in_prog_pbi.write_text(updated, encoding="utf-8")
+        if src_pbi != in_prog_pbi:
+            src_pbi.unlink()
     marker = repo / "stage_b_executed.txt"
     marker.write_text(f"Stage B completed for {pbi_id}\\n", encoding="utf-8")
 elif stage in ("stage_b2_arch", "stage_b3_detail", "stage_b4_impl", "stage_b6_rtm"):
@@ -1717,8 +1716,9 @@ class TestPbiCollisionEmptyCompletionPreventionSystem(unittest.TestCase):
             # すべて > 関連 GitHub Issue: 引用ブロックを持つことを確認します
             self.assertRegex(pbi_text, r"(?m)^>\s*関連\s*GitHub\s*Issue:\s*.*$", f"Missing quote block in {pbi_file.name}")
 
-        # 実リポジトリの done/PBI-024 が Issue #24 に誤一致せず Issue #27 にのみ一致することを確認します
-        real_pbi_024 = REPO_ROOT / "docs" / "backlog" / "done" / "PBI-024_antigravity_plugin_mcp_docker_unification.md"
+        # 実リポジトリの PBI-024 が Issue #24 に誤一致せず Issue #27 にのみ一致することを確認します
+        from validation_rules_ssot import resolve_pbi_path
+        real_pbi_024 = resolve_pbi_path(REPO_ROOT, "PBI-024")
         self.assertFalse(_pbi_matches_issue(real_pbi_024, 24, require_explicit_match=True))
         self.assertTrue(_pbi_matches_issue(real_pbi_024, 27, require_explicit_match=True))
 
@@ -1744,7 +1744,7 @@ class TestPbiCollisionEmptyCompletionPreventionSystem(unittest.TestCase):
                 encoding="utf-8",
             )
             (tmp_root / "docs" / "backlog" / "done" / "PBI-029_other.md").write_text(
-                (REPO_ROOT / "docs" / "backlog" / "done" / "PBI-029_standardize_commit_timing_and_message.md").read_text(encoding="utf-8"),
+                resolve_pbi_path(REPO_ROOT, "PBI-029").read_text(encoding="utf-8"),
                 encoding="utf-8",
             )
             # 一時Gitリポジトリを初期化して初期コミットを作成します
@@ -1861,17 +1861,32 @@ related_test_ids: []
             # PBI-024 と衝突せず PBI-030 として生成されたことを確認します
             self.assertTrue((tmp_root / "docs" / "backlog" / "todo" / "PBI-030_issue_24.md").is_file())
 
-            # 3. Git環境で PBI だけ done/ へ移動しても成果物差分（新規コミット/変更）が 0 件なら遮断されることも検証します
+            # 3. Git環境で PBI を独立レビュー前に done/ へ移動すると ERR-VAL-005 で遮断され、in_progress/testing でも成果物差分0件なら空完了として遮断されることを検証します
             head_hash = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(tmp_root), capture_output=True, text=True).stdout.strip()
+            todo_30_text = (tmp_root / "docs" / "backlog" / "todo" / "PBI-030_issue_24.md").read_text(encoding="utf-8")
             done_30 = tmp_root / "docs" / "backlog" / "done" / "PBI-030_issue_24.md"
             done_30.write_text(
-                (tmp_root / "docs" / "backlog" / "todo" / "PBI-030_issue_24.md")
-                .read_text(encoding="utf-8")
-                .replace('status: "todo"', 'status: "done"')
-                .replace("- [ ] **AC-1:**", "- [x] **AC-1:**"),
+                todo_30_text.replace('status: "todo"', 'status: "done"').replace("- [ ] **AC-1:**", "- [x] **AC-1:**"),
                 encoding="utf-8",
             )
             (tmp_root / "docs" / "backlog" / "todo" / "PBI-030_issue_24.md").unlink()
+            st_done = subprocess.run(["git", "status", "--porcelain"], cwd=str(tmp_root), capture_output=True, text=True).stdout.strip()
+            ok_done, msg_done = verify_stage_b_completion(
+                repo_root=tmp_root,
+                pbi_id="PBI-030",
+                issue_number=24,
+                git_before=(head_hash, st_done),
+                resumed_completed=False,
+            )
+            self.assertFalse(ok_done)
+            self.assertIn("ERR-VAL-005", msg_done)
+            # in_progress/testing 状態へ戻し、差分0件なら空完了として遮断されることも検証します
+            done_30.unlink()
+            ip_30 = tmp_root / "docs" / "backlog" / "in_progress" / "PBI-030_issue_24.md"
+            ip_30.write_text(
+                todo_30_text.replace('status: "todo"', 'status: "testing"').replace("- [ ] **AC-1:**", "- [x] **AC-1:**"),
+                encoding="utf-8",
+            )
             st_now = subprocess.run(["git", "status", "--porcelain"], cwd=str(tmp_root), capture_output=True, text=True).stdout.strip()
             ok_diff, msg_diff = verify_stage_b_completion(
                 repo_root=tmp_root,
@@ -3052,16 +3067,21 @@ class TestSafePathResolutionAndRelativeRepoRootUnit(unittest.TestCase):
                     )
                     # 解決済み絶対パスを文字列で返却します（相対repo_rootと異なる形式でも安全に正規化比較されることを検証）
                     return {"returncode": 0, "pbi_path": str(pbi_f)}
-                # Stage B / split最終工程時は done/ へPBIを移動して完了を模擬します
+                # Stage B / split最終工程時は in_progress/testing かつ AC完了へ更新して審査待ちを模擬します
                 if stage in ("stage_b", "stage_b6_rtm"):
-                    # todoからdoneへ移動します
+                    # todoからin_progressへ移動します
                     src_pbi = tmp_root / "docs" / "backlog" / "todo" / "PBI-046_rel_root_probe.md"
-                    # done先パスです
-                    dst_pbi = tmp_root / "docs" / "backlog" / "done" / "PBI-046_rel_root_probe.md"
+                    # in_progress先パスです
+                    dst_pbi = tmp_root / "docs" / "backlog" / "in_progress" / "PBI-046_rel_root_probe.md"
                     # 移動元が存在する場合のみ書き換えます
                     if src_pbi.is_file():
-                        # 移動先へ保存します
-                        dst_pbi.write_text(src_pbi.read_text(encoding="utf-8"), encoding="utf-8")
+                        # 移動先へ審査待ち状態で保存します
+                        dst_pbi.write_text(
+                            src_pbi.read_text(encoding="utf-8")
+                            .replace('status: "todo"', 'status: "testing"')
+                            .replace("- [ ] **AC-1:**", "- [x] **AC-1:**"),
+                            encoding="utf-8",
+                        )
                         # 元ファイルを削除します
                         src_pbi.unlink()
                     # 正常終了を返却します

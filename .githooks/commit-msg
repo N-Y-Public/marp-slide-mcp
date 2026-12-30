@@ -64,6 +64,8 @@ if [[ ! "$SUBJECT" =~ $COMMIT_PATTERN ]]; then
 # 条件分岐を終了します
 fi
 
+# 正規表現から抽出したタイミング記号を取得します（後続regexでBASH_REMATCHが上書きされる前に退避します）
+TIMING_TAG="${BASH_REMATCH[1]}"
 # 正規表現から抽出したコミットの性質記号を取得します
 CHANGE_TYPE="${BASH_REMATCH[2]}"
 # 正規表現から抽出したコミット概要文字列を取得します
@@ -94,6 +96,20 @@ if [[ "$SUMMARY" =~ ^N/A($|[[:space:]:]) || "$SUMMARY" == N/A* ]]; then
         echo "❌ [Commit-Msg Error] N/A の後ろに変更がない理由の説明（例: N/A 変更対象外のため更新なし）を記述してください。" >&2
         # 異常終了コード1で終了します
         exit 1
+    # 条件分岐を終了します
+    fi
+# 条件分岐を終了します
+fi
+
+# 差し戻し・手直し修正を妨げず、直前HEADが[B6-RTM]時に前工程コミットが積まれる場合は再審査必須警告を出力します
+# 前工程6区分（A-Plan〜B5-Test）のいずれかを判定します
+if [[ "$TIMING_TAG" == "A-Plan" || "$TIMING_TAG" == "B1-Req" || "$TIMING_TAG" == "B2-Arch" || "$TIMING_TAG" == "B3-Detail" || "$TIMING_TAG" == "B4-Impl" || "$TIMING_TAG" == "B5-Test" ]]; then
+    # Gitリポジトリ内の場合のみ直前HEAD件名を取得します（失敗時は警告判定をスキップ）
+    PREV_SUBJECT=$(git log -1 --format=%s 2>/dev/null || true)
+    # 直前HEADが[B6-RTM]で始まる場合は再審査・トレーラー付き最終[B6-RTM]必須の警告を表示します
+    if [[ "$PREV_SUBJECT" == \[B6-RTM\]* ]]; then
+        # 標準エラー出力へ警告を表示します（終了コードは0のまま許可します）
+        echo "⚠️ [Commit-Msg Warning] 直前コミットが [B6-RTM] のため、[$TIMING_TAG] 追加後は『build/unittest → 回復 [B6-RTM] → verify_rtm.py → ROLE-QA再審査 → Stage-B-Review-SHA付き最終 [B6-RTM] → verify_rtm.py --require-terminal』が必須です。" >&2
     # 条件分岐を終了します
     fi
 # 条件分岐を終了します

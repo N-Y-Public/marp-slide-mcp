@@ -328,8 +328,8 @@ class TestIndependentAiReviewIntegration(unittest.TestCase):
             ) -> Dict[str, Any]:
                 if stage_name == "stage_a":
                     received_feedbacks.append(str(issue_info.get("review_feedback", "")))
-                    target = repo_root / "docs" / "backlog" / "todo" / "PBI-091_issue_56.md"
-                    _write_valid_stage_a_pbi(target, "PBI-091", 56)
+                    target = repo_root / "docs" / "backlog" / "todo" / "PBI-056_issue_56.md"
+                    _write_valid_stage_a_pbi(target, "PBI-056", 56)
                     return {
                         "session_id": f"sim-{stage_name}-{len(received_feedbacks)}",
                         "stage": stage_name,
@@ -339,9 +339,8 @@ class TestIndependentAiReviewIntegration(unittest.TestCase):
                         "session_destroyed": True,
                     }
                 # split工程・Stage B 完了を模擬します
-                todo_pbi = repo_root / "docs" / "backlog" / "todo" / "PBI-091_issue_56.md"
-                in_prog_pbi = repo_root / "docs" / "backlog" / "in_progress" / "PBI-091_issue_56.md"
-                done_pbi = repo_root / "docs" / "backlog" / "done" / "PBI-091_issue_56.md"
+                todo_pbi = repo_root / "docs" / "backlog" / "todo" / "PBI-056_issue_56.md"
+                in_prog_pbi = repo_root / "docs" / "backlog" / "in_progress" / "PBI-056_issue_56.md"
                 if stage_name == "stage_b1_req" and todo_pbi.is_file():
                     in_prog_pbi.parent.mkdir(parents=True, exist_ok=True)
                     in_prog_pbi.write_text(
@@ -358,21 +357,22 @@ class TestIndependentAiReviewIntegration(unittest.TestCase):
                         "session_destroyed": True,
                     }
                 if stage_name in ("stage_b5_test", "stage_b6_rtm", "stage_b"):
-                    src_p = todo_pbi if todo_pbi.is_file() else (in_prog_pbi if in_prog_pbi.is_file() else done_pbi)
-                    done_pbi.parent.mkdir(parents=True, exist_ok=True)
-                    if src_p.is_file() and src_p != done_pbi:
-                        done_pbi.write_text(
-                            src_p.read_text(encoding="utf-8").replace('status: "todo"', 'status: "done"').replace('status: "designing"', 'status: "done"').replace("- [ ] **AC-1:**", "- [x] **AC-1:**"),
+                    src_p = todo_pbi if todo_pbi.is_file() else in_prog_pbi
+                    in_prog_pbi.parent.mkdir(parents=True, exist_ok=True)
+                    if src_p.is_file():
+                        in_prog_pbi.write_text(
+                            src_p.read_text(encoding="utf-8").replace('status: "todo"', 'status: "testing"').replace('status: "designing"', 'status: "testing"').replace("- [ ] **AC-1:**", "- [x] **AC-1:**"),
                             encoding="utf-8",
                         )
-                        src_p.unlink()
+                        if src_p != in_prog_pbi:
+                            src_p.unlink()
                     (repo_root / "impl_marker.txt").write_text("ok\n", encoding="utf-8")
                     return {
                         "session_id": f"sim-{stage_name}",
                         "stage": stage_name,
                         "agent_role": agent_role,
                         "returncode": 0,
-                        "pbi_path": str(done_pbi),
+                        "pbi_path": str(in_prog_pbi),
                         "session_destroyed": True,
                     }
                 return {

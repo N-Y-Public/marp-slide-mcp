@@ -360,7 +360,9 @@ class TestLocalStackedBranchUnitCommitPromoteIsolate(unittest.TestCase):
             # done/へ移動します
             autonomous_daemon.finalize_pbi_to_done(tmp_root, "PBI-021", 21)
             # 移動差分をローカルコミット確定して最新SHAを取得します
-            sha_21 = autonomous_daemon.commit_finalized_pbi_changes(tmp_root, "PBI-021", 21, ctx_21)
+            sha_21 = autonomous_daemon.commit_finalized_pbi_changes(
+                tmp_root, "PBI-021", 21, ctx_21, reviewed_head_sha=ctx_21["base_sha"]
+            )
             # 40桁SHAが得られ作業ツリーが完全にクリーンであることを確認します
             self.assertEqual(len(sha_21), 40)
             # git status が空であることを確認します
@@ -826,20 +828,15 @@ class TestLocalStackedBranchSystemE2E(unittest.TestCase):
         host_abs_re = re.compile(r"(?:/Us" + r"ers/|/ho" + r"me/[A-Za-z]|(?<![A-Za-z0-9_])[A-Za-z]:" + r"\\[A-Za-z0-9_.-]{2,}\\)")
         # ハングル文字検出パターンを定義します
         hangul_re = re.compile(r"[\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f]")
-        # PBI-060 の現在配置先（done または in_progress / todo）を動的に解決します
-        pbi_candidates = [
-            f"docs/backlog/{sub}/PBI-060_local_stacked_branch_management.md"
-            for sub in ("done", "in_progress", "todo")
-            if (REPO_ROOT / "docs" / "backlog" / sub / "PBI-060_local_stacked_branch_management.md").is_file()
-        ]
-        # PBI-060 ファイルが実在することを確認します
-        self.assertTrue(pbi_candidates, "PBI-060 ファイルが見つかりません。")
+        # PBI-060 の現在配置先を SSOT ヘルパーで動的に解決します
+        from validation_rules_ssot import resolve_pbi_path
+        pbi_60_rel = resolve_pbi_path(REPO_ROOT, "PBI-060").relative_to(REPO_ROOT).as_posix()
         # 検査対象ファイル群を走査します
         for rel_path in (
             "scripts/autonomous_config.json",
             "scripts/autonomous_daemon.py",
             "tests/test_local_stacked_branch.py",
-            pbi_candidates[0],
+            pbi_60_rel,
         ):
             # ファイル全文を読み込みます
             body = (REPO_ROOT / rel_path).read_text(encoding="utf-8")

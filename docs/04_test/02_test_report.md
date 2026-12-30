@@ -2,9 +2,9 @@
 id: DOC-TST-002
 title: テスト成績書
 doc_type: test
-version: 1.55.0
+version: 1.57.0
 status: Approved
-date: 2026-12-29
+date: 2026-12-30
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -89,6 +89,7 @@ tags:
 | 1.54.0 | 2026-12-29 | PBI-085 | 画面仕様書SVGワイヤーフレーム・画面別遷移図・テンプレート駆動双方向検査・実GUIドリフト防止クロスチェックの単体/結合/総合テスト結果（`TRS-UT-076-R01`, `TRS-IT-057-R01`, `TRS-ST-070-R01`）追加 |
 | 1.55.0 | 2026-12-29 | PBI-086 | 画面仕様書構文検査器の完全SSOT化（禁止SVG要素9種動的読込・`TPL-DD-007`自己検証・Mermaid4境界/連鎖抑止・SVG致命エラー二次ノイズ抑止・JS字句走査＋`openDrawer`一本化）の単体/結合/総合テスト結果（`TRS-UT-076-R02`, `TRS-IT-057-R02`, `TRS-ST-070-R02`）追加 |
 | 1.56.0 | 2026-12-29 | PBI-088 | 全対象設計図書・雛形（37件）および運用テンプレート（`tpl_87`〜`tpl_98` の12件）における見出し直後の厳密な空行1行必須化と `[HDG-BLANKLINE]` 自動検査（`FN-DOC-034`/`INT-DOC-034`）の単体/結合/総合テスト結果（`TRS-UT-077-R01`, `TRS-IT-058-R01`, `TRS-ST-071-R01`）追加 |
+| 1.57.0 | 2026-12-30 | PBI-089 | PBI配置パス動的解決SSOT・AST固定参照禁止・`done/`後方互換廃止・`[B6-RTM]`終端/再審査鮮度ゲート・`restack`時`Stage-B-Review-SHA`再マッピング（`FN/INT-DOC-035`〜`038`）の単体/結合/総合テスト結果（`TRS-UT-078-R01`, `TRS-IT-059-R01`, `TRS-ST-072-R01`）追加 |
 
 # 2 数値サマリー
 
@@ -96,8 +97,8 @@ tags:
 
 | 指標 | 計画値 | 実測値 | 判定 |
 | :--- | :--- | :--- | :--- |
-| 総テストケース数 | 206 | 206 | 合格（PASS） |
-| 合格件数 | 206 | 206 | 合格（PASS） |
+| 総テストケース数 | 209 | 209 | 合格（PASS） |
+| 合格件数 | 209 | 209 | 合格（PASS） |
 | 不合格件数 | 0 | 0 | 合格（PASS） |
 | トレーサビリティ断絶件数 | 0 | 0 | 合格（PASS） |
 
@@ -320,6 +321,9 @@ tags:
 | `TRS-UT-077-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-077]] | 2026-12-29 | PASS | `tests/test_verify_doc_syntax.py` の `test_heading_blank_line_unit` 合格（密着本文・密着表・過剰2行空行の3件を `[HDG-BLANKLINE]` と行番号で検出し、空行1行・連続見出し・EOF・Frontmatter・コードブロックは誤検出 `0` 件） | なし |
 | `TRS-IT-058-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-058]] | 2026-12-29 | PASS | `tests/test_verify_doc_syntax.py` の `test_operational_templates_blank_line_only` 合格（運用テンプレート `tpl_87`〜`tpl_98` に対し `[HDG-BLANKLINE]` のみ単独適用、FM/CH1/HDG-FORMAT および `backlog/done/` 誤検出 `0` 件） | なし |
 | `TRS-ST-071-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-071]] | 2026-12-29 | PASS | Docker内 `npm run build` Exit 0、対象49ファイル（`doc_standard:` 37件＋運用テンプレート12件）一括整形3,529箇所完了、`verify_doc_syntax.py` 違反 `0` 件、`tests.test_verify_doc_syntax`（新テスト含む）/ `tests.test_plain_explanation_section` / `tests.test_independent_agent_handoff` 合格、`verify_rtm.py` 断絶 `0` 件（Exit 0） | なし |
+| `TRS-UT-078-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-078]] | 2026-12-30 | PASS | `tests/test_b6_terminal_and_pbi_path_ssot.py` 単体テスト合格（`resolve_pbi_path` 厳密ID境界/`[PBI-NOT-FOUND]`/`[PBI-DUP]`/`[ERR-VAL-006]`、`find_hardcoded_live_pbi_paths` AST検出と一時ディレクトリ・文字列非誤検知、`evaluate_stage_terminal_state` 全9境界［逆転・自己SHA・範囲外SHA・旧SHA・未完了`done/` PBI・汚れツリー・正常通過］） | なし |
+| `TRS-IT-059-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-059]] | 2026-12-30 | PASS | `tests/test_b6_terminal_and_pbi_path_ssot.py` 結合テスト合格（`commit-msg` 警告退避修正後の `[B6-RTM]` 直後 `[B5-Test]fix` 許可＋`Commit-Msg Warning` 出力、`verify-terminal` CLI 終了コード `1`/`0`、`commit_finalized_pbi_changes` `--allow-empty` トレーラー付与、`main` チェックアウトからの `target_ref` コミットツリー検証、および `restack_upper_stack_branches` の `Stage-B-Review-SHA` 再マッピング結合合格） | なし |
+| `TRS-ST-072-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-072]] | 2026-12-30 | PASS | Docker内全テストスイート `276` 件中 `275` 件合格（`Ran 276 tests in 94.663s`）、`[B6-RTM]` RTM更新（`c9ea216`）後に `verify_rtm.py`（`0` errors, `FN: 324`, `INT: 325`, `Rev CodeFns: 362/362/362`, `terminal_checked_commits: 7`）および `test_verify_rtm_full`（`Ran 1 test in 11.518s, OK`）合格を確認済み。AST固定参照 `0` 件・`AGENTS.md`/`GEMINI.md` 同期・ルール上限 `23,290 <= 24,000 bytes`・Q-09違反 `0` 件 | なし |
 
 # 4 不具合記録
 

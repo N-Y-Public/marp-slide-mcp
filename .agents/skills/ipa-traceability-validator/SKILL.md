@@ -101,12 +101,17 @@ docker compose run --rm app python3 .agents/skills/ipa-traceability-validator/sc
 ### Step 3: 要件追跡マトリクス（RTM）の更新と再検証
 1. `@[docs/05_traceability/01_traceability_matrix.md](../../../docs/05_traceability/01_traceability_matrix.md)` および `@[docs/README.md](../../../docs/README.md)` のマトリクス表を最新状態に更新する。
 2. 再度 `verify_rtm.py` を実行し、**断絶件数 0件（Exit Code `0`）** であることを確認してから `[B6-RTM]` コミットおよび Stage B 最終独立レビュー（入力: `docs/reports/handoff/PBI-xxx/06_b5_to_b6.md`［`tpl_92`］、完了報告・`REJECT` 時差し戻し出力: `07_b6_review_report.md`［`tpl_93`］）へ進む。
+3. 最終独立レビュー `PASS` 後に PBI を `done/` へ移動し、`Stage-B-Review-SHA: <審査対象HEADの40桁SHA>` トレーラー付き最終 `[B6-RTM]` コミット（差分0件時は `--allow-empty`）を作成した上で、デタッチ前に必ず以下を実行する：
+   ```bash
+   docker compose run --rm app python3 .agents/skills/ipa-traceability-validator/scripts/verify_rtm.py --require-terminal --pbi-id PBI-xxx
+   ```
 
 ---
 
 ## 4. 完了判定チェックリスト（Definition of Done）
 
 - [ ] `docker compose run --rm app python3 .agents/skills/ipa-traceability-validator/scripts/verify_rtm.py` が Exit Code `0` で正常終了したか。
+- [ ] `done/` 移動・最終 `[B6-RTM]`（`Stage-B-Review-SHA` トレーラー付き）後に `verify_rtm.py --require-terminal --pbi-id PBI-xxx` が Exit Code `0` で正常終了したか（`[TEST-HARDCODED-PBI-PATH]` / `[STAGE-*]` 0件）。
 - [ ] 前方追跡率（`REQ` → `MOD` → `TEST` カバレッジ）が **100%** であるか。
 - [ ] 後方追跡（未定義の `REQ-*` / `MOD-*` / `TEST-*` への不正参照）が **0件** であるか。
 - [ ] 検査結果の数値（検査対象REQ数、MOD数、TEST数、断絶件数 0件）をゲート判定レポートに明記したか。

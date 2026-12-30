@@ -2,7 +2,7 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.45.0
+version: 1.46.0
 status: Approved
 date: 2026-12-29
 author: N-Y-Public
@@ -79,6 +79,7 @@ tags:
 | 1.43.0 | 2026-12-29 | PBI-085 | 画面仕様書テンプレート駆動検証・静的SVG安全性/部品ID双方向検証・Mermaid状態遷移図解析・実GUIクロスチェック内部I/F（`INT-DOC-027`〜`INT-DOC-031`: `verify_doc_syntax.py`）を追加（Approved） |
 | 1.44.0 | 2026-12-29 | PBI-086 | `INT-DOC-028`/`030` への `forbidden_svg_tags` 必須引数追加、`INT-DOC-031` のコメント除去後 `openDrawer` 単一経路化、および `INT-DOC-032`（`extractMermaidBlocks`）・`INT-DOC-033`（`stripJsComments`）を追加（Approved） |
 | 1.45.0 | 2026-12-29 | PBI-088 | `INT-DOC-034`（`checkHeadingBlankLines`）を追加（Approved） |
+| 1.46.0 | 2026-12-29 | PBI-089 | `INT-DOC-035`〜`038`（`resolvePbiPath`, `findHardcodedLivePbiPaths`, `evaluateStageTerminalState`, `verifyBranchTerminalState`）を追加（Approved） |
 
 # 2 内部インターフェース
 
@@ -9696,3 +9697,133 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | 見出し直後の空行数が0行または2行以上（EOF除外） | `ERR-VAL-001` |
+
+## 2.323 INT-DOC-035 resolvePbiPath
+
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `docs/backlog/{done,in_progress,todo}` から厳密ID正規表現（`^PBI-\d{3,4}(?:_.*)?\.md$`）で対象PBIを一意に解決する |
+| 提供元 | `MOD-DOC-001` (`scripts/validation_rules_ssot.py`) |
+| 利用元 | `MOD-DOC-001`, `MOD-AUT-001`, `tests/` |
+
+### 2.323.1 入力項目
+
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-035-IN01` | repo_root | リポジトリルートディレクトリパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-035-IN02` | pbi_id | 解決対象のPBI識別子（`^PBI-\d{3,4}$`） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.323.2 出力項目
+
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-035-OUT01` | 解決済みPBIパス | 一意に特定された実在PBIファイルの `Path` | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.323.3 例外
+
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| `pbi_id` 形式不正（`^PBI-\d{3,4}$` 不一致） | `ERR-VAL-006` |
+| 0件不在または2件以上重複（`[PBI-NOT-FOUND]` / `[PBI-DUP]`） | `ERR-VAL-005` |
+
+## 2.324 INT-DOC-036 findHardcodedLivePbiPaths
+
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `tests/*.py` を AST 静的走査し、実リポジトリ `REPO_ROOT` に対する `docs/backlog/(todo|in_progress|done)/PBI-\d+` 固定パス参照を検出する |
+| 提供元 | `MOD-DOC-001` (`scripts/validation_rules_ssot.py`) |
+| 利用元 | `MOD-DOC-001` (`.agents/skills/ipa-traceability-validator/scripts/verify_rtm.py`) |
+
+### 2.324.1 入力項目
+
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-036-IN01` | repo_root | 走査対象リポジトリルートディレクトリパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.324.2 出力項目
+
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-036-OUT01` | 違反一覧 | `[TEST-HARDCODED-PBI-PATH]` 違反メッセージのリスト | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.324.3 例外
+
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| `tests/*.py` の構文解析失敗 | `ERR-VAL-001` |
+
+## 2.325 INT-DOC-037 evaluateStageTerminalState
+
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | コミット列・作業ツリー汚れ行・`target_ref` 内 PBI 情報から `[B6-RTM]` 終端・工程逆転・`Stage-B-Review-SHA` 鮮度（`latest_pre_b6_idx <= idx(review_sha) < final_b6_idx`）・`done/` 完了状態を純粋判定する |
+| 提供元 | `MOD-DOC-001` (`scripts/validation_rules_ssot.py`) |
+| 利用元 | `MOD-DOC-001`, `MOD-AUT-001` |
+
+### 2.325.1 入力項目
+
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-037-IN01` | commits | 最古→最新順のコミット情報辞書リスト（`sha`, `subject`, `changed_paths`, `review_sha`） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-037-IN02` | require_terminal | 最終確定・公開前の厳格検証モードフラグ | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-037-IN03` | target_pbi_files | `target_ref` コミットツリー内の対象PBIファイル辞書一覧（`path`, `dir_name`, `content`） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-037-IN04` | active_pbi_id | 完了整合を検査する対象 `PBI-xxx` 識別子 | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-037-IN05` | worktree_dirty_lines | 除外レポートディレクトリ適用後の未コミット変更行リスト | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.325.2 出力項目
+
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-037-OUT01` | 終端判定辞書 | `decision`（`PASS`/`FAIL`）・`violations`・`head_sha`・`reviewed_sha`・`has_b6_or_done` を含む辞書 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.325.3 例外
+
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 違反検出時は例外送出せず `decision="FAIL"` と `violations` にコード付き詳細を返却する | `ERR-VAL-005` |
+
+## 2.326 INT-DOC-038 verifyBranchTerminalState
+
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-DOC-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | Git 履歴（`base_ref..target_ref`）および `<target_ref>` コミットツリー内の PBI ファイルを取得し、`evaluateStageTerminalState` を実行するアダプタ |
+| 提供元 | `MOD-DOC-001` (`scripts/validation_rules_ssot.py`) |
+| 利用元 | `MOD-DOC-001`, `MOD-AUT-001` |
+
+### 2.326.1 入力項目
+
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-038-IN01` | repo_root | Gitリポジトリルートディレクトリパス | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-038-IN02` | base_ref | 比較基底参照（省略時 `main`→`origin/main`） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-038-IN03` | target_ref | 検証対象参照（既定 `HEAD`） | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-038-IN04` | require_terminal | 最終確定・公開前の厳格検証フラグ | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-038-IN05` | require_clean | 作業ツリークリーン検査フラグ | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-038-IN06` | pbi_id | 完了整合を検査する対象 `PBI-xxx` 識別子 | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-038-IN07` | excluded_report_dirs | クリーン判定から除外するレポート出力ディレクトリ相対パス群 | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+| `INT-DOC-038-IN08` | git_runner | テスト差し替え用の Git コマンド実行関数 | 任意 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.326.2 出力項目
+
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-DOC-038-OUT01` | 終端検証結果辞書 | `decision`・`skipped`・`base_ref`・`target_ref`・`commit_count`・`violations`・`head_sha`・`reviewed_sha` | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.326.3 例外
+
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 比較基底（`main`/`origin/main`）または対象参照が解決不能な場合（`require_terminal=True` または明示 `base_ref` 時） | `ERR-ENV-005` |
+| 不正な `pbi_id` または先頭ハイフン付き参照名 | `ERR-VAL-006` |

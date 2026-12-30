@@ -2,9 +2,9 @@
 id: DOC-RTM-001
 title: 要件追跡マトリクス
 doc_type: traceability
-version: 1.56.0
+version: 1.57.0
 status: Approved
-date: 2026-12-29
+date: 2026-12-30
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -90,6 +90,7 @@ tags:
 | 1.54.0 | 2026-12-29 | PBI-085 | 画面仕様書SVGワイヤーフレーム・画面別直接遷移図・テンプレート駆動双方向検査・実GUIドリフト防止クロスチェック（`PBI-085`, `REQ-NFR-007`, `MOD-DOC-001`, `PRG-DOC-001`, `FN-DOC-027`〜`031`, `TEST-UT-076`, `TEST-IT-057`, `TEST-ST-070`）の追跡行追加 |
 | 1.55.0 | 2026-12-29 | PBI-086 | 画面仕様書構文検査器の完全SSOT化（`PBI-086`, `REQ-NFR-007`, `MOD-DOC-001`, `PRG-DOC-001`, `FN-DOC-027`〜`033`, `TEST-UT-076`, `TEST-IT-057`, `TEST-ST-070`, `TRS-*-R02`）の追跡行追加 |
 | 1.56.0 | 2026-12-29 | PBI-088 | 全対象図書・図書雛形（37件）および運用テンプレート（`tpl_87`〜`tpl_98` の12件）における見出し直後空行1行必須化と `[HDG-BLANKLINE]` 自動検査（`PBI-088`, `REQ-NFR-007`, `MOD-DOC-001`, `PRG-DOC-001`, `FN-DOC-034`, `INT-DOC-034`, `TEST-UT-077`, `TEST-IT-058`, `TEST-ST-071`, `TRS-*-R01`）の追跡行追加 |
+| 1.57.0 | 2026-12-30 | PBI-089 | PBI配置パス動的解決SSOT・AST固定参照禁止・`done/`後方互換廃止・`[B6-RTM]`終端/再審査鮮度ゲート（`PBI-089`, `REQ-FNC-009`, `REQ-FNC-010`, `REQ-FNC-011`, `REQ-FNC-013`, `REQ-NFR-007`, `REQ-NFR-008`, `EXT-CLI-003`, `MOD-DOC-001`, `MOD-AUT-001`, `MOD-SKL-001`, `PRG-DOC-002`, `FN-DOC-035`〜`038`, `INT-DOC-035`〜`038`, `TEST-UT-078`, `TEST-IT-059`, `TEST-ST-072`, `TRS-*-R01`）の追跡行追加 |
 
 # 2 追跡表
 
@@ -255,19 +256,20 @@ tags:
 | [[PBI-085_screen_spec_svg_wireframe_and_transitions\|PBI-085]] | [[01_requirements_specification#4.7 REQ-NFR-007 設計図書の記述一貫性・追跡性\|REQ-NFR-007]] | [[02_functional_specification#2.10 FNC-010 設計図書記述規約・構文検査機能\|FNC-010]] | 該当なし | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]]〜[[07_screen_specification#3.13 SCR-013 生データリアルタイム監視・真実性検証ドロワー\|SCR-013]] | [[01_software_structure_design#2.7 MOD-DOC-001 設計図書規約・構文検査モジュール\|MOD-DOC-001]] | [[03_program_specification#2.6 PRG-DOC-001 設計図書構文検査器\|PRG-DOC-001]] | [[03_program_specification#2.6.21 FN-DOC-027 loadScreenSpecSchema\|FN-DOC-027]]<br>[[03_program_specification#2.6.22 FN-DOC-028 validateWireframeSvg\|FN-DOC-028]]<br>[[03_program_specification#2.6.23 FN-DOC-029 parseStateDiagramEdges\|FN-DOC-029]]<br>[[03_program_specification#2.6.24 FN-DOC-030 checkScreenSpecification\|FN-DOC-030]]<br>[[03_program_specification#2.6.25 FN-DOC-031 checkGuiScreenCrossRef\|FN-DOC-031]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-076]]<br>[[01_test_specification#2.2 結合テスト\|TEST-IT-057]]<br>[[01_test_specification#2.3 総合テスト\|TEST-ST-070]] | [[02_test_report#3.1 結果表\|TRS-UT-076-R01]]<br>[[02_test_report#3.1 結果表\|TRS-IT-057-R01]]<br>[[02_test_report#3.1 結果表\|TRS-ST-070-R01]] |
 | [[PBI-086_harden_screen_spec_checker_followup\|PBI-086]] | [[01_requirements_specification#4.7 REQ-NFR-007 設計図書の記述一貫性・追跡性\|REQ-NFR-007]] | [[02_functional_specification#2.10 FNC-010 設計図書記述規約・構文検査機能\|FNC-010]] | 該当なし | [[07_screen_specification#3.1 SCR-001 表紙スライド\|SCR-001]]〜[[07_screen_specification#3.13 SCR-013 生データリアルタイム監視・真実性検証ドロワー\|SCR-013]] | [[01_software_structure_design#2.7 MOD-DOC-001 設計図書規約・構文検査モジュール\|MOD-DOC-001]] | [[03_program_specification#2.6 PRG-DOC-001 設計図書構文検査器\|PRG-DOC-001]] | [[03_program_specification#2.6.21 FN-DOC-027 loadScreenSpecSchema\|FN-DOC-027]]<br>[[03_program_specification#2.6.22 FN-DOC-028 validateWireframeSvg\|FN-DOC-028]]<br>[[03_program_specification#2.6.23 FN-DOC-029 parseStateDiagramEdges\|FN-DOC-029]]<br>[[03_program_specification#2.6.24 FN-DOC-030 checkScreenSpecification\|FN-DOC-030]]<br>[[03_program_specification#2.6.25 FN-DOC-031 checkGuiScreenCrossRef\|FN-DOC-031]]<br>[[03_program_specification#2.6.26 FN-DOC-032 extractMermaidBlocks\|FN-DOC-032]]<br>[[03_program_specification#2.6.27 FN-DOC-033 stripJsComments\|FN-DOC-033]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-076]]<br>[[01_test_specification#2.2 結合テスト\|TEST-IT-057]]<br>[[01_test_specification#2.3 総合テスト\|TEST-ST-070]] | [[02_test_report#3.1 結果表\|TRS-UT-076-R02]]<br>[[02_test_report#3.1 結果表\|TRS-IT-057-R02]]<br>[[02_test_report#3.1 結果表\|TRS-ST-070-R02]] |
 | [[PBI-088_blank_line_after_headings\|PBI-088]] | [[01_requirements_specification#4.7 REQ-NFR-007 設計図書の記述一貫性・追跡性\|REQ-NFR-007]] | [[02_functional_specification#2.10 FNC-010 設計図書記述規約・構文検査機能\|FNC-010]] | 該当なし | 該当なし | [[01_software_structure_design#2.7 MOD-DOC-001 設計図書規約・構文検査モジュール\|MOD-DOC-001]] | [[03_program_specification#2.6 PRG-DOC-001 設計図書構文検査器\|PRG-DOC-001]] | [[03_program_specification#2.6.28 FN-DOC-034 checkHeadingBlankLines\|FN-DOC-034]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-077]]<br>[[01_test_specification#2.2 結合テスト\|TEST-IT-058]]<br>[[01_test_specification#2.3 総合テスト\|TEST-ST-071]] | [[02_test_report#3.1 結果表\|TRS-UT-077-R01]]<br>[[02_test_report#3.1 結果表\|TRS-IT-058-R01]]<br>[[02_test_report#3.1 結果表\|TRS-ST-071-R01]] |
+| [[PBI-089_enforce_b6_terminal_and_pbi_path_resolution\|PBI-089]] | [[01_requirements_specification#3.9 REQ-FNC-009 業界標準GitHub運用・エージェント支援機能\|REQ-FNC-009]]<br>[[01_requirements_specification#3.10 REQ-FNC-010 設計図書記述規約・構文検査機能\|REQ-FNC-010]]<br>[[01_requirements_specification#3.11 REQ-FNC-011 24H365D自律開発オーケストレーション・階層別定期レポート生成機能\|REQ-FNC-011]]<br>[[01_requirements_specification#3.13 REQ-FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン基盤機能\|REQ-FNC-013]]<br>[[01_requirements_specification#4.7 REQ-NFR-007 設計図書の記述一貫性・追跡性\|REQ-NFR-007]]<br>[[01_requirements_specification#4.8 REQ-NFR-008 マルチエージェント相互牽制・生成と検証の分離統制\|REQ-NFR-008]] | [[02_functional_specification#2.9 FNC-009 業界標準GitHub運用・エージェント支援機能\|FNC-009]]<br>[[02_functional_specification#2.10 FNC-010 設計図書記述規約・構文検査機能\|FNC-010]]<br>[[02_functional_specification#2.11 FNC-011 24H365D自律開発統制・日報週報生成機能\|FNC-011]]<br>[[02_functional_specification#2.13 FNC-013 常駐Pythonオーケストレーターによる24H365D自律開発デーモン機能\|FNC-013]] | [[03_external_interface_specification#2.11 EXT-CLI-003 autonomous_dev_loop\|EXT-CLI-003]] | 該当なし | [[01_software_structure_design#2.6 MOD-SKL-001 GitHub運用支援スキル体系\|MOD-SKL-001]]<br>[[01_software_structure_design#2.7 MOD-DOC-001 設計図書規約・構文検査モジュール\|MOD-DOC-001]]<br>[[01_software_structure_design#2.8 MOD-AUT-001 24H365D自律開発統制・レポーティングモジュール\|MOD-AUT-001]] | [[03_program_specification#2.18 PRG-DOC-002 検証ルールSSOT共通モジュール\|PRG-DOC-002]]<br>[[03_program_specification#2.6 PRG-DOC-001 設計図書構文検査器\|PRG-DOC-001]]<br>[[03_program_specification#2.9 PRG-AUT-003 常駐Pythonオーケストレーターデーモン\|PRG-AUT-003]] | [[03_program_specification#2.18.8 FN-DOC-035 resolvePbiPath\|FN-DOC-035]]<br>[[03_program_specification#2.18.9 FN-DOC-036 findHardcodedLivePbiPaths\|FN-DOC-036]]<br>[[03_program_specification#2.18.10 FN-DOC-037 evaluateStageTerminalState\|FN-DOC-037]]<br>[[03_program_specification#2.18.11 FN-DOC-038 verifyBranchTerminalState\|FN-DOC-038]] | [[01_test_specification#2.1 単体テスト\|TEST-UT-078]]<br>[[01_test_specification#2.2 結合テスト\|TEST-IT-059]]<br>[[01_test_specification#2.3 総合テスト\|TEST-ST-072]] | [[02_test_report#3.1 結果表\|TRS-UT-078-R01]]<br>[[02_test_report#3.1 結果表\|TRS-IT-059-R01]]<br>[[02_test_report#3.1 結果表\|TRS-ST-072-R01]] |
 
 ## 2.2 集計
 
 | 追跡指標 | 対象総数 | 追跡完了数 | 断絶数 |
 | :--- | :--- | :--- | :--- |
-| PBI追跡 | 70 | 70 | 0 |
+| PBI追跡 | 71 | 71 | 0 |
 | 業務要件追跡 | 4 | 4 | 0 |
 | 機能要件追跡 | 16 | 16 | 0 |
 | 非機能要件追跡 | 9 | 9 | 0 |
 | 制約事項追跡 | 2 | 2 | 0 |
 | モジュール追跡 | 9 | 9 | 0 |
 | プログラム追跡 | 17 | 17 | 0 |
-| 関数追跡（順方向・逆方向） | 320 | 320 | 0 |
-| 内部I/F追跡（有効320件＋廃止1件） | 321 | 321 | 0 |
-| 実装関数逆方向追跡（タグ付与済宣言関数） | 352 | 352 | 0 |
-| テストケース追跡 | 206 | 206 | 0 |
+| 関数追跡（順方向・逆方向） | 324 | 324 | 0 |
+| 内部I/F追跡（有効324件＋廃止1件） | 325 | 325 | 0 |
+| 実装関数逆方向追跡（タグ付与済宣言関数） | 362 | 362 | 0 |
+| テストケース追跡 | 209 | 209 | 0 |

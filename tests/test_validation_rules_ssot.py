@@ -401,7 +401,7 @@ class TestValidationRulesSsot(unittest.TestCase):
             self.assertIn("REQ-NFR-999", joined_c)
             self.assertIn("MOD-ZZ-999", joined_c)
             self.assertIn("TEST-UT-9999", joined_c)
-            # verify_stage_b_completion と execute_stateless_worker_stage のレジューム判定一致を確認します
+            # 旧後方互換の done/ 事前受理・done/ 冪等レジュームは廃止され、双方とも拒否することを確認します
             done_dir = tmp_path / "docs" / "backlog" / "done"
             done_dir.mkdir(parents=True, exist_ok=True)
             valid_done = done_dir / "PBI-078_ok.md"
@@ -413,26 +413,42 @@ class TestValidationRulesSsot(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            ok_comp, _msg_ok = autonomous_daemon.verify_stage_b_completion(tmp_path, "PBI-078", 78)
-            self.assertTrue(ok_comp)
-            res_resume = autonomous_daemon.execute_stateless_worker_stage(
+            ok_comp, msg_done = autonomous_daemon.verify_stage_b_completion(tmp_path, "PBI-078", 78)
+            self.assertFalse(ok_comp)
+            self.assertIn("ERR-VAL-005", msg_done)
+            res_no_done_resume = autonomous_daemon.execute_stateless_worker_stage(
                 stage_name="stage_b",
                 agent_role="ROLE-DEV",
-                worker_cmd_template="echo unused",
+                worker_cmd_template="python3 -c \"import sys; sys.exit(9)\"",
                 issue_info={"issue_number": 78, "pbi_id": "PBI-078"},
                 pbi_path=valid_done,
                 repo_root=tmp_path,
                 pbi_id="PBI-078",
                 allow_builtin_fallback=False,
             )
-            self.assertTrue(res_resume.get("resumed"))
-            # 本文のみ偽 status: "done" の場合は両方とも拒否することを確認します
-            valid_done.write_text(
+            self.assertFalse(res_no_done_resume.get("resumed"))
+            # in_progress/ かつ status: "testing" かつ全AC達成のみ受理されることを確認します
+            valid_done.unlink()
+            ip_dir = tmp_path / "docs" / "backlog" / "in_progress"
+            ip_dir.mkdir(parents=True, exist_ok=True)
+            valid_ip = ip_dir / "PBI-078_ok.md"
+            valid_ip.write_text(
+                _make_pbi_md(
+                    pbi_id="PBI-078",
+                    status="testing",
+                    ac_block="- [X] **AC-2:** Given a, When b, Then c",
+                ),
+                encoding="utf-8",
+            )
+            ok_ip, _msg_ip = autonomous_daemon.verify_stage_b_completion(tmp_path, "PBI-078", 78)
+            self.assertTrue(ok_ip)
+            # 本文のみ偽 status: "testing" の場合は拒否することを確認します
+            valid_ip.write_text(
                 _make_pbi_md(
                     pbi_id="PBI-078",
                     status="implementing",
                     ac_block="- [x] **AC-1:** Given a, When b, Then c",
-                    extra_body='\nstatus: "done"\n',
+                    extra_body='\nstatus: "testing"\n',
                 ),
                 encoding="utf-8",
             )
@@ -443,7 +459,7 @@ class TestValidationRulesSsot(unittest.TestCase):
                 agent_role="ROLE-DEV",
                 worker_cmd_template="python3 -c \"import sys; sys.exit(9)\"",
                 issue_info={"issue_number": 78, "pbi_id": "PBI-078"},
-                pbi_path=valid_done,
+                pbi_path=valid_ip,
                 repo_root=tmp_path,
                 pbi_id="PBI-078",
                 allow_builtin_fallback=False,

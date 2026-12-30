@@ -2,7 +2,7 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.56.0
+version: 1.57.0
 status: Approved
 date: 2026-12-29
 author: N-Y-Public
@@ -92,6 +92,7 @@ tags:
 | 1.54.0 | 2026-12-29 | PBI-085 | `PRG-DOC-001` へ `FN-DOC-027`〜`FN-DOC-031`（画面仕様テンプレート駆動検証・SVG安全性/部品ID一致・遷移タプル一致・実GUIクロスチェック）および検査器エラーコード11種を追加（Approved） |
 | 1.55.0 | 2026-12-29 | PBI-086 | `PRG-DOC-001` の `FN-DOC-027`〜`031` を完全SSOT化（禁止SVG要素動的読込・テンプレート自己検証・遷移図4境界検証と連鎖抑止・SVG致命エラー時二次ノイズ抑止・コメント除去後 `openDrawer` 一本化）し、`FN-DOC-032`（`extractMermaidBlocks`）・`FN-DOC-033`（`stripJsComments`）を追加（Approved） |
 | 1.56.0 | 2026-12-29 | PBI-088 | `PRG-DOC-001` に `FN-DOC-034`（`checkHeadingBlankLines`）を追加し、`check_file()`（`FN-DOC-007`）・`check_docs()`（`FN-DOC-001`）へ見出し直後の厳密な空行1行検査（`[HDG-BLANKLINE]`、0行・2行以上禁止、EOF・コードブロック・Frontmatter除外、運用テンプレート `tpl_87`〜`tpl_98` 単独適用）を追記（Approved） |
+| 1.57.0 | 2026-12-29 | PBI-089 | `PRG-DOC-002`（`scripts/validation_rules_ssot.py`）に `FN-DOC-035`〜`038`（`resolvePbiPath`, `findHardcodedLivePbiPaths`, `evaluateStageTerminalState`, `verifyBranchTerminalState`）を追加し、`verify_rtm.py`（`--require-terminal` / `--base-ref` / `--pbi-id` / AST検査）・`autonomous_daemon.py`（`done/` 後方互換廃止・3ディレクトリ横断重複検知・`reviewed_head_sha` トレーラー付き `--allow-empty` コミット・公開前検証）・`autonomous_dev_loop.py`（`verify-terminal`）仕様を更新（Approved） |
 
 # 2 プログラム
 
@@ -9627,6 +9628,26 @@ tags:
 - `scripts/generate_reports.py`: `_REPORT_PRIVATE_KEY_RE`・`_REPORT_HANGUL_RE` および L333 `PBI` 抽出を SSOT 参照（`PAT_PBI`）へ統一する。
 - `scripts/sandbox_monitor.py`: `HOST_PATH_MASK_RE`・`TOKEN_MASK_RE` を SSOT 参照へ統一する。
 - `scripts/autonomous_gui_server.py` / `scripts/raw_telemetry_collector.py`: `PBI` 3桁固定抽出箇所を SSOT の `PAT_PBI`（3〜4桁）へ統一する。
+
+### 2.18.8 FN-DOC-035 resolvePbiPath
+
+- 入力: `repo_root`, `pbi_id`（[[02_internal_interface_specification#2.323 INT-DOC-035 resolvePbiPath\|INT-DOC-035]]）。
+- 処理論理: `pbi_id` を `^PBI-\d{3,4}$` で検証（不一致時は `ValueError("[ERR-VAL-006]")`）し、`docs/backlog/{done,in_progress,todo}` の3ディレクトリすべてを走査して `^{pbi_id}(?:_.*)?\.md$` に完全一致するファイルを収集する。0 件時は `FileNotFoundError("[PBI-NOT-FOUND]")`、2 件以上時は `ValueError("[PBI-DUP]")` で Fail-Closed 拒否し、1 件時のみ解決済み `Path` を返却する。
+
+### 2.18.9 FN-DOC-036 findHardcodedLivePbiPaths
+
+- 入力: `repo_root`（[[02_internal_interface_specification#2.324 INT-DOC-036 findHardcodedLivePbiPaths\|INT-DOC-036]]）。
+- 処理論理: `tests/*.py` を `ast.parse()` で静的走査し、`REPO_ROOT`（または `Path(__file__)` 基準ルート）と連結される、あるいは `for rel_path in (...)` の検査ループ経由で `REPO_ROOT / rel_path` へ渡される `docs/backlog/(todo|in_progress|done)/PBI-\d+` 文字列リテラルを検出して `[TEST-HARDCODED-PBI-PATH]` 違反一覧を返す。一時ディレクトリ（`tmp_root` 等）や実 I/O を伴わない文字列フィクスチャは除外する。
+
+### 2.18.10 FN-DOC-037 evaluateStageTerminalState
+
+- 入力: `commits`, `require_terminal=False`, `target_pbi_files=None`, `active_pbi_id=None`, `worktree_dirty_lines=None`（[[02_internal_interface_specification#2.325 INT-DOC-037 evaluateStageTerminalState\|INT-DOC-037]]）。
+- 処理論理: `Merge ` / `Revert ` をタグ判定から除外しつつ、`[STAGE-EMPTY]`（`require_terminal=True` かつ 0 件）、`[STAGE-WORKTREE-DIRTY]`（`worktree_dirty_lines` 非空）、`[STAGE-NOT-TERMINATED]`（`require_terminal=True` または `[B6-RTM]`/`done/` 出現後に先端件名が `[B6-RTM]` でない）、`[STAGE-REVERSAL-UNREVIEWED]` および `[STAGE-REVIEW-SHA-MISSING]`（`require_terminal=True` 時に最終 `[B6-RTM]` コミットに有効 40 桁 hex の `Stage-B-Review-SHA` トレーラーがあり `latest_pre_b6_idx <= idx(review_sha) < final_b6_idx` を満たさない）、`[STAGE-DONE-PBI-INVALID]`（`require_terminal=True` かつ `active_pbi_id` 指定時に `target_pbi_files` 内で `docs/backlog/done/` に一意存在し `status: "done"` かつ全 AC `[x]` でない）を単一集合で判定する。
+
+### 2.18.11 FN-DOC-038 verifyBranchTerminalState
+
+- 入力: `repo_root`, `base_ref=None`, `target_ref="HEAD"`, `require_terminal=False`, `require_clean=False`, `pbi_id=None`, `excluded_report_dirs=None`, `git_runner=None`（[[02_internal_interface_specification#2.326 INT-DOC-038 verifyBranchTerminalState\|INT-DOC-038]]）。
+- 処理論理: 先頭ハイフン付き参照名・不正 `pbi_id` を `[ERR-VAL-006]` で拒否し、`base_ref`（省略時 `main`→`origin/main`）と `target_ref` を解決する（解決不能時は `require_terminal=True` または明示 `base_ref` 時に `[ERR-ENV-005]` 送出、既定モードで `HEAD` が `main` かつ差分 0 件時は `skipped=True` で `PASS`）。`git log --reverse` でコミット列と `Stage-B-Review-SHA` トレーラー・変更パスを取得し、`require_terminal=True` かつ `pbi_id` 指定時は作業ツリーではなく `git ls-tree` / `git show <target_ref>:<path>` で対象 PBI 群を抽出して `evaluate_stage_terminal_state()` へ委譲する。
 
 ## 2.19 外部クローズ済み進行中Issue自動解放および生存・隔離保護判定SSOT差分（PBI-076）
 

@@ -908,10 +908,31 @@ related_test_ids: ["TEST-IT-011"]
                         encoding="utf-8",
                     )
                     return {"returncode": 0, "pbi_path": str(p_file)}
+                # B1-Req時は in_progress/designing へ移動します
+                if stage_name == "stage_b1_req":
+                    # 移動元と移動先を構築します
+                    src_p = repo_root_arg / "docs" / "backlog" / "todo" / "PBI-024_kanban.md"
+                    dst_p = repo_root_arg / "docs" / "backlog" / "in_progress" / "PBI-024_kanban.md"
+                    # 親ディレクトリを作成します
+                    dst_p.parent.mkdir(parents=True, exist_ok=True)
+                    # 元ファイルがあれば更新して移動します
+                    if src_p.is_file():
+                        dst_p.write_text(src_p.read_text(encoding="utf-8").replace('status: "todo"', 'status: "designing"'), encoding="utf-8")
+                        src_p.unlink()
+                    return {"returncode": 0, "pbi_path": str(dst_p)}
                 # B4-Impl時は実測ビルドメトリクスを返却します
                 if stage_name == "stage_b4_impl":
                     # ビルドメトリクスを返却します
                     return {"returncode": 0, "pbi_path": str(pbi_path_arg or ""), "build_metrics": sample_build_metrics(0, 0)}
+                # B5-Test/B6-RTM時は in_progress/testing かつ AC完了へ更新します
+                if stage_name in ("stage_b5_test", "stage_b6_rtm"):
+                    dst_p = repo_root_arg / "docs" / "backlog" / "in_progress" / "PBI-024_kanban.md"
+                    if dst_p.is_file():
+                        dst_p.write_text(
+                            dst_p.read_text(encoding="utf-8").replace('status: "designing"', 'status: "testing"').replace("- [ ] **AC-1:**", "- [x] **AC-1:**"),
+                            encoding="utf-8",
+                        )
+                    return {"returncode": 0, "pbi_path": str(dst_p)}
                 # Stage B の場合は成功を返却します
                 return {"returncode": 0, "pbi_path": str(pbi_path_arg or "")}
 

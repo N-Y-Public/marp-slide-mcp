@@ -86,6 +86,8 @@ def _setup_git_test_repo(tmp_root: Path) -> str:
     req_file = tmp_root / "docs" / "01_requirements" / "01_requirements_specification.md"
     # 要件定義本文を書き込みます
     req_file.write_text("# 1 要件\n\n- REQ-FNC-777: 初期要件\n", encoding="utf-8")
+    # 実リポジトリ同様にハンドオフ出力先を.gitignore対象にします
+    (tmp_root / ".gitignore").write_text("docs/reports/handoff/\n", encoding="utf-8")
     # Gitリポジトリを初期化してベースコミットを取得します
     return ensure_test_git_repo(tmp_root)
 
@@ -448,6 +450,12 @@ class TestSplitRelayEvidenceAndReviewFailIsolation(unittest.TestCase):
                     _write_sample_pbi(dst, "PBI-777", 777, status="testing", ac_done=True)
                     # 返却します
                     return {"returncode": 0, "pbi_path": str(dst)}
+                # B6-RTM 時は審査対象となる作業コミットをブランチへ確定します
+                if st_name == "stage_b6_rtm":
+                    # in_progress PBI を含めて事前レビュー対象コミットを作成します
+                    subprocess.run(["git", "add", "docs/backlog"], cwd=str(repo_r), check=True, capture_output=True)
+                    subprocess.run(["git", "commit", "--allow-empty", "-m", "[B6-RTM]docs: 事前RTM更新"], cwd=str(repo_r), check=True, capture_output=True)
+                    return {"returncode": 0, "pbi_path": str(pbi_p or "")}
                 # その他工程は成功を返します
                 return {"returncode": 0, "pbi_path": str(pbi_p or "")}
 

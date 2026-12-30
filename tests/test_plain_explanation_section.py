@@ -339,7 +339,8 @@ class TestPlainExplanationSection(unittest.TestCase):
         self.assertGreaterEqual(exp_count, 9)
 
         # 2. サンプルPBI（PBI-001_sample.md）が validate_document_file を通過することを確認します
-        sample_pbi_res = autonomous_dev_loop.validate_document_file(REPO_ROOT / "docs" / "backlog" / "todo" / "PBI-001_sample.md", doc_type="pbi")
+        from validation_rules_ssot import resolve_pbi_path
+        sample_pbi_res = autonomous_dev_loop.validate_document_file(resolve_pbi_path(REPO_ROOT, "PBI-001"), doc_type="pbi")
         # PASS判定を確認します
         self.assertEqual(sample_pbi_res["decision"], "PASS", sample_pbi_res)
 

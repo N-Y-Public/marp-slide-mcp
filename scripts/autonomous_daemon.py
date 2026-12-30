@@ -73,13 +73,17 @@ from autonomous_config_ssot import (  # noqa: E402
     resolve_active_state_file_path,
     validate_env_type,
 )
-# 検証ルールSSOT共通モジュールからQ-09・完了判定ヘルパーをインポートします
+# 検証ルールSSOT共通モジュールからQ-09・完了判定・PBIパス解決・終端検証ヘルパーをインポートします
 from validation_rules_ssot import (  # noqa: E402
     HANGUL_PATTERN as _PUBLISH_HANGUL_RE,
+    HEX_SHA40_RE,
     HOST_PATH_PATTERN as _PUBLISH_DIFF_HOST_PATH_RE,
     PRIVATE_KEY_PATTERN as _PUBLISH_PRIVATE_KEY_RE,
+    _compile_pbi_filename_re,
     evaluate_pbi_ac_completion,
+    resolve_pbi_path,
     scan_q09_violations,
+    verify_branch_terminal_state,
 )
 
 # 自律開発オーケストレーターの既存コア関数群をインポートします
@@ -2873,7 +2877,7 @@ def _pbi_matches_issue(
 
 
 # @spec FN-AUT-030 INT-AUT-026 discoverGeneratedPbiPath
-# Stage A/B ワーカー実行後にリポジトリ内（todo / in_progress / done）に生成されたPBIファイルを探索する補助関数です
+# Stage A/B ワーカー実行後にリポジトリ内（todo / in_progress / done）に生成されたPBIファイルを厳密一致・3ディレクトリ横断重複検査付きで探索する補助関数です
 def discover_generated_pbi_path(
     repo_root: Path,
     pbi_id: str,
@@ -2887,17 +2891,11 @@ def discover_generated_pbi_path(
         if issue_number is None or _pbi_matches_issue(explicit_path, issue_number, require_explicit_match=require_explicit_match):
             # 明示パスを返却します
             return explicit_path
-    # 明示パスのファイル名が done/ 配下に移動されている場合も優先確認します
-    if explicit_path is not None:
-        # done配下の同名パスを構築します
-        moved_done = repo_root / "docs" / "backlog" / "done" / explicit_path.name
-        # 実在しかつ対象Issueに一致する場合は移動後のパスを返します
-        if moved_done.is_file() and (
-            issue_number is None or _pbi_matches_issue(moved_done, issue_number, require_explicit_match=require_explicit_match)
-        ):
-            # 移動後のdoneパスを返却します
-            return moved_done
-    # 探索対象ディレクトリ（todo, in_progress, done）を順に走査します
+    # PBI IDに対する厳密ファイル名正規表現を取得します（PBI-001 vs PBI-0010 前方一致衝突を防止）
+    name_re = _compile_pbi_filename_re(pbi_id)
+    # 3ディレクトリ横断で同一Issue一致候補を収集します（早期returnせず跨ぎ重複を検知します）
+    valid_matches: List[Path] = []
+    # 探索対象ディレクトリ（todo, in_progress, done）をすべて走査します
     for sub_dir in ("todo", "in_progress", "done"):
         # ディレクトリパスを構築します
         target_dir = repo_root / "docs" / "backlog" / sub_dir
@@ -2905,18 +2903,24 @@ def discover_generated_pbi_path(
         if not target_dir.is_dir():
             # スキップします
             continue
-        # PBI ID（例: PBI-026*.md）に一致するファイルを探索します
-        matches = sorted(target_dir.glob(f"{pbi_id}*.md"))
-        # Issue番号との整合性でフィルタリングします
-        valid_matches = [
-            cand
-            for cand in matches
-            if _pbi_matches_issue(cand, issue_number, require_explicit_match=require_explicit_match)
-        ]
-        # 一致するファイルが存在する場合は先頭ファイルを返します
-        if valid_matches:
-            # 発見したPBIパスを返却します
-            return valid_matches[0]
+        # 配下のPBI Markdownファイルをソート順で走査します
+        for cand in sorted(target_dir.glob("PBI-*.md")):
+            # 厳密PBI ID一致かつ対象Issue一致のもののみ収集します（別Issue共存のPBI-023テストを保持）
+            if name_re.match(cand.name) and _pbi_matches_issue(
+                cand, issue_number, require_explicit_match=require_explicit_match
+            ):
+                # 有効候補へ追加します
+                valid_matches.append(cand)
+    # 同一Issueに対して2件以上一致した場合は先頭黙認選択を行わずFail-Closedで拒否します
+    if len(valid_matches) >= 2:
+        # 表示用相対POSIXパス一覧を構築します
+        dup_list = ", ".join(m.relative_to(repo_root).as_posix() for m in valid_matches)
+        # 重複エラーを送出します
+        raise ValueError(f"[PBI-DUP] Issue #{issue_number} ({pbi_id}) に一致する PBI が複数箇所に重複存在します: {dup_list}")
+    # 1件のみ見つかった場合はそのパスを返却します
+    if valid_matches:
+        # 発見したPBIパスを返却します
+        return valid_matches[0]
     # 見つからなかった場合はNoneを返却します
     return None
 
@@ -2979,7 +2983,7 @@ def allocate_pbi_id_for_issue(repo_root: Path, issue_number: int) -> str:
 
 
 # @spec FN-AUT-105 INT-AUT-105 verifyStageBCompletion
-# 本番モードStage B完了後に専用PBI（done/ または in_progress/ の testing）と成果物変更差分を検証して空完了を遮断する関数です
+# 本番モードStage B完了後に専用PBI（in_progress/ かつ status: testing のみ）と成果物変更差分を検証して空完了・done事前配置を遮断する関数です
 def verify_stage_b_completion(
     repo_root: Path,
     pbi_id: str,
@@ -2987,54 +2991,68 @@ def verify_stage_b_completion(
     git_before: Optional[Tuple[str, str]] = None,
     resumed_completed: bool = False,
 ) -> Tuple[bool, str]:
-    # doneディレクトリおよびin_progressディレクトリパスを構築します
-    done_dir = repo_root / "docs" / "backlog" / "done"
-    # 独立レビューPASS前の仮完了配置先ディレクトリパスを構築します
+    # 厳密PBIファイル名正規表現を取得します
+    name_re = _compile_pbi_filename_re(pbi_id)
+    # 独立レビューPASS前の必須配置先ディレクトリパスを構築します
     in_prog_dir = repo_root / "docs" / "backlog" / "in_progress"
-    # 対象Issueに厳密一致する完了済み（done）PBI候補を探索します
+    # done事前配置検知用のディレクトリパスを構築します
+    done_dir = repo_root / "docs" / "backlog" / "done"
+    # in_progress/配下から厳密一致するPBI候補を探索します
+    in_prog_matches = (
+        [
+            cand
+            for cand in sorted(in_prog_dir.glob("PBI-*.md"))
+            if name_re.match(cand.name) and _pbi_matches_issue(cand, issue_number, require_explicit_match=True)
+        ]
+        if in_prog_dir.is_dir()
+        else []
+    )
+    # done/配下に既に同一Issue/IDのPBIが事前配置されている場合は旧後方互換を廃止し拒否します
     done_matches = (
         [
             cand
-            for cand in sorted(done_dir.glob(f"{pbi_id}*.md"))
-            if _pbi_matches_issue(cand, issue_number, require_explicit_match=True)
+            for cand in sorted(done_dir.glob("PBI-*.md"))
+            if name_re.match(cand.name) and _pbi_matches_issue(cand, issue_number, require_explicit_match=True)
         ]
         if done_dir.is_dir()
         else []
     )
-    # doneに無い場合はin_progress/配下から厳密一致するPBI候補を探索します
-    in_prog_matches = (
-        [
-            cand
-            for cand in sorted(in_prog_dir.glob(f"{pbi_id}*.md"))
-            if _pbi_matches_issue(cand, issue_number, require_explicit_match=True)
-        ]
-        if (not done_matches) and in_prog_dir.is_dir()
-        else []
-    )
-    # どちらのディレクトリにも対象Issue専用のPBIが存在しない場合は空完了として遮断します
-    if not done_matches and not in_prog_matches:
+    # done/ 事前配置は独立レビューPASS前移動違反として即時遮断します
+    if done_matches:
+        # 事前配置拒否結果を返却します
+        return (
+            False,
+            f"[ERR-VAL-005] 対象 Issue #{issue_number} ({pbi_id}) の PBI が独立レビュー前に docs/backlog/done/ へ配置されています（in_progress/ かつ status: testing のみ許可）。",
+        )
+    # in_progress/ に重複存在する場合はFail-Closedで拒否します
+    if len(in_prog_matches) >= 2:
+        # 重複拒否結果を返却します
+        return (
+            False,
+            f"[PBI-DUP] 対象 Issue #{issue_number} ({pbi_id}) の PBI が docs/backlog/in_progress/ に複数存在します。",
+        )
+    # in_progress/ に厳密一致PBIが存在しない場合は空完了として遮断します
+    if not in_prog_matches:
         # 不合格結果を返却します
         return (
             False,
-            f"[ERR-VAL-005] 対象 Issue #{issue_number} ({pbi_id}) に厳密一致する PBI が docs/backlog/done/ または in_progress/ に存在しません（空完了を遮断しました）。",
+            f"[ERR-VAL-005] 対象 Issue #{issue_number} ({pbi_id}) に厳密一致する PBI が docs/backlog/in_progress/ に存在しません（空完了を遮断しました）。",
         )
 
-    # 発見したPBIパスと期待ステータスを決定します（done/ならdone、in_progress/ならtesting）
-    target_pbi = done_matches[0] if done_matches else in_prog_matches[0]
+    # 発見したPBIパスと期待ステータス（testing のみ）を決定します
+    target_pbi = in_prog_matches[0]
     # ディレクトリ種別ごとの期待ステータス集合を定義します
-    expected_statuses = {"done"} if done_matches else {"testing"}
+    expected_statuses = {"testing"}
     # 発見したPBIを読み込んでFrontmatter statusとAC達成状況をSSOT単一関数で厳格判定します
     pbi_text = target_pbi.read_text(encoding="utf-8", errors="replace")
     # 完了可否をSSOT判定します（本文中の偽 status 誤一致を完全排除）
     is_completed, _comp_detail = evaluate_pbi_ac_completion(pbi_text, expected_statuses=expected_statuses)
     # いずれかの完了条件を満たさない場合は空完了・未完として遮断します
     if not is_completed:
-        # 期待ステータス表示名を決定します
-        exp_label = "done" if done_matches else "testing"
         # 不合格結果を返却します
         return (
             False,
-            f"[ERR-VAL-005] 対象 Issue #{issue_number} ({target_pbi.name}) の status が {exp_label} でないか、AC が全件達成されていません。",
+            f"[ERR-VAL-005] 対象 Issue #{issue_number} ({target_pbi.name}) の status が testing でないか、AC が全件達成されていません。",
         )
 
     # Git管理リポジトリであり、かつStage B開始前から完了済みでなかった場合は成果物変更差分を検証します
@@ -3096,12 +3114,14 @@ def verify_stage_b_completion(
 
 
 # @spec FN-AUT-152 INT-AUT-152 finalizePbiToDone
-# 独立レビューPASS後に in_progress/ の対象Issue専用PBIを done/ へ移動して status: done へ更新する関数です
+# 独立レビューPASS後に in_progress/ の対象Issue専用PBIを done/ へ移動して status: done へ更新する関数です（無言None廃止）
 def finalize_pbi_to_done(
     repo_root: Path,
     pbi_id: str,
     issue_number: int,
-) -> Optional[Path]:
+) -> Path:
+    # 厳密PBIファイル名正規表現を取得します
+    name_re = _compile_pbi_filename_re(pbi_id)
     # in_progress ディレクトリと done ディレクトリのパスを構築します
     in_prog_dir = repo_root / "docs" / "backlog" / "in_progress"
     # 移動先の done ディレクトリパスを構築します
@@ -3110,16 +3130,36 @@ def finalize_pbi_to_done(
     in_prog_matches = (
         [
             cand
-            for cand in sorted(in_prog_dir.glob(f"{pbi_id}*.md"))
-            if _pbi_matches_issue(cand, issue_number, require_explicit_match=True)
+            for cand in sorted(in_prog_dir.glob("PBI-*.md"))
+            if name_re.match(cand.name) and _pbi_matches_issue(cand, issue_number, require_explicit_match=True)
         ]
         if in_prog_dir.is_dir()
         else []
     )
-    # in_progress/ に対象PBIが存在しない場合（既に done/ へ直接配置されたレガシーケース含む）は何もせずNoneを返却します
+    # done/ に既に同一Issue/IDが存在する場合は重複・事前配置違反として拒否します
+    existing_done = (
+        [
+            cand
+            for cand in sorted(done_dir.glob("PBI-*.md"))
+            if name_re.match(cand.name) and _pbi_matches_issue(cand, issue_number, require_explicit_match=True)
+        ]
+        if done_dir.is_dir()
+        else []
+    )
+    # 既にdone/に存在する場合は旧無言バイパスを廃止してERR-VAL-005を送出します
+    if existing_done:
+        # 重複エラーを送出します
+        raise ValueError(f"[ERR-VAL-005] 移動先の完了済みPBIが既に存在します: {existing_done[0].name}")
+    # in_progress/ に重複存在する場合はFail-Closedで拒否します
+    if len(in_prog_matches) >= 2:
+        # 重複エラーを送出します
+        raise ValueError(f"[PBI-DUP] in_progress/ に同一IssueのPBIが複数存在します: {pbi_id}")
+    # in_progress/ に対象PBIが存在しない場合も無言None返却を廃止してERR-VAL-005を送出します
     if not in_prog_matches:
-        # 移動対象なしとしてNoneを返却します
-        return None
+        # 不在エラーを送出します
+        raise ValueError(
+            f"[ERR-VAL-005] 移動対象の PBI が docs/backlog/in_progress/ に存在しません: Issue #{issue_number} ({pbi_id})"
+        )
     # 移動元PBIパスを取得します
     src_pbi = in_prog_matches[0]
     # 移動先ディレクトリが存在しない場合は作成します
@@ -3574,25 +3614,39 @@ def prepare_local_stacked_branch(
 
 
 # @spec FN-AUT-169 INT-AUT-169 commitFinalizedPbiChanges
-# finalize_pbi_to_done後のdocs/backlog移動差分をローカルコミットし作業ツリーをクリーン化して最新SHAを返す関数です
+# finalize_pbi_to_done後のdocs/backlog移動差分をStage-B-Review-SHAトレーラー付きでローカルコミットし最新SHAを返す関数です
 def commit_finalized_pbi_changes(
     repo_root: Path,
     pbi_id: str,
     issue_number: int,
     branch_ctx: Optional[Dict[str, Any]],
     git_runner: Optional[Callable[[Path, List[str]], Any]] = None,
+    reviewed_head_sha: str = "",
 ) -> str:
     # 非アクティブまたは非Git環境の場合は空文字を返却します
     if not branch_ctx or not branch_ctx.get("active") or not (repo_root / ".git").exists():
         # 空SHAを返却します
         return ""
+    # アクティブスタック確定時は有効40桁hexのreviewed_head_shaを必須検証します
+    clean_review_sha = str(reviewed_head_sha or "").strip().lower()
+    # 未指定または40桁hex不正の場合はFail-Closedで拒否します
+    if not HEX_SHA40_RE.match(clean_review_sha):
+        # トレーラー欠落エラーを送出します
+        raise ValueError(
+            f"[ERR-VAL-005] 完了確定コミットには有効な 40 桁 hex の reviewed_head_sha が必須です: {reviewed_head_sha!r}"
+        )
     # docs/backlog 配下に未コミット移動差分が存在するか検査します
     st_res = _run_local_git_cmd(repo_root, ["status", "--porcelain", "--", "docs/backlog"], git_runner=git_runner)
     # 状態確認失敗時は境界エラーを送出します
     if st_res["returncode"] != 0:
         # 状態確認失敗エラーを送出します
         raise ValueError(f"[ERR-ENV-005] PBI完了確定前のGit状態取得に失敗しました: {st_res['stderr'].strip()}")
-    # 移動差分が存在する場合は [B6-RTM] 規約メッセージでコミット確定します
+    # 7区分規約およびStage-B-Review-SHAトレーラー付きのコミットメッセージを構築します
+    commit_msg = (
+        f"[B6-RTM]docs: {pbi_id}をdoneへ移動しIssue #{int(issue_number)}を完了確定\n\n"
+        f"Stage-B-Review-SHA: {clean_review_sha}"
+    )
+    # 移動差分が存在する場合はステージングし、差分0件でもトレーラー消失防止のため --allow-empty で必ずコミットします
     if st_res["stdout"].strip():
         # docs/backlog の変更をステージングします
         add_res = _run_local_git_cmd(repo_root, ["add", "-A", "--", "docs/backlog"], git_runner=git_runner)
@@ -3600,14 +3654,15 @@ def commit_finalized_pbi_changes(
         if add_res["returncode"] != 0:
             # ステージング失敗エラーを送出します
             raise ValueError(f"[ERR-ENV-005] 完了PBIのgit addに失敗しました: {add_res['stderr'].strip()}")
-        # 7区分規約に適合するコミットメッセージを構築します
-        commit_msg = f"[B6-RTM]docs: {pbi_id}をdoneへ移動しIssue #{int(issue_number)}を完了確定"
-        # ローカルコミットを実行します
+        # 通常ローカルコミットを実行します
         cm_res = _run_local_git_cmd(repo_root, ["commit", "-m", commit_msg], git_runner=git_runner)
-        # コミット失敗時はエラーを送出します
-        if cm_res["returncode"] != 0:
-            # コミット失敗エラーを送出します
-            raise ValueError(f"[ERR-ENV-005] 完了PBIのローカルコミットに失敗しました: {cm_res['stderr'].strip()}")
+    else:
+        # 差分0件時でもStage-B-Review-SHAトレーラーを欠落させないため空コミットを作成します
+        cm_res = _run_local_git_cmd(repo_root, ["commit", "--allow-empty", "-m", commit_msg], git_runner=git_runner)
+    # コミット失敗時はエラーを送出します
+    if cm_res["returncode"] != 0:
+        # コミット失敗エラーを送出します
+        raise ValueError(f"[ERR-ENV-005] 完了PBIのローカルコミットに失敗しました: {cm_res['stderr'].strip()}")
     # 完了確定後の最新HEADコミットSHAを取得します
     sha_res = _run_local_git_cmd(repo_root, ["rev-parse", "HEAD"], git_runner=git_runner)
     # SHA取得失敗時はエラーを送出します
@@ -4149,6 +4204,27 @@ def restack_upper_stack_branches(
         # 新しい親コミットSHAを確定します
         new_parent_sha = parent_sha_res["stdout"].strip()
 
+        # リベース前コミット列（SHAと件名）を記録し、[B6-RTM]先端のStage-B-Review-SHA再マッピングに利用します
+        pre_rebase_commits: List[Tuple[str, str]] = []
+        # 旧親SHAが確定している場合のみリベース前コミット列を採取します
+        if old_base_sha:
+            # 旧親から先端までのコミットを古い順に取得します
+            pre_log_res = _run_publish_git_cmd(
+                repo_root,
+                ["log", "--reverse", "--format=%H%x1f%s", f"{old_base_sha}..{head_branch}"],
+                git_runner=git_runner,
+            )
+            # 正常取得できた場合のみタプル一覧へ展開します
+            if pre_log_res["returncode"] == 0 and pre_log_res["stdout"].strip():
+                # 1行ごとにSHAと件名を分離して保持します
+                for raw_rec in pre_log_res["stdout"].splitlines():
+                    # 区切り文字を含む有効行のみを採用します
+                    if "\x1f" in raw_rec:
+                        # SHAと件名を分割します
+                        c_sha, c_subj = raw_rec.split("\x1f", 1)
+                        # 小文字化SHAと件名を記録します
+                        pre_rebase_commits.append((c_sha.strip().lower(), c_subj.strip()))
+
         # 旧親SHAが取得できている場合は --onto で対象ブランチ固有の差分だけを正確に付け替えます
         rebase_cmd = (
             ["rebase", "--onto", parent_branch, old_base_sha, head_branch]
@@ -4185,6 +4261,79 @@ def restack_upper_stack_branches(
                 "conflict_detail": rb_res["stderr"].strip() or rb_res["stdout"].strip(),
                 "stack_head_branch": head_after,
             }
+
+        # リベースで書き換わったコミットSHAに合わせて先端[B6-RTM]のStage-B-Review-SHAトレーラーを付け替えます
+        if pre_rebase_commits:
+            # リベース後のコミット列を古い順に取得します
+            post_log_res = _run_publish_git_cmd(
+                repo_root,
+                ["log", "--reverse", "--format=%H%x1f%s", f"{parent_branch}..{head_branch}"],
+                git_runner=git_runner,
+            )
+            # リベース後コミット列の解析結果を格納します
+            post_rebase_commits: List[Tuple[str, str]] = []
+            # 正常取得できた場合のみ展開します
+            if post_log_res["returncode"] == 0 and post_log_res["stdout"].strip():
+                # 1行ごとにSHAと件名を分離します
+                for raw_rec in post_log_res["stdout"].splitlines():
+                    # 区切り文字を含む有効行のみを採用します
+                    if "\x1f" in raw_rec:
+                        # SHAと件名を分割します
+                        c_sha, c_subj = raw_rec.split("\x1f", 1)
+                        # 小文字化SHAと件名を記録します
+                        post_rebase_commits.append((c_sha.strip().lower(), c_subj.strip()))
+            # 件数が一致し先端が[B6-RTM]コミットの場合のみ安全に再マッピングします
+            if (
+                len(post_rebase_commits) == len(pre_rebase_commits)
+                and post_rebase_commits
+                and post_rebase_commits[-1][1].startswith("[B6-RTM]")
+            ):
+                # 旧SHA→新SHA対応表を構築します（件名一致のペアのみ登録）
+                sha_remap = {
+                    old_s: new_s
+                    for (old_s, old_subj), (new_s, new_subj) in zip(pre_rebase_commits, post_rebase_commits)
+                    if old_subj == new_subj and HEX_SHA40_RE.match(old_s) and HEX_SHA40_RE.match(new_s)
+                }
+                # 現在HEADが対象ブランチにあることを確認してからメッセージを取得します
+                cur_br_res = _run_publish_git_cmd(repo_root, ["rev-parse", "--abbrev-ref", "HEAD"], git_runner=git_runner)
+                # 対象ブランチ上であれば先端コミットメッセージ全文を読み出します
+                if cur_br_res["returncode"] == 0 and cur_br_res["stdout"].strip() == head_branch:
+                    # 先端コミットメッセージ全文を取得します
+                    tip_msg_res = _run_publish_git_cmd(repo_root, ["log", "-1", "--format=%B", head_branch], git_runner=git_runner)
+                    # 取得できた場合はStage-B-Review-SHA行を置換します
+                    if tip_msg_res["returncode"] == 0 and tip_msg_res["stdout"]:
+                        # 既存トレーラー置換関数を定義します
+                        def _remap_trailer(match: re.Match[str]) -> str:
+                            # 旧SHAを小文字化して対応表を引きます
+                            old_val = match.group(2).lower()
+                            # 対応する新SHAが存在すれば置換します
+                            if old_val in sha_remap:
+                                # 新SHA付きのトレーラー行を返却します
+                                return f"{match.group(1)}{sha_remap[old_val]}"
+                            # 対応がなければ原文のまま維持します（Fail-Closed）
+                            return match.group(0)
+                        # トレーラー行を再マッピングしたメッセージを生成します
+                        orig_tip_msg = tip_msg_res["stdout"]
+                        # 行単位で厳密に置換します
+                        new_tip_msg = re.sub(
+                            r"(?im)^(Stage-B-Review-SHA:\s*)([0-9a-f]{40})\s*$",
+                            _remap_trailer,
+                            orig_tip_msg,
+                        )
+                        # 内容が変化した場合のみ直前コミットのメッセージを更新します
+                        if new_tip_msg != orig_tip_msg:
+                            # コード差分を変えずにトレーラーのみを新SHAへ更新します
+                            amend_res = _run_publish_git_cmd(
+                                repo_root,
+                                ["commit", "--amend", "--only", "-m", new_tip_msg.rstrip("\r\n")],
+                                git_runner=git_runner,
+                            )
+                            # メッセージ更新失敗時は環境エラーとして停止します
+                            if amend_res["returncode"] != 0:
+                                # 失敗理由付きで例外を送出します
+                                raise ValueError(
+                                    f"[ERR-ENV-005] Restack後の '{head_branch}' Stage-B-Review-SHA 更新に失敗しました: {amend_res['stderr'].strip()}"
+                                )
 
         # リベース後の新しい先端コミットSHAを取得します
         new_head_res = _run_publish_git_cmd(repo_root, ["rev-parse", head_branch], git_runner=git_runner)
@@ -4635,26 +4784,64 @@ def publish_bottom_stack_branch(
         # アカウント検証ゲート拒否エラーを送出します
         raise ValueError(f"[ERR-ENV-005] {id_msg}（ローカルSquash公開はリポジトリオーナー専用です。外部コラボレーターはPR経由のみ許可されます）")
 
-    # 3. コミットメッセージと拡充済みIssue完了コメントドラフトを組み立てて公開前安全検査を実行します
+    # 3. 公開前[B6-RTM]終端・Stage-B-Review-SHA・target_ref内done/PBI完了状態を厳格検証します
+    if pbi_id:
+        # 厳密PBIID形式検証を先行実施します
+        _compile_pbi_filename_re(pbi_id)
+    # 公開前終端ゲートをtarget_ref=head_branchに対して実行します（main作業ツリーではなくブランチ内コミットツリーを検査）
+    term_res = verify_branch_terminal_state(
+        repo_root=repo_root,
+        base_ref="main",
+        target_ref=head_branch,
+        require_terminal=True,
+        require_clean=False,
+        pbi_id=pbi_id or None,
+        excluded_report_dirs=excluded_dirs,
+        git_runner=git_runner,
+    )
+    # 終端・再審査・done/PBI完了要件を満たさない場合はgit merge --squash前に公開を拒否します
+    if term_res.get("decision") != "PASS":
+        # 公開遮断エラーを送出します
+        raise ValueError(
+            f"[ERR-VAL-005] 公開対象ブランチ '{head_branch}' が終端・再審査ゲートを満たしていません: {term_res.get('violations')}"
+        )
+
+    # 3.1 コミットメッセージと拡充済みIssue完了コメントドラフトを組み立てて公開前安全検査を実行します
     branch_prefix = head_branch.split("/", 1)[0].strip().lower()
     # ブランチ種別から許可されたコミット性質記号を決定します
     squash_type = branch_prefix if branch_prefix in _ALLOWED_SQUASH_TYPES else "feat"
     # PBI相対パスを解決します
     pbi_rel_path = f"docs/backlog/done/{pbi_id}.md"
-    # done/配下に実PBIファイルがあればその正確な相対パスを採用します
-    done_pbi_cands = sorted((repo_root / "docs" / "backlog" / "done").glob(f"{pbi_id}*.md")) if (repo_root / "docs" / "backlog" / "done").is_dir() else []
-    # 実在ファイルが見つかった場合
-    if done_pbi_cands:
-        # 正規化相対パスを取得します
-        pbi_rel_path = done_pbi_cands[0].resolve().relative_to(repo_root.resolve()).as_posix()
+    # 厳密ID正規表現で done/ 配下または head_branch コミットツリー内の実PBIパスを解決します
+    pbi_name_re = _compile_pbi_filename_re(pbi_id) if pbi_id else None
+    # head_branch コミットツリー上の done/ PBI パスを列挙します
+    ls_done_res = (
+        _run_publish_git_cmd(repo_root, ["ls-tree", "-r", "--name-only", head_branch, "--", "docs/backlog/done/"], git_runner=git_runner)
+        if pbi_name_re is not None
+        else {"returncode": 1, "stdout": "", "stderr": ""}
+    )
+    # 厳密一致したコミットツリー内PBI候補を抽出します
+    tree_done_cands = [
+        p.strip().replace("\\", "/")
+        for p in (ls_done_res.get("stdout") or "").splitlines()
+        if p.strip() and pbi_name_re is not None and pbi_name_re.match(Path(p.strip()).name)
+    ]
+    # ツリー内候補が1件ある場合はその相対パスを採用します
+    if len(tree_done_cands) == 1:
+        # 公開対象ブランチ内の確定相対パスを設定します
+        pbi_rel_path = tree_done_cands[0]
+    # 重複している場合はFail-Closedで拒否します
+    elif len(tree_done_cands) >= 2:
+        # 重複エラーを送出します
+        raise ValueError(f"[PBI-DUP] 公開対象ブランチ内の done/ に {pbi_id} が重複存在します: {tree_done_cands}")
     # PBIファイルからタイトルを抽出します
     issue_title = f"{pbi_id} の実装・検証完了"
-    # PBIパスを安全解決します
-    pbi_abs = resolve_configured_repo_path(repo_root, pbi_rel_path, pbi_rel_path)
-    # PBIが存在する場合はタイトル見出しから概要を読み取ります
-    if pbi_abs.is_file():
+    # 対象ブランチ内のPBI本文からタイトルを読み取ります
+    show_pbi_res = _run_publish_git_cmd(repo_root, ["show", f"{head_branch}:{pbi_rel_path}"], git_runner=git_runner)
+    # 取得できた場合はFrontmatter titleを抽出します
+    if show_pbi_res.get("returncode") == 0:
         # 先頭行群からタイトルを探索します
-        m_title = re.search(r'^title:\s*"?([^"\r\n]+)"?', pbi_abs.read_text(encoding="utf-8", errors="replace"), re.MULTILINE)
+        m_title = re.search(r'^title:\s*"?([^"\r\n]+)"?', show_pbi_res["stdout"], re.MULTILINE)
         # 取得できた場合は件名要約へ設定します
         if m_title and m_title.group(1).strip():
             # タイトル文字列を更新します
@@ -6874,33 +7061,7 @@ def execute_stateless_worker_stage(
                     "resumed": True,
                     "session_destroyed": True,
                 }
-        # Stage B で既に done/ 配下に全AC達成・status: done のPBIが存在する場合はそれをレジューム採用します（差し戻し時は再実行します）
-        if (
-            stage_name == "stage_b"
-            and not issue_info.get("review_feedback")
-            and existing_pbi is not None
-            and existing_pbi.is_file()
-            and existing_pbi.parent.name == "done"
-        ):
-            # PBI全文を読み込み、SSOT完了判定（Frontmatter status厳密一致 + 全AC達成[xX]）を実行します
-            done_text = existing_pbi.read_text(encoding="utf-8", errors="replace")
-            # 完了可否を単一正本関数で判定します
-            is_done_complete, _done_detail = evaluate_pbi_ac_completion(done_text, expected_statuses={"done"})
-            # 完了基準を満たす場合のみ冪等レジューム採用します
-            if is_done_complete:
-                # 冪等レジューム結果を返却します
-                return {
-                    "stage": stage_name,
-                    "agent_role": agent_role,
-                    "session_id": session_id,
-                    "command": cmd_str,
-                    "returncode": 0,
-                    "pbi_path": str(existing_pbi),
-                    "stdout": f"Resumed completed Stage B PBI from done/: {existing_pbi.name}",
-                    "stderr": "",
-                    "resumed": True,
-                    "session_destroyed": True,
-                }
+        # 旧後方互換の Stage B done/ 冪等レジュームは廃止し、in_progress/ + testing → 独立レビュー → done/ の単一経路へ統一します
 
     # サブプロセス用の環境変数を複製します
     sub_env = dict(os.environ)
@@ -9007,6 +9168,14 @@ def execute_master_daemon_cycle(
     max_stage_b_attempts = max(1, int(raw_stage_b_retry))
     # 本番（worker_runner未注入）または明示ai_review_runner注入時のみ Stage B 最終独立レビューを起動します
     should_run_stage_b_review = enable_stage_b_review and (ai_review_runner is not None or worker_runner is None)
+    # 本番 local_stacked モードでは無審査公開を防ぐため enable_ai_stage_b_review: false を Fail-Closed で拒否します
+    if (not enable_stage_b_review) and (not allow_builtin_fallback) and (worker_runner is None) and stack_branch_ctx.get("active"):
+        # 設定違反エラーを送出します
+        raise ValueError(
+            "[ERR-VAL-006] 本番 local_stacked モードでは multi_agent_gate.enable_ai_stage_b_review を false にできません（Stage B 最終独立レビューが必須です）。"
+        )
+    # Step 7.5（stage_b_review）直前のHEADコミットSHA保持領域を初期化します
+    reviewed_head_sha = ""
 
     # Git管理リポジトリの場合はStage B初回開始前のHEADと作業ツリー差分スナップショットを取得します
     git_before: Optional[Tuple[str, str]] = None
@@ -9933,6 +10102,14 @@ def execute_master_daemon_cycle(
         )
         # 経過時間計測用の単調時計を取得します
         sb_rev_t0 = time.monotonic()
+        # Git管理リポジトリかつアクティブスタック時は Step 7.5 審査対象の直前 HEAD 40桁SHA を捕捉します
+        if (repo_root / ".git").exists():
+            # rev-parse HEAD を実行します
+            rev_head_res = _run_local_git_cmd(repo_root, ["rev-parse", "HEAD"], git_runner=git_runner)
+            # 正常取得時は審査対象SHAを保存します
+            if rev_head_res["returncode"] == 0:
+                # 小文字正規化した40桁SHAを保持します
+                reviewed_head_sha = rev_head_res["stdout"].strip().lower()
         # 独立セッションで stage_b_review ワーカーを起動・破棄します（子PID捕捉時は即座にチェックポイントへ記録します）
         stage_b_rev_res = execute_stateless_worker_stage(
             stage_name="stage_b_review",
@@ -10438,14 +10615,46 @@ def execute_master_daemon_cycle(
 
     # 完了PBI移動の未コミット差分をローカルコミットして作業ツリーをクリーン化し最新SHAを確定します
     try:
-        # done/移動差分を[B6-RTM]規約メッセージでローカルコミットします
+        # 完了確定直前のHEAD（Step 7.5無効テスト経路のみフォールバック）を解決します
+        eff_review_sha = reviewed_head_sha
+        # Step 7.5未実行のテストモック経路でactiveスタックの場合のみ現在HEADを補完せず本番時は厳格空文字維持
+        if (not eff_review_sha) and (not should_run_stage_b_review) and (repo_root / ".git").exists():
+            # rev-parse HEAD を取得します
+            cur_hd = _run_local_git_cmd(repo_root, ["rev-parse", "HEAD"], git_runner=git_runner)
+            # 正常取得時は補完します
+            if cur_hd["returncode"] == 0:
+                # 40桁小文字SHAを格納します
+                eff_review_sha = cur_hd["stdout"].strip().lower()
+        # done/移動差分を[B6-RTM]規約メッセージおよびStage-B-Review-SHAトレーラー付きでローカルコミットします
         final_head_sha = commit_finalized_pbi_changes(
             repo_root=repo_root,
             pbi_id=pbi_id,
             issue_number=issue_num,
             branch_ctx=stack_branch_ctx,
             git_runner=git_runner,
+            reviewed_head_sha=eff_review_sha,
         )
+        # アクティブスタックかつ本番モード（またはStep 7.5有効時）では確定直後に厳格終端・再審査鮮度検証を実行します
+        if stack_branch_ctx.get("active") and (repo_root / ".git").exists() and (not allow_builtin_fallback) and should_run_stage_b_review:
+            # 基底ブランチを分岐元から取得します
+            term_base = str(stack_branch_ctx.get("base_branch") or "").strip() or None
+            # 確定直後の終端・クリーン・done/PBI整合検証を実行します
+            post_term_res = verify_branch_terminal_state(
+                repo_root=repo_root,
+                base_ref=term_base,
+                target_ref="HEAD",
+                require_terminal=True,
+                require_clean=True,
+                pbi_id=pbi_id,
+                excluded_report_dirs=_get_excluded_runtime_report_dirs(repo_root),
+                git_runner=git_runner,
+            )
+            # 不合格時はlocal_stackへ昇格させず隔離します
+            if post_term_res.get("decision") != "PASS":
+                # 終端検証不合格例外を送出して隔離ブロックへ遷移させます
+                raise ValueError(
+                    f"[ERR-VAL-005] 完了確定直後の終端・再審査検証に失敗しました: {post_term_res.get('violations')}"
+                )
     except ValueError as cm_exc:
         # コミット確定失敗時は非昇格隔離し正常先端へ復帰させます
         _rollback_active_branch(f"COMMIT_FINALIZED_FAILED: {cm_exc}")
@@ -10476,16 +10685,21 @@ def execute_master_daemon_cycle(
             "state": curr_state,
         }
 
-    # Stage B で done/ へ移動された場合も厳密一致モードでパスを解決します
+    # Stage B で done/ へ移動された場合も厳密ID正規表現一致でパスを解決します
+    step9_name_re = _compile_pbi_filename_re(pbi_id)
     done_matches = (
         [
             cand
-            for cand in sorted((repo_root / "docs" / "backlog" / "done").glob(f"{pbi_id}*.md"))
-            if _pbi_matches_issue(cand, issue_num, require_explicit_match=True)
+            for cand in sorted((repo_root / "docs" / "backlog" / "done").glob("PBI-*.md"))
+            if step9_name_re.match(cand.name) and _pbi_matches_issue(cand, issue_num, require_explicit_match=True)
         ]
         if (repo_root / "docs" / "backlog" / "done").is_dir()
         else []
     )
+    # 同一Issueの重複が存在する場合はFail-Closedで拒否します
+    if len(done_matches) >= 2:
+        # 重複エラーを送出します
+        raise ValueError(f"[PBI-DUP] done/ に同一IssueのPBIが複数存在します: {pbi_id}")
     # 正規化済みリポジトリルートを基準にして相対パス変換を行います
     resolved_root = repo_root.resolve()
     # done/ に存在する場合はそのパスを採用します

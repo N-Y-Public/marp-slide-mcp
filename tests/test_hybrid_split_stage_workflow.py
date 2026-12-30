@@ -608,14 +608,14 @@ class TestSplitRelayAndB5SelfDebugEscalationIntegration(unittest.TestCase):
                     _write_valid_pbi(p_f, "PBI-602", 602, status="todo", ac_done=False)
                     # パスを返却します
                     return {"returncode": 0, "pbi_path": str(p_f)}
-                # Stage B 時は done/ へ移動します
-                p_done = repo_r / "docs" / "backlog" / "done" / "PBI-602_legacy.md"
-                # 完了状態で保存します
-                _write_valid_pbi(p_done, "PBI-602", 602, status="done", ac_done=True)
+                # Stage B 時はレビュー前の正規状態（in_progress / testing）へ更新します
+                p_in_prog = repo_r / "docs" / "backlog" / "in_progress" / "PBI-602_legacy.md"
+                # 審査待ち完了候補状態で保存します
+                _write_valid_pbi(p_in_prog, "PBI-602", 602, status="testing", ac_done=True)
                 # 旧ファイルを削除します
                 (repo_r / "docs" / "backlog" / "todo" / "PBI-602_legacy.md").unlink(missing_ok=True)
                 # パスを返却します
-                return {"returncode": 0, "pbi_path": str(p_done)}
+                return {"returncode": 0, "pbi_path": str(p_in_prog)}
 
             # legacy_single を明示指定して実行します
             res_leg = autonomous_daemon.execute_master_daemon_cycle(

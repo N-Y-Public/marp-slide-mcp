@@ -2256,6 +2256,19 @@ def main(argv: Optional[List[str]] = None) -> int:
     # 削除対象指定引数を追加します
     p_raw_reset.add_argument("--target", type=str, default="all", help="初期化対象（all / commands / console）")
 
+    # 12. verify-terminal サブコマンド（[B6-RTM]終端・Stage-B-Review-SHA・target_ref内done/PBI検証）を定義します
+    p_term = subparsers.add_parser("verify-terminal", help="ブランチの[B6-RTM]終端・再審査鮮度・done/PBI完了状態を厳格検証します")
+    # リポジトリルートパス引数を追加します
+    p_term.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[1], help="リポジトリルートパス")
+    # 比較基底参照引数を追加します（省略時は main → origin/main）
+    p_term.add_argument("--base-ref", type=str, default=None, help="比較基底参照（省略時 main → origin/main）")
+    # 検証対象参照引数を追加します（既定 HEAD）
+    p_term.add_argument("--target-ref", type=str, default="HEAD", help="検証対象参照（既定: HEAD）")
+    # 完了整合を検証するPBI識別子引数を追加します
+    p_term.add_argument("--pbi-id", type=str, default=None, help="done/ 完了整合を検査する対象 PBI ID（例: PBI-089）")
+    # 作業ツリークリーン要求フラグを追加します
+    p_term.add_argument("--require-clean", action="store_true", help="除外レポートディレクトリ以外の未コミット変更を拒否します")
+
     # 引数を解析します
     args = parser.parse_args(argv)
 
@@ -2507,6 +2520,45 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(json.dumps(reset_res, ensure_ascii=False, indent=2))
         # 正常終了コード0を返却します
         return 0
+
+    # verify-terminal コマンドの処理です
+    if args.command == "verify-terminal":
+        # SSOT終端検証アダプタを読み込みます
+        from validation_rules_ssot import verify_branch_terminal_state
+        # 対象リポジトリルートを解決します
+        repo_root = args.repo_root.resolve()
+        # 除外レポートディレクトリをSSOTから安全解決します
+        excluded_dirs: Optional[Tuple[str, ...]] = None
+        # 設定ファイル由来の除外先を遅延参照します
+        try:
+            # 既存SSOTヘルパーを読み込みます
+            from autonomous_daemon import _get_excluded_runtime_report_dirs
+            # 除外レポートディレクトリタプルを取得します
+            excluded_dirs = _get_excluded_runtime_report_dirs(repo_root)
+        except Exception:
+            # 取得失敗時はSSOT既定値に委譲します
+            excluded_dirs = None
+        # Git環境異常および引数不正は終了コード2で通知します
+        try:
+            # 終端・再審査鮮度ゲートを厳格モードで実行します
+            term_res = verify_branch_terminal_state(
+                repo_root=repo_root,
+                base_ref=args.base_ref,
+                target_ref=args.target_ref,
+                require_terminal=True,
+                require_clean=bool(args.require_clean),
+                pbi_id=args.pbi_id,
+                excluded_report_dirs=excluded_dirs,
+            )
+        except ValueError as env_exc:
+            # 環境・引数エラーを標準エラー出力へ通知します
+            print(str(env_exc), file=sys.stderr, flush=True)
+            # 終了コード2を返却します
+            return 2
+        # 判定結果JSONを標準出力へ返却します
+        print(json.dumps(term_res, ensure_ascii=False, indent=2))
+        # PASSなら0、違反ありなら1を返却します
+        return 0 if term_res.get("decision") == "PASS" else 1
 
     # 未知コマンド時は終了コード1を返します
     return 1

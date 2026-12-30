@@ -728,12 +728,9 @@ class TestPerStageAgentSystemAndQ09Compliance(unittest.TestCase):
         host_path_re = re.compile(r"(?:/Us" + r"ers/|/ho" + r"me/[A-Za-z]|[A-Za-z]:\\Users\\)")
         # ハングル文字検出用正規表現です
         hangul_re = re.compile(r"[\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f]")
-        # PBI-055 の配置先パス（done または in_progress）を特定します
-        pbi_rel_path = (
-            "docs/backlog/done/PBI-055_per_stage_agent_selection.md"
-            if (REPO_ROOT / "docs/backlog/done/PBI-055_per_stage_agent_selection.md").exists()
-            else "docs/backlog/in_progress/PBI-055_per_stage_agent_selection.md"
-        )
+        # PBI-055 の配置先パスを SSOT ヘルパーで動的に解決します
+        from validation_rules_ssot import resolve_pbi_path
+        pbi_rel_path = resolve_pbi_path(REPO_ROOT, "PBI-055").relative_to(REPO_ROOT).as_posix()
         # 対象ファイル一覧を走査します
         target_files = (
             "scripts/autonomous_config.json",
