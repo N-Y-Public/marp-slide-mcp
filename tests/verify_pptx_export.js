@@ -293,8 +293,8 @@ async function runAllTests() {
     // AC-014-01-A の判定を記録します
     assertCheck('AC-014-01-A', '4:3比率スライドのサイズが10x7.5インチ（9144000x6858000 EMU）であること', is4x3Size);
 
-    // 総スライド枚数がPDFと同一の19ページであることを検証します
-    assertCheck('AC-014-01-B', '公式ガイドデッキの総スライド数がPDFと一致する19枚であること', official.slidesXml.length === 19, `slides=${official.slidesXml.length}`);
+    // 総スライド枚数がPDFと同一の21ページ（目次自動分割含む）であることを検証します
+    assertCheck('AC-014-01-B', '公式ガイドデッキの総スライド数がPDFと一致する21枚であること', official.slidesXml.length === 21, `slides=${official.slidesXml.length}`);
 
     // 4種類のスライドマスターレイアウト（MASTER_TITLE, MASTER_NORMAL, MASTER_WIDE, MASTER_TOC）が定義されていることを検証します
     assertCheck('AC-014-01-C', '4種類のレイアウト別スライドマスターが登録されていること', official.masterFiles.length >= 4, `layouts=${official.masterFiles.length}`);
@@ -392,14 +392,14 @@ async function runAllTests() {
     // AC-014-02-D の判定を記録します
     assertCheck('AC-014-02-D', '2段組（columns-2）・インフォグラフィック画像解説・表（<a:tbl>）が崩れずネイティブ要素として出力されていること', hasNativeTable);
 
-    // 公式デッキの15ページ目（Mermaidフローチャート）がネイティブ図形とコネクタ線に分解されていることを検証します
-    const slide15Xml = official.slidesXml[14] || '';
+    // 公式デッキの17ページ目（Mermaidフローチャート：目次自動分割による+1枚シフト後）がネイティブ図形とコネクタ線に分解されていることを検証します
+    const slide17Xml = official.slidesXml[16] || '';
     // 図形（<p:sp>）が複数存在し、ノードラベルテキストが編集可能テキストとして含まれているか判定します
-    const slide15ShapeCount = (slide15Xml.match(/<p:sp>/g) || []).length;
+    const slide17ShapeCount = (slide17Xml.match(/<p:sp>/g) || []).length;
     // ノード内の文字列と矢印定義が含まれるか確認します
-    const hasMermaidShapesOfficial = slide15ShapeCount >= 8 && slide15Xml.includes('AIアシスタント') && slide15Xml.includes('marp-slide-mcp') && slide15Xml.includes('type="triangle"');
+    const hasMermaidShapesOfficial = slide17ShapeCount >= 8 && slide17Xml.includes('AIアシスタント') && slide17Xml.includes('marp-slide-mcp') && slide17Xml.includes('type="triangle"');
     // AC-014-03-A の判定を記録します
-    assertCheck('AC-014-03-A', '公式デッキ15ページ目のMermaid図がネイティブ図形・矢印線・編集可能テキストへ分解出力されていること', hasMermaidShapesOfficial, `shapes=${slide15ShapeCount}`);
+    assertCheck('AC-014-03-A', '公式デッキ17ページ目のMermaid図がネイティブ図形・矢印線・編集可能テキストへ分解出力されていること', hasMermaidShapesOfficial, `shapes=${slide17ShapeCount}`);
 
     // ------------------------------------------------------------
     // 2. 16:9全機能網羅デッキの変換・検証 (AC-014-01〜AC-014-05)

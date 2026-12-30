@@ -349,7 +349,7 @@ async function runTests() {
     }
 
     // -------------------------------------------------------------------------
-    // Test Case 4: 公式サンプルスライドのPDF検証 (17スライド → 17ページ)
+    // Test Case 4: 公式サンプルスライドのPDF検証 (20スライド・目次2分割含む21ページ)
     // -------------------------------------------------------------------------
     console.log('\n--- Case 4: 公式サンプルスライドのPDF検証 (AC-4) ---');
     // サンプルMarkdownのパスを定義します
@@ -368,7 +368,7 @@ async function runTests() {
     const htmlSections = (sampleHtmlText.match(/<section\b/g) || []).length;
     // PDFのページ数をカウントします
     const pagesCase4 = countPdfPages(samplePdfPath);
-    // 期待スライド数はHTMLセクション数（19ページ）です
+    // 期待スライド数はHTMLセクション数（目次2分割含む21ページ）です
     const expectedPagesCase4 = htmlSections;
     // 検査結果を出力します
     console.log(`  -> HTMLセクション数（目次分割含む）: ${expectedPagesCase4}, PDFページ数: ${pagesCase4}`);
