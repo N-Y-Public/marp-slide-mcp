@@ -2,9 +2,9 @@
 id: DOC-BD-001
 title: システム方式設計書
 doc_type: basic_design
-version: 1.18.0
+version: 1.19.0
 status: Approved
-date: 2026-12-30
+date: 2026-12-31
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -53,6 +53,7 @@ tags:
 | 1.16.0 | 2026-12-22 | PBI-074 | ID採番・Q-09衛生・禁止語動的読込・PBI/AC検証・完了レジューム判定のハイブリッドSSOTモジュール統合方式（ADR-017）の追加（Approved） |
 | 1.17.0 | 2026-12-30 | PBI-090 | Linux ARM64対応・apt版Chromium単一SSOT化・旧互換パス廃止・マルチアーキCI方式（ADR-018）の追加（Approved） |
 | 1.18.0 | 2026-12-30 | PBI-094 | Oracle Cloud Always Free（Ampere A1）24時間運用基盤・案A-Unified単一スーパーバイザ・状態外出し・最小環境ホワイトリスト・`age`暗号化バックアップ・終了コード42再起動方式（ADR-019）の追加（Approved） |
+| 1.19.0 | 2026-12-31 | PBI-095 | Mistral Vibe CLIプロバイダ（`mistral-vibe`）9件目追加・SSOT単一導出・`--prompt-file`一時ファイル安全引き渡し・後続切り出し（#105/#106）方式（ADR-020）の追加（Approved） |
 
 # 2 システム構成
 
@@ -378,3 +379,15 @@ flowchart TB
 | 判断 | 後方互換性よりも堅牢性とシンプルさを優先し、以下を採用する（`HC-101-01`〜`06` 確定）。（1）**案A-Unified:** ローカル Windows 開発（WSL2 Ubuntu + `systemd`）と OCI 本番（Ubuntu 24.04 aarch64 + `systemd`）を同一構成へ統一し、`legacy_single`・`current_branch`・`AUTONOMOUS_HOST_HYBRID_BRIDGE=1`・旧トークン3重フォールバック・Windows専用ロック分岐・GUI直接 `Popen` spawn・遅延自己再起動を廃止する。GUI サーバー（`marp-gui.service`）停止=`0`・再起動=`42`、デーモン（`marp-daemon.service`）再起動=`42` を `systemd` `RestartForceExitStatus=42` で実現し、停止中デーモン起動ボタンは最小権限 `systemctl start marp-daemon`（`shell=False` 固定引数）へ統一する。Windows 開発時は WSL2 から Windows 側 `.exe` CLI を設定 `worker_commands` 経由で呼び出す。（2）**資格情報分離:** ホスト側環境変数を `GITHUB_DAEMON_TOKEN` と `GITHUB_PUBLISH_TOKEN` の 2 種に統一し（クラウド常駐機は `GITHUB_PUBLISH_TOKEN` 非配置）、外部契約上必須の `github-mcp` 境界のみ `GITHUB_PERSONAL_ACCESS_TOKEN=${GITHUB_DAEMON_TOKEN:-}` を写像、`app` は非注入、ワーカー／DoD サブプロセスは最小ホワイトリスト環境変数のみ継承する。（3）**単一ロック・状態外出し・例外解放:** `MARP_HARNESS_STATE_DIR` 明示時のみルート外永続領域を許可し（設定側 `state_file_path` 相対限定検証と分離）、Linux `fcntl.flock` / `flock(1)` が共有する `<state_dir>/harness_state.lock`（タイムアウト `30` 秒、超過時 `[ERR-VAL-007]`）で全状態・PID・生ログ・バックアップ静止点を排他化し、生ログをサイズ上限・3世代ローテーションへ整理、`execute_master_daemon_cycle()` を `try ... finally` 保護する。（4）**GUI fail-closed:** `AUTONOMOUS_GUI_TOKEN` 必須化、`?token=` 廃止（`fetch` ストリーミング＋Bearer SSE）、全経路デコード後 `req_path` 統一、`Host` 暗黙信頼廃止、変更系厳密 `Origin` 照合を強制する。（5）**停止安全・バックアップ・Compose 分界:** ワーカー／DoD は `start_new_session=True` ＋ `SIGTERM` 時 `os.killpg`（猶予 `15` 秒後 `SIGKILL`）、`<state_dir>/daemon.heartbeat.json` 定期更新、バックアップは `age` 公開鍵暗号化（復号秘密鍵オフサーバー）＋SHA-256＋`git bundle`、`docker-compose.yml` の `autonomous-gui` は `profiles: ["local-gui"]` へ分離する。（6）**OCI 方針:** 東京 `ap-tokyo-1`、初期 Free Tier のみ、14 日待機しても A1 作成不可時は compartment quota（A1 2 OCPU / 12 GB、ブロックストレージ 200 GB）先行設定の上で PAYG 無料枠運用とする |
 | 代替案 | Windows/Linux 二重実装・GUI 内 spawn 継続・`gpg` 共通鍵自動化・クラウドへの `GITHUB_PUBLISH_TOKEN` 配置・意図的負荷生成による idle 回避はいずれも複雑化・侵害被害拡大・規約適合リスクのため却下 |
 | 影響 | 二重管理・権限漏えい・状態競合・例外時ロック残留・停止時孤児プロセスを構造的に排除し、ローカル WSL2 がそのまま OCI の予行演習環境となる。先行 `#104`（`PBI-093`）完了後に Stage B を実装し、arm64 PoC・本番切替は `#102`（`PBI-091`）完了を必須ゲートとする |
+
+## 3.20 ADR-020 Mistral Vibe CLIプロバイダ追加・SSOT導出・prompt-file安全実行方式
+
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `REQ-FNC-013` `REQ-FNC-014` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 背景 | 2026-12-17にPublic Preview公開された Mistral 5 Flash／Nano を `custom` 上書きではなく正規統制（ホワイトリスト検証・GUI連動・プリフライト・`CHK-03`）下で選択可能にする必要がある。併せて既存ハーネス内に重複ハードコードされた `token_map`・`gui/app.js` 固定8件配列・`--agent-provider` 固定5件ヘルプ、および `issue_title` の二重引用符置換のみによる POSIX `shell=True` 展開リスクを堅牢・シンプルに是正する必要がある |
+| 判断 | （1）**9プロバイダ化とSSOT維持（`HC-97-04` 案A確定）:** `mistral-vibe`（`MISTRAL_VIBE_CLI_PATH`、`["vibe", "vibe.exe", "vibe.cmd"]`、`mistral-5-flash`/`mistral-5-nano`/`""`、思考レベル `default`/`low`/`high`/`max` 限定）を `scripts/autonomous_config.json` と `get_default_agent_providers()` に完全一致登録し、既存スキーマへの新規キー追加は行わず `install_guide` と `cli_guidance` を活用して認証・プラン確認注意（`/model`）を提示する。JSON/Python 二重定義自体の単一正本統合は後続 Issue `#105` へ切り出す。（2）**既存ハードコード排除:** `token_map` を `binary_candidates` からの単一導出（クォート対応先頭トークン抽出・既定定義順先勝ち）へ統一し、`gui/app.js` の固定8件配列廃止および `--agent-provider` ヘルプ文字列の動的導出を行う。`SCR-012-C03` は `PBI-063` 以降の読み取り専用サマリーを維持する。（3）**`--prompt-file` 安全実行（`HC-97-03` 案B確定）:** `mistral-vibe` の全AI工程コマンドは公式 `--prompt-file "{prompt_file}"` を用い、UTF-8 一時ファイルを `try ... finally` 削除し、監査ログ `command_raw` では `<prompt_file>` へマスクしてホスト絶対パスおよびプロンプト本文を非露出とする。既存他プロバイダ横断の `shell=False` 化は後続 Issue `#106` へ切り出す。（4）**実機未検証事項の透明化（`HC-97-01`/`HC-97-02` 案A確定）:** 本VMに `vibe` 実機・有料契約が存在しないため、モデルエイリアス（`/model`）、`vibe --help` フラグ順序、`--trust` 非永続/非上書き、管理者 `--auto-approve` 無効化時挙動、`mistralai/mistral-vibe#1993` 再現有無は「未検証・既知の制限」として `README.md` 等へ明記する |
+| 代替案 | `custom` プロバイダ上書き運用（統制外となり未対応思考レベル誤指定を防げないため却下）、Mistral API直接HTTPプロバイダ新設（エージェントハーネス再実装で過大範囲のため却下）、本PBI内でのJSON/Python単一ファイル化および全プロバイダ一括 `shell=False` 化（変更範囲・回帰リスク肥大化のため Issue `#105` / `#106` へ分離） |
+| 影響 | 既存統制と互換性を壊さず9プロバイダへ拡張され、将来のプロバイダ追加時のハードコード漏れと `mistral-vibe` のシェル展開リスクを構造的に排除できる |

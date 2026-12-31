@@ -2,9 +2,9 @@
 id: DOC-DD-001
 title: ソフトウェア構造設計書
 doc_type: detail_design
-version: 1.31.0
+version: 1.32.0
 status: Approved
-date: 2026-12-29
+date: 2026-12-31
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -66,6 +66,7 @@ tags:
 | 1.29.0 | 2026-12-21 | PBI-070 | `MOD-AUT-001` へ循環インポートゼロの共通設定SSOTモジュール `scripts/autonomous_config_ssot.py`（`FN-AUT-199`〜`204`）を追加し、`MOD-AUT-002` へ重複6キー同期廃止・全有効リポジトリ横断SSE監視/集計・`gui_server.{host,port,allowed_origins}` 統一・8プロバイダ単一導出・`health --repo-root` を追記（Approved） |
 | 1.30.0 | 2026-12-22 | PBI-074 | `MOD-DOC-001` へ循環インポートゼロの検証ルールSSOT共通モジュール `scripts/validation_rules_ssot.py`（`PRG-DOC-002`, `FN-DOC-021`〜`026`）および `.githooks/pre-commit` Fail-Closed 委譲構成を追加し、`MOD-AUT-001`/`MOD-AUT-002` の参照元を統一（Approved） |
 | 1.31.0 | 2026-12-29 | PBI-085 | `MOD-DOC-001` へ画面仕様書テンプレート（`TPL-DD-007`）駆動の必須項目網羅検証・静的SVG安全性および部品ID双方向一致検査・方向付き遷移タプル双方向一致検査・実GUIドリフト防止クロスチェック（`FN-DOC-027`〜`031`）を追加（Approved） |
+| 1.32.0 | 2026-12-31 | PBI-095 | `MOD-AUT-001` へ `mistral-vibe` 9件目プロバイダ定義・CLIバイナリ対応表SSOT導出（`FN-AUT-240`）・`--prompt-file` 一時ファイル安全管理/監査マスク（`FN-AUT-241`）・`--agent-provider` ヘルプ動的導出を追記し、`MOD-AUT-002` へ `gui/app.js` 固定8件配列廃止・プリフライト認証注意案内（`install_guide`/`cli_guidance`）を追記（Approved） |
 
 # 2 モジュール構成
 

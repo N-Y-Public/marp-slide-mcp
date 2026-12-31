@@ -87,7 +87,7 @@ class _FakeHttpResponse:
 class TestPerStageAgentConfigAndHttpWorkerUnit(unittest.TestCase):
     # TEST-UT-032: hermes/pi/llama-server カタログ同期、validate_stage_agents_config 境界/異常、resolve_stage_agent_config フォールバック、および invoke_http_chat_completion_worker を検証します
     def test_catalog_validation_resolution_preset_and_http_worker(self) -> None:
-        # 1. 実リポジトリの JSON と Python の全8プロバイダ定義が完全一致することを確認します
+        # 1. 実リポジトリの JSON と Python の全9プロバイダ定義が完全一致することを確認します
         real_cfg = json.loads((REPO_ROOT / "scripts" / "autonomous_config.json").read_text(encoding="utf-8"))
         # JSON のプロバイダ定義を取得します
         json_providers = real_cfg["daemon"]["agent_providers"]
@@ -98,10 +98,10 @@ class TestPerStageAgentConfigAndHttpWorkerUnit(unittest.TestCase):
 
         # カタログ関数から実行モードとモデル一覧を取得します
         catalog = get_provider_model_catalog(REPO_ROOT)
-        # hermes, pi, llama-server を含む全8プロバイダが含まれることを確認します
+        # hermes, pi, mistral-vibe, llama-server を含む全9プロバイダが含まれることを確認します
         self.assertEqual(
             set(catalog.keys()),
-            {"antigravity", "hermes", "pi", "llama-server", "claude-code", "github-copilot", "local-llm", "custom"},
+            {"antigravity", "hermes", "pi", "mistral-vibe", "llama-server", "claude-code", "github-copilot", "local-llm", "custom"},
         )
         # hermes が CLI モードかつ ternary-bonsai-2.5-27b 既定であることを確認します
         self.assertEqual(catalog["hermes"]["execution_mode"], "cli")

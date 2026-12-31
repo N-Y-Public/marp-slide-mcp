@@ -189,7 +189,7 @@ def validate_daemon_start_params(
     cfg = load_autonomous_config(repo_root)
     # デーモン設定セクションを取得します
     daemon_cfg = cfg.get("daemon", {})
-    # 登録済みCLIエージェントプロバイダ集合を取得します（フォールバックは正本8プロバイダから単一導出）
+    # 登録済みCLIエージェントプロバイダ集合を取得します（フォールバックは正本組み込みプロバイダから単一導出）
     providers_map = daemon_cfg.get("agent_providers", {})
     # 登録済みプロバイダ名集合を構築します
     valid_providers = (
@@ -441,8 +441,11 @@ def build_daemon_preflight_report(
         reported_display_name = str(cli_info.get("display_name", target_provider))
         # 案内文言を構築します
         if cli_available:
-            # 検出済みメッセージを組み立てます
-            cli_guidance = f"CLI ({reported_provider}) を検出しました。本番自律開発またはシミュレーション実行が可能です。"
+            # バイナリ検出のみでは認証状態やプラン可否を保証できない旨を案内へ付加します
+            cli_guidance = (
+                f"CLI ({reported_provider}) を検出しました。本番自律開発またはシミュレーション実行が可能です。"
+                "（※バイナリ検出だけでは認証状態やプランによるモデル利用可否を保証できないため、対話起動の `/model` 等で別途確認してください）"
+            )
         elif exec_mode in ("docker-isolated", "cloud"):
             # Docker/クラウド環境でホスト専用CLIが不在の場合の案内を構築します
             cli_guidance = (
@@ -522,8 +525,11 @@ def build_daemon_preflight_report(
             reported_display_name = str(stage_preflight_list[0]["display_name"])
             # 案内文言を構築します
             if cli_available:
-                # 検出済みメッセージを設定します
-                cli_guidance = f"CLI ({reported_provider}) を検出しました。本番自律開発またはシミュレーション実行が可能です。"
+                # バイナリ検出のみでは認証状態やプラン可否を保証できない旨を案内へ付加します
+                cli_guidance = (
+                    f"CLI ({reported_provider}) を検出しました。本番自律開発またはシミュレーション実行が可能です。"
+                    "（※バイナリ検出だけでは認証状態やプランによるモデル利用可否を保証できないため、対話起動の `/model` 等で別途確認してください）"
+                )
             elif exec_mode in ("docker-isolated", "cloud"):
                 # コンテナ・クラウド環境向け未検出案内を設定します
                 cli_guidance = (
@@ -541,8 +547,11 @@ def build_daemon_preflight_report(
             reported_display_name = f"9工程ハイブリッド ({', '.join(used_providers)})"
             # 全利用可能か不足ありかで案内を切り替えます
             if cli_available:
-                # 全使用プロバイダ検出済み案内を設定します
-                cli_guidance = f"9工程ハイブリッド設定の全実使用プロバイダ ({', '.join(used_providers)}) を確認しました。本番自律開発またはシミュレーション実行が可能です。"
+                # 全使用プロバイダ検出済み案内へ認証・プラン確認注意を付加します
+                cli_guidance = (
+                    f"9工程ハイブリッド設定の全実使用プロバイダ ({', '.join(used_providers)}) を確認しました。本番自律開発またはシミュレーション実行が可能です。"
+                    "（※バイナリ検出だけでは認証状態やプランによるモデル利用可否を保証できないため、対話起動の `/model` 等で別途確認してください）"
+                )
             else:
                 # 未検出プロバイダと該当工程を明記した案内を設定します
                 cli_guidance = (

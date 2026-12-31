@@ -2052,11 +2052,8 @@ function _syncModelAndThinkingElements(
 function buildProviderOptionsHtml(selectedProvider, includeInheritOption = false, inheritLabel = "(既定を継承)") {
   // カタログ辞書を取得します
   const catalog = appState.providerCatalog || {};
-  // カタログ登録キー一覧を取得し、未取得時は標準8種をフォールバック候補とします
-  const keys =
-    Object.keys(catalog).length > 0
-      ? Object.keys(catalog)
-      : ["antigravity", "hermes", "pi", "llama-server", "claude-code", "github-copilot", "local-llm", "custom"];
+  // カタログ登録キー一覧のみを単一正本として取得します（未取得時は空配列とし固定一覧を持ちません）
+  const keys = Object.keys(catalog);
   // 選択中プロバイダが非空かつキー一覧に存在しない場合は末尾に補完します
   const selKey = String(selectedProvider || "").trim();
   // 補完済みキー配列を生成します

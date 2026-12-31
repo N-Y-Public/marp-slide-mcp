@@ -231,12 +231,12 @@ class TestStageExecutionModeAndConfigSyncUnit(unittest.TestCase):
         # multi_agent_gate.require_human_pbi_approval 既定値が False であることを確認します
         self.assertIs(real_cfg["multi_agent_gate"]["require_human_pbi_approval"], False)
 
-        # 全7非customプロバイダの worker_commands に分割6工程キーが含まれ、JSONとPython定義が同期していることを検証します
+        # 全8非customプロバイダの worker_commands に分割6工程キーが含まれ、JSONとPython定義が同期していることを検証します
         py_providers = autonomous_daemon.get_default_agent_providers()
         # JSONとPython辞書の完全一致を確認します
         self.assertEqual(real_cfg["daemon"]["agent_providers"], py_providers)
         # 各プロバイダの分割工程キー存在を確認します
-        for prov_key in ("antigravity", "claude-code", "github-copilot", "hermes", "pi", "llama-server", "local-llm"):
+        for prov_key in ("antigravity", "claude-code", "github-copilot", "hermes", "pi", "mistral-vibe", "llama-server", "local-llm"):
             # custom 以外は全6工程キーを持つことを検証します
             w_cmds = py_providers[prov_key]["worker_commands"]
             # 分割6工程すべてのキー存在を確認します

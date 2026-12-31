@@ -2,9 +2,9 @@
 id: DOC-DD-002
 title: 内部I/F仕様書
 doc_type: detail_design
-version: 1.47.0
+version: 1.48.0
 status: Approved
-date: 2026-12-30
+date: 2026-12-31
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -81,6 +81,7 @@ tags:
 | 1.45.0 | 2026-12-29 | PBI-088 | `INT-DOC-034`（`checkHeadingBlankLines`）を追加（Approved） |
 | 1.46.0 | 2026-12-29 | PBI-089 | `INT-DOC-035`〜`038`（`resolvePbiPath`, `findHardcodedLivePbiPaths`, `evaluateStageTerminalState`, `verifyBranchTerminalState`）を追加（Approved） |
 | 1.47.0 | 2026-12-30 | PBI-094 | Linux単一ランタイムSSOT内部I/F（`INT-AUT-232`〜`239`: `scripts/harness_runtime_ssot.py`）を追加（Approved） |
+| 1.48.0 | 2026-12-31 | PBI-095 | `INT-AUT-240`（`buildCliBinaryProviderMap`）および `INT-AUT-241`（`writeTempPromptFile`）を追加（Approved） |
 
 # 2 内部インターフェース
 
@@ -10073,3 +10074,61 @@ tags:
 | 発生条件 | 送出エラーコード |
 | :--- | :--- |
 | `"marp-daemon"` 以外のサービス名指定時 | `ERR-VAL-006` |
+
+## 2.335 INT-AUT-240 buildCliBinaryProviderMap
+
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | プロバイダ定義辞書の `binary_candidates` から実行バイナリ名→プロバイダ名の単一対応表（SSOT）を導出し、重複ハードコードを排除する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py` / `PRG-AUT-003`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.335.1 入力項目
+
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-240-IN01` | providers | 組み込み既定定義と設定ファイル定義を結合したプロバイダ辞書 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.335.2 出力項目
+
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-240-OUT01` | binary_provider_map | 実行バイナリ名からプロバイダ識別子への対応辞書（重複時は入力順先勝ち） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.335.3 例外
+
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 非辞書入力や非文字列候補値が含まれる場合 | 該当エントリをスキップして空または有効分のみを返す |
+
+## 2.336 INT-AUT-241 writeTempPromptFile
+
+| 項目 | 内容 |
+| :--- | :--- |
+| 上位ID | `MOD-AUT-001` |
+| 状態 | Approved |
+| 後継ID | なし |
+| 目的 | `--prompt-file` 対応ワーカーのプロンプト本文をUTF-8一時ファイルへ安全に書き出し、シェル展開リスクを構造的に遮断する |
+| 提供元 | `MOD-AUT-001` (`scripts/autonomous_daemon.py` / `PRG-AUT-003`) |
+| 利用元 | `MOD-AUT-001` |
+
+### 2.336.1 入力項目
+
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-241-IN01` | prompt_text | 危険文字を含み得るプロンプト本文文字列 | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.336.2 出力項目
+
+| 項目ID | 名称 | 意味・意図 | 必須 | 形式参照 |
+| :--- | :--- | :--- | :--- | :--- |
+| `INT-AUT-241-OUT01` | prompt_file_path | 生成されたUTF-8一時ファイルのパスオブジェクト（呼出元 `try ... finally` で削除） | 必須 | [[06_data_structure_specification#2 データ構造|データ構造]] |
+
+### 2.336.3 例外
+
+| 発生条件 | 送出エラーコード |
+| :--- | :--- |
+| 一時ファイル作成・書込に失敗した場合 | `ERR-SYS-999` |

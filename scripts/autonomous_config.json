@@ -418,6 +418,69 @@
           "stage_b_review": "\"{cli_bin}\"{model_args}{thinking_args} -p \"独立審査ロール {reviewer_role} として {pbi_path} (Issue #{issue_number} / {pbi_id}) を docs/templates/tpl_94_independent_review.md の Stage B 最終レビュー7観点チェックリストと4区分基準（MUST/HUMAN-CHECK/SHOULD/NITS）で精査し、review_phase=stage_b_final 用の第4章契約JSONブロック（perspective_id 1..7）のみを標準出力へ出力せよ\""
         }
       },
+      "mistral-vibe": {
+        "display_name": "Mistral Vibe CLI (vibe)",
+        "execution_mode": "cli",
+        "env_var": "MISTRAL_VIBE_CLI_PATH",
+        "binary_candidates": [
+          "vibe",
+          "vibe.exe",
+          "vibe.cmd"
+        ],
+        "install_guide": "Mistral Vibe CLI を `uv tool install mistral-vibe` で導入（カスタム配置時は環境変数 `MISTRAL_VIBE_CLI_PATH` を指定）し、サインインまたはAPIキーを設定した上で `vibe --version` で版を確認してください（バイナリ検出だけでは認証状態やプラン可否を保証できないため、対話起動の `/model` でモデル利用可否を確認してください）。Mistral 5 Flash／Nano は Public Preview であり挙動・価格・提供条件が予告なしに変わり得ます。またデータ収集オプトアウト／Zero Data Retention の対象外とされるため、非公開リポジトリや機密情報を含む作業前に最新公式条件を確認してください。APIキーや認証情報を設定・リポジトリ・ログへ保存しないでください（参照CLI文書版: v3.2.9 / モデルエイリアス確認日: 2026-12-30・実機未確認 / 既知制限: mistralai/mistral-vibe#1993）。",
+        "default_model": "mistral-5-flash",
+        "default_thinking_level": "default",
+        "model_flag_template": "--model \"{model_name}\"",
+        "thinking_level_flag_template": "--thinking \"{thinking_level}\"",
+        "models": [
+          {
+            "id": "mistral-5-flash",
+            "display_name": "Mistral 5 Flash (Preview)",
+            "thinking_levels": [
+              "default",
+              "low",
+              "high",
+              "max"
+            ],
+            "default_thinking_level": "default"
+          },
+          {
+            "id": "mistral-5-nano",
+            "display_name": "Mistral 5 Nano (Preview)",
+            "thinking_levels": [
+              "default",
+              "low",
+              "high",
+              "max"
+            ],
+            "default_thinking_level": "default"
+          },
+          {
+            "id": "",
+            "display_name": "CLI既定モデル",
+            "thinking_levels": [
+              "default",
+              "low",
+              "high",
+              "max"
+            ],
+            "default_thinking_level": "default"
+          }
+        ],
+        "worker_commands": {
+          "stage_a": "\"{cli_bin}\"{model_args}{thinking_args} --trust --auto-approve --prompt-file \"{prompt_file}\"",
+          "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
+          "review_ai": "\"{cli_bin}\"{model_args}{thinking_args} --trust --auto-approve --prompt-file \"{prompt_file}\"",
+          "stage_b": "\"{cli_bin}\"{model_args}{thinking_args} --trust --auto-approve --prompt-file \"{prompt_file}\"",
+          "stage_b1_req": "\"{cli_bin}\"{model_args}{thinking_args} --trust --auto-approve --prompt-file \"{prompt_file}\"",
+          "stage_b2_arch": "\"{cli_bin}\"{model_args}{thinking_args} --trust --auto-approve --prompt-file \"{prompt_file}\"",
+          "stage_b3_detail": "\"{cli_bin}\"{model_args}{thinking_args} --trust --auto-approve --prompt-file \"{prompt_file}\"",
+          "stage_b4_impl": "\"{cli_bin}\"{model_args}{thinking_args} --trust --auto-approve --prompt-file \"{prompt_file}\"",
+          "stage_b5_test": "\"{cli_bin}\"{model_args}{thinking_args} --trust --auto-approve --prompt-file \"{prompt_file}\"",
+          "stage_b6_rtm": "\"{cli_bin}\"{model_args}{thinking_args} --trust --auto-approve --prompt-file \"{prompt_file}\"",
+          "stage_b_review": "\"{cli_bin}\"{model_args}{thinking_args} --trust --auto-approve --prompt-file \"{prompt_file}\""
+        }
+      },
       "llama-server": {
         "display_name": "llama-server HTTP API (OpenAI互換直接接続)",
         "execution_mode": "http",

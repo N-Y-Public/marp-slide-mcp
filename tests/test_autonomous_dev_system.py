@@ -2019,20 +2019,28 @@ class TestProviderConfigExactSyncAndCompliance(unittest.TestCase):
         # JSONとPythonのプロバイダ定義が1文字の差異もなく完全一致することを検証します
         self.assertEqual(json_providers, py_providers)
 
-        # 全組み込み非カスタム4プロバイダの展開結果を順次検証します
-        for provider_name in ("antigravity", "claude-code", "github-copilot", "local-llm"):
+        # 全組み込み非カスタムプロバイダ（8種）の展開結果を順次検証します
+        from scripts.autonomous_daemon import _build_worker_stage_prompts
+        # --prompt-file 方式用の標準プロンプト本文辞書を取得します
+        stage_prompts = _build_worker_stage_prompts()
+        # custom 以外の全プロバイダを網羅検証します
+        for provider_name in [k for k in py_providers.keys() if k != "custom"]:
             # 解決済みテンプレートを取得します
             tpls = resolve_worker_command_templates(REPO_ROOT, provider_name)
+            # --prompt-file 方式は共通プロンプト本文を検証対象とします
+            stage_a_target = stage_prompts["stage_a"] if "{prompt_file}" in tpls["stage_a"] else tpls["stage_a"]
+            # Stage B も同様に検証対象文字列を決定します
+            stage_b_target = stage_prompts["stage_b"] if "{prompt_file}" in tpls["stage_b"] else tpls["stage_b"]
             # stage_aにPBI保存先パターンが含まれることを検証します
-            self.assertIn("docs/backlog/todo/{pbi_id}_*.md", tpls["stage_a"])
+            self.assertIn("docs/backlog/todo/{pbi_id}_*.md", stage_a_target)
             # stage_aにrelated_issue_numbers付与指示が含まれることを検証します
-            self.assertIn("related_issue_numbers: [{issue_number}]", tpls["stage_a"])
+            self.assertIn("related_issue_numbers: [{issue_number}]", stage_a_target)
             # stage_aに引用ブロック付与指示が含まれることを検証します
-            self.assertIn("'> 関連 GitHub Issue:'", tpls["stage_a"])
+            self.assertIn("'> 関連 GitHub Issue:'", stage_a_target)
             # stage_aに[A-Plan]コミット指示が含まれることを検証します
-            self.assertIn("[A-Plan]", tpls["stage_a"])
+            self.assertIn("[A-Plan]", stage_a_target)
             # stage_bに7区分コミット指示が含まれることを検証します
-            self.assertIn("[B1-Req]〜[B6-RTM]", tpls["stage_b"])
+            self.assertIn("[B1-Req]〜[B6-RTM]", stage_b_target)
 
         # ハングル文字混入を検出する正規表現を定義します
         hangul_re = re.compile(r"[\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f]")
@@ -2616,12 +2624,12 @@ class TestModelAndThinkingCatalogAndCliPropagationUnit(unittest.TestCase):
         json_providers = cfg_data["daemon"]["agent_providers"]
         # Python側組み込みプロバイダ辞書と比較します
         self.assertEqual(json_providers, get_default_agent_providers())
-        # カタログ関数が全8プロバイダを返すことを確認します
+        # カタログ関数が全9プロバイダを返すことを確認します
         catalog = get_provider_model_catalog(REPO_ROOT)
-        # 8つの標準プロバイダが含まれることを確認します
+        # 9つの標準プロバイダが含まれることを確認します
         self.assertEqual(
             set(catalog.keys()),
-            {"antigravity", "hermes", "pi", "llama-server", "claude-code", "github-copilot", "local-llm", "custom"},
+            {"antigravity", "hermes", "pi", "mistral-vibe", "llama-server", "claude-code", "github-copilot", "local-llm", "custom"},
         )
 
         # 2. 正常なモデル・思考レベルの組み合わせが検証を通過することを検証します

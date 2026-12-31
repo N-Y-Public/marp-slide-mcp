@@ -5,7 +5,7 @@ tests/test_autonomous_config_ssot.py
 
 Issue #75 (PBI-070): autonomous_config.json 責務分離型SSOT化・廃止重複キーFail-Fast拒否・
 マルチリポジトリ横断監視/集計・gui_server.{host,port,allowed_origins}統一・
-8プロバイダ単一導出・run-daemon --no-sync-origin-main パリティの単体・結合・総合テストです。
+9プロバイダ単一導出・run-daemon --no-sync-origin-main パリティの単体・結合・総合テストです。
 """
 
 # 標準ライブラリのJSONモジュールをインポートします
@@ -197,7 +197,7 @@ class TestAutonomousConfigSsotUnit(unittest.TestCase):
                 resolve_unique_state_file_paths(root, shared_cfg, enabled_only=True)
             self.assertIn("ERR-VAL-006", str(shared_ctx.exception))
 
-    # TEST-UT-057: gui_serverバインド境界・allowed_origins導出/尊重・8プロバイダ導出・CLI引数解析を検証します
+    # TEST-UT-057: gui_serverバインド境界・allowed_origins導出/尊重・9プロバイダ導出・CLI引数解析を検証します
     def test_gui_bind_origins_providers_and_cli_args(self) -> None:
         # 正常境界値ポート（1, 8999, 65535）が通過することを確認します
         for ok_port in (1, 8999, 65535):
@@ -249,17 +249,17 @@ class TestAutonomousConfigSsotUnit(unittest.TestCase):
         # 明示オリジン維持を検証します
         self.assertEqual(resolve_gui_allowed_origins(cfg_explicit), ["http://custom.local:8999"])
 
-        # daemon_process_managerがagent_providers空でも全8プロバイダ（hermes/pi/llama-server含む）を有効判定することを確認します
+        # daemon_process_managerがagent_providers空でも全9プロバイダ（hermes/pi/mistral-vibe/llama-server含む）を有効判定することを確認します
         with tempfile.TemporaryDirectory() as tmp:
             # 一時ルートを構築します
             root = Path(tmp)
             # scriptsディレクトリを作成します
             (root / "scripts").mkdir(parents=True, exist_ok=True)
-            # 8プロバイダ全件でvalidate_daemon_start_paramsが通過することを検証します
-            expected_8 = set(autonomous_daemon.get_default_agent_providers().keys())
-            # 8種存在することを確認します
-            self.assertEqual(len(expected_8), 8)
-            for prov in sorted(expected_8):
+            # 9プロバイダ全件でvalidate_daemon_start_paramsが通過することを検証します
+            expected_providers = set(autonomous_daemon.get_default_agent_providers().keys())
+            # 9種存在することを確認します
+            self.assertEqual(len(expected_providers), 9)
+            for prov in sorted(expected_providers):
                 # 空agent_providersかつ各プロバイダ設定で検証します
                 cfg_p = _make_base_ssot_cfg()
                 # agent_providersを空にしてフォールバック経路を通します

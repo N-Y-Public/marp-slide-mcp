@@ -2,9 +2,9 @@
 id: DOC-BD-002
 title: 機能仕様書
 doc_type: basic_design
-version: 1.31.0
+version: 1.32.0
 status: Approved
-date: 2026-12-21
+date: 2026-12-31
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -65,6 +65,7 @@ tags:
 | 1.29.0 | 2026-12-20 | PBI-067 | FNC-013・FNC-014へ水曜 `16:00` 付随日報の夕刊枠（`{date}_18:00_daily`）統合・既返答上書き保護・`also_emit_daily_report` 尊重、および `generate_reports.py` への `slot`/未記入マーカー/返答検出SSOT集約と単方向DAG参照の振る舞いを追記（Approved） |
 | 1.30.0 | 2026-12-21 | PBI-070 | FNC-013・FNC-014・FNC-015へ `scripts/autonomous_config.json` 責務分離型SSOTスキーマ（`daemon` 重複6キー廃止・Fail-Fast `[ERR-VAL-006]` 拒否・共通解決モジュール `scripts/autonomous_config_ssot.py` 新設）、マルチリポジトリ横断SSE監視/集計、`gui_server.{host,port,allowed_origins}` 統一、8プロバイダ単一導出、および `run-daemon --no-sync-origin-main` パリティを反映（Approved） |
 | 1.31.0 | 2026-12-21 | PBI-072 | FNC-013・FNC-014・FNC-016へ環境区分（`env_type`/`env_policy`）3値SSOT統一・`execution_mode`分離・`env_policy`偽装/監視側上書き撤廃（`env_type="unknown"`・`docker_isolation` `ESCAPE_DETECTED`・`by_env_type.unknown`）、および生テレメトリ検証 `CHK-03` の `stage_agents`・全プロバイダCLIテンプレート正本照合化を反映（Approved） |
+| 1.32.0 | 2026-12-31 | PBI-095 | FNC-013・FNC-014へ `mistral-vibe`（9件目、`MISTRAL_VIBE_CLI_PATH`、`mistral-5-flash`/`mistral-5-nano`/`""`、`default`/`low`/`high`/`max` 限定）追加、`token_map`/`gui/app.js`固定8件/`--agent-provider`ヘルプのSSOT単一導出、`--prompt-file` 安全実行＋`<prompt_file>` 監査マスク、`SCR-012-C03` 読み取り専用サマリー維持、プリフライト導入/認証確認案内、Preview/`#1993` 注意文書化を反映（Approved） |
 
 # 2 機能仕様
 

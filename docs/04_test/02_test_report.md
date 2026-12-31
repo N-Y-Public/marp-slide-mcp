@@ -2,9 +2,9 @@
 id: DOC-TST-002
 title: テスト成績書
 doc_type: test
-version: 1.60.0
+version: 1.61.0
 status: Approved
-date: 2026-12-30
+date: 2026-12-31
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -93,6 +93,7 @@ tags:
 | 1.58.0 | 2026-12-30 | PBI-090 | Linux ARM64対応・apt版Chromium単一SSOT化・5環境変数統一・旧互換廃止・x86_64全8項目検証（`TRS-UT-079-R01`, `TRS-IT-060-R01`, `TRS-ST-073-R01`）追加 |
 | 1.59.0 | 2026-12-30 | PBI-093 | 公式サンプルデッキ21枚TOC分割・Mermaid17ページ目期待値乖離是正および `verify_blank_page_pdf_fix.js` 旧コメント最新化（`TRS-ST-074-R01`）追加 |
 | 1.60.0 | 2026-12-30 | PBI-094 | Oracle Cloud Always Free（Ampere A1）24時間運用基盤・案A-Unified単一スーパーバイザ・排他ロック・資格情報分離・認証厳格化・OCI運用スクリプト（`TRS-UT-080-R01`〜`084-R01`, `TRS-IT-061-R01`〜`064-R01`, `TRS-ST-075-R01`〜`078-R01`）追加 |
+| 1.61.0 | 2026-12-31 | PBI-095 | Mistral Vibe CLIプロバイダ（`mistral-vibe`）9件目追加・SSOT導出・`--prompt-file` 安全化・`/model` 認証注意・`README.md` 整備の単体/結合/総合テスト結果（`TRS-UT-085-R01`〜`087-R01`, `TRS-IT-065-R01`〜`066-R01`, `TRS-ST-079-R01`〜`080-R01`）追加 |
 
 # 2 数値サマリー
 
@@ -100,8 +101,8 @@ tags:
 
 | 指標 | 計画値 | 実測値 | 判定 |
 | :--- | :--- | :--- | :--- |
-| 総テストケース数 | 226 | 226 | 合格（PASS） |
-| 合格件数 | 226 | 226 | 合格（PASS） |
+| 総テストケース数 | 233 | 233 | 合格（PASS） |
+| 合格件数 | 233 | 233 | 合格（PASS） |
 | 不合格件数 | 0 | 0 | 合格（PASS） |
 | トレーサビリティ断絶件数 | 0 | 0 | 合格（PASS） |
 
@@ -344,6 +345,13 @@ tags:
 | `TRS-ST-076-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-076]] | 2026-12-30 | PASS | 役割別2トークン分離・`_resolve_github_token` 旧名単体拒否・最小環境ホワイトリスト（`daemon_process_manager.py` の `extra_allowed_keys` 修正含む）・`docker-compose.yml` の `env_file:` 全廃・CI item 7 確認済み、`test_publish_and_restack.py` を `GITHUB_PUBLISH_TOKEN` 追従し全件合格確認 | なし |
 | `TRS-ST-077-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-077]] | 2026-12-30 | PASS | 全GUI関連テスト9ファイルが fail-closed Bearer 認証・廃止モード（`legacy_single`/`current_branch`/`AUTONOMOUS_HOST_HYBRID_BRIDGE`）撤去追従後に全件合格。`gui/app.js` の `getStoredGuiToken()` 統一、実 `ThreadingHTTPServer` 経由の `/api/v1/events?token=` HTTP `401` と `Authorization: Bearer` HTTP `200 text/event-stream` 応答、および `daemon.main()` の終了コード `42`/`0` を実測確認 | なし |
 | `TRS-ST-078-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-078]] | 2026-12-30 | PASS | Docker内 `npm run build` Exit `0`、`bash -n ops/oci/*.sh` Exit `0`、`node --check gui/app.js` Exit `0`、`verify_doc_syntax.py` 対象 `38` ファイル違反 `0` 件、`DOC-GOV-005` 必須 `11` 領域網羅・禁止曖昧語 `0` 件・OCID/ホスト絶対パス `0` 件、`test_oracle_cloud_harness_hardening.py` **`15/15` 合格**（外部複製フック実行/失敗停止・`staged.patch`/`untracked_files.tar.gz` 同梱・別ディレクトリSHA検証含む。実機 `arm64` PoC `6` 項目および WSL2 `.exe` interop 停止伝播実測は `#102` 完了後に別途実施） | なし |
+| `TRS-UT-085-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-085]] | 2026-12-31 | PASS | `test_ut_085_binary_provider_map_and_quote_aware_first_token` 合格（`build_cli_binary_provider_map()` による全9プロバイダ `binary_candidates` 動的導出・重複候補の先勝ち・非辞書/非文字列安全スキップ・クォート対応スペース含み先頭トークン抽出） | なし |
+| `TRS-UT-086-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-086]] | 2026-12-31 | PASS | `test_ut_086_write_temp_prompt_file_and_audit_mask` 合格（8種危険文字含むプロンプトのUTF-8一時ファイル非欠損書込・読戻し・`<prompt_file>` マスク後の一時ファイルパスおよび本文非残存・削除完了後のファイル不存在） | なし |
+| `TRS-UT-087-R01` | [[01_test_specification#2.1 単体テスト\|TEST-UT-087]] | 2026-12-31 | PASS | `test_ut_087_ssot_sync_paths_cli_help_and_gui_no_fallback` 合格（JSON/Python全9プロバイダ完全一致・`~/.local/bin/vibe` 候補・`run-daemon --help` 動的9プロバイダ表示＆循環インポート非発生・`gui/app.js` 固定8件配列廃止＆空カタログ時ハードコード非返却） | なし |
+| `TRS-IT-065-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-065]] | 2026-12-31 | PASS | `test_it_065_all_11_keys_injection_safety_exit_codes_and_json` 合格（全11キーモックCLI実行・`--model`/`--thinking` 展開/省略・`--max-price` 非含有・危険8種文字注入マーカー `0` 件・一時ファイル本文非欠損/終了後削除・`raw_command_audit.jsonl` 実読戻しで `command_raw` の `<prompt_file>` マスクおよび一時パス/本文/出力欄非露出確認・削除 `OSError` 時 `raw_console_output.log` への `[WARN]` 記録＆ホストパス非露出確認・終了コード `1`/`2`/`3`/`4` 非成功 `REJECT`・契約JSON抽出 `review_ai` 1〜6/`stage_b_review` 1〜7 `PASS`） | なし |
+| `TRS-IT-066-R01` | [[01_test_specification#2.2 結合テスト\|TEST-IT-066]] | 2026-12-31 | PASS | `test_it_066_validation_gui_summary_preflight_and_chk03` 合格（正常設定保存・既定プロバイダ非変更、未対応思考レベル4種/未登録モデルの `validate_provider_model_and_thinking()`・`validate_stage_agents_config()`・`PUT` 相当 `[ERR-VAL-006]` 拒否、`get_provider_model_catalog()` からの未対応4レベル除外、起動API廃止3キー `[ERR-VAL-006]` 拒否、未導入時 `build_daemon_preflight_report()`・`get_daemon_runtime_status()` の `cli_available: false`＋`cli_guidance` への `uv tool install mistral-vibe`/`MISTRAL_VIBE_CLI_PATH`/`vibe --version`/`Public Preview`/`Zero Data Retention` 含有、導入済時 `/model` 認証・プラン確認注意、`SCR-012-C03` 読取専用サマリー3要素維持、`mv_spec` Q-09違反 `0` 件＆テンプレート本文非混入、実監査 `raw_command_audit.jsonl` の `command_raw` からの `CHK-03` 抽出一致） | なし |
+| `TRS-ST-079-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-079]] | 2026-12-31 | PASS | `test_st_079_080_readme_and_install_guide_preview_notices` 合格（`README.md` 新規節および `install_guide` の必須5項目［`Public Preview`、`Zero Data Retention` 対象外、`v3.2.9`/`2026-12-30`、`mistralai/mistral-vibe#1993` 未検証・既知制限、任意手動スモーク手順］および `#105`/`#106` 参照網羅確認） | なし |
+| `TRS-ST-080-R01` | [[01_test_specification#2.3 総合テスト\|TEST-ST-080]] | 2026-12-31 | PASS | 変更5コードファイル・`README.md` 新規節の Q-09 違反 `0` 件。`REV-SB-PBI-095-001` 是正後のDocker内 `npm run build` Exit `0`、対象19件（`test_mistral_vibe_provider`＋`test_autonomous_config_ssot`）`OK`（`0.938s`）、フル `unittest` **`302` 件中 `301` 件合格（`Ran 302 tests in 117.059s`）**（唯一の失敗は回復 `[B6-RTM]` 前の `[STAGE-NOT-TERMINATED]` のみ）、`verify_doc_syntax.py` 対象 `38` ファイル違反 `0` 件（実機 `vibe` 項目は `HC-97-02` 案A に基づき未検証・任意手動手順として管理） | なし |
 
 # 4 不具合記録
 

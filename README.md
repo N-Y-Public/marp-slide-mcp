@@ -608,6 +608,31 @@ Deep Research や長文ドキュメントをプレゼン資料に変換する際
 
 ---
 
+## 自律開発デーモン：Mistral Vibe CLI プロバイダ (`mistral-vibe`) 利用時の注意
+
+24H365D自律開発デーモンおよび運用GUI（`SCR-011-C02`）では、組み込みプロバイダ9件目として **`mistral-vibe`**（環境変数: `MISTRAL_VIBE_CLI_PATH`、既定モデル: `mistral-5-flash`、許可モデル: `mistral-5-flash` / `mistral-5-nano` / `""`、許可思考レベル: `default` / `low` / `high` / `max` のみ）を選択できます。
+
+> [!WARNING]
+> **Public Preview モデル利用上の注意（必読）**
+> - **提供条件の変更リスク:** Mistral 5 Flash／Nano は **Public Preview** であり、挙動・価格・提供条件が予告なしに変更される場合があります。
+> - **データ取扱い（オプトアウト／ZDR対象外）:** データ収集オプトアウトおよび Zero Data Retention の対象外とされます。非公開リポジトリや機密情報を含む作業に使用する前に、必ず最新の公式条件を確認してください。
+> - **認証情報の管理:** APIキーや認証情報を設定ファイル・リポジトリ・ログへ保存しないでください。
+> - **参照CLIバージョン・確認日:** `mistralai/mistral-vibe` 公開文書 `v3.2.9`（2026-12-23公開）参照、モデルエイリアス確認日 **`2026-12-30`**（本リポジトリの自動検証環境には `vibe` 実機・有料契約がないため、`/model` 実機出力は**未確認**です）。
+> - **既知の制限 (`mistralai/mistral-vibe#1993`):** 長時間実行時のコンパクションで `reasoning_effort: none` が送られ Flash が HTTP `400` エラーになる既知問題について、採用バージョンでの解消有無は実機**未検証**です（再現する場合は最低対応バージョンの確認やセッション分割等の回避策を検討してください）。
+
+### 導入と確認（任意の手動実機スモークテスト手順）
+
+有料利用を伴うため通常CIでは実行しません。実機で利用する際は以下を手動で確認してください。
+
+1. **導入・版確認:** `uv tool install mistral-vibe` を実行し、`vibe --version` で導入版を確認する（必要時は `MISTRAL_VIBE_CLI_PATH` に実行ファイルパスを設定）。
+2. **認証・モデルエイリアス確認:** 対話モードで `vibe` を起動し、`/model` でアカウント／プランで `mistral-5-flash`・`mistral-5-nano`（または版付きエイリアス）が利用可能か確認する（プリフライトのバイナリ検出のみでは認証状態やプラン可否は保証されません）。
+3. **フラグ・権限確認:** `vibe --help` で `--model` / `--thinking` / `--trust` / `--auto-approve` / `--prompt-file` の受理を確認し、`--trust` が信頼済みフォルダへ永続登録されないこと、プロジェクト側 `.vibe/` 設定でモデル・ツール権限が上書きされないこと、管理者設定で `--auto-approve` が無効化された場合に滞留せず失敗理由がログ出力されることを確認する。
+4. **スモーク実行・コンパクション確認:** Flash／Nano 双方で少なくとも1工程のプログラム実行を行い、長時間実行コンパクション時の `mistralai/mistral-vibe#1993` 再現有無を確認する。
+
+> 補足: `mistral-vibe` はシェル展開リスク回避のため一時ファイル経由の `--prompt-file` を使用します（`try ... finally` で削除、監査ログは `<prompt_file>` へマスク）。既存他プロバイダ横断の `shell=False` 化は Issue [#106](https://github.com/N-Y-Public/marp-slide-mcp/issues/106)、`daemon.agent_providers` の JSON/Python 単一正本統合は Issue [#105](https://github.com/N-Y-Public/marp-slide-mcp/issues/105) へ切り出し済みです。
+
+---
+
 ## ライセンス
 
 本ソフトウェアは **SaaS提供制限付きライセンス（Source-Available）** のもとで公開されています。詳細な条文は [LICENSE](LICENSE) をご確認ください。

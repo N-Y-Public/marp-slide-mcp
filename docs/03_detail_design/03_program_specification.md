@@ -2,9 +2,9 @@
 id: DOC-DD-003
 title: プログラム仕様書
 doc_type: detail_design
-version: 1.59.0
+version: 1.60.0
 status: Approved
-date: 2026-12-30
+date: 2026-12-31
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -95,6 +95,7 @@ tags:
 | 1.57.0 | 2026-12-29 | PBI-089 | `PRG-DOC-002`（`scripts/validation_rules_ssot.py`）に `FN-DOC-035`〜`038`（`resolvePbiPath`, `findHardcodedLivePbiPaths`, `evaluateStageTerminalState`, `verifyBranchTerminalState`）を追加し、`verify_rtm.py`（`--require-terminal` / `--base-ref` / `--pbi-id` / AST検査）・`autonomous_daemon.py`（`done/` 後方互換廃止・3ディレクトリ横断重複検知・`reviewed_head_sha` トレーラー付き `--allow-empty` コミット・公開前検証）・`autonomous_dev_loop.py`（`verify-terminal`）仕様を更新（Approved） |
 | 1.58.0 | 2026-12-30 | PBI-090 | `FN-SRV-001` をゼロ依存純ESM単一SSOTモジュール `scripts/resolve_browser.js`（＋ `scripts/resolve_browser.d.ts`）によるFail-Closed解決（`CHROME_PATH` → `PUPPETEER_EXECUTABLE_PATH` → 未設定時のみLinux `/usr/bin/chromium`、旧 `.cache/puppeteer/chrome` 走査および `puppeteer.executablePath()` 廃止）へ改訂し、`FN-SRV-014`（遅延評価・`runMarpCliSafe()` 非ゼロ終了コード `[ERR-ENV-004]` 伝播）および `pptx_converter/convert.js` 共通利用仕様を更新（Approved） |
 | 1.59.0 | 2026-12-30 | PBI-094 | Linux単一ランタイムSSOTモジュール `PRG-AUT-011`（`scripts/harness_runtime_ssot.py`、`FN-AUT-232`〜`239`）、例外時`try ... finally`解放（`#54`）、GUI `req_path`統一/`fetch` SSE/終了コード42再起動（`#91`）、および `ops/oci/*.sh`・`ops/systemd/*` 仕様を追加（Approved） |
+| 1.60.0 | 2026-12-31 | PBI-095 | `FN-AUT-240`（`buildCliBinaryProviderMap`）・`FN-AUT-241`（`writeTempPromptFile`）、`mistral-vibe` 9件目プロバイダ定義、`--agent-provider` ヘルプ動的導出、`gui/app.js` 固定8件配列廃止、プリフライト `/model` 認証注意案内（既存 `install_guide`/`cli_guidance`）仕様を追加（Approved） |
 
 # 2 プログラム
 
@@ -9837,3 +9838,21 @@ tags:
 - `scripts/autonomous_gui_server.py`（`PRG-AUT-004`）: `AUTONOMOUS_GUI_TOKEN` 必須化（fail-closed）、`?token=` クエリ認証廃止、SSE L5907 を含む全経路でデコード後 `req_path` 統一（`#91`）、`Host` 暗黙信頼廃止、`SIGTERM` ハンドラ（終了コード `0`）、`POST /api/v1/server/restart`（HTTP `200` 応答後に終了コード `42`）、`POST /api/v1/daemon/start` の `request_systemd_daemon_start()` 固定呼出、`POST /api/v1/stack/publish-bottom` の `GITHUB_PUBLISH_TOKEN` 不在時 HTTP `403 ERR-ENV-005` 拒否。
 - `gui/app.js`（`PRG-AUT-006`）: `EventSource`（`?token=`）を廃止し、`fetch` ストリーミング＋`Authorization: Bearer` ヘッダ受信方式へ置換。
 - `ops/oci/*.sh` / `ops/systemd/*` / `scripts/launch_gui_desktop.ps1` / `docker-compose.yml` / `.github/workflows/ci-multiarch.yml`（item 7）を案A-Unified仕様で整備・更新。
+
+## 2.25 PBI-095 プログラム差分（mistral-vibe・SSOT導出・prompt-file安全化）
+
+### 2.25.1 FN-AUT-240 buildCliBinaryProviderMap
+
+- 処理論理: 入力の `providers` 辞書を走査し、各プロバイダの `binary_candidates` 配列に含まれる非空文字列キーをプロバイダ名へ写像する辞書を構築する。万一複数プロバイダが同一バイナリ名を列挙した場合は先勝ち（`setdefault`）で既定定義順を優先する。併せて先頭トークン抽出ヘルパーでは、単純な `str.split()[0]` を廃止し、二重引用符・単一引用符で囲まれたスペース含みパスを崩さずに先頭実行トークンを取り出す。
+
+### 2.25.2 FN-AUT-241 writeTempPromptFile
+
+- 処理論理: `--prompt-file "{prompt_file}"` 形式を用いるワーカー（`mistral-vibe`）の実行時に、`tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", prefix="marp_vibe_prompt_", suffix=".txt", delete=False)` で一時ファイルを作成し、未エスケープのプロンプト本文（`issue_title` 含む）をそのまま書き出す。呼出元 `execute_stateless_worker_stage()` は `try ... finally` で実行終了・例外・`SIGTERM` 時に一時ファイルを削除（削除失敗時は警告ログ出力）し、監査台帳 `append_raw_command_audit()` および生コンソールログへ渡す `command_raw` 上の一時ファイルパスは `<prompt_file>` プレースホルダへ置換（`mask_sensitive_text()` 併用）して Q-09 ホスト絶対パス非混入を保証する。
+
+### 2.25.3 既存プログラム差分（PBI-095）
+
+- `scripts/autonomous_config.json` / `scripts/autonomous_daemon.py`（`PRG-AUT-003`）: `daemon.agent_providers` および `get_default_agent_providers()` に `mistral-vibe`（`MISTRAL_VIBE_CLI_PATH`, `["vibe", "vibe.exe", "vibe.cmd"]`, `mistral-5-flash`［既定］/`mistral-5-nano`/`""`, `thinking_levels: ["default", "low", "high", "max"]`, 全11キー `--trust --auto-approve --prompt-file "{prompt_file}"`）を完全一致で追加。`_get_os_standard_cli_paths("mistral-vibe")` に `~/.local/bin/vibe` と Windows `%USERPROFILE%\.local\bin\vibe.{exe,cmd}` を追加。`execute_stateless_worker_stage()` のハードコード `token_map`/バイナリ集合を `buildCliBinaryProviderMap()`＋クォート対応先頭トークン抽出へ置換。`--prompt-file` 利用時は `writeTempPromptFile()`＋`try ... finally` 削除＋`<prompt_file>` 監査マスクを適用。旧「8プロバイダ」コメントを9プロバイダへ同期。
+- `scripts/autonomous_dev_loop.py`（`PRG-AUT-001`）: `--agent-provider` ヘルプ文字列の旧5件固定列挙を、`autonomous_daemon.get_default_agent_providers().keys()` からの遅延動的導出（循環インポート非発生）へ置換。
+- `scripts/daemon_process_manager.py`（`PRG-AUT-005`）: `build_daemon_preflight_report()` の `cli_available == True` 案内文（`cli_guidance`）へ、バイナリ検出だけでは認証状態・プラン可否を保証できないため対話起動 `/model` で確認する旨を追記（既存 `install_guide` / `cli_guidance` のみ活用しスキーマ不変）。旧「8プロバイダ」コメントを同期。
+- `gui/app.js`（`PRG-AUT-006`）: `buildProviderOptionsHtml()` のカタログ未取得時8プロバイダ固定フォールバック配列を廃止し、`appState.providerCatalog` のみを正本として参照（未取得時は選択中キーまたは空状態のみ表示）。`SCR-012-C03` は `PBI-063` 以降の読み取り専用サマリーを維持。
+- `README.md`: Mistral 5 Flash／Nano の Public Preview 注意、データ収集オプトアウト／Zero Data Retention 対象外注意、参照 CLI バージョン `v3.2.9` および確認日 `2026-12-30`、`mistralai/mistral-vibe#1993` 未検証・既知制限、任意の実機スモークテスト手順を追記。

@@ -2,9 +2,9 @@
 id: DOC-BD-003
 title: 外部I/F仕様書
 doc_type: basic_design
-version: 1.33.0
+version: 1.34.0
 status: Approved
-date: 2026-12-30
+date: 2026-12-31
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -69,6 +69,7 @@ tags:
 | 1.31.0 | 2026-12-29 | PBI-089 | `EXT-CLI-003` への `verify-terminal` サブコマンド追加（`EXT-CLI-003-IN06`）、最終 `[B6-RTM]` コミット本文トレーラー `Stage-B-Review-SHA: <40-hex>` 契約追加、および `ERR-VAL-005`/`ERR-VAL-006` 発生条件拡充（`done/` 事前受理/無言 `None`/冪等レジューム廃止、`[PBI-DUP]`、本番 `local_stacked` 時 `enable_ai_stage_b_review: false` 拒否）（Approved） |
 | 1.32.0 | 2026-12-30 | PBI-090 | `ERR-ENV-004` の対象I/Fへ `export_to_pptx` を追加し、単一ブラウザSSOT解決（明示指定パス無効時即時Fail-Closed・モジュール読込時非クラッシュ遅延評価・`runMarpCliSafe()` 非ゼロ終了コード伝播）の発生条件を反映（Approved） |
 | 1.33.0 | 2026-12-30 | PBI-094 | 役割別2トークン統一（`GITHUB_DAEMON_TOKEN`/`GITHUB_PUBLISH_TOKEN`）・`MARP_HARNESS_STATE_DIR`境界分離・GUI fail-closed/`?token=`廃止/`fetch` SSE/`req_path`統一（`#91`統合）・終了コード42再起動・`systemctl start marp-daemon`固定呼出、および `ERR-VAL-006`/`ERR-VAL-007`/`ERR-ENV-005` 発生条件拡充（Approved） |
+| 1.34.0 | 2026-12-31 | PBI-095 | `mistral-vibe`（`MISTRAL_VIBE_CLI_PATH`、9プロバイダ化）追加、`ERR-ENV-004` 未導入案内および導入済み時 `/model` 認証・プラン確認注意、`ERR-VAL-006` 未対応思考レベル（`medium`/`xhigh`/`none`/`off`）・未登録モデル拒否、ならびに `CHK-03` `--model`/`--thinking` 抽出・`<prompt_file>` マスクを反映（Approved） |
 
 # 2 外部インターフェース
 

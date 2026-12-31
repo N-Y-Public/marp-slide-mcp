@@ -29,6 +29,8 @@ import os
 import locale
 # 正規表現モジュールをインポートします
 import re
+# クォート対応のコマンド文字列分割用モジュールをインポートします
+import shlex
 # 実行バイナリ検索用モジュールをインポートします
 import shutil
 # OSシグナル捕捉モジュールをインポートします
@@ -41,6 +43,8 @@ _REAL_SUBPROCESS_RUN = subprocess.run
 _REAL_SUBPROCESS_POPEN = subprocess.Popen
 # システム終了コード制御モジュールをインポートします
 import sys
+# 安全な一時プロンプトファイル生成用モジュールをインポートします
+import tempfile
 # スレッド安全な停止シグナル連携用モジュールをインポートします
 import threading
 # スリープ待機用モジュールをインポートします
@@ -381,6 +385,144 @@ def _build_split_stage_worker_commands(cmd_prefix: str, cmd_suffix: str) -> Dict
     return {k: f"{cmd_prefix}{body}{cmd_suffix}" for k, body in bodies.items()}
 
 
+# @spec FN-AUT-023 INT-AUT-019 _buildWorkerStagePrompts
+# 工程別の標準プロンプト本文辞書を単一導出する内部補助関数です
+def _build_worker_stage_prompts() -> Dict[str, str]:
+    # 独立レビュー（Stage A→B および Stage B最終）の共通プロンプトを取得します
+    review_ai_prompt = build_independent_review_prompt("stage_a_to_b")
+    # Stage B 最終7観点独立レビュー用プロンプトを取得します
+    stage_b_review_prompt = build_independent_review_prompt("stage_b_final")
+    # 全AI工程の標準プロンプト本文マップを返却します
+    prompts: Dict[str, str] = {
+        "stage_a": "Issue #{issue_number} ({issue_title}) に対して Stage A (docs/backlog/todo/{pbi_id}_*.md の起票、Frontmatterへの related_issue_numbers: [{issue_number}] 付与、'> 関連 GitHub Issue:' 引用ブロック付与、'## 0. 解説'（4項目）の平易記述、および [A-Plan]docs: ... コミット) を規約準拠で実行せよ",
+        "review_ai": review_ai_prompt,
+        "stage_b": "PBI {pbi_id} ({pbi_path}) に対して Stage B ([B1-Req]〜[B6-RTM] の各フェーズ1コミット・V字モデル同時編集:[B1-Req]=要件+総合テスト仕様,[B2-Arch]=方式設計+結合テスト仕様,[B3-Detail]=詳細設計+単体テスト仕様,[B5-Test]=テスト実装・実行・成績書・設計とテスト仕様双方に変更なし時のみ chore: N/A 理由 の --allow-empty コミット。PBIは in_progress/ の status: testing のまま完了) を完遂せよ",
+        **_build_split_stage_worker_commands("", ""),
+        "stage_b_review": stage_b_review_prompt,
+    }
+    # 構築済みプロンプト辞書を返却します
+    return prompts
+
+
+# @spec FN-AUT-240 INT-AUT-240 buildCliBinaryProviderMap
+# プロバイダ定義辞書の binary_candidates からバイナリ名→プロバイダ識別子の単一対応辞書を導出する関数です
+def build_cli_binary_provider_map(providers: Any) -> Dict[str, str]:
+    # 導出結果の対応辞書を初期化します
+    binary_map: Dict[str, str] = {}
+    # 辞書型以外の入力は空辞書で安全返却します
+    if not isinstance(providers, dict):
+        # 空辞書を返します
+        return binary_map
+    # 入力順（既定定義順）で各プロバイダの候補バイナリ名を走査します
+    for provider_key, provider_def in providers.items():
+        # プロバイダ定義が辞書型でない場合はスキップします
+        if not isinstance(provider_def, dict):
+            # 次エントリへ進みます
+            continue
+        # 候補一覧リストを取得します
+        raw_candidates = provider_def.get("binary_candidates", [])
+        # リスト・タプル以外の場合はスキップします
+        if not isinstance(raw_candidates, (list, tuple)):
+            # 次エントリへ進みます
+            continue
+        # 各バイナリ候補名を正規化して先勝ち登録します
+        for cand in raw_candidates:
+            # 非文字列要素は安全スキップします
+            if not isinstance(cand, str):
+                # 次候補へ進みます
+                continue
+            # 前後空白を除去します
+            clean_cand = cand.strip()
+            # 非空候補のみ未登録時に先勝ち登録します
+            if clean_cand:
+                # 先勝ちでプロバイダ名を紐付けます
+                binary_map.setdefault(clean_cand, str(provider_key))
+    # 導出した対応辞書を返却します
+    return binary_map
+
+
+# @spec FN-AUT-240 INT-AUT-240 extractFirstCommandToken
+# クォートで囲まれたスペース含みパスを崩さずにコマンド文字列の先頭実行トークンを抽出する補助関数です
+def _extract_first_command_token(command_template: Any) -> str:
+    # 前後空白を除去した文字列を取得します
+    trimmed = str(command_template or "").strip()
+    # 空文字なら空文字を返します
+    if not trimmed:
+        # 空文字を返却します
+        return ""
+    # posix=True の shlex 解析で先頭トークンを優先抽出します
+    try:
+        # クォートを考慮してトークン分割します
+        tokens = shlex.split(trimmed, posix=True)
+        # 1件以上抽出できた場合は先頭トークンを返します
+        if tokens:
+            # 先頭トークン文字列を返却します
+            return str(tokens[0]).strip()
+    except ValueError:
+        # 閉じクォート不整合時は正規表現フォールバックへ進みます
+        pass
+    # 先頭のクォート文字列または非空白トークンを抽出します
+    matched = re.match(r'^"([^"]+)"|^\'([^\']+)\'|^(\S+)', trimmed)
+    # マッチなしは空文字を返します
+    if matched is None:
+        # 空文字を返却します
+        return ""
+    # 一致した最初のキャプチャグループを返します
+    return str(matched.group(1) or matched.group(2) or matched.group(3) or "").strip()
+
+
+# @spec FN-AUT-241 INT-AUT-241 writeTempPromptFile
+# --prompt-file 対応ワーカーのプロンプト本文をUTF-8一時ファイルへ安全に書き出す関数です
+def write_temp_prompt_file(prompt_text: str) -> Path:
+    # 一時ファイルパス変数を初期化します
+    temp_path: Optional[Path] = None
+    # 安全な一時ファイルを作成して未エスケープの本文をUTF-8書込します
+    try:
+        # 接頭辞 marp_vibe_prompt_ 付きの一時ファイルを作成します
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            prefix="marp_vibe_prompt_",
+            suffix=".txt",
+            delete=False,
+        ) as fp:
+            # 作成したパスを保持します
+            temp_path = Path(fp.name)
+            # プロンプト本文をそのまま書き込みます
+            fp.write(str(prompt_text))
+        # 書込済みパスオブジェクトを返却します
+        return temp_path
+    except Exception as exc:
+        # 途中生成ファイルがあれば可能な限り回収します
+        if temp_path is not None:
+            # 削除例外を隔離して元の例外を優先送出します
+            try:
+                # 途中ファイルを削除します
+                temp_path.unlink(missing_ok=True)
+            except OSError:
+                # 二次例外は無視します
+                pass
+        # 統一エラーコード付きで例外を送出します
+        raise RuntimeError(f"[ERR-SYS-999] 一時プロンプトファイルの作成に失敗しました: {exc}") from exc
+
+
+# @spec FN-AUT-241 INT-AUT-241 maskPromptFilePathInCommand
+# 監査ログ・生コンソール出力向けにコマンド文字列内の一時ファイル絶対パスを <prompt_file> へ置換する補助関数です
+def _mask_prompt_file_path_in_command(cmd_str: str, temp_prompt_path: Optional[Path]) -> str:
+    # 対象コマンド文字列を保持します
+    masked = str(cmd_str or "")
+    # 一時ファイルパスが存在する場合のみ固定プレースホルダへ置換します
+    if temp_prompt_path is not None:
+        # 実パス文字列を取得します
+        raw_path = str(temp_prompt_path)
+        # 非空パスなら置換します
+        if raw_path:
+            # ホスト絶対パス露出を防ぐためプレースホルダへ置換します
+            masked = masked.replace(raw_path, "<prompt_file>")
+    # 既存の機密情報マスク処理を通して返却します
+    return mask_sensitive_text(masked)
+
+
 # @spec FN-AUT-023 INT-AUT-019 getDefaultAgentProviders
 # 組み込みのCLIエージェントプロバイダ定義辞書を返す補助関数です
 def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
@@ -617,6 +759,51 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
                 "stage_b_review": f"\"{{cli_bin}}\"{{model_args}}{{thinking_args}} -p \"{stage_b_review_prompt}\"",
             },
         },
+        # Mistral Vibe CLI (vibe) のプロファイルです（HC-97-01〜04確定）
+        "mistral-vibe": {
+            "display_name": "Mistral Vibe CLI (vibe)",
+            "execution_mode": "cli",
+            "env_var": "MISTRAL_VIBE_CLI_PATH",
+            "binary_candidates": ["vibe", "vibe.exe", "vibe.cmd"],
+            "install_guide": "Mistral Vibe CLI を `uv tool install mistral-vibe` で導入（カスタム配置時は環境変数 `MISTRAL_VIBE_CLI_PATH` を指定）し、サインインまたはAPIキーを設定した上で `vibe --version` で版を確認してください（バイナリ検出だけでは認証状態やプラン可否を保証できないため、対話起動の `/model` でモデル利用可否を確認してください）。Mistral 5 Flash／Nano は Public Preview であり挙動・価格・提供条件が予告なしに変わり得ます。またデータ収集オプトアウト／Zero Data Retention の対象外とされるため、非公開リポジトリや機密情報を含む作業前に最新公式条件を確認してください。APIキーや認証情報を設定・リポジトリ・ログへ保存しないでください（参照CLI文書版: v3.2.9 / モデルエイリアス確認日: 2026-12-30・実機未確認 / 既知制限: mistralai/mistral-vibe#1993）。",
+            "default_model": "mistral-5-flash",
+            "default_thinking_level": "default",
+            "model_flag_template": '--model "{model_name}"',
+            "thinking_level_flag_template": '--thinking "{thinking_level}"',
+            "models": [
+                {
+                    "id": "mistral-5-flash",
+                    "display_name": "Mistral 5 Flash (Preview)",
+                    "thinking_levels": ["default", "low", "high", "max"],
+                    "default_thinking_level": "default",
+                },
+                {
+                    "id": "mistral-5-nano",
+                    "display_name": "Mistral 5 Nano (Preview)",
+                    "thinking_levels": ["default", "low", "high", "max"],
+                    "default_thinking_level": "default",
+                },
+                {
+                    "id": "",
+                    "display_name": "CLI既定モデル",
+                    "thinking_levels": ["default", "low", "high", "max"],
+                    "default_thinking_level": "default",
+                },
+            ],
+            "worker_commands": {
+                "stage_a": "\"{cli_bin}\"{model_args}{thinking_args} --trust --auto-approve --prompt-file \"{prompt_file}\"",
+                "review_gate": "python3 scripts/autonomous_dev_loop.py review-gate --pbi \"{pbi_path}\" --drafter {drafter_role} --reviewer {reviewer_role}",
+                "review_ai": "\"{cli_bin}\"{model_args}{thinking_args} --trust --auto-approve --prompt-file \"{prompt_file}\"",
+                "stage_b": "\"{cli_bin}\"{model_args}{thinking_args} --trust --auto-approve --prompt-file \"{prompt_file}\"",
+                "stage_b1_req": "\"{cli_bin}\"{model_args}{thinking_args} --trust --auto-approve --prompt-file \"{prompt_file}\"",
+                "stage_b2_arch": "\"{cli_bin}\"{model_args}{thinking_args} --trust --auto-approve --prompt-file \"{prompt_file}\"",
+                "stage_b3_detail": "\"{cli_bin}\"{model_args}{thinking_args} --trust --auto-approve --prompt-file \"{prompt_file}\"",
+                "stage_b4_impl": "\"{cli_bin}\"{model_args}{thinking_args} --trust --auto-approve --prompt-file \"{prompt_file}\"",
+                "stage_b5_test": "\"{cli_bin}\"{model_args}{thinking_args} --trust --auto-approve --prompt-file \"{prompt_file}\"",
+                "stage_b6_rtm": "\"{cli_bin}\"{model_args}{thinking_args} --trust --auto-approve --prompt-file \"{prompt_file}\"",
+                "stage_b_review": "\"{cli_bin}\"{model_args}{thinking_args} --trust --auto-approve --prompt-file \"{prompt_file}\"",
+            },
+        },
         # llama.cpp llama-server 直接HTTP接続 (OpenAI互換API) のプロファイルです
         "llama-server": {
             "display_name": "llama-server HTTP API (OpenAI互換直接接続)",
@@ -727,7 +914,7 @@ def get_default_agent_providers() -> Dict[str, Dict[str, Any]]:
 def load_autonomous_config(repo_root: Path) -> Dict[str, Any]:
     # ファイル不在時に返す責務分離型SSOT既定辞書を構築するファクトリです
     def _build_default_cfg() -> Dict[str, Any]:
-        # 既定の8プロバイダカタログを取得します
+        # 既定の9プロバイダカタログを取得します
         default_providers = get_default_agent_providers()
         # 重複キーを含まない責務分離型SSOT既定辞書を返却します
         return {
@@ -870,6 +1057,14 @@ def _get_os_standard_cli_paths(provider_name: str) -> List[Path]:
         if local_app:
             # Ollama 標準インストール先を追加します
             paths.append(Path(local_app) / "Programs" / "Ollama" / "ollama.exe")
+    # Mistral Vibe CLI (vibe) の標準インストール先候補（uv tool install 等）を追加します
+    elif provider_name == "mistral-vibe":
+        # Unix / Mac / Windows 共通の ~/.local/bin 配下候補を追加します
+        paths.append(home_dir / ".local" / "bin" / "vibe")
+        # Windows 向けの exe 候補を追加します
+        paths.append(home_dir / ".local" / "bin" / "vibe.exe")
+        # Windows 向けの cmd 候補を追加します
+        paths.append(home_dir / ".local" / "bin" / "vibe.cmd")
 
     # 構築した候補リストを返却します
     return paths
@@ -6914,34 +7109,43 @@ def execute_stateless_worker_stage(
     cli_bin_value = ""
     # CLIフラグ展開に用いる解決済みプロバイダ識別子を保持します
     resolved_provider_for_cli = base_provider
-    # テンプレート先頭トークンを抽出します
-    first_token = str(effective_template).strip().split()[0].strip("'\"")
+    # 組み込み既定定義と設定ファイル定義を結合してバイナリ→プロバイダ対応辞書（SSOT）を導出します
+    all_providers_for_map: Dict[str, Dict[str, Any]] = get_default_agent_providers()
+    # 設定ファイル側の追加・上書きプロバイダ定義を反映します
+    cfg_for_map = load_autonomous_config(repo_root)
+    # daemon.agent_providers セクションを辞書として安全に取得します
+    cfg_providers_for_map = (cfg_for_map.get("daemon") or {}).get("agent_providers") or {}
+    # 辞書型エントリのみをマージします
+    if isinstance(cfg_providers_for_map, dict):
+        # 各プロバイダ定義を既定定義順の後ろまたは上書き位置へ統合します
+        for p_k, p_v in cfg_providers_for_map.items():
+            # 辞書型定義のみを取り込みます
+            if isinstance(p_v, dict):
+                # 既定辞書を複製して設定値で更新します
+                merged_p = dict(all_providers_for_map.get(p_k, {}))
+                # 設定値で上書きします
+                merged_p.update(p_v)
+                # 統合結果を格納します
+                all_providers_for_map[str(p_k)] = merged_p
+    # SSOT対応辞書（バイナリ候補名→プロバイダ識別子、入力順先勝ち）を構築します
+    token_map = build_cli_binary_provider_map(all_providers_for_map)
+    # クォート対応ヘルパーでテンプレート先頭実行トークンを抽出します
+    first_token = _extract_first_command_token(effective_template)
     # HTTP直接実行モードかつ review_gate 以外のステージであるか判定します
     is_direct_http_stage = (
         resolved_exec_mode == "http"
         and worker_cmd_template is None
         and stage_name != "review_gate"
     )
-    # HTTP直接実行でない場合のみ CLI バイナリの存在を検証します
+    # HTTP直接実行でない場合のみ CLI バイナリの存在を検証します（{cli_bin} 優先判定）
     if not is_direct_http_stage and (
         "{cli_bin}" in effective_template
-        or first_token in ("agy", "agy.exe", "claude", "copilot", "ollama", "hermes", "hermes-agent", "pi")
+        or first_token in token_map
     ):
         # 先頭トークンから対応プロバイダ名を推定します（明示指定があればそれを優先します）
         inferred_provider = agent_provider
-        # プロバイダ未指定時に先頭トークンから推定します
+        # プロバイダ未指定時にSSOT導出マップから推定します
         if not inferred_provider:
-            # トークン別マッピング辞書です
-            token_map = {
-                "agy": "antigravity",
-                "agy.exe": "antigravity",
-                "claude": "claude-code",
-                "copilot": "github-copilot",
-                "ollama": "local-llm",
-                "hermes": "hermes",
-                "hermes-agent": "hermes",
-                "pi": "pi",
-            }
             # マッピングから取得します
             inferred_provider = token_map.get(first_token)
         # CLIフラグ解決用プロバイダを更新します
@@ -7017,8 +7221,8 @@ def execute_stateless_worker_stage(
             }
         # 解決された実行ファイルパスを取得します
         cli_bin_value = cli_info["executable_path"]
-        # テンプレートが {cli_bin} ではなく生の先頭コマンド名（例: "agy chat ..."）で書かれていた場合は実パスへ置換します
-        if "{cli_bin}" not in effective_template and first_token in ("agy", "agy.exe", "claude", "copilot", "ollama", "hermes", "hermes-agent", "pi"):
+        # テンプレートが {cli_bin} ではなく生の先頭コマンド名で書かれていた場合は実パスへ置換します
+        if "{cli_bin}" not in effective_template and first_token in token_map:
             # 先頭トークンをクォート付きの実バイナリパスへ置換します
             effective_template = re.sub(
                 rf"^['\"]?{re.escape(first_token)}['\"]?",
@@ -7034,11 +7238,15 @@ def execute_stateless_worker_stage(
         model_name=model_name,
         thinking_level=thinking_level,
     )
-    # タイトル内の二重引用符を安全のため単一引用符へ置換します
+    # タイトル内の二重引用符を安全のため単一引用符へ置換します（非prompt-file経路向け既存互換）
     safe_title = str(issue_info.get("title", "")).replace('"', "'")
     # 対象Issue番号を整数として取得します
     target_issue_num = int(issue_info["issue_number"])
-    # format で各プレースホルダを展開します（review_ai等で起票ロールと審査ロールの区別を保ちます）
+    # --prompt-file 一時ファイル方式を使用するか判定します（HTTP直接送信時は不使用）
+    uses_prompt_file = (not is_direct_http_stage) and ("{prompt_file}" in effective_template)
+    # 審査ロール文字列を共通変数として確定します
+    resolved_reviewer_role = agent_role if stage_name in ("review_gate", "review_ai", "stage_b_review") else "ROLE-ARCH"
+    # format で各プレースホルダを展開します（--prompt-file 時は監査非露出のため固定プレースホルダ <prompt_file> を使用します）
     cmd_str = effective_template.format(
         cli_bin=cli_bin_value,
         issue_number=target_issue_num,
@@ -7047,7 +7255,7 @@ def execute_stateless_worker_stage(
         pbi_id=pbi_id,
         agent_role=agent_role,
         drafter_role=drafter_role or agent_role,
-        reviewer_role=agent_role if stage_name in ("review_gate", "review_ai", "stage_b_review") else "ROLE-ARCH",
+        reviewer_role=resolved_reviewer_role,
         model_args=cli_args_info["model_args"],
         thinking_args=cli_args_info["thinking_args"],
         local_model_name=cli_args_info["local_model_name"],
@@ -7056,7 +7264,27 @@ def execute_stateless_worker_stage(
         handoff_path=effective_handoff_str,
         stage_key=str(target_wf_stage or stage_name),
         context_window_tokens=str(effective_ctx_tokens or ""),
+        prompt_file="<prompt_file>",
     )
+    # --prompt-file 時に一時ファイルへ書き出す生プロンプト本文を準備します（危険文字も無欠損保持）
+    prompt_file_body = ""
+    # --prompt-file 使用時のみ標準プロンプト辞書から本文を展開します
+    if uses_prompt_file:
+        # 工程別標準プロンプト本文テンプレートを取得します
+        stage_prompt_tpl = _build_worker_stage_prompts().get(stage_name, "")
+        # 未エスケープの元タイトルを用いてプロンプト本文を展開します
+        prompt_file_body = stage_prompt_tpl.format(
+            issue_number=target_issue_num,
+            issue_title=str(issue_info.get("title", "")),
+            pbi_path=str(pbi_path or ""),
+            pbi_id=pbi_id,
+            agent_role=agent_role,
+            drafter_role=drafter_role or agent_role,
+            reviewer_role=resolved_reviewer_role,
+            handoff_path=effective_handoff_str,
+            stage_key=str(target_wf_stage or stage_name),
+            context_window_tokens=str(effective_ctx_tokens or ""),
+        )
     # ホストOS上で実行されており、コマンド先頭が python3 の場合はWindows Storeスタブ回避のため実行中インタプリタへ置換します
     if not is_running_in_container() and cmd_str.strip().startswith("python3 "):
         # 先頭の python3 を現在のPython実行ファイルパスへ置換します
@@ -7188,17 +7416,27 @@ def execute_stateless_worker_stage(
     else:
         # 起動した子プロセスハンドルをNoneで初期化します
         spawned_proc: Optional[Any] = None
+        # 一時プロンプトファイルパスをNoneで初期化します
+        temp_prompt_path: Optional[Path] = None
+        # 実サブプロセスへ渡す実行コマンド文字列を初期化します
+        exec_cmd_str = cmd_str
         # 既存ユニットテストがsubprocess.runをモック化しておりPopenが実物の場合のみ互換フォールバックします
         use_monkeypatched_run = (subprocess.run is not _REAL_SUBPROCESS_RUN) and (
             subprocess.Popen is _REAL_SUBPROCESS_POPEN
         )
-        # サブプロセス実行を試行します
+        # サブプロセス実行と一時ファイル削除を試行します
         try:
+            # --prompt-file 方式の場合は一時ファイルを生成してコマンド文字列へ展開します
+            if uses_prompt_file:
+                # UTF-8一時プロンプトファイルを安全に作成します
+                temp_prompt_path = write_temp_prompt_file(prompt_file_body)
+                # 監査ラベル（<prompt_file>）を保ったまま実実行文字列のみ実パスへ置換します
+                exec_cmd_str = cmd_str.replace("<prompt_file>", str(temp_prompt_path))
             # 既存テスト用のsubprocess.runモック時は互換呼び出しを行います
             if use_monkeypatched_run:
                 # モック化されたsubprocess.runでワーカーを呼び出します
                 proc = subprocess.run(
-                    cmd_str,
+                    exec_cmd_str,
                     shell=True,
                     cwd=str(repo_root),
                     capture_output=True,
@@ -7220,7 +7458,7 @@ def execute_stateless_worker_stage(
             else:
                 # subprocess.Popenで独立プロセスグループとしてワーカーを起動し、待機開始前に子PIDを捕捉します
                 spawned_proc = subprocess.Popen(
-                    cmd_str,
+                    exec_cmd_str,
                     shell=True,
                     cwd=str(repo_root),
                     stdout=subprocess.PIPE,
@@ -7302,7 +7540,35 @@ def execute_stateless_worker_stage(
             # 標準出力を空文字列とします
             worker_stdout = ""
             # エラーメッセージに例外詳細を設定します
-            worker_stderr = f"Subprocess execution failed with exception: {exc}"
+            worker_stderr = _mask_prompt_file_path_in_command(
+                f"Subprocess execution failed with exception: {exc}",
+                temp_prompt_path,
+            )
+        finally:
+            # 一時プロンプトファイルを作成した場合は終了・例外・SIGTERMいずれでも確実に削除します
+            if temp_prompt_path is not None:
+                # 削除失敗を握り潰さず警告ログへ記録します
+                try:
+                    # 一時ファイルを削除します
+                    temp_prompt_path.unlink(missing_ok=True)
+                except OSError as cleanup_exc:
+                    # 削除失敗の警告をコンソールログへ記録します
+                    try:
+                        # ホストパス露出を避けて警告行のみ記録します
+                        append_raw_console_line(
+                            repo_root=repo_root,
+                            line=f"[WARN] 一時プロンプトファイル削除に失敗しました: {cleanup_exc.__class__.__name__}",
+                            channel="worker",
+                        )
+                    except Exception:
+                        # 二次ログ例外は無視します
+                        pass
+        # 出力・エラー出力内にも万一の一時ファイル絶対パスが含まれる場合はマスクします
+        if temp_prompt_path is not None:
+            # 標準出力内の一時ファイルパスをマスクします
+            worker_stdout = worker_stdout.replace(str(temp_prompt_path), "<prompt_file>")
+            # 標準エラー出力内の一時ファイルパスをマスクします
+            worker_stderr = worker_stderr.replace(str(temp_prompt_path), "<prompt_file>")
     # ワーカーコマンド完了イベントと生出力を監査台帳・コンソールログへ記録します
     try:
         # 所要ミリ秒を算出します

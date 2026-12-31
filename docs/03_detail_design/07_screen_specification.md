@@ -2,9 +2,9 @@
 id: DOC-DD-007
 title: 画面仕様書
 doc_type: detail_design
-version: 2.0.0
+version: 2.1.0
 status: Approved
-date: 2026-12-29
+date: 2026-12-31
 author: N-Y-Public
 doc_standard: DOC-GOV-003@1.0.0
 tags:
@@ -49,6 +49,7 @@ tags:
 | 1.14.0 | 2026-12-25 | PBI-081 | `SCR-010` へ孤立セッション一括クリーンアップ操作・スタールバッジ・進行中Issueロック一覧（`SCR-010-C07`）・Liquid Glass インライン確認ダイアログ（`SCR-010-C08`）を追加し、`SCR-008-C04`/`C06` へスタール注意表示を追加（Approved） |
 | 1.15.0 | 2026-12-28 | PBI-083 | `SCR-013-C01` へ「生ログ初期化」ボタンおよびインライン確認バー（`window.confirm` 不使用・対象選択 `all`/`commands`/`console`）を追加（Approved） |
 | 2.0.0 | 2026-12-29 | PBI-085 | 全13画面へ静的SVGワイヤーフレームと画面別直接遷移図を追加し、Mermaid配置図を廃止してSVGへ一本化。`## 2.2 画面遷移定義` を7列アトミック表へ刷新し `TRN-001`〜`TRN-047` をクリーン再採番（`SCR-010-C09` 新設・実GUI挙動同期・`## 1.1` / `## 2.1` 同期完了）（Approved） |
+| 2.1.0 | 2026-12-31 | PBI-095 | `SCR-011-C02` の `buildProviderOptionsHtml()` における固定8件フォールバック配列廃止（`appState.providerCatalog` 単一正本・9プロバイダ `mistral-vibe` 含む）および `SCR-012-C03` 読み取り専用サマリー維持方針を追記（Approved） |
 
 # 2 画面遷移
 

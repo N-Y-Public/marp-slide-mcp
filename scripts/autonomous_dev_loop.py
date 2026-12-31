@@ -2109,12 +2109,16 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_daemon.add_argument("--no-github-fetch", action="store_true", help="GitHub REST APIからのIssue自動取得を無効化します")
     # 1度に並行して取り組む最大Issue数引数を追加します（未指定時は設定ファイル正本参照）
     p_daemon.add_argument("--max-concurrent-issues", type=int, default=None, help="1度に並行して取り組む最大Issue数（省略時は設定ファイル参照）")
+    # 組み込みプロバイダ一覧を循環インポート回避のため遅延取得します
+    from autonomous_daemon import get_default_agent_providers
+    # ヘルプ文言へ埋め込むプロバイダ名一覧文字列を動的構築します
+    provider_choices_text = " | ".join(get_default_agent_providers().keys())
     # 使用するCLIエージェントプロバイダ名引数を追加します
     p_daemon.add_argument(
         "--agent-provider",
         type=str,
         default=None,
-        help="使用するCLIエージェントプロバイダ名（antigravity | claude-code | github-copilot | local-llm | custom）",
+        help=f"使用するCLIエージェントプロバイダ名（{provider_choices_text}）",
     )
     # 使用するAIモデル名引数を追加します
     p_daemon.add_argument(
